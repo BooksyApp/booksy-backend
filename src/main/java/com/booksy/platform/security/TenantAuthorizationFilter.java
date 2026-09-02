@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.lang.Nullable;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -36,6 +38,9 @@ import java.util.regex.Pattern;
  * query against the businesses table — no cross-service call needed.
  */
 @Component
+// Must run AFTER EdgeAuthenticationFilter (+20): it reads the X-User-* headers that
+// filter verifies and injects. Running it earlier would read the client's own values.
+@Order(Ordered.HIGHEST_PRECEDENCE + 30)
 public class TenantAuthorizationFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(TenantAuthorizationFilter.class);

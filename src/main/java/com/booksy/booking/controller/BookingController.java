@@ -33,7 +33,10 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/bookings")
+// The gateway used to expose these same endpoints a second time at
+// /api/public/bookings via a RewritePath filter, which the customer app calls.
+// With the gateway gone the alias is declared here instead — visible and greppable.
+@RequestMapping({"/api/bookings", "/api/public/bookings"})
 public class BookingController {
     private final SimpMessagingTemplate messagingTemplate;
     private final JdbcTemplate jdbcTemplate;

@@ -1,0 +1,189 @@
+package com.booksy.platform.security;
+
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The whole tenant-authorization model rests on X-User-* headers being unforgeable:
+ * TenantAuthorizationFilter trusts them without question and treats role ADMIN as a
+ * complete bypass of business ownership. If a client can set them, every tenant's data
+ * is readable and writable by anyone.
+ *
+ * The gateway used to guarantee this by stripping the headers at the edge. These tests
+ * pin the same guarantee onto its servlet replacement.
+ */
+class EdgeAuthenticationFilterTest {
+
+    private static final String SECRET = "test-secret-that-is-long-enough-for-hmac-sha256!!";
+
+    private EdgeAuthenticationFilter filter;
+
+    @BeforeEach
+    void setUp() {
+        filter = new EdgeAuthenticationFilter();
+        ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
+    }
+
+    private String token(long userId, String role, String email) {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        return Jwts.builder()
+                .subject(email)
+                .claim("userId", userId)
+                .claim("role", role)
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(key)
+                .compact();
+    }
+
+    private record Result(MockHttpServletResponse response, HttpServletRequest forwarded) {}
+
+    private Result run(MockHttpServletRequest request) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(request, response, chain);
+        return new Result(response, (HttpServletRequest) chain.getRequest());
+    }
+
+    @Test
+    @DisplayName("(a) no token on a protected route → 401")
+    void noTokenIsRejected() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        Result r = run(req);
+        assertThat(r.response().getStatus()).isEqualTo(401);
+        assertThat(r.forwarded()).as("request must not reach the chain").isNull();
+    }
+
+    @Test
+    @DisplayName("(b) valid token → identity headers injected from the verified claims")
+    void validTokenInjectsIdentity() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        assertThat(fwd).isNotNull();
+        assertThat(fwd.getHeader("X-User-Id")).isEqualTo("42");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+        assertThat(fwd.getHeader("X-User-Email")).isEqualTo("owner@salon.test");
+    }
+
+    @Test
+    @DisplayName("(c) client-supplied X-User-Role: ADMIN with NO token → 401, not a bypass")
+    void spoofedAdminHeaderWithoutTokenIsRejected() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("X-User-Id", "1");
+        req.addHeader("X-User-Role", "ADMIN");
+        req.addHeader("X-User-Email", "attacker@evil.test");
+
+        Result r = run(req);
+
+        assertThat(r.response().getStatus()).isEqualTo(401);
+        assertThat(r.forwarded()).isNull();
+    }
+
+    @Test
+    @DisplayName("(d) client-supplied ADMIN header alongside a valid non-admin token is discarded")
+    void spoofedAdminHeaderWithValidTokenIsDiscarded() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("X-User-Id", "1");
+        req.addHeader("X-User-Role", "ADMIN");
+        req.addHeader("X-User-Email", "attacker@evil.test");
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        assertThat(fwd).isNotNull();
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+        assertThat(fwd.getHeader("X-User-Id")).isEqualTo("42");
+        assertThat(fwd.getHeader("X-User-Email")).isEqualTo("owner@salon.test");
+    }
+
+    @Test
+    @DisplayName("client identity headers are hidden on PUBLIC routes too, where no token is required")
+    void spoofedHeadersAreHiddenOnPublicRoutes() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/public/studios");
+        req.addHeader("X-User-Id", "1");
+        req.addHeader("X-User-Role", "ADMIN");
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        assertThat(fwd).as("public routes still pass through").isNotNull();
+        assertThat(fwd.getHeader("X-User-Id")).isNull();
+        assertThat(fwd.getHeader("X-User-Role")).isNull();
+    }
+
+    @Test
+    @DisplayName("spoofed headers are hidden on OPTIONS preflights, which skip authentication")
+    void spoofedHeadersAreHiddenOnPreflight() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("OPTIONS", "/api/staff");
+        req.addHeader("X-User-Role", "ADMIN");
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        assertThat(fwd).isNotNull();
+        assertThat(fwd.getHeader("X-User-Role")).isNull();
+    }
+
+    @Test
+    @DisplayName("getHeaderNames() does not leak the client's identity headers either")
+    void headerNamesDoNotLeakClientValues() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("X-User-Role", "ADMIN");
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        var names = java.util.Collections.list(fwd.getHeaderNames());
+        long roleHeaders = names.stream().filter(n -> n.equalsIgnoreCase("X-User-Role")).count();
+        assertThat(roleHeaders).as("exactly one X-User-Role, ours").isEqualTo(1);
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+    }
+
+    @Test
+    @DisplayName("an expired token is rejected")
+    void expiredTokenIsRejected() throws Exception {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        String expired = Jwts.builder()
+                .subject("owner@salon.test")
+                .claim("userId", 42L)
+                .claim("role", "OWNER")
+                .expiration(new Date(System.currentTimeMillis() - 1000))
+                .signWith(key)
+                .compact();
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + expired);
+
+        assertThat(run(req).response().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("a token signed with the wrong key is rejected")
+    void wrongSignatureIsRejected() throws Exception {
+        SecretKey other = Keys.hmacShaKeyFor("a-completely-different-secret-key-value-here!!".getBytes(StandardCharsets.UTF_8));
+        String forged = Jwts.builder()
+                .subject("attacker@evil.test")
+                .claim("userId", 1L)
+                .claim("role", "ADMIN")
+                .expiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(other)
+                .compact();
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + forged);
+
+        assertThat(run(req).response().getStatus()).isEqualTo(401);
+    }
+}

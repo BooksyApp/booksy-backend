@@ -1,0 +1,34 @@
+package com.booksy.platform.security;
+
+/**
+ * The single source of truth for which routes are reachable without authentication.
+ *
+ * Carried over verbatim from the api-gateway's AuthenticationGatewayFilter.isPublic().
+ * Both {@link EdgeAuthenticationFilter} (which returns 401) and the Spring Security
+ * chain consult this, so the two can never drift apart.
+ */
+public final class PublicRoutes {
+
+    private PublicRoutes() {}
+
+    public static boolean isPublic(String method, String path) {
+        boolean alwaysPublic = path.startsWith("/api/auth/")
+                || path.startsWith("/api/public/")
+                || path.equals("/ws") || path.startsWith("/ws/")
+                // Only the health probe is public (used by the container healthcheck);
+                // other actuator endpoints (metrics/prometheus/mappings) stay closed.
+                || path.equals("/actuator/health")
+                // Spring forwards here on any 4xx/5xx. If it were authenticated, a 400 on a
+                // public endpoint would be re-denied as an empty 403, masking the real error.
+                || path.equals("/error");
+        if (alwaysPublic) return true;
+        // Business hours are public salon info that the customer app displays while
+        // browsing; only reads are open — writes stay owner-authenticated.
+        if ("GET".equalsIgnoreCase(method) && path.startsWith("/api/business-hours/")) return true;
+        // Stripe payment webhook: called server-to-server by Stripe with no JWT, so it
+        // must be reachable without auth. It is protected by Stripe signature
+        // verification (PaymentService.verifyWebhookEvent, which fails closed).
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/payments/webhook")) return true;
+        return false;
+    }
+}
