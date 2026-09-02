@@ -1,0 +1,28 @@
+package com.booksy.catalog.dto;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+public record ServiceDto(
+    Long id,
+    Long businessId,
+    Long categoryId,
+    String categoryName,
+    String name,
+    String description,
+    Integer durationMinutes,
+    BigDecimal price,
+    String serviceType,
+    Boolean isActive,
+    Boolean isVisible,
+    String color,
+    String priceType,
+    List<Long> staffIds,
+    Boolean mobileService,
+    Boolean virtualAppointment,
+    Integer bookingInterval,
+    Integer paddingBefore,
+    Integer paddingAfter,
+    Integer processingDuring,
+    Integer processingAfter
+) {}

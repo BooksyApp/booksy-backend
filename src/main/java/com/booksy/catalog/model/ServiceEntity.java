@@ -1,0 +1,99 @@
+package com.booksy.catalog.model;
+
+import jakarta.persistence.*;
+import lombok.*;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "services")
+@EntityListeners(AuditingEntityListener.class)
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class ServiceEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "business_id", nullable = false)
+    private Long businessId;
+
+    @Column(name = "category_id")
+    private Long categoryId;
+
+    @Column(name = "name", nullable = false)
+    private String name;
+
+    @Column(name = "description")
+    private String description;
+
+    @Column(name = "duration", nullable = false)
+    @Builder.Default
+    private Integer duration = 60;
+
+    @Column(name = "price", precision = 10, scale = 2)
+    private BigDecimal price;
+
+    @Column(name = "service_type")
+    @Builder.Default
+    private String serviceType = "standard";
+
+    @Column(name = "color")
+    private String color;
+
+    @Column(name = "price_type")
+    @Builder.Default
+    private String priceType = "FIXED";
+
+    @Column(name = "is_active")
+    @Builder.Default
+    private Boolean isActive = true;
+
+    @Column(name = "is_visible")
+    @Builder.Default
+    private Boolean isVisible = true;
+
+    @Column(name = "mobile_service")
+    @Builder.Default
+    private Boolean mobileService = false;
+
+    @Column(name = "virtual_appointment")
+    @Builder.Default
+    private Boolean virtualAppointment = false;
+
+    @Column(name = "booking_interval")
+    @Builder.Default
+    private Integer bookingInterval = 0;
+
+    @Column(name = "padding_before")
+    @Builder.Default
+    private Integer paddingBefore = 0;
+
+    @Column(name = "padding_after")
+    @Builder.Default
+    private Integer paddingAfter = 0;
+
+    @Column(name = "processing_during")
+    @Builder.Default
+    private Integer processingDuring = 0;
+
+    @Column(name = "processing_after")
+    @Builder.Default
+    private Integer processingAfter = 0;
+
+    @CreatedDate
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+}

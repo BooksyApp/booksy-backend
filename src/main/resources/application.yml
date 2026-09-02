@@ -1,0 +1,141 @@
+# Merged from the 16 per-service application.yml files.
+#
+# Deliberately dropped in the collapse:
+#   eureka.*                      — service discovery has nothing left to discover
+#   spring.cloud.gateway.*        — routing is @RequestMapping now
+#   services.*                    — the inter-service URLs; those calls are direct bean calls
+#   resilience4j internal breakers — availabilityService/clientService/businessHoursService/
+#                                    timeOffService/staffService guarded in-process calls
+spring:
+  application:
+    name: booksy-backend
+
+  datasource:
+    # booking-service used to default to booking_db, but in production every service
+    # already pointed at booksy_platform via the shared compose env. One database.
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/booksy_platform}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # One ordered history replaces the 16 flyway_history_<service> tables. This is what
+    # makes the shared-table race (three services each CREATE TABLE IF NOT EXISTS services)
+    # structurally impossible.
+    table: flyway_schema_history
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      # Unified. Was 'validate' for auth/booking/business/hours/staff and 'none' for
+      # catalog/notification/payment/timeoff/invitation. The strict one wins: entity drift
+      # becomes a startup failure instead of a runtime 500.
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+  mail:
+    host: ${SMTP_HOST:smtp.gmail.com}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+server:
+  port: ${SERVER_PORT:8080}          # the port the gateway used to own
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain
+    min-response-size: 1024
+
+jwt:
+  # WARNING: JWT_SECRET MUST be overridden in production. Reuse the existing secret on
+  # cutover — a new one signs out every logged-in user and customer-app session at once.
+  secret: ${JWT_SECRET:local-dev-only-secret-change-in-prod!!}
+  expiration: ${JWT_EXPIRATION_MS:86400000}
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION_MS:2592000000}
+
+# Replaces spring.cloud.gateway.globalcors, values carried over verbatim.
+cors:
+  allowed-origins: "http://localhost:5173,http://localhost:3000,https://salon-hub-omega.vercel.app,http://${VPS_IP:187.124.190.92}"
+  allowed-methods: "GET,POST,PUT,DELETE,OPTIONS,PATCH"
+  allowed-headers: "Content-Type,Authorization,X-Requested-With"
+  allow-credentials: false
+  max-age: 3600
+
+# Replaces the gateway's Redis RequestRateLimiter. Same rates, per-path-prefix buckets.
+rate-limit:
+  enabled: ${RATE_LIMIT_ENABLED:true}
+  auth:
+    replenish-per-second: 5
+    burst: 10
+  public:
+    replenish-per-second: 20
+    burst: 30
+  api:
+    replenish-per-second: 60
+    burst: 100
+
+# Tenant ownership authorization — the union of all nine per-service mapping strings.
+# Ordered longest-prefix-first defensively; the filter's ^prefix/(\d+) match already
+# makes these mutually exclusive.
+tenant:
+  mappings: "/api/commissions/appointment:appointments,/api/notifications/booking:appointments,/api/payments/checkout:appointments,/api/services/category:categories,/api/commission-rules:commission_rules,/api/business-hours:business_hours,/api/bookings/staff:staff,/api/time-off/staff:staff,/api/shifts/staff:staff,/api/appointments:appointments,/api/commissions:commissions,/api/invitations:invitations,/api/businesses:@self,/api/categories:categories,/api/services:services,/api/bookings:appointments,/api/time-off:time_off,/api/clients:clients,/api/addons:addons,/api/shifts:shifts,/api/staff:staff,/api/sales:sales"
+  # Customer-facing endpoints scope by the customer's own identity, not tenant ownership.
+  exempt-prefixes: "/api/customer"
+
+stripe:
+  secret-key: ${STRIPE_SECRET_KEY:}
+  enabled: ${STRIPE_ENABLED:false}
+
+notification:
+  email:
+    from: ${NOTIFICATION_FROM_EMAIL:noreply@booksy.com}
+    enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
+
+sms:
+  provider: ${SMS_PROVIDER:twilio}
+  twilio:
+    account-sid: ${TWILIO_ACCOUNT_SID:}
+    auth-token: ${TWILIO_AUTH_TOKEN:}
+    from-number: ${TWILIO_FROM_NUMBER:}
+
+push:
+  provider: ${PUSH_PROVIDER:fcm}
+  fcm:
+    server-key: ${FCM_SERVER_KEY:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Locked to health. The gateway used to be an implicit allowlist — only routed
+        # paths reached a service, so /actuator/prometheus 404'd. In the monolith every
+        # mapping is reachable, so this must be closed explicitly.
+        include: health
+  endpoint:
+    health:
+      show-details: when-authorized
+  health:
+    mail:
+      enabled: false   # SMTP health check can time out and cause a false DOWN
+
+logging:
+  level:
+    com.booksy: INFO
