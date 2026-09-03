@@ -90,11 +90,10 @@ public class AuthController {
             AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password));
             return ResponseEntity.ok(response);
         } catch (org.springframework.web.server.ResponseStatusException ex) {
-            // Re-throw with explicit status so Spring Security doesn't convert 401→403
+            // A real auth failure — return its status (401), don't let Security turn it into 403.
             return ResponseEntity.status(ex.getStatusCode()).build();
-        } catch (Exception ex) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED).build();
         }
+        // #103: anything else is a server error — let it propagate as 500, not a fake 401.
     }
 
     /**
