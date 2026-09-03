@@ -37,6 +37,11 @@ public class RefreshToken {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    // #76: set when this token is rotated away. A non-null used_at presented again is a
+    // replay — the whole family is then revoked.
+    @Column(name = "used_at")
+    private LocalDateTime usedAt;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();

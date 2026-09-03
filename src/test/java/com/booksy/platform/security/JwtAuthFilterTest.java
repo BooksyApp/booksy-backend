@@ -24,7 +24,7 @@ class JwtAuthFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new JwtAuthFilter();
+        filter = new JwtAuthFilter(org.mockito.Mockito.mock(com.booksy.platform.security.AccessTokenDenylist.class));
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
         ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
         // ensure no leftover security context

@@ -1,9 +1,11 @@
 package com.booksy.auth.service;
 
 import com.booksy.auth.dto.LoginRequest;
+import com.booksy.auth.model.RefreshToken;
 import com.booksy.auth.model.User;
 import com.booksy.auth.repository.RefreshTokenRepository;
 import com.booksy.auth.repository.UserRepository;
+import com.booksy.platform.security.AccessTokenDenylist;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,7 @@ class AuthServiceTest {
     private RefreshTokenRepository refreshTokens;
     private JwtService jwt;
     private PasswordEncoder encoder;
+    private AccessTokenDenylist denylist;
     private AuthService svc;
 
     @BeforeEach
@@ -40,7 +43,8 @@ class AuthServiceTest {
         refreshTokens = mock(RefreshTokenRepository.class);
         jwt = mock(JwtService.class);
         encoder = mock(PasswordEncoder.class);
-        svc = new AuthService(users, refreshTokens, jwt, encoder);
+        denylist = mock(AccessTokenDenylist.class);
+        svc = new AuthService(users, refreshTokens, jwt, encoder, denylist);
 
         lenient().when(encoder.matches(any(), any())).thenReturn(true);
         lenient().when(jwt.generateAccessToken(any(), any(), any(), any())).thenReturn("access");
@@ -89,5 +93,55 @@ class AuthServiceTest {
         svc.purgeExpiredRefreshTokens();
 
         verify(refreshTokens).deleteByExpiresAtBefore(any(LocalDateTime.class));
+    }
+
+    @Test
+    @DisplayName("#76: replaying an already-rotated refresh token revokes the whole family")
+    void refreshTokenReuseRevokesFamily() {
+        RefreshToken used = RefreshToken.builder()
+                .id(3L).userId(9L).token("hash")
+                .expiresAt(LocalDateTime.now().plusDays(1))
+                .usedAt(LocalDateTime.now().minusMinutes(2))   // already rotated
+                .build();
+        when(refreshTokens.findByToken(any())).thenReturn(Optional.of(used));
+
+        assertThatThrownBy(() -> svc.refresh("whatever"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("reuse detected");
+        verify(refreshTokens).deleteByUserId(9L);
+    }
+
+    @Test
+    @DisplayName("#76: a fresh refresh token is rotated (kept, marked used) not deleted")
+    void refreshRotatesByMarkingUsed() {
+        RefreshToken fresh = RefreshToken.builder()
+                .id(4L).userId(1L).token("hash")
+                .expiresAt(LocalDateTime.now().plusDays(1))
+                .build();
+        when(refreshTokens.findByToken(any())).thenReturn(Optional.of(fresh));
+        when(users.findById(1L)).thenReturn(Optional.of(user(true)));
+
+        svc.refresh("whatever");
+
+        assertThat(fresh.getUsedAt()).isNotNull();
+        verify(refreshTokens).save(fresh);
+        verify(refreshTokens, org.mockito.Mockito.never()).delete(fresh);
+    }
+
+    @Test
+    @DisplayName("#77: logout adds the access-token jti to the denylist")
+    void logoutRevokesAccessToken() {
+        io.jsonwebtoken.Claims claims = mock(io.jsonwebtoken.Claims.class);
+        when(claims.getId()).thenReturn("jti-123");
+        when(claims.get("userId", Long.class)).thenReturn(7L);
+        when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 60_000));
+        when(jwt.extractRawToken("Bearer abc")).thenReturn("abc");
+        when(jwt.parseToken("abc")).thenReturn(claims);
+        when(refreshTokens.findByToken(any())).thenReturn(Optional.empty());
+
+        svc.logout("rt", "Bearer abc");
+
+        verify(denylist).revoke(org.mockito.ArgumentMatchers.eq("jti-123"),
+                org.mockito.ArgumentMatchers.eq(7L), any());
     }
 }
