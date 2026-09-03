@@ -142,7 +142,16 @@ public class ServiceCatalogController {
         if (body.get("businessId") == null)
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "businessId is required");
-        Long businessId = Long.parseLong(body.get("businessId").toString());
+        long businessId;
+        try {
+            businessId = Long.parseLong(body.get("businessId").toString().trim());
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "businessId must be a positive integer");
+        }
+        if (businessId <= 0)
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "businessId must be a positive integer");
         String name = (String) body.get("name");
         String description = (String) body.getOrDefault("description", null);
         return catalogService.createCategory(businessId, name, description);
@@ -199,14 +208,15 @@ public class ServiceCatalogController {
     /** POST /api/addons/business/{businessId} */
     @PostMapping("/api/addons/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
-    public AddonDto createAddon(@PathVariable Long businessId, @RequestBody Map<String, Object> body) {
+    public AddonDto createAddon(@PathVariable Long businessId,
+                               @jakarta.validation.Valid @RequestBody AddonRequest body) {
         return catalogService.createAddon(businessId, body);
     }
 
     /** PUT /api/addons/{id}/business/{businessId} */
     @PutMapping("/api/addons/{id}/business/{businessId}")
     public AddonDto updateAddon(@PathVariable Long id, @PathVariable Long businessId,
-                                 @RequestBody Map<String, Object> body) {
+                               @jakarta.validation.Valid @RequestBody AddonRequest body) {
         return catalogService.updateAddon(id, businessId, body);
     }
 
