@@ -35,8 +35,7 @@ public class ServiceCatalogService {
 
     @Transactional(readOnly = true)
     public List<ServiceDto> getServicesByBusiness(Long businessId) {
-        return serviceRepository.findByBusinessIdAndIsActiveTrue(businessId)
-            .stream().map(this::toDto).toList();
+        return toDtos(serviceRepository.findByBusinessIdAndIsActiveTrue(businessId));
     }
 
     /**
@@ -46,8 +45,7 @@ public class ServiceCatalogService {
      */
     @Transactional(readOnly = true)
     public List<ServiceDto> getPublicServicesByBusiness(Long businessId) {
-        return serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId)
-            .stream().map(this::toDto).toList();
+        return toDtos(serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId));
     }
 
     @Transactional(readOnly = true)
@@ -195,13 +193,8 @@ public class ServiceCatalogService {
      */
     @Transactional(readOnly = true)
     public java.util.List<Long> getServiceIdsForStaff(Long businessId, Long staffId) {
-        java.util.Set<Long> bizServices = serviceRepository.findByBusinessIdAndIsActiveTrue(businessId)
-            .stream().map(ServiceEntity::getId).collect(java.util.stream.Collectors.toSet());
-        return assignmentRepository.findByStaffId(staffId).stream()
-            .map(ServiceStaffAssignment::getServiceId)
-            .filter(bizServices::contains)
-            .distinct()
-            .toList();
+        // #130: one join query instead of loading the whole active catalog to filter in memory.
+        return assignmentRepository.findServiceIdsForStaffInBusiness(businessId, staffId);
     }
 
     /**
@@ -213,15 +206,17 @@ public class ServiceCatalogService {
     @Transactional
     public void setStaffServices(Long businessId, Long staffId, java.util.List<Long> serviceIds) {
         if (serviceIds == null) return;
-        java.util.Set<Long> bizServices = serviceRepository.findByBusinessIdAndIsActiveTrue(businessId)
-            .stream().map(ServiceEntity::getId).collect(java.util.stream.Collectors.toSet());
-        java.util.Set<Long> desired = serviceIds.stream()
-            .filter(java.util.Objects::nonNull).filter(bizServices::contains)
-            .collect(java.util.stream.Collectors.toSet());
-        java.util.Set<Long> current = assignmentRepository.findByStaffId(staffId).stream()
-            .map(ServiceStaffAssignment::getServiceId)
-            .filter(bizServices::contains)
-            .collect(java.util.stream.Collectors.toSet());
+        // #130: validate the requested ids against the business with a bounded findAllById
+        // (request-sized), and read the current links with the join query — no full-catalog load.
+        java.util.Set<Long> requested = serviceIds.stream()
+            .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> desired = requested.isEmpty() ? java.util.Set.of()
+            : serviceRepository.findAllById(requested).stream()
+                .filter(s -> businessId.equals(s.getBusinessId()) && Boolean.TRUE.equals(s.getIsActive()))
+                .map(ServiceEntity::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> current = new java.util.HashSet<>(
+            assignmentRepository.findServiceIdsForStaffInBusiness(businessId, staffId));
         for (Long serviceId : desired) {
             if (!current.contains(serviceId)) assignStaffToService(serviceId, staffId);
         }
@@ -293,8 +288,7 @@ public class ServiceCatalogService {
 
     @Transactional(readOnly = true)
     public List<ServiceDto> getServicesByCategory(Long categoryId) {
-        return serviceRepository.findByCategoryIdAndIsActiveTrue(categoryId)
-            .stream().map(this::toDto).toList();
+        return toDtos(serviceRepository.findByCategoryIdAndIsActiveTrue(categoryId));
     }
 
     // ── Combo items (stub — returns staff assignments reused as placeholder) ──
@@ -424,6 +418,38 @@ public class ServiceCatalogService {
             : null;
         java.util.List<Long> staffIds = assignmentRepository.findByServiceId(s.getId())
             .stream().map(ServiceStaffAssignment::getStaffId).toList();
+        return toDto(s, categoryName, staffIds);
+    }
+
+    /**
+     * #209: map a whole list of services with a fixed number of queries — one
+     * findAllById for the category names, one findByServiceIdIn for the staff links —
+     * instead of the 1 + 2N that per-element toDto() would fire.
+     */
+    private List<ServiceDto> toDtos(List<ServiceEntity> services) {
+        if (services.isEmpty()) return List.of();
+
+        java.util.Set<Long> categoryIds = services.stream()
+            .map(ServiceEntity::getCategoryId).filter(java.util.Objects::nonNull)
+            .collect(java.util.stream.Collectors.toSet());
+        java.util.Map<Long, String> categoryNames = categoryIds.isEmpty() ? java.util.Map.of()
+            : categoryRepository.findAllById(categoryIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Category::getId, Category::getName));
+
+        java.util.List<Long> serviceIds = services.stream().map(ServiceEntity::getId).toList();
+        java.util.Map<Long, java.util.List<Long>> staffByService = new java.util.HashMap<>();
+        for (ServiceStaffAssignment a : assignmentRepository.findByServiceIdIn(serviceIds)) {
+            staffByService.computeIfAbsent(a.getServiceId(), k -> new java.util.ArrayList<>()).add(a.getStaffId());
+        }
+
+        return services.stream()
+            .map(s -> toDto(s,
+                    s.getCategoryId() != null ? categoryNames.get(s.getCategoryId()) : null,
+                    staffByService.getOrDefault(s.getId(), List.of())))
+            .toList();
+    }
+
+    private ServiceDto toDto(ServiceEntity s, String categoryName, java.util.List<Long> staffIds) {
         return new ServiceDto(
             s.getId(), s.getBusinessId(), s.getCategoryId(), categoryName,
             s.getName(), s.getDescription(), s.getDuration(), s.getPrice(), // maps entity.duration → dto.durationMinutes
