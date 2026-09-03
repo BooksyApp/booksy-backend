@@ -12,6 +12,12 @@ public final class PublicRoutes {
     private PublicRoutes() {}
 
     public static boolean isPublic(String method, String path) {
+        // POST /api/public/bookings is authenticated (customer's own JWT required).
+        // Declared before the blanket /api/public/** rule in SecurityConfig;
+        // it must be excluded here to avoid disagreement between SecurityConfig and this.
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/public/bookings")) {
+            return false;
+        }
         boolean alwaysPublic = path.startsWith("/api/auth/")
                 || path.startsWith("/api/public/")
                 || path.equals("/ws") || path.startsWith("/ws/")
