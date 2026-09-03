@@ -4,6 +4,7 @@ import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.util.TimeParsing;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -92,15 +93,11 @@ public class CustomerBookingController {
         appt.setClientName(body.getOrDefault("clientName", email).toString());
         appt.setStatus("CONFIRMED");
         if (body.get("appointmentDate") != null)
-            appt.setAppointmentDate(java.time.LocalDate.parse(body.get("appointmentDate").toString()));
-        if (body.get("startTime") != null) {
-            String t = body.get("startTime").toString();
-            appt.setStartTime(java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t));
-        }
-        if (body.get("endTime") != null) {
-            String t = body.get("endTime").toString();
-            appt.setEndTime(java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t));
-        }
+            appt.setAppointmentDate(TimeParsing.parseDate(body.get("appointmentDate").toString(), "appointmentDate"));
+        if (body.get("startTime") != null)
+            appt.setStartTime(TimeParsing.parseTime(body.get("startTime").toString(), "startTime"));
+        if (body.get("endTime") != null)
+            appt.setEndTime(TimeParsing.parseTime(body.get("endTime").toString(), "endTime"));
 
         // Reject bookings in the past. now() is the salon wall-clock (container
         // TZ=Europe/Warsaw), so this holds even for direct API calls that bypass
@@ -250,13 +247,12 @@ public class CustomerBookingController {
         }
 
         java.time.LocalDate newDate = body.get("appointmentDate") != null
-                ? java.time.LocalDate.parse(body.get("appointmentDate").toString())
+                ? TimeParsing.parseDate(body.get("appointmentDate").toString(), "appointmentDate")
                 : appt.getAppointmentDate();
         java.time.LocalTime newStart = appt.getStartTime();
         java.time.LocalTime newEnd = appt.getEndTime();
         if (body.get("startTime") != null) {
-            String t = body.get("startTime").toString();
-            newStart = java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t);
+            newStart = TimeParsing.parseTime(body.get("startTime").toString(), "startTime");
             // #189: if the start moves but no new end is given, shift the end by the
             // same delta so the service duration is preserved.
             if (body.get("endTime") == null && appt.getStartTime() != null && appt.getEndTime() != null) {
@@ -266,8 +262,7 @@ public class CustomerBookingController {
             }
         }
         if (body.get("endTime") != null) {
-            String t = body.get("endTime").toString();
-            newEnd = java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t);
+            newEnd = TimeParsing.parseTime(body.get("endTime").toString(), "endTime");
         }
 
         // Reject rescheduling into the past (salon wall-clock via container TZ).
