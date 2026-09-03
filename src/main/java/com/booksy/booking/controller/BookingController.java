@@ -296,7 +296,7 @@ public class BookingController {
                 created.getAppointmentDate(),
                 created.getStartTime(),
                 created.getEndTime(),
-                created.getPrice() != null ? created.getPrice() : (request.price() != null ? BigDecimal.valueOf(request.price()) : null)
+                created.getPrice() != null ? created.getPrice() : request.price()
         ));
         return created;
     }
@@ -568,7 +568,7 @@ public class BookingController {
             String clientName,
             String clientPhone,
             String clientEmail,
-            Double price,
+            BigDecimal price,
             String color,
             String notes,
             String idempotencyKey   // ADD THIS
