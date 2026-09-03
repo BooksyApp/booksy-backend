@@ -1,0 +1,81 @@
+package com.booksy.booking.service;
+
+import com.booksy.hours.api.BusinessDayHours;
+import com.booksy.hours.api.BusinessHoursApi;
+import com.booksy.staff.api.StaffDirectoryApi;
+import com.booksy.staff.api.StaffInfo;
+import com.booksy.timeoff.api.TimeOffApi;
+import com.booksy.timeoff.api.TimeOffPeriod;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+
+/**
+ * Enforces the same scheduling rules the availability engine computes — at write time (#47).
+ *
+ * {@code createBooking}/{@code updateBooking} previously only checked past-date + staff
+ * overlap, so an admin (or, before #36, the public alias) could book on a closed day,
+ * outside opening hours, or straight through a staff member's time-off.
+ *
+ * Rule violations are 422 (the request is well-formed but not schedulable); an
+ * already-taken slot stays 409 and is handled at the SQL layer.
+ */
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class BookingScheduleValidator {
+
+    private final BusinessHoursApi businessHoursApi;
+    private final StaffDirectoryApi staffDirectoryApi;
+    private final TimeOffApi timeOffApi;
+
+    public void validate(long businessId, long staffId, LocalDate date, LocalTime start, LocalTime end) {
+        if (date == null || start == null || end == null) return; // caller already 400s on this
+
+        DayOfWeek dow = date.getDayOfWeek();
+
+        BusinessDayHours hours = businessHoursApi.hoursForDate(businessId, date);
+        if (hours != null) {
+            if (!hours.isOpenOn(date)) {
+                throw reject("The business is closed on " + dow);
+            }
+            if (hours.start() != null && start.isBefore(hours.start())) {
+                throw reject("Requested time is before the business opens (" + hours.start() + ")");
+            }
+            if (hours.end() != null && end.isAfter(hours.end())) {
+                throw reject("Requested time is after the business closes (" + hours.end() + ")");
+            }
+        }
+
+        StaffInfo staff = staffDirectoryApi.findStaff(staffId).orElse(null);
+        if (staff != null && staff.workStart() != null && !staff.workStart().isEmpty()) {
+            if (!staff.worksOn(dow)) {
+                throw reject("The selected staff member does not work on " + dow);
+            }
+            LocalTime ws = staff.workStart().get(dow);
+            LocalTime we = staff.workEnd() != null ? staff.workEnd().get(dow) : null;
+            if (ws != null && start.isBefore(ws)) {
+                throw reject("Requested time is before the staff member starts work (" + ws + ")");
+            }
+            if (we != null && end.isAfter(we)) {
+                throw reject("Requested time is after the staff member finishes work (" + we + ")");
+            }
+        }
+
+        for (TimeOffPeriod off : timeOffApi.timeOffFor(staffId, date, date)) {
+            if (off.blocksSlot(date, start, end)) {
+                throw reject("The selected staff member has time off during the requested slot");
+            }
+        }
+    }
+
+    private static ResponseStatusException reject(String why) {
+        return new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, why);
+    }
+}

@@ -1,6 +1,7 @@
 package com.booksy.booking.controller;
 
 import com.booksy.booking.model.Appointment;
+import com.booksy.booking.service.BookingScheduleValidator;
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -47,6 +48,7 @@ public class BookingController {
     private final SimpMessagingTemplate messagingTemplate;
     private final JdbcTemplate jdbcTemplate;
     private final BookingNotificationApi bookingNotifications;
+    private final BookingScheduleValidator scheduleValidator;
     private static final String APPOINTMENT_SELECT =
         "SELECT id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, " +
         "appointment_date, start_time, end_time, status, payment_status, " +
@@ -78,10 +80,12 @@ public class BookingController {
     };
 
     public BookingController(SimpMessagingTemplate messagingTemplate, JdbcTemplate jdbcTemplate,
-                             BookingNotificationApi bookingNotifications) {
+                             BookingNotificationApi bookingNotifications,
+                             BookingScheduleValidator scheduleValidator) {
         this.messagingTemplate = messagingTemplate;
         this.jdbcTemplate = jdbcTemplate;
         this.bookingNotifications = bookingNotifications;
+        this.scheduleValidator = scheduleValidator;
     }
 
     @GetMapping("/business/{businessId}")
@@ -202,6 +206,11 @@ public class BookingController {
         if (request.notes() != null && request.notes().length() > 2000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "notes exceeds 2000 characters");
         }
+        // #47: enforce business hours / staff working hours / time-off at write time,
+        // not just past-date + overlap.
+        scheduleValidator.validate(request.businessId(), request.staffId(),
+                request.appointmentDate(), request.startTime(), request.endTime());
+
         // Idempotency: return existing booking if same key was already processed
         if (request.idempotencyKey() != null && !request.idempotencyKey().isBlank()) {
             try {
@@ -302,6 +311,7 @@ public class BookingController {
     }
 
     @PutMapping("/{bookingId}")
+    @Transactional
     public Appointment updateBooking(@PathVariable long bookingId, @RequestBody BookingRequest request) {
         // Fetch existing to preserve status and check it exists
         Appointment existing = findById(bookingId);
@@ -323,13 +333,10 @@ public class BookingController {
                 && !request.clientEmail().matches("^[^@]+@[^@]+\\.[^@]+$")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid client email format");
         }
-        // Conflict check (exclude the current booking from the check)
-        Integer conflictCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' AND id != ? AND start_time < ? AND end_time > ?",
-                Integer.class, request.staffId(), request.appointmentDate(), bookingId, request.endTime(), request.startTime());
-        if (conflictCount != null && conflictCount > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked for the selected staff member");
-        }
+        // #47: same write-time scheduling-rule enforcement as createBooking.
+        scheduleValidator.validate(request.businessId(), request.staffId(),
+                request.appointmentDate(), request.startTime(), request.endTime());
+
         Appointment updated = toAppointment(bookingId, request);
         // Preserve the existing status unless explicitly provided in the request
         updated.setStatus(existing.getStatus());
@@ -348,8 +355,16 @@ public class BookingController {
         if (request.clientName() != null && !request.clientName().isBlank()) {
             updated.setClientName(request.clientName().trim());
         }
-        int rows = jdbcTemplate.update(
-                "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = ?, service_id = ?, appointment_date = ?, start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, client_name = ?, client_phone = ?, client_email = ?, price = ?, color = ?, notes = ? WHERE id = ?",
+        // Atomic conflict check: the UPDATE only applies if no OTHER non-cancelled
+        // appointment for this staff overlaps the new window (#48 — replaces the old
+        // non-atomic SELECT COUNT then UPDATE, which had a TOCTOU double-book race).
+        int rows;
+        try {
+            rows = jdbcTemplate.update(
+                "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = ?, service_id = ?, appointment_date = ?, start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, client_name = ?, client_phone = ?, client_email = ?, price = ?, color = ?, notes = ? " +
+                "WHERE id = ? AND NOT EXISTS (" +
+                "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.appointment_date = ? " +
+                "  AND c.status != 'CANCELLED' AND c.id != ? AND c.start_time < ? AND c.end_time > ?)",
                 updated.getBusinessId(),
                 updated.getStaffId(),
                 request.clientId(),
@@ -366,10 +381,22 @@ public class BookingController {
                 updated.getPrice() != null ? updated.getPrice() : request.price(),
                 request.color(),
                 request.notes(),
-                bookingId
-        );
+                bookingId,
+                request.staffId(), request.appointmentDate(), bookingId,
+                Time.valueOf(request.endTime()), Time.valueOf(request.startTime())
+            );
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // The V1 EXCLUDE-USING-gist constraint fired on a racing update.
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "This time slot is already booked for the selected staff member");
+        }
         if (rows == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
+            // Either the booking is gone, or the NOT EXISTS conflict check matched.
+            boolean stillExists = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM appointments WHERE id = ?)", Boolean.class, bookingId));
+            throw stillExists
+                ? new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked for the selected staff member")
+                : new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
         // Re-fetch the full row so the response includes all fields (clientPhone, paymentStatus, etc.)
         Appointment refreshed = findById(bookingId);
