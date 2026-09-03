@@ -41,15 +41,16 @@ public class Appointment {
     @Column(name = "service_id")
     private int serviceId;
 
-    @Column(name = "appointment_date")
+    @Column(name = "appointment_date", nullable = false)   // #129
     private LocalDate appointmentDate;
 
-    @Column(name = "start_time")
+    @Column(name = "start_time", nullable = false)         // #129
     private LocalTime startTime;
 
-    @Column(name = "end_time")
+    @Column(name = "end_time", nullable = false)           // #129
     private LocalTime endTime;
 
+    @Column(nullable = false)                              // #129
     private String status; // PENDING, CONFIRMED, COMPLETED, CANCELLED
 
     @Column(name = "service_name")
