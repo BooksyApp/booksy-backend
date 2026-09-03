@@ -42,7 +42,7 @@ public class PaymentController {
         BigDecimal price = (BigDecimal) booking.get("price");
         String email = (String) booking.get("client_email");
         if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
-            return Map.of("checkoutUrl", "no-payment-required");
+            return Map.of("checkoutUrl", "no-payment-required", "paymentRequired", "false");  // #136: keep the legacy key, add a flag
         }
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
         String safeSuccess = redirectUrls.sanitize(successUrl);
