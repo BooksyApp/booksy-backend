@@ -30,8 +30,8 @@ public class ServiceCatalogClient {
                 .uri(serviceCatalogServiceUrl + "/api/services/{serviceId}/staff", serviceId)
                 .retrieve()
                 .bodyToFlux(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff for service: " + staff.getName()))
-                .doOnError(error -> System.out.println("Error fetching service staff: " + error.getMessage()));
+                .doOnNext(staff -> log.info("Retrieved staff for service: {}", staff.getName()))
+                .doOnError(error -> log.error("Error fetching service staff for serviceId: " + serviceId, error));
     }
 
     public Flux<StaffResponse> getServiceStaffFallback(int serviceId, Throwable t) {
@@ -47,8 +47,8 @@ public class ServiceCatalogClient {
                 .uri(serviceCatalogServiceUrl + "/api/services/{serviceId}", serviceId)
                 .retrieve()
                 .bodyToMono(ServiceInfo.class)
-                .doOnNext(service -> log.warn("Retrieved service: " + service.getName()))
-                .doOnError(error -> System.out.println("Error fetching service info: " + error.getMessage()));
+                .doOnNext(service -> log.info("Retrieved service: {}", service.getName()))
+                .doOnError(error -> log.error("Error fetching service info for serviceId: " + serviceId, error));
     }
 
     public Mono<ServiceInfo> getServiceInfoFallback(int serviceId, Throwable t) {
