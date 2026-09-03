@@ -78,6 +78,17 @@ public class ShiftController {
         String endTime = body.get("endTime").toString();
         String notes = body.containsKey("notes") ? (String) body.get("notes") : null;
 
+        // #167: time order + no overlap with the staff member's other shifts that day.
+        java.time.LocalTime st = java.time.LocalTime.parse(startTime.length() >= 5 ? startTime.substring(0, 5) : startTime);
+        java.time.LocalTime et = java.time.LocalTime.parse(endTime.length() >= 5 ? endTime.substring(0, 5) : endTime);
+        if (!st.isBefore(et)) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "startTime must be before endTime");
+        Integer overlap = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM shifts WHERE staff_id = ? AND shift_date = ? AND start_time < ?::time AND end_time > ?::time",
+                Integer.class, staffId, Date.valueOf(shiftDate), endTime, startTime);
+        if (overlap != null && overlap > 0) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This staff member already has a shift overlapping that time");
+
         // The path businessId is owner-verified by the tenant filter; make sure the
         // staff member actually belongs to it so a shift can't be created against
         // another tenant's staff.

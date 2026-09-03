@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class BusinessHoursService {
 
+    private static final Set<String> VALID_DAYS = Set.of(
+            "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
     private static final Set<String> DEFAULT_OPEN_DAYS =
             Set.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY");
     private static final String DEFAULT_START = "09:00:00";
@@ -98,12 +100,25 @@ public class BusinessHoursService {
                 .collect(Collectors.toMap(BusinessHours::getDayOfWeek, Function.identity()));
 
         List<BusinessHours> toSave = items.stream().map(dto -> {
-            BusinessHours entity = existing.getOrDefault(dto.dayOfWeek(), new BusinessHours());
+            // #159: validate day name and, for an open day, a sane start<end window.
+            if (dto.dayOfWeek() == null || !VALID_DAYS.contains(dto.dayOfWeek().toUpperCase())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Invalid dayOfWeek: " + dto.dayOfWeek());
+            }
+            LocalTime start = parseTime(dto.startTime());
+            LocalTime end = parseTime(dto.endTime());
+            if (Boolean.TRUE.equals(dto.enabled())) {
+                if (start == null || end == null || !start.isBefore(end)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            dto.dayOfWeek() + ": an open day needs startTime before endTime");
+                }
+            }
+            BusinessHours entity = existing.getOrDefault(dto.dayOfWeek().toUpperCase(), new BusinessHours());
             entity.setBusinessId(businessId);
-            entity.setDayOfWeek(dto.dayOfWeek());
-            entity.setEnabled(dto.enabled());
-            entity.setStartTime(parseTime(dto.startTime()));
-            entity.setEndTime(parseTime(dto.endTime()));
+            entity.setDayOfWeek(dto.dayOfWeek().toUpperCase());
+            entity.setEnabled(Boolean.TRUE.equals(dto.enabled()));
+            entity.setStartTime(start);
+            entity.setEndTime(end);
             return entity;
         }).collect(Collectors.toList());
 
