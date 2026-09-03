@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -31,10 +33,18 @@ class EdgeAuthenticationFilterTest {
     private static final String SECRET = "test-secret-that-is-long-enough-for-hmac-sha256!!";
 
     private EdgeAuthenticationFilter filter;
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
-        filter = new EdgeAuthenticationFilter();
+        jdbc = org.mockito.Mockito.mock(JdbcTemplate.class);
+        // Default: every user is active (#25 check). Individual tests override.
+        org.mockito.Mockito.lenient().when(jdbc.query(
+                        org.mockito.ArgumentMatchers.contains("is_active"),
+                        org.mockito.ArgumentMatchers.<ResultSetExtractor<Boolean>>any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Boolean.TRUE);
+        filter = new EdgeAuthenticationFilter(jdbc);
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
         ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
     }
@@ -211,6 +221,23 @@ class EdgeAuthenticationFilterTest {
         assertThat(fwd.getHeader("X-User-Id")).isEqualTo("99");
         assertThat(fwd.getHeader("X-User-Role")).isEqualTo("CUSTOMER");
         assertThat(fwd.getHeader("X-User-Email")).isEqualTo("customer@app.test");
+    }
+
+    @Test
+    @DisplayName("#25: a valid token for a deactivated user is rejected (401), not forwarded")
+    void deactivatedUserTokenIsRejected() throws Exception {
+        org.mockito.Mockito.when(jdbc.query(
+                        org.mockito.ArgumentMatchers.contains("is_active"),
+                        org.mockito.ArgumentMatchers.<ResultSetExtractor<Boolean>>any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Boolean.FALSE);
+
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+
+        Result r = run(req);
+        assertThat(r.response().getStatus()).isEqualTo(401);
+        assertThat(r.forwarded()).isNull();
     }
 
     @Test

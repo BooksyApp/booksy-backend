@@ -58,6 +58,37 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
 
     private volatile SecretKey key;
 
+    // #25: a valid signature is not enough — a deactivated / fired user's token must
+    // stop working before its 24h expiry. Re-check users.is_active on every request,
+    // cached briefly so it costs one small query per user per minute, not per request.
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.github.benmanes.caffeine.cache.Cache<Long, Boolean> activeCache =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                    .expireAfterWrite(java.time.Duration.ofSeconds(60))
+                    .maximumSize(50_000)
+                    .build();
+
+    public EdgeAuthenticationFilter(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private boolean isActive(long userId) {
+        Boolean cached = activeCache.getIfPresent(userId);
+        if (cached != null) return cached;
+        boolean active;
+        try {
+            Boolean v = jdbc.query("SELECT is_active FROM users WHERE id = ?",
+                    rs -> rs.next() ? rs.getBoolean(1) : Boolean.FALSE, userId);
+            active = Boolean.TRUE.equals(v);
+        } catch (Exception e) {
+            // DB blip — fail open on availability (don't lock everyone out), don't cache.
+            log.warn("is_active check failed for user {} — allowing this request: {}", userId, e.toString());
+            return true;
+        }
+        activeCache.put(userId, active);
+        return active;
+    }
+
     private SecretKey signingKey() {
         SecretKey k = key;
         if (k == null) {
@@ -116,6 +147,21 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
         Object userId = claims.get("userId");
         String role = claims.get("role", String.class);
         String email = claims.getSubject();
+
+        // #25: reject a token whose user has since been deactivated.
+        if (userId != null) {
+            long uid;
+            try {
+                uid = Long.parseLong(String.valueOf(userId));
+            } catch (NumberFormatException nfe) {
+                unauthorized(response, path, "Malformed identity in token");
+                return;
+            }
+            if (!isActive(uid)) {
+                unauthorized(response, path, "User account is not active");
+                return;
+            }
+        }
 
         if (userId != null) wrapped.putIdentity(USER_ID_HEADER, String.valueOf(userId));
         if (role != null) wrapped.putIdentity(USER_ROLE_HEADER, role);
