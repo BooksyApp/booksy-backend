@@ -133,17 +133,9 @@ notification:
     from: ${NOTIFICATION_FROM_EMAIL:noreply@booksy.com}
     enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
 
-sms:
-  provider: ${SMS_PROVIDER:twilio}
-  twilio:
-    account-sid: ${TWILIO_ACCOUNT_SID:}
-    auth-token: ${TWILIO_AUTH_TOKEN:}
-    from-number: ${TWILIO_FROM_NUMBER:}
-
-push:
-  provider: ${PUSH_PROVIDER:fcm}
-  fcm:
-    server-key: ${FCM_SERVER_KEY:}
+# #214: SMS and push are not implemented — the old sms:/push: (Twilio/FCM) config
+# blocks were vestigial, nothing read them. Reinstate them alongside a real channel
+# implementation, not before.
 
 management:
   endpoints:
