@@ -56,4 +56,32 @@ public class EmailTemplateService {
                 e.startTime(),
                 e.endTime());
     }
+
+    public String bookingUpdatedSubject(BookingNotificationEvent e) {
+        return "Booking Updated - " + e.serviceName() + " on " + e.appointmentDate();
+    }
+
+    public String bookingUpdatedBody(BookingNotificationEvent e) {
+        return """
+                Hi %s,
+
+                Your appointment has been updated. Here are the new details:
+
+                Service: %s
+                Staff: %s
+                Date: %s
+                Time: %s - %s
+                Price: $%.2f
+
+                If this doesn't look right, please contact %s.
+                """.formatted(
+                e.clientName(),
+                e.serviceName(),
+                e.staffName() != null ? e.staffName() : "TBD",
+                e.appointmentDate(),
+                e.startTime(),
+                e.endTime(),
+                e.price() != null ? e.price() : java.math.BigDecimal.ZERO,
+                e.businessName() != null ? e.businessName() : "us");
+    }
 }

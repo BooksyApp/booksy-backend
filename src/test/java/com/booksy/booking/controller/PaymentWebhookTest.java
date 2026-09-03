@@ -1,0 +1,87 @@
+package com.booksy.booking.controller;
+
+import com.booksy.booking.service.PaymentService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** #60 (5xx on failure) + #61 (event-id dedupe) for the Stripe webhook. */
+class PaymentWebhookTest {
+
+    private PaymentService payments;
+    private JdbcTemplate jdbc;
+    private PaymentController controller;
+
+    private static final String EVENT = """
+            {"id":"evt_1","type":"checkout.session.completed",
+             "data":{"object":{"metadata":{"bookingId":"55"}}}}""";
+
+    @BeforeEach
+    void setUp() {
+        payments = mock(PaymentService.class);
+        jdbc = mock(JdbcTemplate.class);
+        controller = new PaymentController(payments, jdbc);
+        when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("a fresh event marks the booking PAID and returns 200")
+    void freshEventProcessed() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_1"), anyString())).thenReturn(1);
+        when(jdbc.update(contains("UPDATE appointments SET payment_status"), eq(55L))).thenReturn(1);
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT, "sig");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        verify(jdbc).update(contains("UPDATE appointments SET payment_status"), eq(55L));
+    }
+
+    @Test
+    @DisplayName("a duplicate event is skipped (no appointment update) and returns 200")
+    void duplicateSkipped() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_1"), anyString())).thenReturn(0); // conflict
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT, "sig");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        assertThat(res.getBody()).isEqualTo("duplicate");
+        verify(jdbc, never()).update(contains("UPDATE appointments SET payment_status"), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("a processing failure throws (→ 500) so Stripe redelivers")
+    void failurePropagatesAs500() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_1"), anyString())).thenReturn(1);
+        when(jdbc.update(contains("UPDATE appointments SET payment_status"), eq(55L)))
+                .thenThrow(new RuntimeException("db down"));
+
+        assertThatThrownBy(() -> controller.handleWebhook(EVENT, "sig"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("500");
+    }
+
+    @Test
+    @DisplayName("an invalid signature is 400 and never touches the DB")
+    void invalidSignature() {
+        when(payments.verifyWebhookEvent(any(), any())).thenReturn(false);
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT, "bad");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(400);
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+}
