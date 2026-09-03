@@ -82,7 +82,8 @@ public class NotificationService {
         NotificationLog logEntry = new NotificationLog();
         logEntry.setBookingId(event.bookingId());
         logEntry.setRecipientEmail(event.clientEmail());
-        logEntry.setRecipientPhone(event.clientPhone());
+        // #214: delivery is email-only. Don't persist the client's phone — there is no
+        // SMS/push channel and it's just unused PII (the #202 purge exists to minimise it).
         logEntry.setType(event.eventType());
         logEntry.setSubject(subject);
         logEntry.setBody(body);

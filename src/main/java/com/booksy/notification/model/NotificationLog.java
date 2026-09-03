@@ -24,6 +24,8 @@ public class NotificationLog {
     @Column(name = "recipient_email")
     private String recipientEmail;
 
+    // #214: vestigial — delivery is email-only, nothing populates this any more.
+    // The column is kept (dropping it needs a migration) but is always null on new rows.
     @Column(name = "recipient_phone")
     private String recipientPhone;
 
