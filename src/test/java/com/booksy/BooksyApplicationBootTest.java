@@ -30,7 +30,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
                         "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration"
         })
 @org.springframework.test.context.ActiveProfiles("test") // JwtSecretGuard (#23) allows the dev default only under a dev/test profile
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class BooksyApplicationBootTest {
 
     @Container

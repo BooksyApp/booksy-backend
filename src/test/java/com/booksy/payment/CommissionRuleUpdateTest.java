@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
                         "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration"
         })
 @ActiveProfiles("test")
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class CommissionRuleUpdateTest {
 
     @Container

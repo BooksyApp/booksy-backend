@@ -114,6 +114,9 @@ class ServiceCatalogTenantValidationTest {
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getName()).isEqualTo("Scalp massage");
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsActive()).isTrue();
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsVisible()).isTrue();
+    }
+
+    @Test
     @DisplayName("#182: deleteCategory soft-deletes (is_active=false) instead of removing the row")
     void deleteCategoryIsSoftDelete() {
         Category own = new Category();
