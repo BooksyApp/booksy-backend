@@ -141,5 +141,13 @@ management:
       enabled: false   # SMTP health check can time out and cause a false DOWN
 
 logging:
+  # [%X{requestId}] — the per-request correlation id set by RequestIdFilter (#73).
+  pattern:
+    level: "%5p [${spring.application.name:booksy-backend},%X{requestId:-}]"
   level:
     com.booksy: INFO
+    com.booksy.platform.security: INFO
+    com.booksy.booking: INFO
+    com.booksy.payment: INFO
+    org.springframework.web: WARN
+    org.hibernate.SQL: WARN
