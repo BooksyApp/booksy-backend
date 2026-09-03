@@ -1,5 +1,6 @@
 package com.booksy.booking.controller;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +21,7 @@ import java.util.*;
  * from appointment records.
  */
 @RestController
+@Slf4j
 @RequestMapping("/api/clients")
 public class ClientController {
 
@@ -109,8 +111,8 @@ public class ClientController {
             // here is a real DB error. Surface it instead of returning a fabricated
             // client with a random id — which would make the UI believe a client was
             // saved when it was not, breaking every later reference to that id.
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Failed to create client: " + e.getMessage());
+            log.error("Failed to create client for business {}", businessId, e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
         }
     }
 
