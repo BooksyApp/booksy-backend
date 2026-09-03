@@ -116,9 +116,11 @@ public class BusinessHoursService {
             BusinessHours entity = existing.getOrDefault(dto.dayOfWeek().toUpperCase(), new BusinessHours());
             entity.setBusinessId(businessId);
             entity.setDayOfWeek(dto.dayOfWeek().toUpperCase());
-            entity.setEnabled(Boolean.TRUE.equals(dto.enabled()));
-            entity.setStartTime(start);
-            entity.setEndTime(end);
+            boolean enabled = Boolean.TRUE.equals(dto.enabled());
+            entity.setEnabled(enabled);
+            // #161: a disabled day stores no hours, so stale times can't leak into fallbacks.
+            entity.setStartTime(enabled ? start : null);
+            entity.setEndTime(enabled ? end : null);
             return entity;
         }).collect(Collectors.toList());
 
@@ -148,8 +150,10 @@ public class BusinessHoursService {
                 bh.setDayOfWeek(day);
                 boolean weekday = DEFAULT_OPEN_DAYS.contains(day);
                 bh.setEnabled(weekday);
-                bh.setStartTime(weekday ? LocalTime.of(9, 0) : LocalTime.of(10, 0));
-                bh.setEndTime(weekday ? LocalTime.of(17, 0) : LocalTime.of(15, 0));
+                // #161: a disabled day carries no hours — leaving stale 10:00–15:00 on a
+                // "closed" row let those times leak into the open-hours fallback.
+                bh.setStartTime(weekday ? LocalTime.of(9, 0) : null);
+                bh.setEndTime(weekday ? LocalTime.of(17, 0) : null);
                 toSave.add(bh);
             }
         }

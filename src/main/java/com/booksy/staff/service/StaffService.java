@@ -199,31 +199,44 @@ public class StaffService {
     // Private helpers
     // -------------------------------------------------------------------------
 
-    private List<StaffWorkingHours> saveWorkingHours(Long staffId, Map<String, String[]> schedule) {
+    List<StaffWorkingHours> saveWorkingHours(Long staffId, Map<String, String[]> schedule) {
         if (schedule == null || schedule.isEmpty()) {
             return Collections.emptyList();
         }
         List<StaffWorkingHours> toSave = new ArrayList<>();
+        List<String> rejected = new ArrayList<>();
         for (Map.Entry<String, String[]> entry : schedule.entrySet()) {
             String day = entry.getKey().toUpperCase();
             String[] times = entry.getValue();
-            if (times == null || times.length < 2) {
-                log.warn("Skipping invalid schedule entry for day={}", day);
+            if (times == null || times.length < 2 || times[0] == null || times[1] == null) {
+                rejected.add(day + " (missing start/end)");
                 continue;
             }
+            LocalTime start, end;
             try {
-                LocalTime start = LocalTime.parse(times[0]);
-                LocalTime end = LocalTime.parse(times[1]);
-                toSave.add(StaffWorkingHours.builder()
-                        .staffId(staffId)
-                        .dayOfWeek(day)
-                        .startTime(start)
-                        .endTime(end)
-                        .isWorking(true)
-                        .build());
+                start = LocalTime.parse(times[0]);
+                end = LocalTime.parse(times[1]);
             } catch (DateTimeParseException e) {
-                log.warn("Skipping unparseable times for day={}: {}", day, e.getMessage());
+                rejected.add(day + " (unparseable time)");
+                continue;
             }
+            if (!start.isBefore(end)) {
+                rejected.add(day + " (startTime must be before endTime)");
+                continue;
+            }
+            toSave.add(StaffWorkingHours.builder()
+                    .staffId(staffId)
+                    .dayOfWeek(day)
+                    .startTime(start)
+                    .endTime(end)
+                    .isWorking(true)
+                    .build());
+        }
+        // #165: don't return 201 with entries quietly dropped — reject the whole
+        // request and tell the caller which entries were invalid.
+        if (!rejected.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Invalid schedule entries: " + String.join(", ", rejected));
         }
         return staffWorkingHoursRepository.saveAll(toSave);
     }
