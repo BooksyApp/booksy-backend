@@ -23,6 +23,7 @@ public final class PublicRoutes {
                 // Only the health probe is public (used by the container healthcheck);
                 // other actuator endpoints (metrics/prometheus/mappings) stay closed.
                 || path.equals("/actuator/health")
+                || path.startsWith("/swagger-ui") || path.startsWith("/v3/api-docs")  // #154 API docs
                 // Spring forwards here on any 4xx/5xx. If it were authenticated, a 400 on a
                 // public endpoint would be re-denied as an empty 403, masking the real error.
                 || path.equals("/error");

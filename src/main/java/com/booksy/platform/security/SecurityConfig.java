@@ -54,6 +54,7 @@ public class SecurityConfig {
                 // public endpoint's real 400/409 behind an empty 403.
                 .requestMatchers("/error").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()  // #154
                 .requestMatchers("/ws/**").permitAll()
 
                 // Unauthenticated auth flows.
