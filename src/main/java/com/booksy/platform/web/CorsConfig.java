@@ -46,9 +46,23 @@ public class CorsConfig {
     @Bean
     public UrlBasedCorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration c = new CorsConfiguration();
-        // allowedOriginPatterns (not allowedOrigins) to match the gateway, which used
-        // patterns so the ${VPS_IP} placeholder could expand.
-        c.setAllowedOriginPatterns(split(allowedOrigins));
+        // #106: only use allowedOriginPatterns for entries that actually contain a
+        // wildcard. Plain origins go through the stricter exact-match setAllowedOrigins,
+        // and a wildcard pattern combined with credentials is rejected outright — that
+        // combination reflects Access-Control-Allow-Origin for any site.
+        List<String> origins = split(allowedOrigins);
+        List<String> exact = origins.stream().filter(o -> !o.contains("*")).toList();
+        List<String> patterns = origins.stream().filter(o -> o.contains("*")).toList();
+        if (allowCredentials && !patterns.isEmpty()) {
+            throw new IllegalStateException("cors.allow-credentials=true is incompatible with "
+                    + "wildcard origin patterns " + patterns + " — configure exact origins (#106)");
+        }
+        if (!exact.isEmpty()) {
+            c.setAllowedOrigins(exact);
+        }
+        if (!patterns.isEmpty()) {
+            c.setAllowedOriginPatterns(patterns);
+        }
         c.setAllowedMethods(split(allowedMethods));
         c.setAllowedHeaders(split(allowedHeaders));
         c.setAllowCredentials(allowCredentials);
