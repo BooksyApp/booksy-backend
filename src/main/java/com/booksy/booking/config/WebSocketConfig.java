@@ -48,10 +48,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private static final Logger log = LoggerFactory.getLogger(WebSocketConfig.class);
 
-    // /topic/appointments/staff/{staffId} — resolve the staff's business, then check ownership.
-    private static final Pattern STAFF_TOPIC = Pattern.compile("^/topic/appointments/staff/(\\d+)$");
+    // Tenant-scoped topic families. Every real destination the app publishes to is
+    // /topic/{family}/{businessId}[/staff/{staffId}] — see BookingController /
+    // CustomerBookingController. A SUBSCRIBE whose destination is in one of these
+    // families but from which no businessId can be extracted is denied, not allowed.
+    private static final Pattern TENANT_FAMILY =
+            Pattern.compile("^/topic/(?:appointments|sales|time-off)(?:/.*)?$");
     // /topic/{appointments|sales|time-off}/{businessId}
-    private static final Pattern BIZ_TOPIC = Pattern.compile("^/topic/(?:appointments|sales|time-off)/(\\d+)$");
+    private static final Pattern BIZ_TOPIC =
+            Pattern.compile("^/topic/(?:appointments|sales|time-off)/(\\d+)$");
+    // /topic/appointments/{businessId}/staff/{staffId} — the businessId is right there
+    // in the destination; that is the tenant whose data the subscriber would receive.
+    private static final Pattern BIZ_STAFF_TOPIC =
+            Pattern.compile("^/topic/(?:appointments|sales|time-off)/(\\d+)/staff/(\\d+)$");
 
     private final JdbcTemplate jdbc;
 
@@ -135,11 +144,21 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     /** Only allow subscribing to a business topic the caller owns (ADMIN bypasses). */
-    private void authorizeSubscription(StompHeaderAccessor acc) {
+    void authorizeSubscription(StompHeaderAccessor acc) {
         String dest = acc.getDestination();
         if (dest == null) return;
         Long businessId = businessIdForDestination(dest);
-        if (businessId == null) return; // not a tenant-scoped topic — allow
+        if (businessId == null) {
+            // A destination inside a tenant-scoped family that we could not resolve to a
+            // businessId must fail closed — otherwise a malformed/unexpected shape (e.g.
+            // the 4-segment /topic/appointments/{businessId}/staff/{staffId} this used to
+            // miss) would stream another tenant's live PII to anyone. #44
+            if (TENANT_FAMILY.matcher(dest).matches()) {
+                log.debug("WS SUBSCRIBE denied: unresolved tenant-scoped destination {}", dest);
+                throw new MessagingException("Not authorized to subscribe to " + dest);
+            }
+            return; // genuinely non-tenant topic — allow
+        }
 
         Map<String, Object> attrs = acc.getSessionAttributes();
         Object role = attrs == null ? null : attrs.get("role");
@@ -152,13 +171,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
     }
 
-    private Long businessIdForDestination(String dest) {
-        Matcher sm = STAFF_TOPIC.matcher(dest);
-        if (sm.matches()) {
-            long staffId = Long.parseLong(sm.group(1));
-            return jdbc.query("SELECT business_id FROM staff WHERE id = ?",
-                    rs -> rs.next() ? rs.getLong(1) : null, staffId);
-        }
+    Long businessIdForDestination(String dest) {
+        Matcher bsm = BIZ_STAFF_TOPIC.matcher(dest);
+        if (bsm.matches()) return Long.parseLong(bsm.group(1));
+
         Matcher bm = BIZ_TOPIC.matcher(dest);
         if (bm.matches()) return Long.parseLong(bm.group(1));
         return null;
