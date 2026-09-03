@@ -201,7 +201,6 @@ public class SalesController {
         final Long finalAppointmentIdForSale = appointmentIdForSale;
 
         Long saleId;
-        try {
             saleId = jdbc.queryForObject(
                     "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                     "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
@@ -221,28 +220,7 @@ public class SalesController {
                     "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
                     finalAppointmentIdForSale,
                     Timestamp.valueOf(now), Timestamp.valueOf(now));
-        } catch (Exception e) {
-            // sales table may not exist — create one and retry
-            createSalesTableIfNeeded();
-            saleId = jdbc.queryForObject(
-                    "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
-                    "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
-                    "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                    "status, notes, bill_number, bill_id, created_at, updated_at) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?) RETURNING id",
-                    Long.class,
-                    businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
-                    body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
-                    saleDate, saleTime, subtotal, discountAmount,
-                    toDouble(body.get("discountPercent")), tipAmount,
-                    toDouble(body.get("tipPercent")), total,
-                    paymentMethod,
-                    MoneyUtils.toBigDecimalOrNull(body.get("paymentAmount")), MoneyUtils.toBigDecimalOrNull(body.get("changeAmount")),
-                    MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
-                    body.get("notes"),
-                    "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
-                    Timestamp.valueOf(now), Timestamp.valueOf(now));
-        }
+
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale");
 
@@ -392,53 +370,6 @@ public class SalesController {
         return r;
     }
 
-    private void createSalesTableIfNeeded() {
-        jdbc.execute(
-                "CREATE TABLE IF NOT EXISTS sales (" +
-                "  id BIGSERIAL PRIMARY KEY," +
-                "  business_id INT NOT NULL," +
-                "  staff_id INT," +
-                "  client_id INT," +
-                "  client_name VARCHAR(255)," +
-                "  client_phone VARCHAR(50)," +
-                "  client_email VARCHAR(255)," +
-                "  sale_date DATE NOT NULL DEFAULT CURRENT_DATE," +
-                "  sale_time TIME NOT NULL DEFAULT CURRENT_TIME," +
-                "  subtotal DECIMAL(10,2) NOT NULL DEFAULT 0," +
-                "  discount_amount DECIMAL(10,2) DEFAULT 0," +
-                "  discount_percent DECIMAL(5,2) DEFAULT 0," +
-                "  tip_amount DECIMAL(10,2) DEFAULT 0," +
-                "  tip_percent DECIMAL(5,2) DEFAULT 0," +
-                "  total DECIMAL(10,2) NOT NULL DEFAULT 0," +
-                "  payment_method VARCHAR(50) DEFAULT 'CASH'," +
-                "  payment_amount DECIMAL(10,2) DEFAULT 0," +
-                "  change_amount DECIMAL(10,2) DEFAULT 0," +
-                "  split_cash_amount DECIMAL(10,2)," +
-                "  split_card_amount DECIMAL(10,2)," +
-                "  status VARCHAR(20) DEFAULT 'COMPLETED'," +
-                "  notes TEXT," +
-                "  bill_number VARCHAR(50)," +
-                "  bill_id VARCHAR(100)," +
-                "  created_at TIMESTAMP DEFAULT NOW()," +
-                "  updated_at TIMESTAMP DEFAULT NOW()" +
-                ")");
-        jdbc.execute(
-                "CREATE TABLE IF NOT EXISTS sale_items (" +
-                "  id BIGSERIAL PRIMARY KEY," +
-                "  sale_id BIGINT NOT NULL REFERENCES sales(id) ON DELETE CASCADE," +
-                "  service_id INT," +
-                "  service_name VARCHAR(255)," +
-                "  service_type VARCHAR(50)," +
-                "  quantity INT DEFAULT 1," +
-                "  unit_price DECIMAL(10,2)," +
-                "  total_price DECIMAL(10,2)," +
-                "  duration VARCHAR(50)," +
-                "  notes TEXT" +
-                ")");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_sales_business_id ON sales(business_id)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_sales_sale_date ON sales(sale_date)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_sale_items_sale_id ON sale_items(sale_id)");
-    }
 
     private int toInt(Object v) {
         if (v == null) return 0;
