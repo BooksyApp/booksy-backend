@@ -30,7 +30,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * bucket4j-redis — the keying below stays the same.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 10)   // after CORS, before edge auth
+// After EdgeAuthenticationFilter (+20), before TenantAuthorizationFilter (+30): the
+// request is now wrapped so X-User-Id is the VERIFIED subject and the client's own
+// copy is hidden (#26). An unauthenticated request to a protected route has already
+// been 401'd by edge auth and never reaches here.
+@Order(Ordered.HIGHEST_PRECEDENCE + 25)
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitProperties props;
@@ -67,11 +71,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
      * Auth and public traffic is keyed by IP (the caller is anonymous). Authenticated API
      * traffic is keyed by the verified user, falling back to IP.
      *
-     * Note this runs BEFORE EdgeAuthenticationFilter, so the identity header is not yet
-     * populated — but the gateway had the same ordering and solved it by base64-decoding
-     * the JWT payload WITHOUT verifying the signature, which meant anyone could forge a
-     * `sub` to get their own bucket. Keying anonymous traffic by IP instead is both
-     * simpler and not forgeable.
+     * This filter runs AFTER EdgeAuthenticationFilter, so {@code X-User-Id} on the wrapped
+     * request is the signature-verified subject and any client-supplied copy is hidden.
+     * That closes #26: previously this ran first and read the raw client header, letting an
+     * attacker rotate fake ids to evade limits or spend a victim's bucket with a bogus id.
      */
     private String keyFor(Tier tier, HttpServletRequest request) {
         if (tier == Tier.API) {
