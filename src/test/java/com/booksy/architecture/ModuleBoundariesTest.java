@@ -1,5 +1,6 @@
 package com.booksy.architecture;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
@@ -12,8 +13,13 @@ import java.util.stream.Collectors;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
- * ArchUnit test enforcing module boundaries: each module must not depend on the internals of other modules.
- * Access to the platform kernel (com.booksy.platform..) and JDK/third-party libs is allowed.
+ * Enforces module boundaries: a module may not depend on another module's internals.
+ *
+ * The one permitted cross-module dependency is a module's published {@code api}
+ * package ({@code com.booksy.<module>.api..}) — the surface introduced for #67.
+ * Everything else in another module (service, repository, model, controller, dto,
+ * config, exception) is off-limits. The platform kernel ({@code com.booksy.platform..})
+ * and third-party libraries are always allowed.
  */
 public class ModuleBoundariesTest {
 
@@ -31,23 +37,50 @@ public class ModuleBoundariesTest {
     );
 
     @Test
-    void modulesShouldNotDependOnOtherModuleInternals() {
+    void modulesShouldOnlyDependOnOtherModulesViaTheirApiPackage() {
         JavaClasses imported = new ClassFileImporter().importPackages("com.booksy");
 
         for (String module : MODULES) {
-            List<String> forbidden = MODULES.stream()
+            List<String> otherModulePackages = MODULES.stream()
                     .filter(m -> !m.equals(module))
                     .map(m -> "com.booksy." + m + "..")
                     .collect(Collectors.toList());
-
-            // Allow access to platform kernel and well-known frameworks by omitting them from forbidden list
-            String modulePackage = "com.booksy." + module + "..";
+            List<String> otherModuleApiPackages = MODULES.stream()
+                    .filter(m -> !m.equals(module))
+                    .map(m -> "com.booksy." + m + ".api..")
+                    .collect(Collectors.toList());
 
             ArchRule rule = noClasses()
-                    .that().resideInAPackage(modulePackage)
-                    .should().dependOnClassesThat().resideInAnyPackage(forbidden.toArray(new String[0]));
+                    .that().resideInAPackage("com.booksy." + module + "..")
+                    .should().dependOnClassesThat(
+                            JavaClass.Predicates.resideInAnyPackage(otherModulePackages.toArray(new String[0]))
+                                    .and(JavaClass.Predicates.resideOutsideOfPackages(
+                                            otherModuleApiPackages.toArray(new String[0])))
+                                    .as("another module's non-api internals"));
 
             rule.check(imported);
         }
+    }
+
+    /**
+     * The published {@code api} packages are the cross-module contract, so they must
+     * stay framework-free: plain interfaces + records, no Spring, no persistence, no
+     * other module. (The {@code *ApiImpl} classes that wire them to Spring live in each
+     * module's {@code service} package, not here.)
+     */
+    @Test
+    void apiPackagesAreFrameworkFreeContracts() {
+        JavaClasses imported = new ClassFileImporter().importPackages("com.booksy");
+
+        noClasses()
+                .that().resideInAPackage("com.booksy..api..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework..",
+                        "jakarta.persistence..",
+                        "com.booksy..service..",
+                        "com.booksy..repository..",
+                        "com.booksy..model..")
+                .as("api packages must be plain contract types")
+                .check(imported);
     }
 }
