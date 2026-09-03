@@ -99,7 +99,7 @@ public class ServiceCatalogController {
     }
 
     @PostMapping("/api/services/{serviceId}/staff/{staffId}")
-    @ResponseStatus(HttpStatus.CREATED)
+    @ResponseStatus(HttpStatus.NO_CONTENT)   // #135: idempotent link, no body to return
     public void assignStaff(@PathVariable Long serviceId, @PathVariable Long staffId) {
         catalogService.assignStaffToService(serviceId, staffId);
     }

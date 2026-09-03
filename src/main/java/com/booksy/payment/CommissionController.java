@@ -152,10 +152,15 @@ public class CommissionController {
     }
 
     @PutMapping("/api/commissions/appointment/{appointmentId}/cancel")
-    public void cancelCommissionByAppointment(@PathVariable Long appointmentId) {
-        jdbc.update(
+    public Map<String, Object> cancelCommissionByAppointment(@PathVariable Long appointmentId) {
+        int rows = jdbc.update(
             "UPDATE commissions SET status = 'CANCELLED', updated_at = NOW() WHERE appointment_id = ?",
             appointmentId);
+        if (rows == 0) {  // #134: don't 200 when there was nothing to cancel
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "No commissions for appointment " + appointmentId);
+        }
+        return Map.of("cancelled", rows);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
