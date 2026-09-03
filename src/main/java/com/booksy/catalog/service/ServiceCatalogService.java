@@ -64,6 +64,15 @@ public class ServiceCatalogService {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "Price cannot be negative");
         }
+        // #201: a category must belong to the same business as the service.
+        if (req.categoryId() != null) {
+            Long catBiz = categoryRepository.findById(req.categoryId())
+                .map(Category::getBusinessId).orElse(null);
+            if (catBiz == null || !catBiz.equals(req.businessId())) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Category " + req.categoryId() + " does not belong to business " + req.businessId());
+            }
+        }
         ServiceEntity entity = new ServiceEntity();
         entity.setBusinessId(req.businessId());
         entity.setCategoryId(req.categoryId());
@@ -315,7 +324,11 @@ public class ServiceCatalogService {
         addon.setName((String) body.get("name"));
         addon.setDescription((String) body.getOrDefault("description", null));
         if (body.get("price") != null) {
-            addon.setPrice(new BigDecimal(body.get("price").toString()));
+            BigDecimal price = com.booksy.util.MoneyUtils.toBigDecimal(body.get("price"));
+            if (price.signum() < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Addon price cannot be negative");
+            }
+            addon.setPrice(price);
         }
         if (body.get("priceType") != null) {
             addon.setPriceType(body.get("priceType").toString());
@@ -377,7 +390,7 @@ public class ServiceCatalogService {
         int order = 0;
         for (Long serviceId : serviceIds) {
             ServiceEntity svc = serviceRepository.findById(serviceId).orElse(null);
-            if (svc == null) continue;
+            if (svc == null || !businessId.equals(svc.getBusinessId())) continue; // #200: same-tenant only
             QuickSaleItem item = new QuickSaleItem();
             item.setBusinessId(businessId);
             item.setServiceId(serviceId);

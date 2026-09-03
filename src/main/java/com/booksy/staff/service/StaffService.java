@@ -46,11 +46,11 @@ public class StaffService {
     @Transactional(readOnly = true)
     public List<StaffDto> getAllActive(Long businessId) {
         log.debug("Fetching all active staff, businessId={}", businessId);
-        List<Staff> staffList = (businessId != null)
-                ? staffRepository.findByBusinessIdAndIsActiveTrue(businessId)
-                : staffRepository.findAll().stream()
-                        .filter(s -> Boolean.TRUE.equals(s.getIsActive()))
-                        .collect(Collectors.toList());
+        // #199: without a businessId this returned every tenant's staff. Require it.
+        if (businessId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
+        }
+        List<Staff> staffList = staffRepository.findByBusinessIdAndIsActiveTrue(businessId);
 
         if (staffList.isEmpty()) {
             return Collections.emptyList();
