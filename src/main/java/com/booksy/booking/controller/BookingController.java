@@ -183,7 +183,7 @@ public class BookingController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public Appointment createBooking(@RequestBody BookingRequest request) {
+    public Appointment createBooking(@jakarta.validation.Valid @RequestBody BookingRequest request) {
         if (request.appointmentDate() == null || request.startTime() == null || request.endTime() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "appointmentDate, startTime, and endTime are required");
         }
@@ -322,7 +322,7 @@ public class BookingController {
 
     @PutMapping("/{bookingId}")
     @Transactional
-    public Appointment updateBooking(@PathVariable long bookingId, @RequestBody BookingRequest request) {
+    public Appointment updateBooking(@PathVariable long bookingId, @jakarta.validation.Valid @RequestBody BookingRequest request) {
         // Fetch existing to preserve status and check it exists
         Appointment existing = findById(bookingId);
         if (existing == null) {
@@ -565,20 +565,20 @@ public class BookingController {
     }
 
     public record BookingRequest(
-            int businessId,
-            int staffId,
+            @jakarta.validation.constraints.Positive(message = "businessId must be positive") int businessId,
+            @jakarta.validation.constraints.PositiveOrZero int staffId,   // 0 = unassigned (#156)
             Integer clientId,
-            int serviceId,
-            LocalDate appointmentDate,
-            LocalTime startTime,
+            @jakarta.validation.constraints.Positive(message = "serviceId must be positive") int serviceId,
+            @jakarta.validation.constraints.NotNull(message = "appointmentDate is required") LocalDate appointmentDate,
+            @jakarta.validation.constraints.NotNull(message = "startTime is required") LocalTime startTime,
             LocalTime endTime,
-            String clientName,
-            String clientPhone,
-            String clientEmail,
-            BigDecimal price,
+            @jakarta.validation.constraints.Size(max = 255) String clientName,
+            @jakarta.validation.constraints.Size(max = 50) String clientPhone,
+            @jakarta.validation.constraints.Email String clientEmail,
+            @jakarta.validation.constraints.PositiveOrZero BigDecimal price,
             String color,
-            String notes,
-            String idempotencyKey   // ADD THIS
+            @jakarta.validation.constraints.Size(max = 2000) String notes,
+            String idempotencyKey
     ) {}
 
     private record ServiceSnapshot(String name, BigDecimal price) {}

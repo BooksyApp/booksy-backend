@@ -93,7 +93,7 @@ public class StaffController {
 
     /** POST /api/staff — create staff (businessId in request body) */
     @PostMapping
-    public ResponseEntity<StaffDto> createStaff(@RequestBody StaffCreateRequest request) {
+    public ResponseEntity<StaffDto> createStaff(@jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("POST /api/staff name='{}'", request.name());
         return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(request));
     }
@@ -101,7 +101,7 @@ public class StaffController {
     /** POST /api/staff/business/{businessId} — dashboard pattern (businessId from path) */
     @PostMapping("/business/{businessId}")
     public ResponseEntity<StaffDto> createStaffForBusiness(@PathVariable Long businessId,
-                                                             @RequestBody StaffCreateRequest request) {
+                                                             @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("POST /api/staff/business/{} name='{}'", businessId, request.name());
         // Inject businessId from path if not provided in body
         StaffCreateRequest withBiz = request.businessId() != null ? request
@@ -117,7 +117,7 @@ public class StaffController {
      */
     @PutMapping("/{id}")
     public ResponseEntity<StaffDto> updateStaff(@PathVariable Long id,
-                                                 @RequestBody StaffCreateRequest request) {
+                                                 @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("PUT /api/staff/{}", id);
         if (request.businessId() != null) {
             Long storedBusinessId = staffService.getBusinessIdForStaff(id);
@@ -136,7 +136,7 @@ public class StaffController {
     @PutMapping("/{id}/business/{businessId}")
     public ResponseEntity<StaffDto> updateStaffForBusiness(@PathVariable Long id,
                                                              @PathVariable Long businessId,
-                                                             @RequestBody StaffCreateRequest request) {
+                                                             @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("PUT /api/staff/{}/business/{}", id, businessId);
         Long storedBusinessId = staffService.getBusinessIdForStaff(id);
         if (storedBusinessId != null && !storedBusinessId.equals(businessId)) {
