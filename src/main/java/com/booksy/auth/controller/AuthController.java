@@ -185,10 +185,13 @@ public class AuthController {
      * Returns 204 No Content.
      */
     @PostMapping("/api/auth/logout")
-    public ResponseEntity<Void> logout(@RequestBody Map<String, String> body) {
+    public ResponseEntity<Void> logout(@RequestBody Map<String, String> body,
+                                       @RequestHeader(value = "Authorization", required = false) String authHeader) {
         String refreshToken = body.get("refreshToken");
         log.info("POST /api/auth/logout");
-        authService.logout(refreshToken);
+        // #77: also add the caller's access-token jti to the denylist so the session
+        // dies now, not at the token's 24h expiry.
+        authService.logout(refreshToken, authHeader);
         return ResponseEntity.noContent().build();
     }
 }

@@ -42,6 +42,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Value("${jwt.issuer:booksy}")
     private String jwtIssuer;
 
+    private final AccessTokenDenylist denylist;   // #75/#77
+
+    public JwtAuthFilter(AccessTokenDenylist denylist) {
+        this.denylist = denylist;
+    }
+
     private volatile SecretKey key;
 
     private SecretKey signingKey() {
@@ -67,6 +73,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 SecretKey key = signingKey();
                 Claims claims = Jwts.parser().verifyWith(key).requireIssuer(jwtIssuer).build()
                         .parseSignedClaims(token).getPayload();
+                if (denylist.isRevoked(claims.getId())) {   // #75/#77
+                    SecurityContextHolder.clearContext();
+                    filterChain.doFilter(request, response);
+                    return;
+                }
                 String role = claims.get("role", String.class);
                 List<SimpleGrantedAuthority> authorities = role != null
                         ? List.of(new SimpleGrantedAuthority("ROLE_" + role))

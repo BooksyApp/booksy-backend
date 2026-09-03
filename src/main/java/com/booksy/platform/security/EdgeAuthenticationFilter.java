@@ -68,8 +68,11 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
                     .maximumSize(50_000)
                     .build();
 
-    public EdgeAuthenticationFilter(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+    private final AccessTokenDenylist denylist;   // #75/#77
+
+    public EdgeAuthenticationFilter(org.springframework.jdbc.core.JdbcTemplate jdbc, AccessTokenDenylist denylist) {
         this.jdbc = jdbc;
+        this.denylist = denylist;
     }
 
     private boolean isActive(long userId) {
@@ -141,6 +144,12 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
                     .getPayload();
         } catch (Exception e) {
             unauthorized(response, path, "Invalid or expired token");
+            return;
+        }
+
+        // #75/#77: a revoked (logged-out) token is dead even though its signature verifies.
+        if (denylist.isRevoked(claims.getId())) {
+            unauthorized(response, path, "Token revoked");
             return;
         }
 

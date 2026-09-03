@@ -44,7 +44,7 @@ class EdgeAuthenticationFilterTest {
                         org.mockito.ArgumentMatchers.<ResultSetExtractor<Boolean>>any(),
                         org.mockito.ArgumentMatchers.any()))
                 .thenReturn(Boolean.TRUE);
-        filter = new EdgeAuthenticationFilter(jdbc);
+        filter = new EdgeAuthenticationFilter(jdbc, org.mockito.Mockito.mock(com.booksy.platform.security.AccessTokenDenylist.class));
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
         ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
     }

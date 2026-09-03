@@ -30,6 +30,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final com.booksy.platform.security.AccessTokenDenylist accessTokenDenylist;   // #75/#77
 
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
@@ -149,6 +150,16 @@ public class AuthService {
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token");
                 });
 
+        // #76: a token that was already rotated away is being replayed — treat it as a
+        // stolen token and revoke every session for this user, not just this one.
+        if (storedToken.getUsedAt() != null) {
+            log.warn("SECURITY: refresh-token reuse detected for userId [{}] — revoking all sessions",
+                    storedToken.getUserId());
+            refreshTokenRepository.deleteByUserId(storedToken.getUserId());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Refresh token reuse detected — please log in again");
+        }
+
         if (storedToken.getExpiresAt().isBefore(LocalDateTime.now())) {
             log.warn("Refresh token expired for userId [{}]", storedToken.getUserId());
             refreshTokenRepository.delete(storedToken);
@@ -161,8 +172,10 @@ public class AuthService {
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token");
                 });
 
-        // Token rotation: delete the used refresh token and issue a new one
-        refreshTokenRepository.delete(storedToken);
+        // #76: rotation keeps the old token, marked used, so a later replay is detectable
+        // for its full lifetime (the nightly purge clears it once expired).
+        storedToken.setUsedAt(LocalDateTime.now());
+        refreshTokenRepository.save(storedToken);
         log.info("Refresh token rotated for user [{}]", user.getId());
 
         return buildAuthResponse(user);
@@ -185,6 +198,9 @@ public class AuthService {
         }
 
         Claims claims = jwtService.parseToken(rawToken);
+        if (accessTokenDenylist.isRevoked(claims.getId())) {   // #77
+            return new ValidateResponse(false, null);
+        }
         String email = claims.getSubject();
         String role = claims.get("role", String.class);
         Long userId = claims.get("userId", Long.class);
@@ -206,7 +222,7 @@ public class AuthService {
      * Deletes the given refresh token from the DB (logout).
      */
     @Transactional
-    public void logout(String refreshTokenValue) {
+    public void logout(String refreshTokenValue, String accessTokenHeader) {
         log.info("Logout — revoking refresh token");
         if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Refresh token is required");
@@ -220,6 +236,20 @@ public class AuthService {
                         },
                         () -> log.warn("Logout called with unknown refresh token (already expired or deleted)")
                 );
+
+        // #77: kill the access token now too. Parse-only (no denylist check) — an
+        // already-expired token throws and there is nothing left to revoke.
+        String raw = jwtService.extractRawToken(accessTokenHeader);
+        if (raw != null && !raw.isBlank()) {
+            try {
+                Claims c = jwtService.parseToken(raw);
+                Long userId = c.get("userId", Long.class);
+                accessTokenDenylist.revoke(c.getId(), userId,
+                        c.getExpiration() != null ? c.getExpiration().toInstant() : null);
+            } catch (Exception e) {
+                log.debug("Logout: access token not revocable ({})", e.getMessage());
+            }
+        }
     }
 
     /**
