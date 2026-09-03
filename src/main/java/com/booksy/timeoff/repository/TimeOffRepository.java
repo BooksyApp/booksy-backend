@@ -15,6 +15,9 @@ public interface TimeOffRepository extends JpaRepository<TimeOff, Long> {
     List<TimeOff> findByStaffIdAndEndDateGreaterThanEqualAndStartDateLessThanEqual(
         Long staffId, LocalDate rangeStart, LocalDate rangeEnd);
 
+    /** Recurring blocks for a staff member — expanded into concrete occurrences by TimeOffApiImpl (#49). */
+    List<TimeOff> findByStaffIdAndIsRecurringTrue(Long staffId);
+
     List<TimeOff> findByBusinessId(Long businessId);
 
     @Query("SELECT t FROM TimeOff t WHERE t.businessId = :businessId " +
