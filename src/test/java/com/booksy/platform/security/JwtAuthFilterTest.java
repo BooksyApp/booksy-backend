@@ -26,6 +26,7 @@ class JwtAuthFilterTest {
     void setUp() {
         filter = new JwtAuthFilter();
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
+        ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
         // ensure no leftover security context
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
@@ -47,6 +48,7 @@ class JwtAuthFilterTest {
         // build a token signed with the same secret
         SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
         String token = Jwts.builder()
+                .issuer("booksy")
                 .subject("owner@salon.test")
                 .claim("role", "OWNER")
                 .expiration(new Date(System.currentTimeMillis() + 60_000))
