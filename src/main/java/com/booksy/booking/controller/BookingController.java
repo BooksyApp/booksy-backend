@@ -1,7 +1,8 @@
 package com.booksy.booking.controller;
 
 import com.booksy.booking.model.Appointment;
-import com.booksy.booking.service.NotificationClient;
+import com.booksy.notification.api.BookingNotification;
+import com.booksy.notification.api.BookingNotificationApi;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
@@ -45,7 +46,7 @@ import java.util.Map;
 public class BookingController {
     private final SimpMessagingTemplate messagingTemplate;
     private final JdbcTemplate jdbcTemplate;
-    private final NotificationClient notificationClient;
+    private final BookingNotificationApi bookingNotifications;
     private static final String APPOINTMENT_SELECT =
         "SELECT id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, " +
         "appointment_date, start_time, end_time, status, payment_status, " +
@@ -77,10 +78,10 @@ public class BookingController {
     };
 
     public BookingController(SimpMessagingTemplate messagingTemplate, JdbcTemplate jdbcTemplate,
-                             NotificationClient notificationClient) {
+                             BookingNotificationApi bookingNotifications) {
         this.messagingTemplate = messagingTemplate;
         this.jdbcTemplate = jdbcTemplate;
-        this.notificationClient = notificationClient;
+        this.bookingNotifications = bookingNotifications;
     }
 
     @GetMapping("/business/{businessId}")
@@ -284,7 +285,7 @@ public class BookingController {
             created.setId(generatedId.longValue());
         }
         publishAppointmentUpdate(created);
-        notificationClient.notifyBookingConfirmed(
+        bookingNotifications.bookingConfirmed(new BookingNotification(
                 created.getId(),
                 request.clientEmail(),
                 created.getClientName(),
@@ -296,7 +297,7 @@ public class BookingController {
                 created.getStartTime(),
                 created.getEndTime(),
                 created.getPrice() != null ? created.getPrice() : (request.price() != null ? BigDecimal.valueOf(request.price()) : null)
-        );
+        ));
         return created;
     }
 
@@ -471,7 +472,7 @@ public class BookingController {
                 bookingId
         );
         publishAppointmentUpdate(existing);
-        notificationClient.notifyBookingCancelled(
+        bookingNotifications.bookingCancelled(new BookingNotification(
                 bookingId,
                 clientEmail,
                 existing.getClientName(),
@@ -483,7 +484,7 @@ public class BookingController {
                 existing.getStartTime(),
                 existing.getEndTime(),
                 existing.getPrice()
-        );
+        ));
     }
 
     @DeleteMapping("/{bookingId}")
