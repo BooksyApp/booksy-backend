@@ -25,16 +25,29 @@ class RateLimitFilterTest {
     void setUp() {
         RateLimitProperties props = new RateLimitProperties();
         props.setApi(new RateLimitProperties.Bucket(1, 3));   // burst 3 for the API tier
+        props.setAuth(new RateLimitProperties.Bucket(1, 2));  // burst 2 for the AUTH tier
         filter = new RateLimitFilter(props);
     }
 
     private int hit(String userId, String ip) throws Exception {
-        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/services/1");
+        return hit(userId, ip, "/api/services/1");
+    }
+
+    private int hit(String userId, String ip, String path) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", path);
         req.setRemoteAddr(ip);
         if (userId != null) req.addHeader(EdgeAuthenticationFilter.USER_ID_HEADER, userId);
         MockHttpServletResponse res = new MockHttpServletResponse();
         filter.doFilter(req, res, new MockFilterChain());
         return res.getStatus();
+    }
+
+    @Test
+    @DisplayName("#84: /api/public/auth/register uses the strict AUTH bucket, not PUBLIC")
+    void publicAuthPathUsesAuthTier() throws Exception {
+        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(200);
+        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(200);
+        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(429); // AUTH burst = 2
     }
 
     @Test

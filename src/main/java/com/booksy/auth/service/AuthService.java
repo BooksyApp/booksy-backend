@@ -31,6 +31,17 @@ public class AuthService {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
+    private boolean requireEmailVerified;
+
+    /** #117: expired refresh tokens accumulate forever; clear them nightly. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${auth.refresh-token-purge-cron:0 15 3 * * *}")
+    @Transactional
+    public void purgeExpiredRefreshTokens() {
+        refreshTokenRepository.deleteByExpiresAtBefore(LocalDateTime.now());
+        log.debug("Purged expired refresh tokens");
+    }
+
     /**
      * Registers a new user. Returns access + refresh tokens.
      * Throws 409 if the email is already taken.
@@ -50,7 +61,10 @@ public class AuthService {
         }
         if (userRepository.existsByEmail(email)) {
             log.warn("Registration rejected — email already in use: [{}]", maskEmail(email));
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
+            // #84: don't confirm to the caller that this specific email has an account —
+            // that's an enumeration oracle. Generic message; the /api/public/auth/ path
+            // is also throttled to the strict AUTH rate-limit bucket.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
         }
 
         // Validate role — only CUSTOMER and BUSINESS_OWNER are permitted
@@ -100,6 +114,12 @@ public class AuthService {
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             log.warn("Login failed — account inactive for [{}]", maskEmail(key));
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        }
+        // #86: optionally require a verified email before login (off by default so a
+        // rollout doesn't lock out already-registered unverified users).
+        if (requireEmailVerified && !Boolean.TRUE.equals(user.getEmailVerified())) {
+            log.warn("Login blocked — email not verified for [{}]", maskEmail(key));
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Email not verified");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {

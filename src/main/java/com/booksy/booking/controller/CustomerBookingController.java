@@ -4,6 +4,7 @@ import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.util.TimeParsing;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -85,31 +86,57 @@ public class CustomerBookingController {
         String email = auth.getName();
 
         Appointment appt = new Appointment();
-        appt.setBusinessId(Integer.parseInt(body.getOrDefault("businessId", 0).toString()));
-        appt.setServiceId(Integer.parseInt(body.getOrDefault("serviceId", 0).toString()));
-        appt.setStaffId(body.get("staffId") != null ? Integer.parseInt(body.get("staffId").toString()) : 0);
+        // #131: businessId/serviceId must be present and > 0 — defaulting to 0 produced
+        // orphaned appointment rows that referenced no business or service.
+        appt.setBusinessId(requiredPositiveInt(body, "businessId"));
+        appt.setServiceId(requiredPositiveInt(body, "serviceId"));
+        appt.setStaffId(optionalInt(body, "staffId", 0));
         appt.setClientEmail(email);
         appt.setClientName(body.getOrDefault("clientName", email).toString());
         appt.setStatus("CONFIRMED");
         if (body.get("appointmentDate") != null)
-            appt.setAppointmentDate(java.time.LocalDate.parse(body.get("appointmentDate").toString()));
-        if (body.get("startTime") != null) {
-            String t = body.get("startTime").toString();
-            appt.setStartTime(java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t));
+            appt.setAppointmentDate(TimeParsing.parseDate(body.get("appointmentDate").toString(), "appointmentDate"));
+        if (body.get("startTime") != null)
+            appt.setStartTime(TimeParsing.parseTime(body.get("startTime").toString(), "startTime"));
+        if (body.get("endTime") != null)
+            appt.setEndTime(TimeParsing.parseTime(body.get("endTime").toString(), "endTime"));
+
+        // #173: date + start are mandatory. Fetch the service (name/price/duration)
+        // once, up front — the duration is what lets us derive a missing endTime, and
+        // without endTime the auto-assign and conflict checks below were silently
+        // skipped and the insert then failed the NOT NULL on end_time with a 500.
+        if (appt.getAppointmentDate() == null || appt.getStartTime() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "appointmentDate and startTime are required");
         }
-        if (body.get("endTime") != null) {
-            String t = body.get("endTime").toString();
-            appt.setEndTime(java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t));
+        Integer serviceDuration = null;
+        try {
+            Map<String, Object> svc = jdbcTemplate.queryForMap(
+                    "SELECT name, price, duration FROM services WHERE id = ? AND business_id = ?",
+                    appt.getServiceId(), appt.getBusinessId());
+            appt.setServiceName((String) svc.get("name"));
+            Object price = svc.get("price");
+            if (price instanceof BigDecimal) appt.setPrice((BigDecimal) price);
+            Object d = svc.get("duration");
+            if (d instanceof Number) serviceDuration = ((Number) d).intValue();
+        } catch (org.springframework.dao.EmptyResultDataAccessException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unknown service " + appt.getServiceId() + " for this business");
+        }
+        if (appt.getEndTime() == null) {
+            int mins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
+            appt.setEndTime(appt.getStartTime().plusMinutes(mins));
+        }
+        if (!appt.getStartTime().isBefore(appt.getEndTime())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
         }
 
         // Reject bookings in the past. now() is the salon wall-clock (container
         // TZ=Europe/Warsaw), so this holds even for direct API calls that bypass
         // the app's slot list (which already hides past times).
-        if (appt.getAppointmentDate() != null && appt.getStartTime() != null) {
-            java.time.LocalDateTime when = java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
-            if (when.isBefore(java.time.LocalDateTime.now())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot book a time in the past");
-            }
+        java.time.LocalDateTime when = java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
+        if (when.isBefore(java.time.LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot book a time in the past");
         }
 
         // "No preference": the app promises auto-assignment but sends no staffId.
@@ -161,17 +188,7 @@ public class CustomerBookingController {
             }
         }
 
-        // Fetch service name and price from services table
-        try {
-            Map<String, Object> svc = jdbcTemplate.queryForMap(
-                    "SELECT name, price FROM services WHERE id = ? AND business_id = ?",
-                    appt.getServiceId(), appt.getBusinessId());
-            appt.setServiceName((String) svc.get("name"));
-            Object price = svc.get("price");
-            if (price instanceof BigDecimal) appt.setPrice((BigDecimal) price);
-        } catch (Exception ignored) {
-            // Service not found — proceed without name/price rather than failing the booking
-        }
+        // (service name/price/duration were resolved up front — see #173 block above)
 
         // The COUNT check above is a fast-path only (TOCTOU under concurrency). The
         // real guard is the DB exclusion constraint (V4__no_double_booking_constraint):
@@ -250,13 +267,12 @@ public class CustomerBookingController {
         }
 
         java.time.LocalDate newDate = body.get("appointmentDate") != null
-                ? java.time.LocalDate.parse(body.get("appointmentDate").toString())
+                ? TimeParsing.parseDate(body.get("appointmentDate").toString(), "appointmentDate")
                 : appt.getAppointmentDate();
         java.time.LocalTime newStart = appt.getStartTime();
         java.time.LocalTime newEnd = appt.getEndTime();
         if (body.get("startTime") != null) {
-            String t = body.get("startTime").toString();
-            newStart = java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t);
+            newStart = TimeParsing.parseTime(body.get("startTime").toString(), "startTime");
             // #189: if the start moves but no new end is given, shift the end by the
             // same delta so the service duration is preserved.
             if (body.get("endTime") == null && appt.getStartTime() != null && appt.getEndTime() != null) {
@@ -266,8 +282,7 @@ public class CustomerBookingController {
             }
         }
         if (body.get("endTime") != null) {
-            String t = body.get("endTime").toString();
-            newEnd = java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t);
+            newEnd = TimeParsing.parseTime(body.get("endTime").toString(), "endTime");
         }
 
         // Reject rescheduling into the past (salon wall-clock via container TZ).
@@ -330,6 +345,37 @@ public class CustomerBookingController {
      * failure never breaks the booking. staffName/businessName are left null and
      * resolved downstream, matching the admin path.
      */
+    /** #131: a required id from the JSON body — must be present and strictly positive. */
+    static int requiredPositiveInt(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (v == null || v.toString().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " is required");
+        }
+        int n;
+        try {
+            n = Integer.parseInt(v.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be a positive integer");
+        }
+        if (n <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be a positive integer");
+        }
+        return n;
+    }
+
+    /** #131: an optional int from the JSON body — {@code dflt} when absent, 400 when malformed. */
+    static int optionalInt(Map<String, Object> body, String key, int dflt) {
+        Object v = body.get(key);
+        if (v == null || v.toString().isBlank()) {
+            return dflt;
+        }
+        try {
+            return Integer.parseInt(v.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be an integer");
+        }
+    }
+
     private void notifyCustomer(Appointment appt, boolean cancelled) {
         if (appt == null) return;
         if (cancelled) {

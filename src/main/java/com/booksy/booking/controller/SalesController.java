@@ -48,13 +48,9 @@ public class SalesController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
 
-        // Try the sales table first; fall back to appointments-as-sales
-        try {
-            return getSalesFromSalesTable(businessId, date, startDate, endDate);
-        } catch (Exception e) {
-            // sales table might not exist yet — fall back to appointment view
-            return getSalesFromAppointments(businessId, date, startDate, endDate);
-        }
+        // #142: the sales table has existed since V1 — read it directly. A real DB
+        // error must surface, not be swallowed by a second query against appointments.
+        return getSalesFromSalesTable(businessId, date, startDate, endDate);
     }
 
     private List<Map<String, Object>> getSalesFromSalesTable(int businessId, LocalDate date, LocalDate startDate, LocalDate endDate) {
@@ -91,60 +87,26 @@ public class SalesController {
         return result;
     }
 
-    private List<Map<String, Object>> getSalesFromAppointments(int businessId, LocalDate date, LocalDate startDate, LocalDate endDate) {
-        LocalDate rangeStart = date != null ? date : startDate;
-        LocalDate rangeEnd = date != null ? date : endDate;
-
-        StringBuilder sql = new StringBuilder(
-                "SELECT id, business_id, staff_id, client_id, client_name, client_phone, client_email, " +
-                "appointment_date AS sale_date, start_time AS sale_time, price AS total, " +
-                "payment_status, status, service_name, notes, created_at " +
-                "FROM appointments WHERE business_id = ? AND status != 'CANCELLED'");
-
-        List<Object> params = new ArrayList<>();
-        params.add(businessId);
-
-        if (rangeStart != null && rangeEnd != null) {
-            sql.append(" AND appointment_date BETWEEN ? AND ?");
-            params.add(rangeStart);
-            params.add(rangeEnd);
-        } else if (rangeStart != null) {
-            sql.append(" AND appointment_date >= ?");
-            params.add(rangeStart);
-        }
-        sql.append(" ORDER BY appointment_date DESC, start_time DESC");
-
-        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            result.add(buildSaleFromAppointment(row));
-        }
-        return result;
-    }
-
     // ── GET /api/sales/{id} ───────────────────────────────────────────────
 
     @GetMapping("/{id}")
     public Map<String, Object> getSaleById(@PathVariable long id) {
-        try {
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT s.*, si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
-                    "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
-                    "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.id = ?", id);
-            if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
-            return buildSaleResponse(rows);
-        } catch (ResponseStatusException ex) {
-            throw ex;
-        } catch (Exception e) {
-            // fall back to appointment
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT id, business_id, staff_id, client_id, client_name, client_phone, client_email, " +
-                    "appointment_date AS sale_date, start_time AS sale_time, price AS total, " +
-                    "payment_status, status, service_name, notes, created_at " +
-                    "FROM appointments WHERE id = ?", id);
-            if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
-            return buildSaleFromAppointment(rows.get(0));
-        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT s.*, si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
+                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
+                "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.id = ?", id);
+        if (!rows.isEmpty()) return buildSaleResponse(rows);
+
+        // #142: not a real sale — a legacy client may be passing an appointment id.
+        // This is an explicit fallback, not a swallowed error: a broken sales query
+        // above now throws instead of silently masquerading as "not found".
+        List<Map<String, Object>> apptRows = jdbc.queryForList(
+                "SELECT id, business_id, staff_id, client_id, client_name, client_phone, client_email, " +
+                "appointment_date AS sale_date, start_time AS sale_time, price AS total, " +
+                "payment_status, status, service_name, notes, created_at " +
+                "FROM appointments WHERE id = ?", id);
+        if (apptRows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
+        return buildSaleFromAppointment(apptRows.get(0));
     }
 
     // ── POST /api/sales ───────────────────────────────────────────────────
@@ -224,20 +186,23 @@ public class SalesController {
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale");
 
-        // Insert items
+        // Insert items — #144: one batchUpdate instead of a jdbc.update per row.
         if (!items.isEmpty()) {
+            List<Object[]> itemRows = new java.util.ArrayList<>(items.size());
             for (Map<String, Object> item : items) {
                 BigDecimal unitPrice = MoneyUtils.toBigDecimal(item.get("unitPrice"));
                 int qty = Math.max(1, toInt(item.get("quantity")));
                 BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-                jdbc.update(
-                        "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
-                        "VALUES (?,?,?,?,?,?,?,?,?)",
+                itemRows.add(new Object[]{
                         saleId, toIntOrNull(item.get("serviceId")),
                         item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
                         qty, unitPrice, totalPrice,
-                        item.get("duration"), item.get("notes"));
+                        item.get("duration"), item.get("notes")});
             }
+            jdbc.batchUpdate(
+                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    itemRows);
         }
 
         // Sync payment status back to the appointment if appointmentId is provided
@@ -256,17 +221,14 @@ public class SalesController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelSale(@PathVariable long id) {
-        try {
-            int rows = jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?",
-                    Timestamp.valueOf(LocalDateTime.now()), id);
-            if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
-        } catch (ResponseStatusException ex) {
-            throw ex;
-        } catch (Exception e) {
-            // fall back to appointments
-            int rows = jdbc.update("UPDATE appointments SET status = 'CANCELLED', updated_at = ? WHERE id = ?",
-                    Timestamp.valueOf(LocalDateTime.now()), id);
-            if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now());
+        // #142: no swallow-and-retry. Cancel the sale row; only if there is none, try
+        // the same id as a legacy appointment-as-sale. A DB error propagates.
+        if (jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id) > 0) {
+            return;
+        }
+        if (jdbc.update("UPDATE appointments SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
         }
     }
 

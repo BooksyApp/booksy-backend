@@ -55,6 +55,8 @@ public class TimeOffService {
 
     @Transactional
     public TimeOffItemDto create(CreateTimeOffRequest req) {
+        // #191: validate the window itself before anything else.
+        validateWindow(req.startDate(), req.endDate(), req.startTime(), req.endTime(), req.isFullDay());
         // Check for existing confirmed appointments that conflict with this time-off block.
         // Both services share the same booksy_platform database, so a direct JDBC query is safe.
         checkForAppointmentConflicts(req.staffId(), req.startDate(), req.endDate(),
@@ -126,6 +128,17 @@ public class TimeOffService {
         log.debug("No appointment conflicts found for staffId={} between {} and {}", staffId, startDate, endDate);
     }
 
+    /** #191: startDate <= endDate, and (unless full-day) startTime < endTime. */
+    private void validateWindow(LocalDate startDate, LocalDate endDate,
+                                LocalTime startTime, LocalTime endTime, boolean fullDay) {
+        if (startDate != null && endDate != null && endDate.isBefore(startDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "endDate must not be before startDate");
+        }
+        if (!fullDay && startTime != null && endTime != null && !startTime.isBefore(endTime)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
+        }
+    }
+
     @Transactional
     public TimeOffItemDto update(Long id, CreateTimeOffRequest req) {
         TimeOff t = repository.findById(id)
@@ -139,6 +152,11 @@ public class TimeOffService {
         if (req.reason() != null) t.setReason(req.reason());
         if (req.recurrencePattern() != null) t.setRecurrencePattern(req.recurrencePattern());
         if (req.recurrenceEndDate() != null) t.setRecurrenceEndDate(req.recurrenceEndDate());
+        // #191: re-validate the resulting window and re-check appointment conflicts —
+        // moving a block onto existing confirmed appointments must be rejected here too.
+        validateWindow(t.getStartDate(), t.getEndDate(), t.getStartTime(), t.getEndTime(), t.isFullDay());
+        checkForAppointmentConflicts(t.getStaffId(), t.getStartDate(), t.getEndDate(),
+                t.getStartTime(), t.getEndTime(), t.isFullDay());
         return toItemDto(repository.save(t));
     }
 
@@ -162,7 +180,7 @@ public class TimeOffService {
 
     private TimeOffResponseDto toResponseDto(TimeOff t) {
         return new TimeOffResponseDto(
-            (int)(long) t.getStaffId(), t.getStartDate(), t.getEndDate(),
+            t.getStaffId(), t.getStartDate(), t.getEndDate(),
             t.getStartTime(), t.getEndTime(), t.isFullDay()
         );
     }

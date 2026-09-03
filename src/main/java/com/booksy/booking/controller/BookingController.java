@@ -10,6 +10,8 @@ import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -225,8 +227,9 @@ public class BookingController {
         // Atomic conflict check + insert using a single SQL statement.
         // The WHERE NOT EXISTS clause and the INSERT are executed atomically by PostgreSQL,
         // eliminating the TOCTOU race condition that existed with the old SELECT COUNT → INSERT pattern.
-        // The V4 migration also adds an EXCLUDE USING gist constraint as a final safety net
+        // V1's no_overlap_booking EXCLUDE USING gist constraint is the final safety net
         // in case concurrent requests slip through (e.g. via direct DB access or bugs).
+        // Both it and this check ignore staff_id = 0 (unassigned) — see #156 / V8.
         Appointment created = toAppointment(0L, request);
         ServiceSnapshot serviceSnapshot = fetchServiceSnapshot(created.getBusinessId(), created.getServiceId());
         if (serviceSnapshot != null) {
@@ -244,7 +247,9 @@ public class BookingController {
                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
                 "WHERE NOT EXISTS (" +
                 "  SELECT 1 FROM appointments " +
-                "  WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' " +
+                // #156: staff_id = 0 means "unassigned" — such bookings are not a
+                // real resource and must not conflict with each other.
+                "  WHERE staff_id = ? AND staff_id <> 0 AND appointment_date = ? AND status != 'CANCELLED' " +
                 "  AND start_time < ? AND end_time > ?" +
                 ") RETURNING id",
                 Number.class,
@@ -296,7 +301,7 @@ public class BookingController {
             created.setId(generatedId.longValue());
         }
         publishAppointmentUpdate(created);
-        bookingNotifications.bookingConfirmed(new BookingNotification(
+        afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
                 created.getId(),
                 request.clientEmail(),
                 created.getClientName(),
@@ -308,7 +313,7 @@ public class BookingController {
                 created.getStartTime(),
                 created.getEndTime(),
                 created.getPrice() != null ? created.getPrice() : request.price()
-        ));
+        )));
         return created;
     }
 
@@ -407,6 +412,7 @@ public class BookingController {
     }
 
     @PutMapping("/{bookingId}/confirm")
+    @Transactional
     public Appointment confirmBooking(@PathVariable long bookingId) {
         Appointment existing = findById(bookingId);
         if (existing == null) {
@@ -483,6 +489,7 @@ public class BookingController {
 
     @PutMapping("/{bookingId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void cancelBooking(@PathVariable long bookingId) {
         Appointment existing = findById(bookingId);
         if (existing == null) {
@@ -501,7 +508,7 @@ public class BookingController {
                 bookingId
         );
         publishAppointmentUpdate(existing);
-        bookingNotifications.bookingCancelled(new BookingNotification(
+        afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
                 bookingId,
                 clientEmail,
                 existing.getClientName(),
@@ -513,11 +520,12 @@ public class BookingController {
                 existing.getStartTime(),
                 existing.getEndTime(),
                 existing.getPrice()
-        ));
+        )));
     }
 
     @DeleteMapping("/{bookingId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void deleteBooking(@PathVariable long bookingId) {
         Appointment removed = findById(bookingId);
         if (removed == null) {
@@ -565,8 +573,27 @@ public class BookingController {
 
     private void publishAppointmentUpdate(Appointment appointment) {
         if (appointment == null) return;
-        messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId(), appointment);
-        messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId() + "/staff/" + appointment.getStaffId(), appointment);
+        // #125: don't emit realtime/notification side-effects until the DB write commits —
+        // a rolled-back transaction must not tell every connected client the booking changed.
+        afterCommit(() -> {
+            messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId(), appointment);
+            messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId() + "/staff/" + appointment.getStaffId(), appointment);
+        });
+    }
+
+    /**
+     * #125: run {@code action} after the current transaction commits; if no transaction
+     * is active (e.g. a read path), run it inline. Keeps WebSocket + notification
+     * side-effects from firing on a flow that ends up rolling back.
+     */
+    private void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { action.run(); }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private Appointment toAppointment(long id, BookingRequest request) {

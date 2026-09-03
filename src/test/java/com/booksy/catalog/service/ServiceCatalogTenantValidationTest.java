@@ -114,6 +114,20 @@ class ServiceCatalogTenantValidationTest {
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getName()).isEqualTo("Scalp massage");
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsActive()).isTrue();
         org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsVisible()).isTrue();
+    @DisplayName("#182: deleteCategory soft-deletes (is_active=false) instead of removing the row")
+    void deleteCategoryIsSoftDelete() {
+        Category own = new Category();
+        own.setId(5L);
+        own.setBusinessId(1L);
+        when(categories.findById(5L)).thenReturn(Optional.of(own));
+        when(services.findByCategoryId(5L)).thenReturn(List.of());
+
+        svc.deleteCategory(5L, 1L);
+
+        org.mockito.ArgumentCaptor<Category> saved = org.mockito.ArgumentCaptor.forClass(Category.class);
+        verify(categories).save(saved.capture());
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsActive()).isFalse();
+        verify(categories, never()).deleteById(any());
     }
 
     @Test

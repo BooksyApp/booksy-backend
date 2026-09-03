@@ -7,8 +7,6 @@ import com.booksy.notification.repository.NotificationLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,12 +21,9 @@ public class NotificationService {
         if (deleted > 0) log.info("Purged {} notification_log rows older than {} days", deleted, logRetentionDays);
     }
 
-    private final JavaMailSender mailSender;
     private final EmailTemplateService templateService;
     private final NotificationLogRepository logRepository;
-
-    @Value("${notification.email.from:noreply@booksy.com}")
-    private String fromEmail;
+    private final NotificationSender sender;   // #210: does the blocking SMTP send, @Async
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -38,6 +33,12 @@ public class NotificationService {
 
     @Value("${notification.log-retention-days:90}")
     private int logRetentionDays;
+
+    @Value("${notification.retry-max-attempts:5}")
+    private int retryMaxAttempts;
+
+    @Value("${notification.retry-max-age-hours:24}")
+    private int retryMaxAgeHours;
 
     public NotificationResult sendBookingNotification(BookingNotificationEvent event) {
         if (event.clientEmail() == null || event.clientEmail().isBlank()) {
@@ -93,23 +94,26 @@ public class NotificationService {
             return new NotificationResult(true, "Email disabled, logged only");
         }
 
-        try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromEmail);
-            message.setTo(event.clientEmail());
-            message.setSubject(subject);
-            message.setText(body);
-            mailSender.send(message);
-            logEntry.setStatus("SENT");
-            logRepository.save(logEntry);
-            log.info("Sent {} notification to {} for booking {}", event.eventType(), event.clientEmail(), event.bookingId());
-            return new NotificationResult(true, "Email sent");
-        } catch (Exception ex) {
-            log.error("Failed to send notification for booking {}: {}", event.bookingId(), ex.getMessage());
-            logEntry.setStatus("FAILED");
-            logEntry.setErrorMessage(ex.getMessage());
-            logRepository.save(logEntry);
-            return new NotificationResult(false, ex.getMessage());
+        // #210: persist as PENDING and hand the blocking SMTP send to the async sender —
+        // the caller's thread (a servlet thread for POST /api/notifications/booking-event)
+        // returns immediately. #212: a FAILED row is retried by retryFailedDeliveries().
+        logEntry.setStatus("PENDING");
+        logRepository.save(logEntry);
+        sender.deliver(logEntry.getId());
+        return new NotificationResult(true, "Notification queued");
+    }
+
+    /** #212: re-send notifications that failed transiently, up to a per-row attempt cap. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${notification.retry-cron:0 */5 * * * *}")
+    public void retryFailedDeliveries() {
+        if (!emailEnabled) return;
+        java.time.LocalDateTime notBefore = java.time.LocalDateTime.now().minusHours(retryMaxAgeHours);
+        var pending = logRepository.findByStatusAndAttemptsLessThanAndCreatedAtAfter(
+                "FAILED", retryMaxAttempts, notBefore);
+        if (pending.isEmpty()) return;
+        log.info("Retrying {} failed notification(s)", pending.size());
+        for (NotificationLog entry : pending) {
+            sender.deliver(entry.getId());
         }
     }
 }
