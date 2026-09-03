@@ -40,35 +40,12 @@ class PublicStudioControllerTest {
     @Test
     @DisplayName("Should return studios with hasReviews flag set based on ReviewService")
     void testListStudios_WithReviewsFlag() throws Exception {
-        // Given: Mock database returns a business
-        List<Map<String, Object>> businesses = List.of(
-                Map.of(
-                        "id", 1L,
-                        "name", "Test Studio",
-                        "address", "123 Main St",
-                        "latitude", 40.7128,
-                        "longitude", -74.0060,
-                        "status", "ACTIVE"
-                )
-        );
-
+        // Given: the studio list query returns no rows
         when(jdbcTemplate.query(
                 org.mockito.ArgumentMatchers.startsWith("SELECT id, name, address"),
-                org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any()
+                org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any(),
+                (Object[]) org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of());
-
-        when(jdbcTemplate.queryForList(
-                org.mockito.ArgumentMatchers.startsWith("SELECT s.id, s.business_id"),
-                org.mockito.ArgumentMatchers.any()
-        )).thenReturn(List.of());
-
-        when(jdbcTemplate.queryForList(
-                org.mockito.ArgumentMatchers.startsWith("SELECT id, business_id FROM staff"),
-                org.mockito.ArgumentMatchers.any()
-        )).thenReturn(List.of());
-
-        when(reviewService.hasReviews(1L)).thenReturn(true);
 
         // When: List studios
         mockMvc.perform(get("/api/public/studios"))
@@ -82,8 +59,8 @@ class PublicStudioControllerTest {
         // Given: Mock database returns a studio detail
         when(jdbcTemplate.query(
                 org.mockito.ArgumentMatchers.startsWith("SELECT id, name, address"),
-                org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any()
+                org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any(),
+                (Object[]) org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of());
 
         // When: Get studio detail
