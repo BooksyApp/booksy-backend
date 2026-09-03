@@ -24,6 +24,9 @@ public class User {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @jakarta.persistence.Version
+    private Long version = 0L;
+
     @Column(nullable = false, unique = true)
     private String email;
 
