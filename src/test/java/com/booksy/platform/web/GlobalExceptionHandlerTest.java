@@ -45,6 +45,16 @@ class GlobalExceptionHandlerTest {
         String typed(@RequestParam int n) {
             return "ok " + n;
         }
+
+        @GetMapping("/boom/rawparse")
+        String rawParse(@RequestParam String v) {
+            return "n=" + Integer.parseInt(v); // #43: hand-parsed Map value
+        }
+
+        @GetMapping("/boom/rawdate")
+        String rawDate(@RequestParam String d) {
+            return "d=" + java.time.LocalDate.parse(d); // #42: hand-parsed date
+        }
     }
 
     private MockMvc mvc;
@@ -93,6 +103,22 @@ class GlobalExceptionHandlerTest {
     @DisplayName("a wrong-typed query param is a generic 400, not a 500")
     void typeMismatchIsBadRequest() throws Exception {
         mvc.perform(get("/boom/typed").param("n", "not-a-number"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Malformed or invalid request"));
+    }
+
+    @Test
+    @DisplayName("#43: NumberFormatException from hand-parsed input is 400, not 500")
+    void rawNumberParseIsBadRequest() throws Exception {
+        mvc.perform(get("/boom/rawparse").param("v", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Malformed or invalid request"));
+    }
+
+    @Test
+    @DisplayName("#42: DateTimeParseException from hand-parsed input is 400, not 500")
+    void rawDateParseIsBadRequest() throws Exception {
+        mvc.perform(get("/boom/rawdate").param("d", "not-a-date"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Malformed or invalid request"));
     }

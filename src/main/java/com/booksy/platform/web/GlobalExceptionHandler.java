@@ -56,12 +56,20 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
     }
 
-    /** Malformed JSON, wrong-typed path/query params, missing required params — all client mistakes. */
+    /**
+     * Malformed input — all client mistakes, so 400 not 500. Covers malformed JSON,
+     * wrong-typed path/query params, missing required params, and — the controllers that
+     * still parse a raw {@code Map<String,Object>} body by hand (#42, #43) —
+     * {@code NumberFormatException} (a subtype of IllegalArgumentException) from
+     * {@code Integer.parseInt}/{@code Long.parseLong}/{@code Double.parseDouble} and
+     * {@code DateTimeParseException} from {@code LocalDate.parse}/{@code LocalTime.parse}.
+     */
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class,
-            IllegalArgumentException.class
+            IllegalArgumentException.class,
+            java.time.format.DateTimeParseException.class
     })
     public ProblemDetail handleBadRequest(Exception ex) {
         log.debug("400 bad request: {}", ex.toString());
