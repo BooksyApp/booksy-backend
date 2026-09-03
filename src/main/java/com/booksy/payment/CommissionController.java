@@ -73,18 +73,23 @@ public class CommissionController {
 
     @PutMapping("/api/commission-rules/{id}")
     public Map<String, Object> updateRule(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        // #176: for staff_id / service_id, "key present with null value" must clear the
+        // column (turn a staff- or service-specific rule into a global/default one).
+        // COALESCE can't express that, so gate each with a "was the key sent?" boolean.
         jdbc.update(
             "UPDATE commission_rules SET category = COALESCE(?, category), type = COALESCE(?, type), " +
             "value = COALESCE(?, value), description = COALESCE(?, description), " +
-            "is_active = COALESCE(?, is_active), staff_id = COALESCE(?, staff_id), " +
-            "service_id = COALESCE(?, service_id), updated_at = NOW() WHERE id = ?",
+            "is_active = COALESCE(?, is_active), " +
+            "staff_id = CASE WHEN ?::boolean THEN ? ELSE staff_id END, " +
+            "service_id = CASE WHEN ?::boolean THEN ? ELSE service_id END, " +
+            "updated_at = NOW() WHERE id = ?",
             body.get("category") != null ? str(body.get("category")) : null,
             body.get("type") != null ? str(body.get("type")) : null,
             body.get("value") != null ? toDecimal(body.get("value")) : null,
             body.get("description"),
             body.get("isActive"),
-            toLong(body.get("staffId")),
-            toLong(body.get("serviceId")),
+            body.containsKey("staffId"), toLong(body.get("staffId")),
+            body.containsKey("serviceId"), toLong(body.get("serviceId")),
             id
         );
         return getRuleById(id);
