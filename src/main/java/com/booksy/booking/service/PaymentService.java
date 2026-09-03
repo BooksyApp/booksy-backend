@@ -35,7 +35,8 @@ public class PaymentService {
         }
     }
 
-    private static long toCents(BigDecimal amount) {
+    // package-private for PaymentServiceTest (rounding is the fiddly bit worth pinning)
+    static long toCents(BigDecimal amount) {
         return amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     }
 
