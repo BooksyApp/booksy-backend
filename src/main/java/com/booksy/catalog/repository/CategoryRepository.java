@@ -7,4 +7,7 @@ import java.util.List;
 
 public interface CategoryRepository extends JpaRepository<Category, Long> {
     List<Category> findByBusinessId(Long businessId);
+
+    // #182: listing must not return soft-deleted categories.
+    List<Category> findByBusinessIdAndIsActiveTrue(Long businessId);
 }

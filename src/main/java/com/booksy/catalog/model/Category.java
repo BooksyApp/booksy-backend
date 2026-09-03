@@ -3,6 +3,7 @@ package com.booksy.catalog.model;
 import jakarta.persistence.*;
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
@@ -36,4 +37,14 @@ public class Category {
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    // #181: audit parity with services/addons.
+    @LastModifiedDate
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    // #182: soft-delete flag — deleteCategory clears this instead of removing the row,
+    // matching the is_active convention used by ServiceEntity and Addon.
+    @Column(name = "is_active", nullable = false)
+    private Boolean isActive = true;
 }

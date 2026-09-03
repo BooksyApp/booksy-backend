@@ -232,7 +232,7 @@ public class ServiceCatalogService {
 
     @Transactional(readOnly = true)
     public List<CategoryDto> getCategoriesByBusiness(Long businessId) {
-        return categoryRepository.findByBusinessId(businessId)
+        return categoryRepository.findByBusinessIdAndIsActiveTrue(businessId)   // #182: exclude soft-deleted
             .stream()
             .map(c -> new CategoryDto(c.getId(), c.getBusinessId(), c.getName(), c.getDescription()))
             .toList();
@@ -286,7 +286,9 @@ public class ServiceCatalogService {
             svc.setCategoryId(null);
             serviceRepository.save(svc);
         }
-        categoryRepository.deleteById(id);
+        // #182: soft-delete, matching services/addons — keep the row for audit/restore.
+        category.setIsActive(false);
+        categoryRepository.save(category);
     }
 
     // ── Services by category ──────────────────────────────────────────────────
