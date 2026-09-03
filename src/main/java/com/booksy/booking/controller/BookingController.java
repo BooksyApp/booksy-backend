@@ -225,8 +225,9 @@ public class BookingController {
         // Atomic conflict check + insert using a single SQL statement.
         // The WHERE NOT EXISTS clause and the INSERT are executed atomically by PostgreSQL,
         // eliminating the TOCTOU race condition that existed with the old SELECT COUNT → INSERT pattern.
-        // The V4 migration also adds an EXCLUDE USING gist constraint as a final safety net
+        // V1's no_overlap_booking EXCLUDE USING gist constraint is the final safety net
         // in case concurrent requests slip through (e.g. via direct DB access or bugs).
+        // Both it and this check ignore staff_id = 0 (unassigned) — see #156 / V8.
         Appointment created = toAppointment(0L, request);
         ServiceSnapshot serviceSnapshot = fetchServiceSnapshot(created.getBusinessId(), created.getServiceId());
         if (serviceSnapshot != null) {
@@ -244,7 +245,9 @@ public class BookingController {
                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
                 "WHERE NOT EXISTS (" +
                 "  SELECT 1 FROM appointments " +
-                "  WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' " +
+                // #156: staff_id = 0 means "unassigned" — such bookings are not a
+                // real resource and must not conflict with each other.
+                "  WHERE staff_id = ? AND staff_id <> 0 AND appointment_date = ? AND status != 'CANCELLED' " +
                 "  AND start_time < ? AND end_time > ?" +
                 ") RETURNING id",
                 Number.class,

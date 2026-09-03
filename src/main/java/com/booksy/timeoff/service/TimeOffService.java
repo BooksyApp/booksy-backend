@@ -162,7 +162,7 @@ public class TimeOffService {
 
     private TimeOffResponseDto toResponseDto(TimeOff t) {
         return new TimeOffResponseDto(
-            (int)(long) t.getStaffId(), t.getStartDate(), t.getEndDate(),
+            t.getStaffId(), t.getStartDate(), t.getEndDate(),
             t.getStartTime(), t.getEndTime(), t.isFullDay()
         );
     }

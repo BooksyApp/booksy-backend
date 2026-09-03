@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 public record TimeOffResponseDto(
-    int staffId,
+    Long staffId,   // #158: was int — truncated staff ids above 2^31
     LocalDate startDate,
     LocalDate endDate,
     LocalTime startTime,
