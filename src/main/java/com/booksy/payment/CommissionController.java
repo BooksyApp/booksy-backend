@@ -1,6 +1,5 @@
 package com.booksy.payment;
 
-import jakarta.annotation.PostConstruct;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -28,49 +27,6 @@ public class CommissionController {
         this.jdbc = jdbc;
     }
 
-    @PostConstruct
-    void ensureSchema() {
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS commission_rules (
-                id           BIGSERIAL PRIMARY KEY,
-                business_id  BIGINT        NOT NULL,
-                staff_id     BIGINT,
-                service_id   BIGINT,
-                category_id  BIGINT,
-                category     VARCHAR(50)   NOT NULL DEFAULT 'DEFAULT',
-                type         VARCHAR(20)   NOT NULL DEFAULT 'PERCENTAGE',
-                value        DECIMAL(10,2) NOT NULL DEFAULT 0,
-                description  VARCHAR(255),
-                is_active    BOOLEAN       DEFAULT true,
-                created_at   TIMESTAMP     DEFAULT NOW(),
-                updated_at   TIMESTAMP     DEFAULT NOW()
-            )
-            """);
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_commission_rules_business_id ON commission_rules(business_id)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_commission_rules_staff_id    ON commission_rules(staff_id)");
-
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS commissions (
-                id                BIGSERIAL PRIMARY KEY,
-                business_id       BIGINT        NOT NULL,
-                staff_id          BIGINT        NOT NULL,
-                appointment_id    BIGINT,
-                service_id        BIGINT,
-                sale_id           BIGINT,
-                category          VARCHAR(50)   NOT NULL DEFAULT 'SERVICES',
-                sale_amount       DECIMAL(10,2) NOT NULL DEFAULT 0,
-                commission_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-                status            VARCHAR(20)   DEFAULT 'PENDING',
-                commission_date   DATE,
-                payment_id        BIGINT,
-                notes             TEXT,
-                created_at        TIMESTAMP     DEFAULT NOW(),
-                updated_at        TIMESTAMP     DEFAULT NOW()
-            )
-            """);
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_commissions_business_staff ON commissions(business_id, staff_id)");
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_commissions_appointment_id ON commissions(appointment_id)");
-    }
 
     // ── COMMISSION RULES ─────────────────────────────────────────────────────
 
