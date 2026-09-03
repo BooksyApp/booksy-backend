@@ -1,0 +1,9 @@
+# Test profile: quiet logs; the guards accept dev defaults under the 'test' profile.
+spring:
+  jpa:
+    show-sql: false
+logging:
+  level:
+    com.booksy: WARN
+    org.testcontainers: WARN
+    org.flywaydb: WARN

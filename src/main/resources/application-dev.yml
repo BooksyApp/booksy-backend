@@ -1,0 +1,12 @@
+# Local development profile (#220): activated with SPRING_PROFILES_ACTIVE=dev.
+# JwtSecretGuard / StartupCredentialGuard permit the built-in defaults here.
+spring:
+  jpa:
+    show-sql: true
+  flyway:
+    clean-disabled: false
+logging:
+  level:
+    com.booksy: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.springframework.web: INFO
