@@ -127,15 +127,15 @@ public class PaymentConfirmationController {
             BigDecimal unitPrice = (BigDecimal) item.get("_resolvedUnitPrice");
             int qty = Math.max(1, toInt(item.get("quantity")));
             BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-            try {
-                jdbc.update(
-                        "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
-                        "VALUES (?,?,?,?,?,?,?,?,?)",
-                        saleId, toIntOrNull(item.get("serviceId")),
-                        item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
-                        qty, unitPrice, totalPrice,
-                        item.get("duration"), item.get("notes"));
-            } catch (Exception ignored) { /* non-fatal */ }
+            // #206: a line-item write failure means the sale total won't match its
+            // items — fail the whole confirmation (the @Transactional rolls back the sale).
+            jdbc.update(
+                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    saleId, toIntOrNull(item.get("serviceId")),
+                    item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
+                    qty, unitPrice, totalPrice,
+                    item.get("duration"), item.get("notes"));
         }
 
         // If appointmentId provided, update appointment payment_status to PAID
