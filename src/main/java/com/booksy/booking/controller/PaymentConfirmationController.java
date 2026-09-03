@@ -14,6 +14,7 @@ import java.time.LocalTime;
 import java.util.*;
 
 import com.booksy.util.MoneyUtils;
+import com.booksy.payment.api.CommissionApi;
 
 /**
  * Payment confirmation endpoint — processes a payment and creates a sale record.
@@ -30,9 +31,11 @@ import com.booksy.util.MoneyUtils;
 public class PaymentConfirmationController {
 
     private final JdbcTemplate jdbc;
+    private final CommissionApi commissionApi;
 
-    public PaymentConfirmationController(JdbcTemplate jdbc) {
+    public PaymentConfirmationController(JdbcTemplate jdbc, CommissionApi commissionApi) {
         this.jdbc = jdbc;
+        this.commissionApi = commissionApi;
     }
 
     @PostMapping
@@ -138,6 +141,25 @@ public class PaymentConfirmationController {
             } catch (Exception ignored) { /* non-fatal */ }
         }
 
+        // #59: apply commission_rules to the sold lines and record commissions rows.
+        Long apptIdForCommission = toIntOrNull(body.get("appointmentId")) == null ? null
+                : toIntOrNull(body.get("appointmentId")).longValue();
+        Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
+                : toIntOrNull(body.get("staffId")).longValue();
+        java.util.List<CommissionApi.SaleLine> commissionLines = new java.util.ArrayList<>();
+        for (Map<String, Object> item : items) {
+            Integer sid = toIntOrNull(item.get("serviceId"));
+            BigDecimal unit = (BigDecimal) item.get("_resolvedUnitPrice");
+            int q = Math.max(1, toInt(item.get("quantity")));
+            commissionLines.add(new CommissionApi.SaleLine(saleStaffId,
+                    sid == null ? null : sid.longValue(),
+                    Objects.toString(item.get("serviceType"), null),
+                    unit.multiply(BigDecimal.valueOf(q))));
+        }
+        int commissionsWritten = 0;
+        try { commissionsWritten = commissionApi.recordSaleCommissions(businessId, saleId, apptIdForCommission, commissionLines); }
+        catch (Exception e) { log.warn("Commission recording failed for sale {}: {}", saleId, e.toString()); }
+
         // If appointmentId provided, update appointment payment_status to PAID
         boolean appointmentUpdated = false;
         Object aptIdRaw = body.get("appointmentId");
@@ -160,7 +182,7 @@ public class PaymentConfirmationController {
         response.put("saleId", saleId);
         response.put("businessId", businessId);
         response.put("totalAmount", total);
-        response.put("commissions", List.of()); // No commission calculation without payment-service
+        response.put("commissions", Map.of("count", commissionsWritten));
         response.put("appointmentUpdated", appointmentUpdated);
         response.put("message", "Payment processed successfully");
 
