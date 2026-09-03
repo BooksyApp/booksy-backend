@@ -26,12 +26,14 @@ public class ServiceCatalogService {
     private final AddonRepository addonRepository;
     private final QuickSaleItemRepository quickSaleItemRepository;
 
+    @Transactional(readOnly = true)
     public ServiceDto getServiceById(Long id) {
         ServiceEntity s = serviceRepository.findByIdAndIsActiveTrue(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service not found: " + id));
         return toDto(s);
     }
 
+    @Transactional(readOnly = true)
     public List<ServiceDto> getServicesByBusiness(Long businessId) {
         return serviceRepository.findByBusinessIdAndIsActiveTrue(businessId)
             .stream().map(this::toDto).toList();
@@ -42,11 +44,13 @@ public class ServiceCatalogService {
      * Services with "Allow self-booking" off (is_visible=false) are admin-only
      * and must not appear in the customer app. The admin list above is unfiltered.
      */
+    @Transactional(readOnly = true)
     public List<ServiceDto> getPublicServicesByBusiness(Long businessId) {
         return serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId)
             .stream().map(this::toDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<StaffRefDto> getStaffForService(Long serviceId) {
         return assignmentRepository.findByServiceId(serviceId)
             .stream()
@@ -180,6 +184,7 @@ public class ServiceCatalogService {
      * Service IDs (belonging to {@code businessId}) that {@code staffId} is assigned to.
      * Used by the staff form to show which services a staff member can perform.
      */
+    @Transactional(readOnly = true)
     public java.util.List<Long> getServiceIdsForStaff(Long businessId, Long staffId) {
         java.util.Set<Long> bizServices = serviceRepository.findByBusinessIdAndIsActiveTrue(businessId)
             .stream().map(ServiceEntity::getId).collect(java.util.stream.Collectors.toSet());
@@ -216,6 +221,7 @@ public class ServiceCatalogService {
         }
     }
 
+    @Transactional(readOnly = true)
     public List<CategoryDto> getCategoriesByBusiness(Long businessId) {
         return categoryRepository.findByBusinessId(businessId)
             .stream()
@@ -280,6 +286,7 @@ public class ServiceCatalogService {
 
     // ── Services by category ──────────────────────────────────────────────────
 
+    @Transactional(readOnly = true)
     public List<ServiceDto> getServicesByCategory(Long categoryId) {
         return serviceRepository.findByCategoryIdAndIsActiveTrue(categoryId)
             .stream().map(this::toDto).toList();
@@ -288,12 +295,14 @@ public class ServiceCatalogService {
     // ── Combo items (stub — returns staff assignments reused as placeholder) ──
     // The services table has no combo relationship yet; return an empty list
     // so the frontend can render without 404.
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> getComboItems(Long serviceId) {
         return List.of();
     }
 
     // ── Addons ────────────────────────────────────────────────────────────────
 
+    @Transactional(readOnly = true)
     public List<AddonDto> getAddonsByBusiness(Long businessId) {
         return addonRepository.findByBusinessIdAndIsActiveTrue(businessId)
             .stream().map(this::toAddonDto).toList();
@@ -355,6 +364,7 @@ public class ServiceCatalogService {
 
     // ── Quick Sale ────────────────────────────────────────────────────────────
 
+    @Transactional(readOnly = true)
     public List<QuickSaleItemDto> getQuickSaleItems(Long businessId) {
         return quickSaleItemRepository.findByBusinessIdOrderByDisplayOrderAsc(businessId)
             .stream().map(this::toQuickSaleItemDto).toList();
