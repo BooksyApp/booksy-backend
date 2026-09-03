@@ -16,26 +16,38 @@ import java.time.LocalDate;
 @Slf4j
 public class BusinessHoursClient {
 
-    private final WebClient webClient;
-
-    @Value("${services.business-hours.url:http://business-hours-service}")
-    private String businessHoursServiceUrl;
+    private final com.booksy.hours.service.BusinessHoursService businessHoursService;
 
     @CircuitBreaker(name = "businessHoursService", fallbackMethod = "getBusinessHoursFallback")
     public Mono<BusinessHoursResponse> getBusinessHours(int businessId, LocalDate date) {
-        log.debug("Fetching business hours for businessId: " + businessId + ", date: " + date);
+        log.debug("Fetching business hours for businessId: {} via in-process BusinessHoursService, date: {}", businessId, date);
 
-        return webClient.get()
-                .uri(businessHoursServiceUrl + "/api/business-hours/business/{businessId}/date/{date}",
-                     businessId, date)
-                .retrieve()
-                .bodyToMono(BusinessHoursResponse.class)
-                .doOnNext(response -> log.warn("Retrieved business hours: " + response))
-                .doOnError(error -> System.out.println("Error fetching business hours for businessId: " + businessId + ", date: " + date + " - " + error.getMessage()));
+        com.booksy.hours.dto.BusinessHoursRangeDto dto = businessHoursService.getForDate((long) businessId, date);
+
+        BusinessHoursResponse resp = new BusinessHoursResponse();
+        resp.setBusinessId(dto.businessId());
+        try {
+            resp.setStartTime(java.time.LocalTime.parse(dto.startTime()));
+            resp.setEndTime(java.time.LocalTime.parse(dto.endTime()));
+        } catch (Exception e) {
+            // fallback to defaults if parsing fails
+            resp.setStartTime(java.time.LocalTime.of(9,0));
+            resp.setEndTime(java.time.LocalTime.of(17,0));
+        }
+        java.util.Set<java.time.DayOfWeek> days = new java.util.HashSet<>();
+        if (dto.openDays() != null) {
+            for (String s : dto.openDays()) {
+                try {
+                    days.add(java.time.DayOfWeek.valueOf(s));
+                } catch (Exception ignored) {}
+            }
+        }
+        resp.setOpenDays(days);
+        return Mono.just(resp);
     }
 
     public Mono<BusinessHoursResponse> getBusinessHoursFallback(int businessId, LocalDate date, Throwable t) {
-        log.warn("Circuit breaker fallback triggered for business hours service. Using default hours for businessId: " + businessId + ", date: " + date);
+        log.warn("Circuit breaker fallback triggered for business hours service. Using default hours for businessId: {} date: {}", businessId, date);
         // Return default business hours (9 AM - 5 PM, Monday-Friday)
         return Mono.just(BusinessHoursResponse.createDefault(businessId, date));
     }

@@ -16,26 +16,29 @@ import java.time.LocalDate;
 @Slf4j
 public class TimeOffClient {
 
-    private final WebClient webClient;
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(TimeOffClient.class);
 
-    @Value("${services.time-off.url:http://time-off-service}")
-    private String timeOffServiceUrl;
+    private final com.booksy.timeoff.service.TimeOffService timeOffService;
 
     @CircuitBreaker(name = "timeOffService", fallbackMethod = "getStaffTimeOffFallback")
     public Flux<TimeOffResponse> getStaffTimeOff(int staffId, LocalDate startDate, LocalDate endDate) {
-        log.debug("Fetching time-off for staffId: " + staffId + ", from: " + startDate + " to: " + endDate);
+        logger.debug("Fetching time-off for staffId: {} from in-process TimeOffService, range {} - {}", staffId, startDate, endDate);
 
-        return webClient.get()
-                .uri(timeOffServiceUrl + "/api/time-off/staff/{staffId}?startDate={start}&endDate={end}",
-                     staffId, startDate, endDate)
-                .retrieve()
-                .bodyToFlux(TimeOffResponse.class)
-                .doOnNext(timeOff -> log.warn("Retrieved time-off: " + timeOff))
-                .doOnError(error -> System.out.println("Error fetching time-off for staffId: " + staffId + ", date range: " + startDate + "-" + endDate + " - " + error.getMessage()));
+        java.util.List<com.booksy.timeoff.dto.TimeOffResponseDto> list = timeOffService.getByStaffAndDateRange((long) staffId, startDate, endDate);
+        return Flux.fromIterable(list).map(dto -> {
+            TimeOffResponse r = new TimeOffResponse();
+            r.setStaffId(dto.staffId());
+            r.setStartDate(dto.startDate());
+            r.setEndDate(dto.endDate());
+            r.setStartTime(dto.startTime());
+            r.setEndTime(dto.endTime());
+            r.setFullDay(dto.isFullDay());
+            return r;
+        });
     }
 
     public Flux<TimeOffResponse> getStaffTimeOffFallback(int staffId, LocalDate startDate, LocalDate endDate, Throwable t) {
-        log.warn("Circuit breaker fallback triggered for time-off service. Returning empty flux for staffId: " + staffId);
+        log.warn("Circuit breaker fallback triggered for time-off service. Returning empty flux for staffId: {}", staffId);
         // Return empty flux - assume no time-off if service is down
         return Flux.empty();
     }

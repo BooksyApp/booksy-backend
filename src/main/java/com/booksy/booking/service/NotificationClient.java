@@ -17,10 +17,7 @@ import java.util.Map;
 @Slf4j
 public class NotificationClient {
 
-    private final WebClient webClient;
-
-    @Value("${services.notification.url:http://notification-service:8090}")
-    private String notificationServiceUrl;
+    private final com.booksy.notification.service.NotificationService notificationService;
 
     public void notifyBookingConfirmed(
             Long bookingId,
@@ -34,7 +31,7 @@ public class NotificationClient {
             LocalTime startTime,
             LocalTime endTime,
             BigDecimal price) {
-        sendEvent(buildEvent(bookingId, "BOOKING_CONFIRMED", clientEmail, clientName, clientPhone,
+        notificationService.sendBookingNotification(buildEvent(bookingId, "BOOKING_CONFIRMED", clientEmail, clientName, clientPhone,
                 serviceName, staffName, businessName, appointmentDate, startTime, endTime, price));
     }
 
@@ -50,11 +47,11 @@ public class NotificationClient {
             LocalTime startTime,
             LocalTime endTime,
             BigDecimal price) {
-        sendEvent(buildEvent(bookingId, "BOOKING_CANCELLED", clientEmail, clientName, clientPhone,
+        notificationService.sendBookingNotification(buildEvent(bookingId, "BOOKING_CANCELLED", clientEmail, clientName, clientPhone,
                 serviceName, staffName, businessName, appointmentDate, startTime, endTime, price));
     }
 
-    private Map<String, Object> buildEvent(
+    private com.booksy.notification.dto.BookingNotificationEvent buildEvent(
             Long bookingId,
             String eventType,
             String clientEmail,
@@ -67,32 +64,19 @@ public class NotificationClient {
             LocalTime startTime,
             LocalTime endTime,
             BigDecimal price) {
-        return Map.ofEntries(
-                Map.entry("bookingId", bookingId != null ? bookingId : 0L),
-                Map.entry("eventType", eventType),
-                Map.entry("clientEmail", clientEmail != null ? clientEmail : ""),
-                Map.entry("clientName", clientName != null ? clientName : ""),
-                Map.entry("clientPhone", clientPhone != null ? clientPhone : ""),
-                Map.entry("serviceName", serviceName != null ? serviceName : ""),
-                Map.entry("staffName", staffName != null ? staffName : ""),
-                Map.entry("businessName", businessName != null ? businessName : ""),
-                Map.entry("appointmentDate", appointmentDate != null ? appointmentDate.toString() : ""),
-                Map.entry("startTime", startTime != null ? startTime.toString() : ""),
-                Map.entry("endTime", endTime != null ? endTime.toString() : ""),
-                Map.entry("price", price != null ? price : BigDecimal.ZERO)
+        return new com.booksy.notification.dto.BookingNotificationEvent(
+                bookingId,
+                eventType,
+                clientEmail,
+                clientName,
+                clientPhone,
+                serviceName,
+                staffName,
+                businessName,
+                appointmentDate != null ? appointmentDate.toString() : "",
+                startTime != null ? startTime.toString() : "",
+                endTime != null ? endTime.toString() : "",
+                price
         );
-    }
-
-    private void sendEvent(Map<String, Object> event) {
-        webClient.post()
-                .uri(notificationServiceUrl + "/api/notifications/booking-event")
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(event)
-                .retrieve()
-                .bodyToMono(String.class)
-                .doOnSuccess(response -> log.debug("Notification sent successfully: {}", response))
-                .doOnError(ex -> log.warn("Failed to send notification to notification-service: {}", ex.getMessage()))
-                .onErrorComplete()
-                .subscribe();
     }
 }

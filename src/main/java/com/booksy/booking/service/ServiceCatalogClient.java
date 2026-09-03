@@ -17,42 +17,52 @@ import java.util.List;
 @Slf4j
 public class ServiceCatalogClient {
 
-    private final WebClient webClient;
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(ServiceCatalogClient.class);
 
-    @Value("${services.service-catalog.url:http://service-catalog-service}")
-    private String serviceCatalogServiceUrl;
+    private final com.booksy.catalog.service.ServiceCatalogService serviceCatalogService;
 
     @CircuitBreaker(name = "serviceCatalogService", fallbackMethod = "getServiceStaffFallback")
     public Flux<StaffResponse> getServiceStaff(int serviceId) {
-        log.debug("Fetching staff for serviceId: " + serviceId + " from service-catalog-service");
+        logger.debug("Fetching staff for serviceId: {} from in-process ServiceCatalogService", serviceId);
 
-        return webClient.get()
-                .uri(serviceCatalogServiceUrl + "/api/services/{serviceId}/staff", serviceId)
-                .retrieve()
-                .bodyToFlux(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff for service: " + staff.getName()))
-                .doOnError(error -> System.out.println("Error fetching service staff: " + error.getMessage()));
+        java.util.List<com.booksy.catalog.dto.StaffRefDto> refs = serviceCatalogService.getStaffForService((long) serviceId);
+
+        return Flux.fromIterable(refs)
+                .map(ref -> {
+                    StaffResponse r = new StaffResponse();
+                    r.setId(ref.id());
+                    r.setName(ref.name());
+                    r.setWorkingHoursStart(ref.workingHoursStart());
+                    r.setWorkingHoursEnd(ref.workingHoursEnd());
+                    return r;
+                });
     }
 
     public Flux<StaffResponse> getServiceStaffFallback(int serviceId, Throwable t) {
-        log.warn("Circuit breaker fallback triggered for service catalog. Returning empty flux for serviceId: " + serviceId);
+        logger.warn("Circuit breaker fallback triggered for service catalog. Returning empty flux for serviceId: {}", serviceId);
         return Flux.empty();
     }
 
     @CircuitBreaker(name = "serviceCatalogService", fallbackMethod = "getServiceInfoFallback")
     public Mono<ServiceInfo> getServiceInfo(int serviceId) {
-        log.debug("Fetching service info for serviceId: " + serviceId);
+        logger.debug("Fetching service info for serviceId: {} via in-process ServiceCatalogService", serviceId);
 
-        return webClient.get()
-                .uri(serviceCatalogServiceUrl + "/api/services/{serviceId}", serviceId)
-                .retrieve()
-                .bodyToMono(ServiceInfo.class)
-                .doOnNext(service -> log.warn("Retrieved service: " + service.getName()))
-                .doOnError(error -> System.out.println("Error fetching service info: " + error.getMessage()));
+        com.booksy.catalog.dto.ServiceDto dto = serviceCatalogService.getServiceById((long) serviceId);
+        ServiceInfo info = new ServiceInfo();
+        info.setId(dto.id() != null ? dto.id().intValue() : serviceId);
+        info.setName(dto.name());
+        info.setDurationMinutes(dto.durationMinutes() != null ? dto.durationMinutes() : 60);
+        info.setBookingInterval(dto.bookingInterval() != null ? dto.bookingInterval() : 0);
+        info.setPaddingBefore(dto.paddingBefore() != null ? dto.paddingBefore() : 0);
+        info.setPaddingAfter(dto.paddingAfter() != null ? dto.paddingAfter() : 0);
+        info.setProcessingDuring(dto.processingDuring() != null ? dto.processingDuring() : 0);
+        info.setProcessingAfter(dto.processingAfter() != null ? dto.processingAfter() : 0);
+
+        return Mono.just(info);
     }
 
     public Mono<ServiceInfo> getServiceInfoFallback(int serviceId, Throwable t) {
-        log.warn("Circuit breaker fallback for service info. Returning default for serviceId: " + serviceId);
+        logger.warn("Circuit breaker fallback for service info. Returning default for serviceId: {}", serviceId);
         ServiceInfo fallback = new ServiceInfo();
         fallback.setId(serviceId);
         fallback.setName("Service #" + serviceId);

@@ -20,42 +20,46 @@ import java.util.Map;
 @Slf4j
 public class StaffClient {
 
-    private final WebClient webClient;
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(StaffClient.class);
 
-    @Value("${services.staff.url:http://staff-service}")
-    private String staffServiceUrl;
+    private final com.booksy.staff.service.StaffService staffService;
 
     @CircuitBreaker(name = "staffService", fallbackMethod = "getStaffDetailsFallback")
     public Mono<StaffResponse> getStaffDetails(int staffId) {
-        log.debug("Fetching staff details for staffId: " + staffId);
+        logger.debug("Fetching staff details for staffId: {} via in-process StaffService", staffId);
 
-        return webClient.get()
-                .uri(staffServiceUrl + "/api/staff/{staffId}", staffId)
-                .retrieve()
-                .bodyToMono(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff details: " + staff))
-                .doOnError(error -> System.out.println("Error fetching staff details for staffId: " + staffId + " - " + error.getMessage()));
+        com.booksy.staff.dto.StaffDto dto = staffService.getById((long) staffId);
+        StaffResponse r = new StaffResponse();
+        r.setId(dto.id() != null ? dto.id().intValue() : staffId);
+        r.setName(dto.name());
+        r.setWorkingHoursStart(dto.workingHoursStart());
+        r.setWorkingHoursEnd(dto.workingHoursEnd());
+        return Mono.just(r);
     }
 
     @CircuitBreaker(name = "staffService", fallbackMethod = "getAllStaffFallback")
     public Flux<StaffResponse> getAllStaff() {
-        log.debug("Fetching all staff from staff-service");
+        logger.debug("Fetching all staff via in-process StaffService");
 
-        return webClient.get()
-                .uri(staffServiceUrl + "/api/staff")
-                .retrieve()
-                .bodyToFlux(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff: " + staff.getName()))
-                .doOnError(error -> System.out.println("Error fetching all staff: " + error.getMessage()));
+        java.util.List<com.booksy.staff.dto.StaffDto> all = staffService.getAllActive(null);
+        return Flux.fromIterable(all)
+                .map(dto -> {
+                    StaffResponse r = new StaffResponse();
+                    r.setId(dto.id() != null ? dto.id().intValue() : 0);
+                    r.setName(dto.name());
+                    r.setWorkingHoursStart(dto.workingHoursStart());
+                    r.setWorkingHoursEnd(dto.workingHoursEnd());
+                    return r;
+                });
     }
 
     public Flux<StaffResponse> getAllStaffFallback(Throwable t) {
-        log.warn("Circuit breaker fallback triggered for getAllStaff. Returning empty flux.");
+        logger.warn("Circuit breaker fallback triggered for getAllStaff. Returning empty flux.");
         return Flux.empty();
     }
 
     public Mono<StaffResponse> getStaffDetailsFallback(int staffId, Throwable t) {
-        log.warn("Circuit breaker fallback triggered for staff service. Creating basic staff response for staffId: " + staffId);
+        logger.warn("Circuit breaker fallback triggered for staff service. Creating basic staff response for staffId: {}", staffId);
         // Return basic staff info with default working hours if service is down
         StaffResponse fallback = new StaffResponse();
         fallback.setId(staffId);
