@@ -50,7 +50,10 @@ public class AuthService {
         }
         if (userRepository.existsByEmail(email)) {
             log.warn("Registration rejected — email already in use: [{}]", maskEmail(email));
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
+            // #84: don't confirm to the caller that this specific email has an account —
+            // that's an enumeration oracle. Generic message; the /api/public/auth/ path
+            // is also throttled to the strict AUTH rate-limit bucket.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
         }
 
         // Validate role — only CUSTOMER and BUSINESS_OWNER are permitted
