@@ -26,31 +26,19 @@ import java.util.*;
 public class ClientController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.service.BusinessClientDirectory businessClients;  // #153
 
-    public ClientController(JdbcTemplate jdbc) {
+    public ClientController(JdbcTemplate jdbc, com.booksy.booking.service.BusinessClientDirectory businessClients) {
         this.jdbc = jdbc;
+        this.businessClients = businessClients;
     }
 
     // ── GET /api/clients/business/{businessId} ────────────────────────────
 
+    /** #153: one shared implementation with GET /api/bookings/business/{id}/clients. */
     @GetMapping("/business/{businessId}")
     public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId) {
-        // Return clients from appointment history for this business
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT DISTINCT ON (LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, '')) " +
-                "COALESCE(client_id, 0) AS client_id, client_name, client_phone, client_email, business_id, " +
-                "COUNT(*) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_visits, " +
-                "SUM(price) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_spent, " +
-                "MAX(appointment_date) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS last_visit_date " +
-                "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
-                "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC",
-                businessId);
-
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            result.add(toClientDto(row, businessId));
-        }
-        return result;
+        return businessClients.listForBusiness(businessId);
     }
 
     // ── GET /api/clients/{id} ─────────────────────────────────────────────
@@ -71,7 +59,7 @@ public class ClientController {
                 "FROM appointments WHERE client_id = ? GROUP BY client_id, client_name, client_phone, client_email, business_id LIMIT 1",
                 id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
-        return toClientDto(rows.get(0), 0);
+        return businessClients.toDto(rows.get(0), 0);   // #153: shared mapping
     }
 
     // ── POST /api/clients/business/{businessId} ───────────────────────────
@@ -117,41 +105,7 @@ public class ClientController {
     }
 
     // ── helpers ───────────────────────────────────────────────────────────
-
-    private Map<String, Object> toClientDto(Map<String, Object> row, int defaultBusinessId) {
-        Object rawName = row.get("client_name");
-        String fullName = rawName != null ? rawName.toString().trim() : "";
-        String[] parts = fullName.split("\\s+", 2);
-
-        Map<String, Object> dto = new LinkedHashMap<>();
-        dto.put("id", row.getOrDefault("client_id", 0));
-        dto.put("businessId", row.getOrDefault("business_id", defaultBusinessId));
-        dto.put("firstName", parts.length > 0 ? parts[0] : fullName);
-        dto.put("lastName", parts.length > 1 ? parts[1] : null);
-        dto.put("email", row.get("client_email"));
-        dto.put("phone", row.get("client_phone"));
-        dto.put("birthday", null);
-        dto.put("gender", null);
-        dto.put("address", null);
-        dto.put("city", null);
-        dto.put("state", null);
-        dto.put("zipCode", null);
-        dto.put("country", null);
-        dto.put("notes", null);
-        dto.put("avatarUrl", null);
-        dto.put("preferredLanguage", null);
-        dto.put("preferredContactMethod", null);
-        dto.put("status", "ACTIVE");
-        dto.put("allowMarketingEmails", null);
-        dto.put("allowSmsNotifications", null);
-        dto.put("createdAt", null);
-        dto.put("updatedAt", null);
-        dto.put("totalVisits", row.getOrDefault("total_visits", 0));
-        dto.put("totalSpent", row.getOrDefault("total_spent", null));
-        Object lastVisit = row.get("last_visit_date");
-        dto.put("lastVisitDate", lastVisit != null ? lastVisit.toString() : null);
-        return dto;
-    }
+    // #153: the appointment-derived client DTO now lives in BusinessClientDirectory.toDto
 
     private Map<String, Object> toClientDtoFromTable(Map<String, Object> row) {
         Map<String, Object> dto = new LinkedHashMap<>();
