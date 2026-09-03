@@ -45,6 +45,10 @@ public class NotificationLog {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    // #212: delivery attempts so far (0 until the first send). The retry job stops at a cap.
+    @Column(name = "attempts", nullable = false)
+    private int attempts = 0;
+
     @PrePersist
     public void prePersist() {
         if (createdAt == null) {
