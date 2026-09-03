@@ -13,6 +13,10 @@ public interface NotificationLogRepository extends JpaRepository<NotificationLog
 
     List<NotificationLog> findByStatus(String status);
 
+    // #212: FAILED entries still eligible for a retry — under the attempt cap and not too old.
+    List<NotificationLog> findByStatusAndAttemptsLessThanAndCreatedAtAfter(
+            String status, int maxAttempts, java.time.LocalDateTime notBefore);
+
     // #211: has an equivalent notification for this booking already been sent recently?
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(n) FROM NotificationLog n " +
         "WHERE n.bookingId = :bookingId AND n.type = :type AND n.status IN ('SENT','SKIPPED') " +

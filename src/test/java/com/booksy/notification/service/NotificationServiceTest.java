@@ -7,7 +7,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -21,14 +20,15 @@ import static org.mockito.Mockito.when;
 class NotificationServiceTest {
 
     private NotificationLogRepository logRepo;
+    private NotificationSender sender;
     private NotificationService svc;
 
     @BeforeEach
     void setUp() {
         logRepo = mock(NotificationLogRepository.class);
+        sender = mock(NotificationSender.class);
         when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
-        svc = new NotificationService(mock(JavaMailSender.class), new EmailTemplateService(), logRepo);
-        ReflectionTestUtils.setField(svc, "fromEmail", "noreply@test");
+        svc = new NotificationService(new EmailTemplateService(), logRepo, sender);
         ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
     }
 
@@ -65,5 +65,41 @@ class NotificationServiceTest {
     void knownTypesUnchanged() {
         assertThat(sendAndCapture("BOOKING_CONFIRMED").getSubject()).startsWith("Booking Confirmed");
         assertThat(sendAndCapture("BOOKING_CANCELLED").getSubject()).startsWith("Booking Cancelled");
+    }
+
+    @Test
+    @DisplayName("#210: with email enabled the row is persisted PENDING and handed to the async sender")
+    void enabledPathQueuesInsteadOfBlocking() {
+        ReflectionTestUtils.setField(svc, "emailEnabled", true);
+        when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
+            NotificationLog e = i.getArgument(0);
+            e.setId(77L);
+            return e;
+        });
+
+        svc.sendBookingNotification(event("BOOKING_CONFIRMED"));
+
+        ArgumentCaptor<NotificationLog> cap = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logRepo).save(cap.capture());
+        assertThat(cap.getValue().getStatus()).isEqualTo("PENDING");
+        verify(sender).deliver(77L);
+    }
+
+    @Test
+    @DisplayName("#212: retryFailedDeliveries re-hands eligible FAILED rows to the sender")
+    void retryReDeliversFailedRows() {
+        ReflectionTestUtils.setField(svc, "emailEnabled", true);
+        ReflectionTestUtils.setField(svc, "retryMaxAttempts", 5);
+        ReflectionTestUtils.setField(svc, "retryMaxAgeHours", 24);
+        NotificationLog failed = new NotificationLog();
+        failed.setId(9L);
+        failed.setStatus("FAILED");
+        when(logRepo.findByStatusAndAttemptsLessThanAndCreatedAtAfter(
+                org.mockito.ArgumentMatchers.eq("FAILED"), org.mockito.ArgumentMatchers.eq(5),
+                org.mockito.ArgumentMatchers.any())).thenReturn(java.util.List.of(failed));
+
+        svc.retryFailedDeliveries();
+
+        verify(sender).deliver(9L);
     }
 }
