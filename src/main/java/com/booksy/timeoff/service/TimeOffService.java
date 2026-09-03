@@ -29,21 +29,25 @@ public class TimeOffService {
     @Autowired(required = false)
     private JdbcTemplate jdbc;
 
+    @Transactional(readOnly = true)
     public List<TimeOffResponseDto> getByStaffAndDateRange(Long staffId, LocalDate start, LocalDate end) {
         return repository.findByStaffIdAndEndDateGreaterThanEqualAndStartDateLessThanEqual(staffId, start, end)
             .stream().map(this::toResponseDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TimeOffItemDto> getByBusiness(Long businessId) {
         return repository.findByBusinessId(businessId)
             .stream().map(this::toItemDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TimeOffItemDto> getByBusinessAndDate(Long businessId, LocalDate date) {
         return repository.findByBusinessIdAndDate(businessId, date)
             .stream().map(this::toItemDto).toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TimeOffItemDto> getByBusinessStaffAndDate(Long businessId, Long staffId, LocalDate date) {
         return repository.findByBusinessIdAndStaffIdAndDate(businessId, staffId, date)
             .stream().map(this::toItemDto).toList();
