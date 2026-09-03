@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -92,8 +91,7 @@ public class ServiceCatalogService {
         entity.setPaddingAfter(req.paddingAfter() != null ? req.paddingAfter() : 0);
         entity.setProcessingDuring(req.processingDuring() != null ? req.processingDuring() : 0);
         entity.setProcessingAfter(req.processingAfter() != null ? req.processingAfter() : 0);
-        entity.setCreatedAt(LocalDateTime.now());
-        entity.setUpdatedAt(LocalDateTime.now());
+        // #93: createdAt/updatedAt are set by @CreatedDate/@LastModifiedDate (AuditingEntityListener).
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
         return toDto(saved);
@@ -146,8 +144,7 @@ public class ServiceCatalogService {
         if (req.paddingAfter() != null) entity.setPaddingAfter(req.paddingAfter());
         if (req.processingDuring() != null) entity.setProcessingDuring(req.processingDuring());
         if (req.processingAfter() != null) entity.setProcessingAfter(req.processingAfter());
-        entity.setUpdatedAt(LocalDateTime.now());
-        ServiceEntity saved = serviceRepository.save(entity);
+        ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
         return toDto(saved);
     }
@@ -157,7 +154,6 @@ public class ServiceCatalogService {
         ServiceEntity entity = serviceRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service not found: " + id));
         entity.setIsActive(false);
-        entity.setUpdatedAt(LocalDateTime.now());
         serviceRepository.save(entity);
     }
 
@@ -169,7 +165,6 @@ public class ServiceCatalogService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your service");
         }
         entity.setIsActive(false);
-        entity.setUpdatedAt(LocalDateTime.now());
         serviceRepository.save(entity);
     }
 
@@ -179,8 +174,7 @@ public class ServiceCatalogService {
             ServiceStaffAssignment assignment = new ServiceStaffAssignment();
             assignment.setServiceId(serviceId);
             assignment.setStaffId(staffId);
-            assignment.setCreatedAt(LocalDateTime.now());
-            assignmentRepository.save(assignment);
+            assignmentRepository.save(assignment);   // #93: @CreatedDate handles createdAt
         }
     }
 
@@ -244,8 +238,7 @@ public class ServiceCatalogService {
         category.setBusinessId(businessId);
         category.setName(name);
         category.setDescription(description);
-        category.setCreatedAt(LocalDateTime.now());
-        Category saved = categoryRepository.save(category);
+        Category saved = categoryRepository.save(category);   // #93: @CreatedDate handles createdAt
         return new CategoryDto(saved.getId(), saved.getBusinessId(), saved.getName(), saved.getDescription());
     }
 
