@@ -6,7 +6,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 
@@ -16,7 +18,9 @@ import java.time.LocalTime;
 
 @Entity
 @Table(name = "appointments")
-@Data
+@Getter
+@Setter
+@ToString
 @NoArgsConstructor
 @AllArgsConstructor
 public class Appointment {
@@ -125,4 +129,19 @@ public class Appointment {
     public String getColor() { return color; }
     public String getNotes() { return notes; }
     public BigDecimal getPrice() { return price; }
+
+    // #31: entities compare by identity (id), never by mutable fields. hashCode is
+    // constant so an entity added to a HashSet before it is persisted stays findable
+    // after Hibernate assigns its id.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Appointment other)) return false;
+        return id != null && id.equals(other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Appointment.class.hashCode();
+    }
 }

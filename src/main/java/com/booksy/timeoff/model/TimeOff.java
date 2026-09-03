@@ -1,7 +1,9 @@
 package com.booksy.timeoff.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.ToString;
 import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -9,7 +11,9 @@ import java.time.LocalTime;
 
 @Entity
 @Table(name = "time_off")
-@Data
+@Getter
+@Setter
+@ToString
 @NoArgsConstructor
 public class TimeOff {
     @Id
@@ -75,5 +79,20 @@ public class TimeOff {
     @PreUpdate
     void preUpdate() {
         updatedAt = LocalDateTime.now();
+    }
+
+    // #31: entities compare by identity (id), never by mutable fields. hashCode is
+    // constant so an entity added to a HashSet before it is persisted stays findable
+    // after Hibernate assigns its id.
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof TimeOff other)) return false;
+        return id != null && id.equals(other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return TimeOff.class.hashCode();
     }
 }
