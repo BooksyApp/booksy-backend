@@ -39,6 +39,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
     private String jwtSecret;
 
+    private volatile SecretKey key;
+
+    private SecretKey signingKey() {
+        SecretKey k = key;
+        if (k == null) {
+            synchronized (this) {
+                k = key;
+                if (k == null) {
+                    k = key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return k;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
@@ -46,7 +61,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
             try {
-                SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+                SecretKey key = signingKey();
                 Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
                 String role = claims.get("role", String.class);
                 List<SimpleGrantedAuthority> authorities = role != null
