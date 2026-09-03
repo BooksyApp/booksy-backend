@@ -41,14 +41,26 @@ public class PaymentConfirmationController {
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
-        // Compute total from items
+        // #56: the sale total is computed server-side. For any line item that names a
+        // catalog service, its unit price is the authoritative `services.price` for
+        // this business — the client-supplied unitPrice is ignored (a caller could
+        // otherwise post unitPrice=0 and record a paid-for-nothing sale). Ad-hoc items
+        // with no serviceId keep the supplied price but are clamped to >= 0.
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) body.getOrDefault("items", List.of());
-        BigDecimal subtotal = items.stream()
-                .map(i -> MoneyUtils.toBigDecimal(i.get("unitPrice")).multiply(BigDecimal.valueOf(Math.max(1, toInt(i.get("quantity"))))))
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-        BigDecimal discountAmount = MoneyUtils.toBigDecimal(body.get("discountAmount"));
-        BigDecimal tipAmount = MoneyUtils.toBigDecimal(body.get("tipAmount"));
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (Map<String, Object> item : items) {
+            item.put("_resolvedUnitPrice", resolveUnitPrice(businessId, item));
+            int qty = Math.max(1, toInt(item.get("quantity")));
+            subtotal = subtotal.add(((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(qty)));
+        }
+        subtotal = subtotal.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+
+        // A discount cannot be negative or exceed the subtotal; a tip cannot be negative.
+        BigDecimal discountAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("discountAmount")));
+        if (discountAmount.compareTo(subtotal) > 0) discountAmount = subtotal;
+        BigDecimal tipAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("tipAmount")));
         BigDecimal total = subtotal.subtract(discountAmount).add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
 
         LocalDateTime now = LocalDateTime.now();
@@ -83,9 +95,9 @@ public class PaymentConfirmationController {
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
 
-        // Insert line items
+        // Insert line items (using the server-resolved unit price, not the client's).
         for (Map<String, Object> item : items) {
-            BigDecimal unitPrice = MoneyUtils.toBigDecimal(item.get("unitPrice"));
+            BigDecimal unitPrice = (BigDecimal) item.get("_resolvedUnitPrice");
             int qty = Math.max(1, toInt(item.get("quantity")));
             BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
             try {
@@ -127,6 +139,31 @@ public class PaymentConfirmationController {
         return response;
     }
 
+
+    /** Authoritative unit price for a line item: the catalog price when it names a service. */
+    private BigDecimal resolveUnitPrice(int businessId, Map<String, Object> item) {
+        Integer serviceId = toIntOrNull(item.get("serviceId"));
+        if (serviceId != null) {
+            try {
+                BigDecimal catalogPrice = jdbc.queryForObject(
+                        "SELECT price FROM services WHERE id = ? AND business_id = ?",
+                        BigDecimal.class, serviceId, businessId);
+                if (catalogPrice != null) {
+                    return catalogPrice.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+                }
+            } catch (org.springframework.dao.EmptyResultDataAccessException notThisBusiness) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Service " + serviceId + " does not belong to business " + businessId);
+            } catch (Exception e) {
+                log.warn("Could not resolve catalog price for service {} — falling back to supplied price", serviceId);
+            }
+        }
+        return clampNonNegative(MoneyUtils.toBigDecimal(item.get("unitPrice")));
+    }
+
+    private static BigDecimal clampNonNegative(BigDecimal v) {
+        return v == null || v.signum() < 0 ? BigDecimal.ZERO.setScale(MoneyUtils.SCALE) : v;
+    }
 
     private int toInt(Object v) {
         if (v == null) return 0;
