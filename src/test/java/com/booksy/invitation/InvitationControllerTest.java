@@ -85,6 +85,22 @@ class InvitationControllerTest {
     }
 
     @Test
+    void deleteMissingInvitationIs404() {
+        when(jdbc.update(contains("DELETE FROM invitations"), eq(9L))).thenReturn(0);
+
+        assertThatThrownBy(() -> controller.delete(9L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("404");
+    }
+
+    @Test
+    void deleteExistingInvitationSucceeds() {
+        when(jdbc.update(contains("DELETE FROM invitations"), eq(5L))).thenReturn(1);
+
+        controller.delete(5L);   // no throw
+    }
+
+    @Test
     void createDerivesInvitedByFromHeaderNotBody() {
         Map<String, Object> body = new HashMap<>();
         body.put("businessId", "1");

@@ -15,6 +15,12 @@ public class InvitationController {
 
     private final JdbcTemplate jdbc;
 
+    // #114: an explicit projection instead of SELECT * — a column added to the table
+    // later (e.g. an internal note) is not silently exposed through the API.
+    private static final String COLS =
+        "id, business_id, client_email, client_name, referral_code, status, invited_by, " +
+        "message, sent_at, accepted_at, expires_at, created_at";
+
     public InvitationController(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
@@ -23,7 +29,7 @@ public class InvitationController {
     @GetMapping("/business/{businessId}")
     public List<Map<String, Object>> getByBusiness(@PathVariable Long businessId) {
         return jdbc.queryForList(
-            "SELECT * FROM invitations WHERE business_id = ? ORDER BY created_at DESC", businessId);
+            "SELECT " + COLS + " FROM invitations WHERE business_id = ? ORDER BY created_at DESC", businessId);
     }
 
     /**
@@ -42,7 +48,7 @@ public class InvitationController {
             @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT * FROM invitations WHERE referral_code = ?", referralCode);
+            "SELECT " + COLS + " FROM invitations WHERE referral_code = ?", referralCode);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found");
         Map<String, Object> invitation = rows.get(0);
         authorizeBusinessAccess(invitation.get("business_id"), userId, role);
@@ -73,7 +79,7 @@ public class InvitationController {
     @GetMapping("/{id}")
     public Map<String, Object> getById(@PathVariable Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-            "SELECT * FROM invitations WHERE id = ?", id);
+            "SELECT " + COLS + " FROM invitations WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found");
         return rows.get(0);
     }
@@ -134,7 +140,7 @@ public class InvitationController {
     public Map<String, Object> accept(@PathVariable Long id,
                                       Authentication auth,
                                       @RequestHeader(value = "X-User-Role", required = false) String role) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM invitations WHERE id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT " + COLS + " FROM invitations WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found");
         Map<String, Object> invitation = rows.get(0);
 
@@ -157,7 +163,10 @@ public class InvitationController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
-        jdbc.update("DELETE FROM invitations WHERE id = ?", id);
+        // #114: 404 when nothing was deleted instead of a misleading 204.
+        if (jdbc.update("DELETE FROM invitations WHERE id = ?", id) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found");
+        }
     }
 
     private Long toLong(Object v) {
