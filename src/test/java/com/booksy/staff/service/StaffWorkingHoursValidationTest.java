@@ -29,7 +29,8 @@ class StaffWorkingHoursValidationTest {
     @BeforeEach
     void setUp() {
         hoursRepo = mock(StaffWorkingHoursRepository.class);
-        svc = new StaffService(mock(StaffRepository.class), hoursRepo);
+        svc = new StaffService(mock(StaffRepository.class), hoursRepo,
+                mock(com.booksy.booking.api.StaffAppointmentsApi.class));
         lenient().when(hoursRepo.saveAll(any())).thenAnswer(i -> new java.util.ArrayList<>((java.util.Collection<?>) i.getArgument(0)));
     }
 

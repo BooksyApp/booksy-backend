@@ -247,12 +247,28 @@ public class AnalyticsController {
         LocalDate start = startDate != null ? startDate : LocalDate.now(tz).minusDays(30);
         LocalDate end = endDate != null ? endDate : LocalDate.now(tz);
 
-        Map<String, Object> totals = jdbc.queryForMap(
-                "SELECT " +
-                "COUNT(DISTINCT COALESCE(LOWER(client_email), LOWER(client_name), '')) FILTER (WHERE COALESCE(client_email, client_name) IS NOT NULL AND appointment_date BETWEEN ? AND ?) AS total_clients, " +
-                "COUNT(DISTINCT COALESCE(LOWER(client_email), LOWER(client_name), '')) FILTER (WHERE COALESCE(client_email, client_name) IS NOT NULL AND appointment_date < ?) AS returning_base " +
-                "FROM appointments WHERE business_id = ? AND status != 'CANCELLED' AND appointment_date BETWEEN ? AND ?",
-                start, end, start, businessId, start, end);
+        // #175: distinct clients seen in [start, end].
+        long total = toLong(jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT COALESCE(LOWER(client_email), LOWER(client_name))) " +
+                "FROM appointments WHERE business_id = ? AND status != 'CANCELLED' " +
+                "AND appointment_date BETWEEN ? AND ? AND COALESCE(client_email, client_name) IS NOT NULL",
+                Long.class, businessId, start, end));
+
+        // #175: "returning" = clients in this period who ALSO had a non-cancelled
+        // appointment before the period started. The old query put the "date < start"
+        // filter inside a query already bounded by "date BETWEEN start AND end", so it
+        // could never match and returningClients was always 0.
+        long returningBase = toLong(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM (" +
+                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) AS k FROM appointments " +
+                "  WHERE business_id = ? AND status != 'CANCELLED' AND appointment_date BETWEEN ? AND ? " +
+                "    AND COALESCE(client_email, client_name) IS NOT NULL " +
+                "  INTERSECT " +
+                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) FROM appointments " +
+                "  WHERE business_id = ? AND status != 'CANCELLED' AND appointment_date < ? " +
+                "    AND COALESCE(client_email, client_name) IS NOT NULL" +
+                ") t",
+                Long.class, businessId, start, end, businessId, start));
 
         List<Map<String, Object>> topClients = jdbc.queryForList(
                 "SELECT 0 AS \"clientId\", client_name AS \"clientName\", COUNT(*) AS \"totalBookings\", " +
@@ -261,9 +277,6 @@ public class AnalyticsController {
                 "GROUP BY client_name ORDER BY \"totalSpent\" DESC LIMIT 10",
                 businessId, start, end);
 
-        long total = toLong(totals.get("total_clients"));
-        long returningBase = toLong(totals.get("returning_base"));
-        // Returning = clients in this period who have visited before (appeared before period start)
         long returning = Math.min(total, returningBase);
         long newC = Math.max(0, total - returning);
 

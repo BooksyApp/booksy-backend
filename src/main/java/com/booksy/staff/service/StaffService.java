@@ -26,6 +26,7 @@ public class StaffService {
 
     private final StaffRepository staffRepository;
     private final StaffWorkingHoursRepository staffWorkingHoursRepository;
+    private final com.booksy.booking.api.StaffAppointmentsApi bookingAppointments;  // #198
 
     /**
      * Fetch a single active staff member by ID, including their working hours.
@@ -176,22 +177,12 @@ public class StaffService {
         staff.setIsActive(false);
         staffRepository.save(staff);
 
-        // Cancel future appointments for this staff member (best-effort, fire-and-forget).
-        // The booking-service endpoint POST /api/bookings/business/{businessId}/cancel-staff/{staffId}
-        // is expected to mark future appointments as CANCELLED.
-        try {
-            String url = "http://booking-service:8084/api/bookings/business/" + businessId
-                    + "/cancel-staff/" + id;
-            org.springframework.web.reactive.function.client.WebClient.create()
-                    .post()
-                    .uri(url)
-                    .retrieve()
-                    .bodyToMono(Void.class)
-                    .subscribe(
-                            v -> log.info("Cancelled future appointments for staff id={}", id),
-                            err -> log.warn("Could not cancel future appointments for deleted staff {}: {}", id, err.getMessage()));
-        } catch (Exception e) {
-            log.warn("Could not cancel future appointments for deleted staff {}: {}", id, e.getMessage());
+        // #198: cancel this staff member's future appointments in-process (the old
+        // http://booking-service:8084/... call is a microservice relic that no longer
+        // resolves, so bookings were silently left stranded on an inactive person).
+        if (businessId != null) {
+            int cancelled = bookingAppointments.cancelFutureAppointmentsForStaff(businessId, id);
+            log.info("Deactivated staff id={}; cancelled {} future appointment(s)", id, cancelled);
         }
     }
 
