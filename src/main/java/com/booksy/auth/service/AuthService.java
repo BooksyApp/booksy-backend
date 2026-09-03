@@ -37,10 +37,19 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        log.info("Registration attempt for email [{}]", request.email());
+        String email = request.email() == null ? null : request.email().trim().toLowerCase();
+        log.info("Registration attempt for [{}]", maskEmail(email));
 
-        if (userRepository.existsByEmail(request.email())) {
-            log.warn("Registration rejected — email already in use: [{}]", request.email());
+        if (email == null || email.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        // #104: minimal password policy.
+        String pw = request.password();
+        if (pw == null || pw.length() < 8 || pw.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be 8–128 characters");
+        }
+        if (userRepository.existsByEmail(email)) {
+            log.warn("Registration rejected — email already in use: [{}]", maskEmail(email));
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
         }
 
@@ -51,12 +60,12 @@ public class AuthService {
         } else if (request.role().equals("CUSTOMER") || request.role().equals("BUSINESS_OWNER")) {
             role = request.role();
         } else {
-            log.warn("Registration rejected — invalid role [{}] for email [{}]", request.role(), request.email());
+            log.warn("Registration rejected — invalid role [{}] for [{}]", request.role(), maskEmail(email));
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role. Allowed values: CUSTOMER, BUSINESS_OWNER");
         }
 
         User user = User.builder()
-                .email(request.email())
+                .email(email)
                 .passwordHash(passwordEncoder.encode(request.password()))
                 .firstName(request.firstName())
                 .lastName(request.lastName())
@@ -67,7 +76,7 @@ public class AuthService {
                 .build();
 
         user = userRepository.save(user);
-        log.info("New user created with id [{}] and email [{}]", user.getId(), user.getEmail());
+        log.info("New user created with id [{}]", user.getId());
 
         return buildAuthResponse(user);
     }
@@ -78,22 +87,23 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        log.info("Login attempt for [{}]", request.emailOrPhone());
+        String key = request.emailOrPhone() == null ? "" : request.emailOrPhone().trim();
+        log.info("Login attempt for [{}]", maskEmail(key));
 
-        User user = userRepository.findByEmail(request.emailOrPhone())
-                .or(() -> userRepository.findByPhone(request.emailOrPhone()))
+        User user = userRepository.findByEmail(key.toLowerCase())
+                .or(() -> userRepository.findByPhone(key))
                 .orElseThrow(() -> {
-                    log.warn("Login failed — no account for [{}]", request.emailOrPhone());
+                    log.warn("Login failed — no account for [{}]", maskEmail(key));
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
                 });
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
-            log.warn("Login failed — account inactive for [{}]", request.emailOrPhone());
+            log.warn("Login failed — account inactive for [{}]", maskEmail(key));
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            log.warn("Login failed — wrong password for [{}]", request.emailOrPhone());
+            log.warn("Login failed — wrong password for [{}]", maskEmail(key));
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
@@ -108,6 +118,9 @@ public class AuthService {
     @Transactional
     public AuthResponse refresh(String refreshTokenValue) {
         log.info("Refresh token exchange requested");
+        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Refresh token is required");
+        }
 
         // DB stores only the hash; compare against the hash of the incoming raw token
         RefreshToken storedToken = refreshTokenRepository.findByToken(hashToken(refreshTokenValue))
@@ -175,6 +188,9 @@ public class AuthService {
     @Transactional
     public void logout(String refreshTokenValue) {
         log.info("Logout — revoking refresh token");
+        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Refresh token is required");
+        }
         // DB stores only the hash; look up by hash of the incoming raw token
         refreshTokenRepository.findByToken(hashToken(refreshTokenValue))
                 .ifPresentOrElse(
@@ -267,6 +283,14 @@ public class AuthService {
      * Returns the SHA-256 hex digest of the given token string.
      * Used to avoid storing raw refresh tokens in the database.
      */
+    /** a***@example.com — enough to correlate logs, not enough to be PII. */
+    private static String maskEmail(String e) {
+        if (e == null || e.isBlank()) return "?";
+        int at = e.indexOf('@');
+        if (at <= 0) return e.charAt(0) + "***";
+        return e.charAt(0) + "***" + e.substring(at);
+    }
+
     private String hashToken(String token) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
