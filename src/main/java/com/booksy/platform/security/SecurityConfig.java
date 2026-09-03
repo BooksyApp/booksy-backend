@@ -68,6 +68,9 @@ public class SecurityConfig {
                 // the request falls through to .anyRequest().authenticated() and Spring
                 // Security 403s it before PaymentService.verifyWebhookEvent (which fails
                 // closed on a missing/invalid signature) ever runs.
+                // Declared public in PublicRoutes.java; must be mirrored here or Spring
+                // Security 403s the request before signature verification ever runs
+                // (PaymentService.verifyWebhookEvent, which fails closed).
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
 
                 // Customer endpoints authorize on the caller's own identity in the

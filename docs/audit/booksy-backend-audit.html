@@ -1,0 +1,2825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booksy Backend Audit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;1,400&display=swap">
+<style>
+:root{
+  --bg:#EAEEF0; --surface:#FFFFFF; --surface-2:#F4F7F8; --raised:#FCFDFD;
+  --ink:#161A20; --ink-2:#48525F; --ink-3:#6E7885;
+  --line:#D8DEE3; --line-2:#E7ECEF;
+  --accent:#0C6B70; --accent-2:#0A5155; --accent-soft:#E1F0F0;
+  --crit:#AF2027; --high:#B75212; --med:#8C6100; --low:#586170;
+  --shadow:0 1px 2px rgba(20,30,40,.05), 0 6px 22px rgba(20,30,40,.05);
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --serif:'IBM Plex Serif',Georgia,serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1218; --surface:#161B22; --surface-2:#1B222B; --raised:#1E2630;
+    --ink:#E6ECF1; --ink-2:#A7B2BF; --ink-3:#7B8593;
+    --line:#29313C; --line-2:#232B34;
+    --accent:#42C0C5; --accent-2:#6BD4D8; --accent-soft:#11312F;
+    --crit:#F07981; --high:#F0A65E; --med:#E4C766; --low:#93A0AF;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 26px rgba(0,0,0,.34);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1218; --surface:#161B22; --surface-2:#1B222B; --raised:#1E2630;
+  --ink:#E6ECF1; --ink-2:#A7B2BF; --ink-3:#7B8593;
+  --line:#29313C; --line-2:#232B34;
+  --accent:#42C0C5; --accent-2:#6BD4D8; --accent-soft:#11312F;
+  --crit:#F07981; --high:#F0A65E; --med:#E4C766; --low:#93A0AF;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 26px rgba(0,0,0,.34);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--sans); font-size:16px; line-height:1.55;
+  font-feature-settings:"kern" 1;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 24px}
+a{color:var(--accent-2); text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:3px}
+code{font-family:var(--mono); font-size:.86em}
+.crit{--sev:var(--crit)} .high{--sev:var(--high)} .med{--sev:var(--med)} .low{--sev:var(--low)}
+
+/* ---- masthead ---- */
+.masthead{padding:64px 0 30px}
+.eyebrow{font-family:var(--mono); font-size:.72rem; letter-spacing:.22em; text-transform:uppercase; color:var(--accent-2); margin:0 0 16px}
+h1{font-size:clamp(2.3rem,5.5vw,3.5rem); line-height:1.02; letter-spacing:-.02em; font-weight:700; margin:0; text-wrap:balance}
+.lede{font-family:var(--serif); font-size:1.19rem; line-height:1.62; color:var(--ink-2); max-width:64ch; margin:22px 0 0}
+.lede strong{color:var(--ink); font-weight:400; box-shadow:inset 0 -.5em 0 var(--accent-soft)}
+.meta-row{display:flex; flex-wrap:wrap; gap:10px 14px; margin-top:26px; align-items:stretch}
+.meta{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:11px 15px; display:flex; flex-direction:column; gap:2px; box-shadow:var(--shadow)}
+.meta .k{font-family:var(--mono); font-size:.66rem; letter-spacing:.13em; text-transform:uppercase; color:var(--ink-3)}
+.meta .v{font-size:1.02rem; font-weight:600; font-variant-numeric:tabular-nums}
+.meta.big .v{font-size:1.5rem}
+
+/* ---- section framing ---- */
+.sec-label{font-family:var(--mono); font-size:.72rem; letter-spacing:.2em; text-transform:uppercase; color:var(--ink-3); display:flex; align-items:center; gap:12px; margin:0 0 18px}
+.sec-label::after{content:""; flex:1; height:1px; background:var(--line)}
+.block{padding:34px 0}
+
+/* ---- dashboard ---- */
+.dash{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+.panel{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:20px 22px; box-shadow:var(--shadow)}
+.panel.wide{grid-column:1 / -1}
+.panel h3{margin:0 0 16px; font-size:.82rem; font-family:var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--ink-2); font-weight:600}
+.meter{display:grid; grid-template-columns:112px 1fr auto; align-items:center; gap:12px; padding:6px 0}
+.meter-lab{font-size:.9rem; font-weight:500; display:flex; align-items:center; gap:8px}
+.meter-track{height:9px; background:var(--surface-2); border-radius:6px; overflow:hidden}
+.meter-fill{display:block; height:100%; border-radius:6px; background:var(--sev)}
+.meter-fill.accentfill,.accentfill{background:var(--accent)}
+.meter-val{font-family:var(--mono); font-variant-numeric:tabular-nums; font-weight:600; font-size:.95rem; min-width:34px; text-align:right}
+.meter-pct{color:var(--ink-3); font-weight:400; font-size:.8rem; margin-left:6px}
+.dot{width:9px; height:9px; border-radius:50%; background:var(--sev); flex:none}
+
+/* ---- area matrix ---- */
+.am{width:100%; border-collapse:collapse; font-size:.92rem}
+.am th{font-family:var(--mono); font-size:.64rem; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3); font-weight:600; text-align:right; padding:0 8px 10px}
+.am th.l{text-align:left}
+.am td{padding:9px 8px; border-top:1px solid var(--line-2); vertical-align:middle}
+.am-name a{color:var(--ink); font-weight:600}
+.am-c{text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums; font-weight:600; width:42px}
+.am-c.crit{color:var(--crit)} .am-c.high{color:var(--high)} .am-c.med{color:var(--med)} .am-c.low{color:var(--low)}
+.am-tot{text-align:right; font-family:var(--mono); font-weight:700; font-variant-numeric:tabular-nums; width:44px}
+.am-bar{width:150px}
+.stack{display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--surface-2)}
+.seg{display:block; height:100%; background:var(--sev)}
+
+/* ---- jump nav ---- */
+.jump{display:flex; flex-wrap:wrap; gap:8px; margin-top:18px}
+.jump a{font-size:.82rem; font-weight:500; color:var(--ink-2); background:var(--surface); border:1px solid var(--line); border-radius:999px; padding:6px 13px; display:inline-flex; gap:7px; align-items:center}
+.jump a:hover{border-color:var(--accent); color:var(--ink); text-decoration:none}
+.j-n{font-family:var(--mono); font-size:.72rem; color:var(--ink-3); font-variant-numeric:tabular-nums}
+
+/* ---- pills / chips ---- */
+.pill{font-family:var(--mono); font-size:.68rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:2px 9px; border-radius:5px; color:var(--sev); background:color-mix(in srgb, var(--sev) 14%, transparent); border:1px solid color-mix(in srgb, var(--sev) 34%, transparent); white-space:nowrap}
+.chip{font-size:.72rem; font-weight:600; padding:2px 9px; border-radius:5px; white-space:nowrap; border:1px solid var(--line); color:var(--ink-2); background:var(--surface-2)}
+.c-sec{color:var(--crit); border-color:color-mix(in srgb,var(--crit) 30%,transparent); background:color-mix(in srgb,var(--crit) 10%,transparent)}
+.c-bug{color:var(--high); border-color:color-mix(in srgb,var(--high) 30%,transparent); background:color-mix(in srgb,var(--high) 10%,transparent)}
+.c-perf{color:var(--accent-2); border-color:color-mix(in srgb,var(--accent) 34%,transparent); background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.c-qual{color:var(--ink-2)}
+.c-feat{color:var(--med); border-color:color-mix(in srgb,var(--med) 32%,transparent); background:color-mix(in srgb,var(--med) 10%,transparent)}
+.c-ops{color:var(--ink-2); border-color:var(--line)}
+.c-test{color:var(--ink-2); border-color:var(--line)}
+
+/* ---- top 15 ---- */
+.top-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px}
+.top{display:grid; grid-template-columns:auto 1fr; gap:16px; background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--sev); border-radius:12px; padding:16px 20px; box-shadow:var(--shadow)}
+.top-rank{font-family:var(--mono); font-size:1.05rem; font-weight:600; color:var(--sev); font-variant-numeric:tabular-nums; padding-top:2px}
+.top-head{display:flex; flex-wrap:wrap; align-items:center; gap:9px}
+.top-title{font-size:1.05rem; font-weight:600; margin:0; letter-spacing:-.01em}
+.top-refs{font-family:var(--mono); font-size:.72rem; color:var(--ink-3); margin-left:auto}
+.top-why{margin:8px 0 0; color:var(--ink-2); font-size:.94rem; line-height:1.55}
+
+/* ---- catalog ---- */
+.area{padding-top:30px; scroll-margin-top:16px}
+.area-head{border-bottom:2px solid var(--ink); padding-bottom:14px; margin-bottom:18px}
+.area-title{font-size:1.6rem; font-weight:700; letter-spacing:-.02em; margin:0}
+.area-meta{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:9px}
+.area-count{font-family:var(--mono); font-size:.8rem; font-weight:600; color:var(--ink-2)}
+.area-mini{display:flex; flex-wrap:wrap; gap:6px}
+.mini{font-family:var(--mono); font-size:.68rem; font-weight:600; color:var(--sev); padding:1px 7px; border-radius:4px; background:color-mix(in srgb,var(--sev) 12%,transparent)}
+.area-scope{margin:12px 0 0; color:var(--ink-3); font-size:.9rem; max-width:80ch}
+.findings{display:flex; flex-direction:column; gap:2px}
+.finding{display:grid; grid-template-columns:58px 1fr; gap:14px; padding:15px 16px 15px 14px; border-left:3px solid var(--sev); border-radius:0 8px 8px 0; background:var(--surface); border-top:1px solid var(--line-2)}
+.finding:hover{background:var(--raised)}
+.finding:first-child{border-top:none}
+.f-id{font-family:var(--mono); font-size:.82rem; font-weight:600; color:var(--ink-3); padding-top:3px}
+.f-meta{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:7px}
+.f-ref{font-size:.76rem; color:var(--ink-2); background:var(--surface-2); border:1px solid var(--line-2); border-radius:5px; padding:2px 8px; word-break:break-word}
+.f-desc{margin:0; color:var(--ink-2); font-size:.93rem; line-height:1.56}
+.f-desc code{color:var(--ink); background:var(--surface-2); padding:.5px 4px; border-radius:4px; font-size:.82em}
+
+/* ---- footer ---- */
+.foot{border-top:1px solid var(--line); margin-top:40px; padding:26px 0 60px; color:var(--ink-3); font-size:.84rem; display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:space-between}
+.foot .mono{font-family:var(--mono)}
+
+@media (max-width:720px){
+  .dash{grid-template-columns:1fr}
+  .meter{grid-template-columns:96px 1fr auto}
+  .top-refs{margin-left:0; width:100%}
+  .am-bar{display:none}
+  .finding{grid-template-columns:1fr; gap:6px}
+  .f-id{padding-top:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important; animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">Code Review &middot; Consolidated Report</p>
+    <h1>Booksy Backend Audit</h1>
+    <p class="lede">Six independent reviews of the <strong>Spring Boot 3.1.5 modular monolith</strong> were merged and de-duplicated into <strong>206 distinct findings</strong>. The through-line is a half-finished microservice-to-monolith consolidation: the app cannot boot on a fresh database, its availability engine calls hostnames that no longer resolve, money is handled in <code>double</code>, tenant isolation leaks in several places, and one test guards 115 classes.</p>
+    <div class="meta-row">
+      <div class="meta big"><span class="k">Findings</span><span class="v">206</span></div>
+      <div class="meta big"><span class="k">Critical</span><span class="v" style="color:var(--crit)">7</span></div>
+      <div class="meta big"><span class="k">High</span><span class="v" style="color:var(--high)">44</span></div>
+      <div class="meta big"><span class="k">Medium</span><span class="v" style="color:var(--med)">89</span></div>
+      <div class="meta big"><span class="k">Low</span><span class="v" style="color:var(--low)">66</span></div>
+      <div class="meta"><span class="k">Reviews merged</span><span class="v">6 &rarr; 1</span></div>
+      <div class="meta"><span class="k">Date</span><span class="v">2026-09-03</span></div>
+    </div>
+  </header>
+
+  <section class="block">
+    <p class="sec-label">Summary dashboard</p>
+    <div class="dash">
+      <div class="panel">
+        <h3>By severity</h3>
+        
+      <div class="meter">
+        <span class="meter-lab"><span class="dot crit"></span>Critical</span>
+        <span class="meter-track"><span class="meter-fill crit" style="width:7.9%"></span></span>
+        <span class="meter-val">7<span class="meter-pct">3%</span></span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="dot high"></span>High</span>
+        <span class="meter-track"><span class="meter-fill high" style="width:49.4%"></span></span>
+        <span class="meter-val">44<span class="meter-pct">21%</span></span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="dot med"></span>Medium</span>
+        <span class="meter-track"><span class="meter-fill med" style="width:100.0%"></span></span>
+        <span class="meter-val">89<span class="meter-pct">43%</span></span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="dot low"></span>Low</span>
+        <span class="meter-track"><span class="meter-fill low" style="width:74.2%"></span></span>
+        <span class="meter-val">66<span class="meter-pct">32%</span></span>
+      </div>
+      </div>
+      <div class="panel">
+        <h3>By category</h3>
+        
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-sec">Security</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:98.2%"></span></span>
+        <span class="meter-val">54</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-bug">Bug</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:100.0%"></span></span>
+        <span class="meter-val">55</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-qual">Quality</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:83.6%"></span></span>
+        <span class="meter-val">46</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-feat">Feature</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:34.5%"></span></span>
+        <span class="meter-val">19</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-perf">Perf</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:23.6%"></span></span>
+        <span class="meter-val">13</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-ops">DevOps/Arch</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:27.3%"></span></span>
+        <span class="meter-val">15</span>
+      </div>
+      <div class="meter">
+        <span class="meter-lab"><span class="chip c-test">Testing</span></span>
+        <span class="meter-track"><span class="meter-fill accentfill" style="width:7.3%"></span></span>
+        <span class="meter-val">4</span>
+      </div>
+      </div>
+      <div class="panel wide">
+        <h3>By review area</h3>
+        <div style="overflow-x:auto">
+        <table class="am">
+          <thead><tr>
+            <th class="l">Area</th><th>Crit</th><th>High</th><th>Med</th><th>Low</th><th>Total</th><th class="l" style="text-align:left; padding-left:14px">Severity mix</th>
+          </tr></thead>
+          <tbody>
+      <tr>
+        <td class="am-name"><a href="#sec">Security &amp; Auth</a></td>
+        <td class="am-c crit">&middot;</td>
+        <td class="am-c high">4</td>
+        <td class="am-c med">16</td>
+        <td class="am-c low">20</td>
+        <td class="am-tot">40</td>
+        <td class="am-bar"><span class="stack"><span class="seg high" style="width:10.0%" title="High: 4"></span><span class="seg med" style="width:40.0%" title="Medium: 16"></span><span class="seg low" style="width:50.0%" title="Low: 20"></span></span></td>
+      </tr>
+      <tr>
+        <td class="am-name"><a href="#data">Persistence &amp; Data</a></td>
+        <td class="am-c crit">2</td>
+        <td class="am-c high">7</td>
+        <td class="am-c med">12</td>
+        <td class="am-c low">8</td>
+        <td class="am-tot">29</td>
+        <td class="am-bar"><span class="stack"><span class="seg crit" style="width:6.9%" title="Critical: 2"></span><span class="seg high" style="width:24.1%" title="High: 7"></span><span class="seg med" style="width:41.4%" title="Medium: 12"></span><span class="seg low" style="width:27.6%" title="Low: 8"></span></span></td>
+      </tr>
+      <tr>
+        <td class="am-name"><a href="#api">REST / API Surface</a></td>
+        <td class="am-c crit">1</td>
+        <td class="am-c high">7</td>
+        <td class="am-c med">14</td>
+        <td class="am-c low">8</td>
+        <td class="am-tot">30</td>
+        <td class="am-bar"><span class="stack"><span class="seg crit" style="width:3.3%" title="Critical: 1"></span><span class="seg high" style="width:23.3%" title="High: 7"></span><span class="seg med" style="width:46.7%" title="Medium: 14"></span><span class="seg low" style="width:26.7%" title="Low: 8"></span></span></td>
+      </tr>
+      <tr>
+        <td class="am-name"><a href="#booking">Booking &amp; Scheduling</a></td>
+        <td class="am-c crit">1</td>
+        <td class="am-c high">5</td>
+        <td class="am-c med">17</td>
+        <td class="am-c low">14</td>
+        <td class="am-tot">37</td>
+        <td class="am-bar"><span class="stack"><span class="seg crit" style="width:2.7%" title="Critical: 1"></span><span class="seg high" style="width:13.5%" title="High: 5"></span><span class="seg med" style="width:45.9%" title="Medium: 17"></span><span class="seg low" style="width:37.8%" title="Low: 14"></span></span></td>
+      </tr>
+      <tr>
+        <td class="am-name"><a href="#catalog">Catalog &middot; Notification &middot; Payment</a></td>
+        <td class="am-c crit">&middot;</td>
+        <td class="am-c high">12</td>
+        <td class="am-c med">17</td>
+        <td class="am-c low">10</td>
+        <td class="am-tot">39</td>
+        <td class="am-bar"><span class="stack"><span class="seg high" style="width:30.8%" title="High: 12"></span><span class="seg med" style="width:43.6%" title="Medium: 17"></span><span class="seg low" style="width:25.6%" title="Low: 10"></span></span></td>
+      </tr>
+      <tr>
+        <td class="am-name"><a href="#arch">Architecture &middot; Testing &middot; DevOps</a></td>
+        <td class="am-c crit">3</td>
+        <td class="am-c high">9</td>
+        <td class="am-c med">13</td>
+        <td class="am-c low">6</td>
+        <td class="am-tot">31</td>
+        <td class="am-bar"><span class="stack"><span class="seg crit" style="width:9.7%" title="Critical: 3"></span><span class="seg high" style="width:29.0%" title="High: 9"></span><span class="seg med" style="width:41.9%" title="Medium: 13"></span><span class="seg low" style="width:19.4%" title="Low: 6"></span></span></td>
+      </tr></tbody>
+        </table>
+        </div>
+        <nav class="jump" aria-label="Jump to review area"><a href="#sec">Security &amp; Auth <span class="j-n">40</span></a><a href="#data">Persistence &amp; Data <span class="j-n">29</span></a><a href="#api">REST / API Surface <span class="j-n">30</span></a><a href="#booking">Booking &amp; Scheduling <span class="j-n">37</span></a><a href="#catalog">Catalog &middot; Notification &middot; Payment <span class="j-n">39</span></a><a href="#arch">Architecture &middot; Testing &middot; DevOps <span class="j-n">31</span></a></nav>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <p class="sec-label">Top 15 must-fix</p>
+    <ol class="top-list">
+      <li class="top crit">
+        <span class="top-rank">01</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">Entire admin booking API is exposed under /api/public</h3>
+            <span class="top-refs">F70</span>
+          </div>
+          <p class="top-why"><code>@RequestMapping</code> mounts the whole BookingController under <code>/api/public/</code>, which the edge treats as unauthenticated. Anyone can read every tenant's appointments (name/email/phone) and create, confirm, cancel, or delete bookings anonymously.</p>
+        </div>
+      </li>
+      <li class="top crit">
+        <span class="top-rank">02</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">Default JWT secret + ADMIN god-mode bypass</h3>
+            <span class="top-refs">F1 · F12</span>
+          </div>
+          <p class="top-why">The HMAC secret falls back to a source-committed default in four places, and platform <code>ADMIN</code> blanket-bypasses all tenant checks. Forge one <code>role:ADMIN</code> token and the whole multi-tenant dataset is readable and writable.</p>
+        </div>
+      </li>
+      <li class="top crit">
+        <span class="top-rank">03</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">WebSocket subscription leaks another tenant's live appointments</h3>
+            <span class="top-refs">F100</span>
+          </div>
+          <p class="top-why">The STOMP authorizer regex never matches the real 4-segment destination, so it defaults to &ldquo;allow.&rdquo; Any WS client can subscribe to <code>/topic/appointments/{anyBiz}/staff/{anyStaff}</code> and stream cross-tenant client PII in real time.</p>
+        </div>
+      </li>
+      <li class="top crit">
+        <span class="top-rank">04</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">App will not boot on a fresh database</h3>
+            <span class="top-refs">F41 · F42</span>
+          </div>
+          <p class="top-why">Flyway points at an empty <code>classpath:db/migration</code> while all DDL sits off-classpath, and <code>ddl-auto=validate</code> then fails on the empty schema. The two legacy scripts that create <code>services</code> also disagree on column types. The unified baseline is still TODO.</p>
+        </div>
+      </li>
+      <li class="top crit">
+        <span class="top-rank">05</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">Availability engine is wired to dead microservice hosts</h3>
+            <span class="top-refs">F176 · F177</span>
+          </div>
+          <p class="top-why">Booking calls the other modules over HTTP to hostnames like <code>http://staff-service</code> that no longer resolve in the single process. Circuit breakers trip to empty fallbacks, so <code>/slots</code> and <code>/availability</code> silently return nothing. Inter-module calls must become in-process.</p>
+        </div>
+      </li>
+      <li class="top crit">
+        <span class="top-rank">06</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill crit">Critical</span>
+            <h3 class="top-title">Near-zero test coverage, no context test</h3>
+            <span class="top-refs">F178 · F182</span>
+          </div>
+          <p class="top-why">One test file covers 1 of 115 classes; Testcontainers is declared but unused and nothing boots the Spring context. Every regression above — the broken startup, dead beans, money math — is invisible to the build.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">07</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Money is modeled in double across checkout & sales</h3>
+            <span class="top-refs">F47 · F185</span>
+          </div>
+          <p class="top-why">Entities use <code>BigDecimal</code>, but the DTO and the Sales/PaymentConfirmation controllers convert to <code>double</code> and back. IEEE-754 rounding corrupts totals, change, and line items — untested financial code (F189).</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">08</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Payments have no idempotency and swallow failures</h3>
+            <span class="top-refs">F148 · F147</span>
+          </div>
+          <p class="top-why">Stripe webhooks and <code>POST /api/payment-confirmation</code> have no dedupe key, so retries create duplicate sales and double-mark appointments; the webhook returns 200 even when the DB write fails, so Stripe never retries a lost payment.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">09</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Unscoped Stripe checkout + open-redirect success URL</h3>
+            <span class="top-refs">F142 · F73</span>
+          </div>
+          <p class="top-why"><code>POST /api/payments/checkout/{bookingId}</code> starts a session for any enumerable booking id (leaking client email + price), and the caller-supplied <code>successUrl</code>/<code>cancelUrl</code> are passed to Stripe unvalidated — an open-redirect / phishing vector.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">10</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Client-supplied prices tamper with recorded revenue</h3>
+            <span class="top-refs">F143</span>
+          </div>
+          <p class="top-why">Sale totals are computed from the request body and never checked against the catalog price, so a caller can record a paid sale for <code>unitPrice=0</code> and flip the appointment to PAID/COMPLETED.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">11</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Cross-tenant IDOR across catalog & commissions</h3>
+            <span class="top-refs">F137 · F138 · F139 · F140 · F141</span>
+          </div>
+          <p class="top-why">Service deactivate/update, addon update/delete, staff assignment, and all commission-rule mutations act on a bare <code>{id}</code> with no businessId to scope, and the service layer re-checks nothing. Any owner can read, edit, or destroy another tenant's catalog and commissions.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">12</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Booking writes enforce none of the scheduling rules</h3>
+            <span class="top-refs">F103</span>
+          </div>
+          <p class="top-why"><code>createBooking</code> checks only past-date + staff overlap — not open days, opening hours, working hours, or time-off. The rules the availability engine computes are simply not applied at write time, so out-of-hours and time-off bookings persist.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">13</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Notifications and commissions are silently dead</h3>
+            <span class="top-refs">F145 · F146</span>
+          </div>
+          <p class="top-why">Booking notifications POST to a non-existent <code>notification-service</code> and are fire-and-forget, so every confirmation/cancellation email is dropped; commissions are never calculated or inserted anywhere despite the rule CRUD and reporting UI.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">14</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">Module boundaries are documented but unenforced</h3>
+            <span class="top-refs">F180 · F181 · F188</span>
+          </div>
+          <p class="top-why">The promised ArchUnit boundary test does not exist, there are no <code>api</code> packages, and modules reach into each other's tables by raw SQL. Nothing stops the &ldquo;modules&rdquo; from fusing into an unseparable ball of shared schema.</p>
+        </div>
+      </li>
+      <li class="top high">
+        <span class="top-rank">15</span>
+        <div class="top-body">
+          <div class="top-head">
+            <span class="pill high">High</span>
+            <h3 class="top-title">No CI, containers, tracing, or metrics for a payments backend</h3>
+            <span class="top-refs">F183 · F184 · F187 · F198</span>
+          </div>
+          <p class="top-why">There is no pipeline to compile or test on push, no Dockerfile, no correlation IDs to trace a request across the merged modules, and Actuator exposes only <code>health</code> with no Prometheus registry. The service is effectively unobservable and unshippable as-is.</p>
+        </div>
+      </li></ol>
+  </section>
+
+  <section class="block">
+    <p class="sec-label">Full catalog &middot; F1&ndash;F206</p>
+    
+    <section class="area" id="sec">
+      <header class="area-head">
+        <h2 class="area-title">Security &amp; Auth</h2>
+        <div class="area-meta">
+          <span class="area-count">40 findings</span>
+          <span class="area-mini"><span class="mini high">4 High</span><span class="mini med">16 Medium</span><span class="mini low">20 Low</span></span>
+        </div>
+        <p class="area-scope">platform.security, ratelimit, auth, invitation — JWT, tenant isolation, login, CORS, actuator.</p>
+      </header>
+      <div class="findings">
+        <article class="finding high">
+          <div class="f-id">F1</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">application.yml:70 · EdgeAuthenticationFilter:53 · JwtAuthFilter:39 · JwtService:20</code>
+            </div>
+            <p class="f-desc">JWT signing secret defaults to the source-committed value <code>local-dev-only-secret-change-in-prod!!</code> in four places. If <code>JWT_SECRET</code> is unset in prod the app boots with a publicly-known HMAC key, so anyone can forge a <code>role:ADMIN</code> token and, via the ADMIN tenant bypass (F12), read/write every tenant. No fail-fast guard refuses to start on the default.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F2</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">JwtService.java:38-50</code>
+            </div>
+            <p class="f-desc">Access tokens carry no <code>issuer</code>, <code>audience</code>, or <code>jti</code>, and the algorithm is not pinned at policy level. With no revocation identifier an issued token cannot be invalidated before its 24h expiry.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F3</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">EdgeAuthenticationFilter.java:100-118</code>
+            </div>
+            <p class="f-desc">Edge filter validates only signature/expiry and never checks whether the user is still active. A deactivated, compromised, or fired-staff user's token keeps passing edge + tenant auth for up to 24h; only the rarely-called <code>/validate</code> checks <code>isActive</code>.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F4</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">RateLimitFilter.java:76-82</code>
+            </div>
+            <p class="f-desc">API-tier bucket key is taken from the client-supplied <code>X-User-Id</code> header, read at filter order +10 <em>before</em> EdgeAuthenticationFilter (+20) verifies identity. An attacker can evade per-user limits by rotating fake ids and can grief a victim into 429s by sending their id with no/invalid JWT — the limiter consumes the victim bucket before edge auth 401s.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F5</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">JwtService.java:23 · application.yml:71</code>
+            </div>
+            <p class="f-desc">Access-token lifetime is 24h (<code>86400000</code> ms). A stolen bearer token is usable for a full day with no revocation path — a large exposure window for browser and mobile clients.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F6</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthService.java:108-136</code>
+            </div>
+            <p class="f-desc">Refresh-token rotation deletes and reissues but has no reuse detection / token-family invalidation. A stolen refresh token replayed after the legitimate client rotated fails silently; thief and victim are not distinguished and the account is not locked — defeating the point of rotation.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F7</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">AuthService.java:176-187</code>
+            </div>
+            <p class="f-desc">Logout only deletes the presented refresh token; the matching access token stays valid until expiry. With no access-token denylist, immediate session kill / &ldquo;log out everywhere&rdquo; is impossible.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F8</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">RateLimitFilter.java:37,60</code>
+            </div>
+            <p class="f-desc"><code>buckets</code> is an unbounded <code>ConcurrentHashMap</code> with no eviction/TTL. Keys derive from spoofable <code>X-User-Id</code> (F4) and <code>X-Forwarded-For</code> (F9), so an attacker can mint unlimited keys and exhaust JVM heap.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F9</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">RateLimitFilter.java:84-92</code>
+            </div>
+            <p class="f-desc"><code>clientIp</code> trusts the first <code>X-Forwarded-For</code> value with no trusted-proxy allowlist. Any client can set a rotating value to bypass IP-based limits on auth and public tiers and to poison IP-keyed logs.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F10</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">RateLimitProperties.java:15</code>
+            </div>
+            <p class="f-desc">Auth tier is 5 req/s (burst 10) keyed by spoofable IP. Combined with F9 there is effectively no brute-force protection on <code>/api/auth/login</code>, and no per-account lockout or backoff anywhere (see F18).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F11</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">InvitationController.java:117-124</code>
+            </div>
+            <p class="f-desc"><code>PUT /api/invitations/{id}/accept</code> is matched by the tenant filter's <code>invitations</code> mapping, which requires the caller to OWN the business. But acceptance is done by the invited person, who by definition does not own it — so every legitimate acceptance is 403'd. The accept flow's real authz model was never designed.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F12</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">TenantAuthorizationFilter.java:118-121</code>
+            </div>
+            <p class="f-desc">Platform ADMIN (<code>X-User-Role: ADMIN</code>) is a blanket bypass of all tenant ownership. Its entire safety rests on the header being stripped from clients AND the JWT secret staying secret (F1). With the default secret, ADMIN is trivially forgeable &rarr; total data breach.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F13</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">InvitationController.java:83-98</code>
+            </div>
+            <p class="f-desc"><code>create</code> reads <code>invitedBy</code> straight from the body and trusts it as the inviting user id; it is never checked against the authenticated <code>X-User-Id</code>. A caller can attribute invitations to any user.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F14</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthService.java:42-45</code>
+            </div>
+            <p class="f-desc">Registration returns <code>409 &ldquo;Email is already registered&rdquo;</code> — a classic account-enumeration oracle, rate-limited only by the spoofable IP limiter (F9-F10).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F15</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthService.java:59 · User.java:23</code>
+            </div>
+            <p class="f-desc">Email is stored and looked up verbatim with no normalization/case-folding. <code>User@x.com</code> and <code>user@x.com</code> become different accounts (case-sensitive unique constraint), enabling duplicates and login/ownership confusion downstream.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F16</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">AuthService.java:66 · User.java:45-47</code>
+            </div>
+            <p class="f-desc"><code>emailVerified</code> is set <code>false</code> at registration but login never checks it. Email verification is collected but not enforced, so unverified/typo/hostile-email accounts have full access.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F17</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthService.java:40,43,81,86,91,96</code>
+            </div>
+            <p class="f-desc">Extensive PII logging: every registration and login logs raw email/phone at INFO, and failures log it at WARN (&ldquo;wrong password for [email]&rdquo;). Writes credentials-adjacent PII and a who-has-an-account map into logs — GDPR / log-exposure concern.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F18</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">AuthService.java:80-102</code>
+            </div>
+            <p class="f-desc">No per-account lockout, throttling, or exponential backoff after repeated failed logins; the only defense is the spoofable IP limiter. Distributed credential-stuffing is unmitigated.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F19</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">application.yml:76</code>
+            </div>
+            <p class="f-desc">CORS allowed origins include <code>http://${VPS_IP:187.124.190.92}</code> — a plaintext-HTTP production origin and a hardcoded public IP in source. Bearer tokens travel to/from <code>http://</code>; no <code>requiresChannel</code>/HTTPS enforcement exists in SecurityConfig. (Also reported in the API and Arch reviews.)</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F20</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">JwtAuthFilter.java:36</code>
+            </div>
+            <p class="f-desc"><code>JwtAuthFilter</code> is a <code>@Component</code> (auto-registered) AND explicitly <code>addFilterBefore(...)</code>'d in SecurityConfig — wired into the chain twice. Only <code>OncePerRequestFilter</code> dedupe saves it; its ordering as an auto-registered filter is undefined. Fragile.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F21</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">JwtAuthFilter.java:49</code>
+            </div>
+            <p class="f-desc"><code>Keys.hmacShaKeyFor(...)</code> is recreated on every request (EdgeAuthenticationFilter caches it). Minor CPU cost, and the JWT is parsed+verified twice per request (Edge + JwtAuthFilter), doubling HMAC work.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F22</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">TenantAuthorizationFilter.java:185-187</code>
+            </div>
+            <p class="f-desc"><code>"SELECT business_id FROM " + table + " WHERE id = ?"</code> concatenates the table name into SQL. The table comes from config (not user input) today, but it is an unvalidated identifier with no allowlist — a config typo or future dynamic mapping turns it into injection.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F23</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">TenantAuthorizationFilter.java:195-201 · InvitationController.java:62-68</code>
+            </div>
+            <p class="f-desc"><code>ownsBusiness</code> / <code>authorizeBusinessAccess</code> return &ldquo;allowed&rdquo; when <code>owner_id</code> is NULL, deferring to a controller 404. A row with a legitimately null <code>owner_id</code> becomes an authorization bypass — fail-open on an ownership check.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F24</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">TenantAuthorizationFilter.java:138-141</code>
+            </div>
+            <p class="f-desc">The filter buffers the entire request body into memory (<code>StreamUtils.copyToByteArray</code>) for every JSON POST/PUT/PATCH with an identity header, with no size cap, before any business logic. A large or many concurrent bodies is a memory-pressure vector. (No <code>server.max-http-*</code>/multipart limits are configured either.)</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F25</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">JwtService.java:52</code>
+            </div>
+            <p class="f-desc">Every access-token generation INFO-logs user email, role, and expiry. PII on the hot path; aids correlation if logs leak.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F26</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">JwtService.java:90</code>
+            </div>
+            <p class="f-desc"><code>isTokenValid</code> logs a WARN for every failed parse. Garbage tokens flood WARN logs (log-volume/cost DoS) and bury real warnings.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F27</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AuthService.java:270-278,113,179</code>
+            </div>
+            <p class="f-desc"><code>hashToken(null)</code> (a logout/refresh with a missing <code>refreshToken</code> field — unvalidated, see F28) throws NPE wrapped as <code>RuntimeException</code> &rarr; 500 instead of 400.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F28</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthController.java:188-194</code>
+            </div>
+            <p class="f-desc"><code>/api/auth/logout</code> (and the map-path <code>/refresh</code>) accept unvalidated bodies; <code>logout</code> reads <code>body.get("refreshToken")</code> with no <code>@Valid</code>/null check. Logout is also fully public, so anyone holding a leaked refresh token can revoke it.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F29</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AuthController.java:88-97</code>
+            </div>
+            <p class="f-desc">The <code>/api/auth/login</code> alias wraps the call in <code>catch (Exception) &rarr; 401 empty body</code>. Any server-side 500 (DB down, etc.) is masked as a 401, hiding real failures from clients and monitoring.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F30</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">RegisterRequest.java:18-20</code>
+            </div>
+            <p class="f-desc">Password policy is only <code>@Size(min=8)</code>: no complexity, no breach-list check, no max length. BCrypt silently truncates at 72 bytes so characters past 72 are ignored, and no upper bound permits oversized bodies.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F31</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PasswordEncoderConfig.java:18</code>
+            </div>
+            <p class="f-desc"><code>new BCryptPasswordEncoder()</code> uses default strength 10. For 2026 hardware strength 12 (or Argon2 / <code>DelegatingPasswordEncoder</code>) is the stronger default; also no upgrade-on-login strategy.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F32</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">CorsConfig.java:51</code>
+            </div>
+            <p class="f-desc">Uses <code>setAllowedOriginPatterns</code> (wildcard-capable) rather than <code>setAllowedOrigins</code>. Safe today with <code>allow-credentials:false</code>, but flipping credentials true with a <code>*</code> pattern makes Spring reflect origins with credentials — a footgun baked into the config shape.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F33</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">SecurityConfig.java:34-73</code>
+            </div>
+            <p class="f-desc">No <code>.headers(...)</code> hardening (HSTS, CSP, Referrer-Policy, frame-options). Worse: Edge/RateLimit/Tenant filters short-circuit with 401/403/429 <em>before</em> the Spring Security chain, so those responses also get none of Spring's default security headers.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F34</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">SecurityConfig.java:46 · PublicRoutes.java:17</code>
+            </div>
+            <p class="f-desc"><code>/ws/**</code> (WebSocket) is <code>permitAll</code> with no authentication at the edge. Any messaging/booking data or actions on <code>/ws</code> are reachable unauthenticated unless the STOMP handshake authenticates independently (see F100).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F35</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">SecurityConfig.java:45 · application.yml:131 · PublicRoutes.java:18</code>
+            </div>
+            <p class="f-desc"><code>/actuator/info</code> is <code>permitAll</code> but management exposure only includes <code>health</code>, and PublicRoutes lists only <code>/actuator/health</code>. Inconsistent surface (info 404s) and three drifting sources of truth for &ldquo;what is public.&rdquo;</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F36</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">application.yml:133-134</code>
+            </div>
+            <p class="f-desc"><code>management.endpoint.health.show-details: when-authorized</code> while <code>/actuator/health</code> is <code>permitAll</code>. Any authenticated user — including a low-trust CUSTOMER — can read health component details (DB/Redis/mail status).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F37</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">SecurityConfig.java:64</code>
+            </div>
+            <p class="f-desc"><code>/api/public/**</code> is a blanket <code>permitAll</code>. Any controller mapped under it is unauthenticated by default; the single <code>POST /api/public/bookings &rarr; authenticated</code> override shows how easy the trap is (and F70 shows it firing).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F38</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">EdgeAuthenticationFilter.java:112-118 · JwtService.java:46</code>
+            </div>
+            <p class="f-desc">The <code>businessId</code> claim is always <code>0</code> (<code>buildAuthResponse</code> passes null), yet token, comments, and downstream treat it as meaningful. Anything trusting <code>businessId</code> from the JWT is silently wrong.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F39</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AuthService.java:235</code>
+            </div>
+            <p class="f-desc"><code>buildAuthResponse</code> notes businessId &ldquo;is not yet stored on the User entity,&rdquo; so the tenant model relies on a per-request <code>businesses.owner_id</code> lookup instead of a verified claim — an extra DB round-trip on every tenant-scoped request.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F40</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">InvitationController.java:73-78,102-131</code>
+            </div>
+            <p class="f-desc"><code>getById</code>, <code>cancel</code>, <code>markSent</code>, <code>delete</code> return raw <code>SELECT *</code> maps (client_email, client_name — PII) and rely entirely on path-regex authz. <code>delete</code> ignores the affected-row count (204 even when nothing deleted) and every column the table has is leaked.</p>
+          </div>
+        </article></div>
+    </section>
+    <section class="area" id="data">
+      <header class="area-head">
+        <h2 class="area-title">Persistence &amp; Data</h2>
+        <div class="area-meta">
+          <span class="area-count">29 findings</span>
+          <span class="area-mini"><span class="mini crit">2 Critical</span><span class="mini high">7 High</span><span class="mini med">12 Medium</span><span class="mini low">8 Low</span></span>
+        </div>
+        <p class="area-scope">JPA entities, repositories, transactions, Flyway/migration state across all modules.</p>
+      </header>
+      <div class="findings">
+        <article class="finding crit">
+          <div class="f-id">F41</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">application.yml:23</code>
+            </div>
+            <p class="f-desc">Flyway is <code>enabled</code> and points at <code>classpath:db/migration</code>, but that directory does not exist. All real DDL lives under <code>/db/legacy-migrations/*</code>, off the classpath. On a fresh DB Flyway migrates nothing, then Hibernate <code>ddl-auto=validate</code> throws <code>SchemaManagementException</code> and the app fails to boot. The single biggest data-layer risk. (Also flagged in the Arch review.)</p>
+          </div>
+        </article>
+        <article class="finding crit">
+          <div class="f-id">F42</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">booking-service/V1__init.sql vs service-catalog-service/V1__init.sql</code>
+            </div>
+            <p class="f-desc">The <code>services</code> table is CREATEd by two legacy scripts with incompatible types: booking-service declares <code>business_id/category_id INT</code>; service-catalog declares them <code>BIGINT</code> (with a FK to <code>categories</code>). Both are <code>CREATE TABLE IF NOT EXISTS</code>, so whichever runs first wins; if the INT variant wins, <code>ddl-auto=validate</code> fails against <code>ServiceEntity.businessId: Long</code>. Consolidation must reconcile this first.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F43</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">db/legacy-migrations/ (whole tree)</code>
+            </div>
+            <p class="f-desc">Migrations were never consolidated onto the classpath. Nine per-service folders each carry their own <code>V1__init</code>; merged into one <code>flyway_schema_history</code> the version numbers collide and must be renumbered/prefixed. Today none run at all.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F44</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">FlywayRepairConfig.java:16-20</code>
+            </div>
+            <p class="f-desc">The <code>FlywayMigrationStrategy</code> calls <code>flyway.repair()</code> unconditionally on every startup before <code>migrate()</code>. <code>repair()</code> rewrites checksums and removes failed-migration rows, so running it every boot masks genuine corruption and defeats tamper detection. It should be a one-off ops action. (Also flagged in the Booking review.)</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F45</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">Appointment.java:19 · User.java:13 · RefreshToken.java:17 · TimeOff.java:12</code>
+            </div>
+            <p class="f-desc">These entities use Lombok <code>@Data</code>, generating <code>equals()/hashCode()</code> over all fields incl. the DB-generated id. For JPA this breaks Set/Map membership across the persist lifecycle (hashCode changes when id is assigned). Use id-based equals/hashCode or <code>@EqualsAndHashCode(onlyExplicitlyIncluded=true)</code>.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F46</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">(all entities)</code>
+            </div>
+            <p class="f-desc">No <code>@Version</code> field anywhere (grep confirms zero) — no optimistic locking. Concurrent edits to the same Staff, Service, TimeOff, User, or BusinessHours row are last-write-wins and silently clobber each other. High-value rows (appointments, services) need <code>@Version</code>.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F47</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:565,293</code>
+            </div>
+            <p class="f-desc">Monetary value flows through the API as a <code>double</code>. Entity/DB use <code>BigDecimal(10,2)</code> (correct), but the DTO down-converts to <code>Double</code> and back (<code>BigDecimal.valueOf(request.price())</code>), reintroducing binary floating-point rounding for money. Price should be <code>BigDecimal</code> end-to-end. (Root of the double-money theme; see F119, F152, F185.)</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F48</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">User.java:50-53 · RefreshToken.java:29-33 · TimeOff.java:60-67</code>
+            </div>
+            <p class="f-desc">Every timestamp is <code>LocalDateTime</code> set from <code>LocalDateTime.now()</code> (server local time) mapped to <code>TIMESTAMP WITHOUT TIME ZONE</code>, with no fixed zone. <code>RefreshToken.expiresAt</code> comparisons and appointment ordering become wrong/ambiguous across DST or a server-zone change. Use <code>Instant</code> + <code>timestamptz</code> (or pin the app to UTC).</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F49</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">ServiceCatalogService.java:29-55 · TimeOffService.java:32-50</code>
+            </div>
+            <p class="f-desc">Read methods (<code>getServiceById</code>, <code>getServicesByBusiness</code>, all TimeOff getters, &hellip;) have no <code>@Transactional</code>. With <code>open-in-view=false</code> each repo call runs in its own auto-commit connection, so the toDto N+1 (F158) opens/closes N+1 transactions. Reads should be <code>@Transactional(readOnly=true)</code>. StaffService/BusinessHoursService do this correctly — inconsistent.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F50</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">application.yml:28</code>
+            </div>
+            <p class="f-desc"><code>baseline-on-migrate:false</code> with an already-populated prod DB (tables from the old per-service migrations). Once real migrations land, Flyway finds existing objects with no baseline row and fails. A baseline / history reconciliation is required for cutover.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F51</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">application.yml:35</code>
+            </div>
+            <p class="f-desc"><code>ddl-auto=validate</code> is the right call, but combined with F41 it turns &ldquo;no migrations on classpath&rdquo; from a silent no-op into a hard startup failure. Nothing tests that entity mappings match the legacy SQL, so drift is undetected until runtime.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F52</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">ServiceCatalogService.java:82-83,136,169,232</code>
+            </div>
+            <p class="f-desc">Entities set <code>@CreatedDate/@LastModifiedDate</code> via <code>AuditingEntityListener</code> (auditing is enabled), yet services also manually call <code>setCreatedAt/ setUpdatedAt</code>. The manual value is overwritten by the listener on persist — dead code that misleads readers.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F53</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">Appointment.java:49,63 · User.java:39 · BusinessHours.java:33 · StaffWorkingHours.java:25</code>
+            </div>
+            <p class="f-desc">Every enumerable value is persisted as a free-form <code>String</code> with no <code>@Enumerated</code> and no bean validation. Invalid values are caught only by DB CHECK constraints (status/payment_status) if that migration runs; role, priceType, serviceType, dayOfWeek have no guard. <code>dayOfWeek</code> should map to <code>java.time.DayOfWeek</code>.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F54</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">Appointment.java:28-38</code>
+            </div>
+            <p class="f-desc"><code>businessId/staffId/serviceId</code> are primitive <code>int</code> and <code>clientId</code> is <code>Integer</code>, whereas every other module models these keys as <code>Long/BIGINT</code>. Cross-module type inconsistency; ints overflow at 2.1B and force casts like <code>(int)(long)</code> (ServiceCatalogService:53, TimeOffService:161).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F55</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">booking-service/V3__constraints_and_timezone.sql:19</code>
+            </div>
+            <p class="f-desc">V3 adds <code>appointments.timezone VARCHAR DEFAULT 'UTC'</code>, but neither the entity nor BookingController's SQL ever reads or writes it. The intended per-appointment timezone is dead — all times stored as bare <code>LocalTime/LocalDate</code> with no zone, so a booking's wall-clock time is un-anchored.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F56</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">AppointmentRepository.java:23</code>
+            </div>
+            <p class="f-desc"><code>findByClientEmailOrderByAppointmentDateDescStartTimeDesc(email)</code> has no supporting index; booking V1 indexes business_id/staff_id/appointment_date/status but NOT client_email &rarr; full table scan + filesort.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F57</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">TimeOffRepository.java:15-30</code>
+            </div>
+            <p class="f-desc">The <code>time_off</code> table has no indexes at all, yet the repo queries by <code>(staffId, dateRange)</code>, <code>businessId</code>, and <code>(businessId, staffId, date)</code>. Add indexes on business_id, staff_id, and (staff_id, start_date, end_date).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F58</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">NotificationLogRepository.java:12,14</code>
+            </div>
+            <p class="f-desc"><code>notification_log</code> is queried by booking_id and status with no index; <code>QuickSaleItem</code>/<code>Addon</code> are queried by business_id with no index declared. Add covering indexes.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F59</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:173 · SalesController.java:152</code>
+            </div>
+            <p class="f-desc"><code>@Transactional</code> is placed on controller methods, and only <code>createBooking</code> has it. <code>updateBooking</code>/<code>cancelBooking</code>/<code>deleteBooking</code>/<code>confirmBooking</code> (multi-statement JdbcTemplate flows that also publish WebSocket events + call notifications) are not transactional, so partial failures leave inconsistent state and still emit events. Boundaries belong in a service layer.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F60</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">Appointment.java (model)</code>
+            </div>
+            <p class="f-desc"><code>appointments</code> has no FK to services, staff, or business (bare int columns, no <code>@ManyToOne</code>, no DB REFERENCES). Orphaned appointments are possible; <code>deleteCategory</code> nulls <code>categoryId</code> on services but nothing protects <code>appointments.service_id</code>. Snapshot columns partly compensate but referential integrity is absent.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F61</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">Appointment.java:40-49</code>
+            </div>
+            <p class="f-desc"><code>appointment_date, start_time, end_time, status</code> have no <code>nullable=false</code> / <code>@Column</code> constraint, and booking V1 SQL leaves them nullable. A booking with null date/time is structurally allowed; only an ad-hoc controller check (BookingController:175) guards it. Core scheduling columns should be NOT NULL.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F62</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BusinessHours.java:15-18</code>
+            </div>
+            <p class="f-desc"><code>BusinessHours</code> declares <code>UNIQUE(business_id, day_of_week)</code> in the entity, but <code>StaffWorkingHours</code> does not declare its <code>UNIQUE(staff_id, day_of_week)</code> even though the SQL has it. Entity-level constraints should match the DB so validation and readers agree.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F63</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">RefreshTokenRepository.java:16-20</code>
+            </div>
+            <p class="f-desc"><code>@Transactional</code> is declared on individual repo delete methods — the only repo-layer transactions — which fragments the transaction model alongside service-layer <code>@Transactional</code>. And no scheduled job invokes <code>deleteByExpiresAtBefore</code>, so expired 30-day <code>refresh_tokens</code> accumulate unbounded. (Cleanup gap also noted in Security.)</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F64</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">Addon.java:36 · QuickSaleItem.java:42 · ServiceEntity.java:43</code>
+            </div>
+            <p class="f-desc"><code>price</code> is nullable <code>BigDecimal</code> with no NOT NULL and no server default; a service/addon can be persisted with null price, and downstream money math (<code>SUM(price)</code>) then silently treats null. Decide on NOT NULL DEFAULT 0 or enforce presence.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F65</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">RefreshToken.java:26</code>
+            </div>
+            <p class="f-desc"><code>token</code> column is <code>length=512 UNIQUE</code>, but AuthService stores only a SHA-256 hex digest (64 chars). Over-provisioned, and the raw-vs-hash intent isn't enforced by the schema.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F66</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">NotificationService.java:26 · application.yml:110</code>
+            </div>
+            <p class="f-desc"><code>@Value</code> default for <code>notification.email.enabled</code> is <code>true</code> in code but the yml sets <code>false</code>. If the property key is ever renamed/removed the code silently flips to sending real email. Defaults should agree.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F67</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:56</code>
+            </div>
+            <p class="f-desc"><code>appointmentRowMapper</code> does <code>setClientId(rs.getInt("client_id"))</code>; <code>getInt</code> returns 0 for SQL NULL. Combined with the query's <code>COALESCE(client_id,0)</code>, a genuinely null client is indistinguishable from client id 0. Use <code>getObject</code>/<code>wasNull</code>.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F68</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BookingController.java:129-131</code>
+            </div>
+            <p class="f-desc">A stray anonymous <code>new Object(){ ...params... }</code> block is dead code (its params are discarded and re-declared on line 132). Harmless, but signals copy-paste churn in the hand-written SQL builder that replaced JPA. (Also spotted in the API review.)</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F69</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">ServiceCatalogService.java:184-190,202-210</code>
+            </div>
+            <p class="f-desc"><code>getServiceIdsForStaff</code>/<code>setStaffServices</code> load ALL active services for the business into a Set purely to filter assignment rows in memory on every call; a single join query would avoid materializing the full catalog.</p>
+          </div>
+        </article></div>
+    </section>
+    <section class="area" id="api">
+      <header class="area-head">
+        <h2 class="area-title">REST / API Surface</h2>
+        <div class="area-meta">
+          <span class="area-count">30 findings</span>
+          <span class="area-mini"><span class="mini crit">1 Critical</span><span class="mini high">7 High</span><span class="mini med">14 Medium</span><span class="mini low">8 Low</span></span>
+        </div>
+        <p class="area-scope">All controllers, request/response DTOs, validation, error handling, versioning.</p>
+      </header>
+      <div class="findings">
+        <article class="finding crit">
+          <div class="f-id">F70</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">BookingController.java:39</code>
+            </div>
+            <p class="f-desc"><code>@RequestMapping({"/api/bookings","/api/public/bookings"})</code> exposes the entire admin BookingController under <code>/api/public/</code>. <code>PublicRoutes.isPublic</code> treats that prefix as unauthenticated and the tenant filter only maps <code>/api/bookings</code>. Net effect: <code>GET /api/public/bookings/business/{id}</code> returns every appointment (client name/email/phone) for any business, and <code>POST/PUT/DELETE /api/public/bookings/**</code> allow anonymous create/update/confirm/cancel/delete of any booking. Full cross-tenant read + mutation.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F71</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">catalog/GlobalExceptionHandler.java:20 · timeoff/GlobalExceptionHandler.java:18</code>
+            </div>
+            <p class="f-desc">Generic <code>@ExceptionHandler(Exception.class)</code> returns <code>ex.getMessage()</code> directly in the 500 body, leaking SQL fragments, constraint names, and NPE traces to clients. Booking/staff handlers return a generic message instead — inconsistent.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F72</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ClientController.java:113 · PaymentConfirmationController.java:79</code>
+            </div>
+            <p class="f-desc">500 responses interpolate <code>e.getMessage()</code> (&ldquo;Failed to create client: &rdquo; + &hellip;, &ldquo;Failed to create sale: &rdquo; + &hellip;), leaking raw DB/exception text to the API caller.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F73</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PaymentController.java:29-30</code>
+            </div>
+            <p class="f-desc"><code>createCheckout</code> accepts <code>successUrl</code>/<code>cancelUrl</code> as free-form request params (default <code>http://localhost:5173/...</code>) and hands them to Stripe. An attacker supplies arbitrary redirect targets &rarr; open-redirect / phishing off a trusted Stripe session. URLs must be server-controlled or allow-listed.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F74</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">SalesController.java:390 · PaymentConfirmationController.java:129 · CommissionController.java:31</code>
+            </div>
+            <p class="f-desc">Controllers execute DDL (<code>CREATE TABLE/INDEX</code>) at runtime, triggered by request flow (and a <code>@PostConstruct</code>). Bypasses Flyway, causes schema drift, runs arbitrary DDL on the shared DB from the request path, and two concurrent first requests can race on table creation. (Also in the Catalog/Booking reviews.)</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F75</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">booking:12 · catalog:9 · staff:12 · timeoff:8 (GlobalExceptionHandler)</code>
+            </div>
+            <p class="f-desc">Four separate <code>@RestControllerAdvice</code> classes each declare <code>@ExceptionHandler(Exception.class)</code> with no <code>basePackages</code> selector — all global. Spring picks one non-deterministically by bean ordering, so the same exception yields a <code>ProblemDetail</code> or a hand-built <code>Map</code>, and may or may not leak <code>getMessage()</code>. The error contract is effectively random. Consolidate to one advice.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F76</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CustomerBookingController.java:87-101,251-262</code>
+            </div>
+            <p class="f-desc">Request body is a raw <code>Map&lt;String,Object&gt;</code>; <code>Integer.parseInt</code>/<code>LocalDate.parse</code>/<code>LocalTime.parse</code> throw on malformed input, surfacing as 500 instead of 400. No <code>@Valid</code>, no DTO, no field validation.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F77</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BusinessController.java:29,44-46,111-112</code>
+            </div>
+            <p class="f-desc"><code>Long.parseLong</code>/<code>Double.parseDouble</code> on raw <code>Map</code> values (ownerId, latitude, longitude) throw &rarr; 500 on bad input. No validation, no DTO.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F78</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">AuthController.java:173,189,82</code>
+            </div>
+            <p class="f-desc"><code>updateMe</code>, <code>logout</code>, and <code>loginAlias</code> take raw <code>Map</code> bodies with no <code>@Valid</code>/DTO — mass-assignment-style parsing. <code>getMe</code>/<code>updateMe</code> also return <code>Map&lt;String,Object&gt;</code> straight from the service (profile-column over-exposure).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F79</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">InvitationController · CommissionController · ClientController</code>
+            </div>
+            <p class="f-desc">Endpoints return <code>queryForList("SELECT * ...")</code> rows directly to the client. Every column (internal/audit fields and invitation PII: client_email, client_name) is exposed, and the contract silently changes whenever a column is added.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F80</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PublicAvailabilityController.java:67,40</code>
+            </div>
+            <p class="f-desc"><code>LocalDate.parse(date)</code> on the raw <code>@RequestParam String date</code> throws &rarr; 500 (not 400), and <code>daysAhead</code> is unbounded (caller can request arbitrarily large ranges). Prefer <code>@DateTimeFormat</code>/<code>LocalDate</code> + bounds.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F81</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BusinessHoursController.java:40</code>
+            </div>
+            <p class="f-desc"><code>LocalDate.parse(date)</code> on a raw path <code>String</code> &rarr; 500 on malformed date. Other endpoints use <code>@DateTimeFormat(iso=DATE) LocalDate</code> — inconsistent and unsafe.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F82</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">ShiftController.java:69,73</code>
+            </div>
+            <p class="f-desc"><code>Long.parseLong(body.get("staffId"))</code> and <code>LocalDate.parse(dateVal)</code> on a raw map &rarr; 500 on bad input rather than 400.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F83</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">ServiceCatalogController.java:145,202-210</code>
+            </div>
+            <p class="f-desc"><code>Long.parseLong(body.get("businessId"))</code> and addon creation from a raw <code>Map</code> with no validation &rarr; 500 on malformed values; <code>createAddon</code>/<code>updateAddon</code> pass the whole Map into the service (mass assignment).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F84</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">(widespread)</code>
+            </div>
+            <p class="f-desc">Entities / raw <code>Map</code> returned instead of response DTOs — BookingController returns <code>Appointment</code>; CustomerBooking, Business, Client, Sales, Analytics, Invitation, Commission, Shift controllers return <code>Map</code>/<code>List&lt;Map&gt;</code>; <code>NotificationController</code> returns <code>List&lt;NotificationLog&gt;</code>. Unstable, over-exposed contract with no compile-time schema.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F85</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">catalog/staff/timeoff DTOs</code>
+            </div>
+            <p class="f-desc">No bean-validation constraints on most request DTOs and no <code>@Valid</code> at the controller (ServiceCreateRequest, StaffCreateRequest, CreateTimeOffRequest, BookingNotificationEvent). Only the auth DTOs use jakarta constraints.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F86</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BookingController.java:174-198,307-319</code>
+            </div>
+            <p class="f-desc">Validation (required fields, email regex, name/notes length) is hand-rolled per-field and duplicated between <code>createBooking</code> and <code>updateBooking</code>. Should be jakarta constraints (<code>@NotNull</code>, <code>@Email</code>, <code>@Size</code>) on the DTO + <code>@Valid</code>.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F87</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">TimeOffController:70,78 · AuthController:138,147</code>
+            </div>
+            <p class="f-desc">Inconsistent verbs/semantics for the same operation: cancel is <code>PUT</code>/<code>POST</code>/<code>DELETE</code> across bookings/customer/sales/invitations; approve is offered as both <code>PUT</code> and <code>POST</code> <code>/api/time-off/{id}/approve</code>; validate exists as <code>POST</code> and <code>GET</code>. No consistent REST convention.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F88</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BookingController.java:391 · ClientController.java:35</code>
+            </div>
+            <p class="f-desc">&ldquo;Clients for a business&rdquo; exists twice with divergent code — <code>GET /api/bookings/business/{id}/clients</code> and <code>GET /api/clients/business/{id}</code>; the <code>toClientDto</code> builder is copy-pasted. Divergence risk.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F89</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">pom.xml</code>
+            </div>
+            <p class="f-desc">No OpenAPI/Swagger anywhere — no <code>springdoc</code>/<code>springfox</code> dependency and no API doc config. With ~20 controllers and many raw-<code>Map</code> contracts there is no machine-readable spec for web/mobile clients.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F90</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">(list endpoints, repo-wide)</code>
+            </div>
+            <p class="f-desc">No pagination or sorting on unbounded list endpoints — bookings, clients, sales, invitations, commissions, time-off, and catalog lists all return every matching row; only <code>PublicStudioController.listStudios</code> caps results. No <code>limit</code>/<code>offset</code>/<code>Pageable</code>. (Consolidates the pagination findings from Data and Catalog; also a PERF risk, F98/F157/F34-class.)</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F91</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">Payment/Sales/Client/Invitation/Staff/Catalog creates</code>
+            </div>
+            <p class="f-desc">No idempotency on POST creates except BookingController (which has <code>idempotencyKey</code>). Client retries create duplicate sales/payments/clients/invitations — highest impact on the payment and sale endpoints (see F148).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F92</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CustomerBookingController.java:87-88</code>
+            </div>
+            <p class="f-desc"><code>businessId</code>/<code>serviceId</code> default to <code>0</code> via <code>getOrDefault(...,0)</code>; a booking can be created with businessId=0/serviceId=0 (no <code>&gt; 0</code> validation), producing orphaned rows.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F93</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CommissionController.java:199</code>
+            </div>
+            <p class="f-desc"><code>cancelCommissionByAppointment</code> returns <code>void</code> with default 200 and no not-found handling; every other cancel path returns the updated row or 404. Inconsistent, and always 200 even when nothing matched.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F94</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">ServiceCatalogController.java:101-105</code>
+            </div>
+            <p class="f-desc"><code>POST /api/services/{serviceId}/staff/{staffId}</code> (a relationship link) returns <code>201 CREATED</code> with a void/empty body — unusual for a link operation and provides no resource representation.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F95</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">PaymentController.java:42,45</code>
+            </div>
+            <p class="f-desc"><code>createCheckout</code> returns <code>Map.of("checkoutUrl","no-payment-required")</code> (magic string) with HTTP 200 for the nothing-to-pay case instead of a typed response / distinct status; the caller must string-match.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F96</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AnalyticsController.java:337-459</code>
+            </div>
+            <p class="f-desc">~15 endpoints return hardcoded empty stubs (<code>Map.of("forecast",List.of())</code>, <code>Map.of("averageWaitTime",0)</code>, &hellip;) mixed with real ones, so the surface advertises features that return constant placeholder data. <code>timezone</code> also silently falls back to UTC on any bad value.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F97</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">CustomerBookingController.java:97,101,258,262</code>
+            </div>
+            <p class="f-desc">Times parsed via <code>t.substring(0,5)</code> silently truncate seconds/offset, inconsistent with endpoints using <code>LocalTime</code>/<code>@DateTimeFormat</code>. Date/time input formats are inconsistent across controllers.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F98</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">SalesController.java:50-55,127-145</code>
+            </div>
+            <p class="f-desc"><code>getSalesByBusiness</code>/<code>getSaleById</code> wrap the primary query in <code>try { salesTable } catch { appointments }</code> — a real DB error on the sales path is swallowed and silently re-run against appointments, masking failures and doubling query cost on every error. Same swallow-and-retry in <code>AnalyticsController.getOverview:61-79</code>.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F99</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">SalesController.java:246-257</code>
+            </div>
+            <p class="f-desc"><code>createSale</code> inserts sale items one row at a time in a loop (<code>jdbc.update</code> per item); should be a batch insert. Minor at typical cart sizes.</p>
+          </div>
+        </article></div>
+    </section>
+    <section class="area" id="booking">
+      <header class="area-head">
+        <h2 class="area-title">Booking &amp; Scheduling</h2>
+        <div class="area-meta">
+          <span class="area-count">37 findings</span>
+          <span class="area-mini"><span class="mini crit">1 Critical</span><span class="mini high">5 High</span><span class="mini med">17 Medium</span><span class="mini low">14 Low</span></span>
+        </div>
+        <p class="area-scope">booking, hours, timeoff, availability, staff — the slot engine, booking lifecycle, payments-in.</p>
+      </header>
+      <div class="findings">
+        <article class="finding crit">
+          <div class="f-id">F100</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">WebSocketConfig.java:52-54,155-165 · BookingController.java:534</code>
+            </div>
+            <p class="f-desc">The STOMP subscription authorizer's <code>STAFF_TOPIC</code> regex is <code>^/topic/appointments/staff/(\d+)$</code>, but the server publishes to <code>/topic/appointments/{businessId}/staff/{staffId}</code>. Neither <code>STAFF_TOPIC</code> nor <code>BIZ_TOPIC</code> matches the 4-segment destination &rarr; <code>businessIdForDestination</code> returns null &rarr; &ldquo;not tenant-scoped — allow.&rdquo; Any WS client can subscribe to another tenant's live appointments (client name/email/phone/price). Cross-tenant PII leak.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F101</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AvailabilityCalculationService.java:191-193,326-331</code>
+            </div>
+            <p class="f-desc">The slot engine (<code>addStaffSlots</code>) and coarse calc only honor full-day time-off (<code>TimeOffResponse.conflictsWith</code>). Partial time-off (off 12:00&ndash;14:00) is never applied — <code>conflictsWithSlot</code> exists but is never called. Customers can book concrete slots inside a partial time-off window.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F102</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AvailabilityCalculationService.java:369-373</code>
+            </div>
+            <p class="f-desc"><code>calculateAvailableSlotsForStaff</code> calls <code>apt.getStatus().equals("CANCELLED")</code> on a possibly-null status (nullable String; <code>getBookedAppointments</code> returns null-status rows) &rarr; NPE, and the whole date calc throws. Use <code>"CANCELLED".equals(apt.getStatus())</code> as <code>addStaffSlots</code> correctly does.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F103</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:171-296</code>
+            </div>
+            <p class="f-desc"><code>createBooking</code> never validates the requested slot against business open days / opening hours / staff working hours / time-off. It only checks past-date + staff overlap. An admin (or the public alias, F70) can create appointments on a closed day, outside opening hours, or during time-off. The rules the availability engine computes are not enforced at write time.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F104</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:320-326,345-364</code>
+            </div>
+            <p class="f-desc"><code>updateBooking</code> does a non-atomic <code>SELECT COUNT(*)</code> conflict check then a separate <code>UPDATE</code> (TOCTOU race &rarr; double-book), unlike <code>createBooking</code> which is atomic. It also does not catch <code>DataIntegrityViolationException</code>, so if the V4 exclusion constraint fires on a racing update the client gets a 500 instead of 409.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F105</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">TimeOff.java:40-47 · TimeOffService.java:83-123 · TimeOffResponse.java:21-43</code>
+            </div>
+            <p class="f-desc">Recurring time-off is stored but never expanded. <code>isRecurring</code>/<code>recurrencePattern</code>/<code>recurrenceEndDate</code> are persisted, but the conflict check, repo date queries, and <code>conflictsWith</code> only consider the literal <code>[startDate,endDate]</code>. A weekly recurring day off does not block availability or bookings past its first occurrence.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F106</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AvailabilityCalculationService.java:364-375</code>
+            </div>
+            <p class="f-desc">Coarse slot count is <code>totalMinutes/duration &minus; COUNT(appointments)</code> — it subtracts a raw appointment count regardless of duration/time, ignores partial time-off and padding, and ignores whether booked slots overlap the working window. The <code>availableSlotsCount</code> returned to the customer app is meaningless.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F107</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">AvailabilityCalculationService.java:62-68,264-268,443-445</code>
+            </div>
+            <p class="f-desc"><code>calculateServiceAvailability</code> fans out one Mono per date (~31) and each re-fetches business hours, service duration, and appointments per date, plus <code>getAllStaffTimeOff</code> does one time-off round-trip per staff per date. Classic N+1 across the date range and across the network; batch hours/service-info once and query the whole range in one shot. (Consolidates the Data-review availability perf items.)</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F108</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">AvailabilityCalculationService.java:448-466</code>
+            </div>
+            <p class="f-desc"><code>getBookedAppointments</code> runs a blocking JPA call inside <code>Mono.fromCallable</code> with no <code>subscribeOn(boundedElastic)</code>, zipped into a chain that never <code>publishOn</code>s elastic &rarr; the blocking DB call executes on the Netty event-loop thread &rarr; thread starvation under load. The nested try/catch around a compile-time-resolved method is dead defensive code.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F109</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AvailabilityCalculationService.java:448-455</code>
+            </div>
+            <p class="f-desc"><code>getBookedAppointments</code> uses <code>findByBusinessIdAndAppointmentDate</code> (includes CANCELLED), feeding the null-status NPE (F102) and needlessly loading cancelled rows; the intent method <code>findActiveByBusinessIdAndDate</code> exists but is unused.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F110</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">AvailabilityCalculationService vs ShiftController</code>
+            </div>
+            <p class="f-desc">Staff shift overrides (the <code>shifts</code> table managed by ShiftController) are never consulted by the availability engine, which uses only recurring <code>staff_working_hours</code>. A one-off shift (extra day, different hours) has zero effect on bookable slots.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F111</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">StaffService.java:202-229 · AvailabilityCalculationService.java:194-200</code>
+            </div>
+            <p class="f-desc">Working hours are a single <code>start..end</code> per day (one row/day). Split shifts / lunch breaks cannot be represented, so the engine offers slots straight through a midday break. <code>StaffWorkingHours</code> and <code>StaffResponse.workingHoursStart</code> are single-valued maps keyed by day.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F112</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CustomerBookingController.java:99-161</code>
+            </div>
+            <p class="f-desc"><code>createMyBooking</code> guards the auto-assign and double-booking checks behind <code>endTime != null</code> but never derives or requires <code>endTime</code>. A body with no <code>endTime</code> skips both staff-assignment and conflict detection and tries to persist a null <code>end_time</code> (NOT NULL &rarr; 500). No <code>startTime &lt; endTime</code> validation.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F113</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AnalyticsController.java:264-282</code>
+            </div>
+            <p class="f-desc"><code>getClients</code> computes <code>returning_base</code> with <code>FILTER (WHERE appointment_date &lt; :start)</code> inside an outer query already constrained to <code>BETWEEN :start AND :end</code>. The filter can never match, so <code>returningClients</code> is always 0 and <code>newClients</code> always equals total. Retention metrics are structurally wrong.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F114</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:199-207,259-271</code>
+            </div>
+            <p class="f-desc">Idempotency is not atomic: two concurrent requests with the same <code>idempotencyKey</code> both miss the initial <code>SELECT</code> and both insert; the loser hits the unique-key <code>DataIntegrityViolationException</code> mapped to a misleading <code>409 &ldquo;time slot already booked&rdquo;</code> instead of returning the already-created booking. Idempotent retries surface as spurious conflicts.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F115</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BookingController.java:374-389,449-494</code>
+            </div>
+            <p class="f-desc">No booking state machine: <code>confirmBooking</code> will confirm an already-CANCELLED/COMPLETED booking; <code>cancelBooking</code> will cancel a completed one; nothing prevents illegal transitions. There is no NO_SHOW endpoint at all despite analytics reporting NO_SHOW rates, and <code>deleteBooking</code> hard-deletes (loses history/audit).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F116</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CustomerBookingController.java:250-292</code>
+            </div>
+            <p class="f-desc">Reschedule takes new <code>startTime</code> from the body but keeps the old <code>endTime</code> if omitted, so moving the start without a new end silently changes/breaks the service duration. Duration is never re-derived; the stored window can become inconsistent.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F117</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">TimeOffService.java:52-73,125-139</code>
+            </div>
+            <p class="f-desc"><code>create</code> does not validate <code>startDate &le; endDate</code> or <code>startTime &lt; endTime</code>, and <code>update</code> re-runs no appointment-conflict check — you can move a time-off block onto existing confirmed appointments. <code>update</code> is also null-guarded per-field so a partial-day block can't be cleanly cleared back to full-day.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F118</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BusinessHoursService.java:52-94</code>
+            </div>
+            <p class="f-desc"><code>getForDate</code> returns a single start/end for the requested day but, when today's entry is missing/disabled/null, falls back to the first enabled day's hours (e.g. Saturday's 10&ndash;15 for a Monday query). Since <code>BusinessHoursResponse</code> carries only one start/end for the whole open-days set, per-day hours are lossy and the fallback hands the engine the wrong day's hours.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F119</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentController.java:44,52-54</code>
+            </div>
+            <p class="f-desc">Currency is hard-coded <code>"usd"</code> while the deployment is Europe/Warsaw (PLN); customers are charged in the wrong currency. <code>amount.multiply(100).longValue()</code> also truncates sub-cent fractions rather than rounding.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F120</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">SalesController.java:164,246-257</code>
+            </div>
+            <p class="f-desc">Subtotal is computed with <code>toInt(quantity)</code> (no floor of 1) but each line item is stored with <code>Math.max(1, qty)</code>. A payload with <code>quantity:0</code> yields subtotal 0 (passing the subtotal-match check) while line items persist at qty 1 — stored totals disagree with the sale total. The auto-create-table retry INSERT (line 223) also omits <code>appointment_id</code>, losing the appointment link.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F121</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">StaffService.java:169-196</code>
+            </div>
+            <p class="f-desc"><code>deactivate</code> cancels future appointments by POSTing to <code>http://booking-service:8084/...</code> — a microservice relic that no longer resolves in the monolith. The soft-delete succeeds but future appointments are never cancelled, leaving orphaned bookings on an inactive staff member; the fire-and-forget swallows the failure. (Same root as F176; also in the Data review.)</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F122</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">StaffController.java:44-57 · StaffService.java:47-53</code>
+            </div>
+            <p class="f-desc"><code>getAllActive(null)</code> returns every business's staff via <code>findAll()</code>. The controller blocks authenticated end-users without a <code>businessId</code>, but any path reaching the service with <code>businessId==null</code> (internal call, or a request lacking the injected <code>X-User-Id</code> header) leaks all tenants' staff — and loads the full unbounded table (perf).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F123</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">AvailabilityCalculationService.java:63</code>
+            </div>
+            <p class="f-desc">Date loop <code>for (date=startDate; !date.isAfter(endDate); …)</code> is inclusive of both ends &rarr; returns <code>daysAhead + 1</code> days (off-by-one vs the requested window).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F124</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AvailabilityCalculationService.java:490-500</code>
+            </div>
+            <p class="f-desc"><code>getStaffDetailsSync</code> is <code>@Cacheable("staffDetails")</code> and returns null on error, which Spring caches — a transient staff-service failure gets pinned in cache. It is also never evicted on staff update, so working-hours edits don't reflect until TTL/restart.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F125</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AvailabilityCalculationService.java:138-139,213-232</code>
+            </div>
+            <p class="f-desc">Padding used in the slot engine is not applied by the booking-time conflict SQL: a slot the UI hides for buffer reasons can still be inserted directly, and two back-to-back zero-gap bookings are accepted even when the service requires padding. The availability and persistence models disagree.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F126</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:183-186</code>
+            </div>
+            <p class="f-desc"><code>createBooking</code> rejects only past dates (<code>appointmentDate().isBefore(LocalDate.now())</code>), not past times today — an appointment can be created for 2 hours ago on the current date. CustomerBookingController does the stricter LocalDateTime check; the admin path is inconsistent.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F127</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BookingController.java:222 · CustomerBookingController.java:108 · TimeOff.java:71 · SalesController.java:157</code>
+            </div>
+            <p class="f-desc">Pervasive <code>LocalDateTime.now()</code>/<code>LocalDate.now()</code> with no zone, relying entirely on the container's <code>TZ=Europe/Warsaw</code>. A deploy without that env var (or a multi-timezone tenant) silently shifts all past-time checks and audit timestamps; DST days can mis-evaluate &ldquo;past&rdquo; near midnight. No <code>ZoneId</code> is ever pinned in the write path.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F128</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BookingController.java:208-231</code>
+            </div>
+            <p class="f-desc">The <code>WHERE NOT EXISTS</code> conflict subquery keys on <code>staff_id</code>. For no-staff admin bookings (<code>staffId &le; 0</code>) all rows collide on <code>staff_id=0</code>, so unrelated staff-less bookings falsely conflict; conversely the exclusion constraint may treat 0 as a real resource.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F129</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">TimeOffService.java:161</code>
+            </div>
+            <p class="f-desc"><code>toResponseDto</code> casts <code>staffId</code> via <code>(int)(long) t.getStaffId()</code>, silently truncating a <code>Long</code> to <code>int</code>. Consistent with the int-based ids elsewhere but a real overflow bug past 2^31.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F130</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BusinessHoursService.java:100-118</code>
+            </div>
+            <p class="f-desc"><code>bulkUpsert</code> does no validation that <code>startTime &lt; endTime</code> or that <code>dayOfWeek</code> is a valid day name; a bad payload persists inverted/garbage hours that later silently zero out availability.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F131</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">BusinessHoursService.java:139-142</code>
+            </div>
+            <p class="f-desc"><code>initializeDefaults</code> sets weekend rows <code>enabled=false</code> but still writes 10:00&ndash;15:00; combined with the F118 fallback these &ldquo;closed&rdquo; times can leak into a fallback range.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F132</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PaymentController.java:48-78</code>
+            </div>
+            <p class="f-desc">The webhook updates <code>appointments.payment_status='PAID'</code> by <code>bookingId</code> from Stripe metadata with no tenant/business scoping and no event-id dedup table (only the signature gates it). Signature verification is correctly fail-closed, but a valid event can be trusted only as far as its metadata.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F133</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">StaffService.java:202-229</code>
+            </div>
+            <p class="f-desc"><code>saveWorkingHours</code> silently <code>continue</code>s past invalid/unparseable schedule entries (logs a warn) and returns success. A client sending a malformed schedule gets a 201 with hours quietly dropped — no feedback that the schedule wasn't saved.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F134</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">ShiftController.java:61-97</code>
+            </div>
+            <p class="f-desc"><code>createShift</code> performs no overlap check against existing shifts or recurring working hours, and no <code>startTime &lt; endTime</code> validation; overlapping/inverted shifts persist freely. (And since availability ignores shifts entirely — F110 — they have no effect anyway.)</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F135</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">AnalyticsController.java:82-121</code>
+            </div>
+            <p class="f-desc"><code>getOverview</code> computes <code>current</code> revenue from the <code>sales</code> join but <code>prev</code> revenue from <code>appointments.price</code>, so <code>revenueChange</code>/<code>averageTicketChange</code> compare two different revenue bases. Percentages are not comparable. <code>newClients</code> is labelled &ldquo;new&rdquo; but counts all distinct clients in the period.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F136</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">BusinessHoursClient.java:33 · StaffClient.java:36,48 · TimeOffClient.java:33 · ServiceCatalogClient.java:33,50</code>
+            </div>
+            <p class="f-desc">Every client logs successful responses at WARN and errors via <code>System.out.println</code> (not the logger). Log-level inversion floods WARN with normal traffic and bypasses structured logging for the errors that matter.</p>
+          </div>
+        </article></div>
+    </section>
+    <section class="area" id="catalog">
+      <header class="area-head">
+        <h2 class="area-title">Catalog &middot; Notification &middot; Payment</h2>
+        <div class="area-meta">
+          <span class="area-count">39 findings</span>
+          <span class="area-mini"><span class="mini high">12 High</span><span class="mini med">17 Medium</span><span class="mini low">10 Low</span></span>
+        </div>
+        <p class="area-scope">catalog, notification, commission/payment integration, Stripe, tenant IDOR surface.</p>
+      </header>
+      <div class="findings">
+        <article class="finding high">
+          <div class="f-id">F137</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogService.java:143-149 · ServiceCatalogController.java:88-92</code>
+            </div>
+            <p class="f-desc"><code>deactivateService</code> soft-deletes ANY service by id with zero ownership check. <code>DELETE /api/services/{id}</code> has no <code>/business/</code> segment and no body, so the tenant filter can't resolve a businessId and passes it; the service never compares <code>entity.getBusinessId()</code>. Any owner can deactivate any other tenant's services. Cross-tenant destructive IDOR.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F138</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogService.java:110-140</code>
+            </div>
+            <p class="f-desc"><code>updateService</code> enforces ownership only <code>if (req.businessId() != null)</code>. <code>PUT /api/services/{id}</code> passes the body straight through, so omitting <code>businessId</code> bypasses both the filter and the service guard &rarr; edit price/name/visibility of any tenant's service by id. Price tampering + cross-tenant write.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F139</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogService.java:320-354</code>
+            </div>
+            <p class="f-desc"><code>updateAddon</code>/<code>deleteAddon</code> take <code>businessId</code> but never use it to verify the addon belongs to that business (unlike <code>updateCategory</code>). Routes are <code>/api/addons/{id}/business/{businessId}</code>; owner of A can mutate/delete B's addon via <code>/api/addons/{B_addon}/business/{A}</code>. IDOR.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F140</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogController.java:101-111</code>
+            </div>
+            <p class="f-desc"><code>assignStaff</code>/<code>removeStaff</code> (<code>/api/services/{serviceId}/staff/{staffId}</code>) have no <code>/business/</code> segment, so the filter resolves no tenant and the service methods do no ownership check. Any authenticated user can attach/detach arbitrary staff to arbitrary services across tenants.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F141</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">CommissionController.java:118-159,189-203</code>
+            </div>
+            <p class="f-desc"><code>PUT /api/commission-rules/{id}</code>, <code>/deactivate</code>, <code>DELETE</code>, and <code>PUT /api/commissions/{id}/cancel</code> operate on a bare id with no businessId in path and a <code>Map</code> body that need not contain one; the SQL is <code>WHERE id=?</code> only. Cross-tenant read/modify/delete of commission rules and records. IDOR.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F142</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PaymentController.java:26-46</code>
+            </div>
+            <p class="f-desc"><code>POST /api/payments/checkout/{bookingId}</code> fetches <code>price, client_email</code> for ANY bookingId with no tenant scoping and starts a Stripe session. Any authenticated user enumerates bookings to leak client emails + prices and mint checkout sessions for other tenants' bookings.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F143</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PaymentConfirmationController.java:41-46</code>
+            </div>
+            <p class="f-desc">Sale total is computed from client-supplied <code>unitPrice</code>/<code>quantity</code>/<code>discount</code>/<code>tip</code>, never validated against the catalog price. A caller can post <code>unitPrice=0</code> (or arbitrary discounts) to record a paid sale for nothing and flip the appointment to PAID/COMPLETED. Revenue-integrity / price tampering.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F144</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">NotificationService.java:37-46</code>
+            </div>
+            <p class="f-desc"><code>switch(eventType)</code> has only <code>BOOKING_CANCELLED</code> + <code>default</code>. <code>BOOKING_UPDATED</code> (documented in BookingNotificationEvent) falls into <code>default</code> and sends a &ldquo;Booking Confirmed&rdquo; email. Reschedules/updates notify customers as brand-new confirmations.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F145</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">NotificationClient.java:22,86-96</code>
+            </div>
+            <p class="f-desc">The booking module sends notifications by HTTP POST to <code>${services.notification.url:http://notification-service:8090}</code> — a non-existent microservice URL in this monolith — instead of the in-process <code>NotificationService</code>. The call is fire-and-forget (<code>onErrorComplete().subscribe()</code>), so every booking-confirmed/cancelled email is silently dropped. Notifications are effectively non-functional.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F146</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CommissionController · PaymentConfirmationController.java:123</code>
+            </div>
+            <p class="f-desc">Commissions are never calculated or inserted anywhere. CommissionController only does rule CRUD + reads/cancel on the <code>commissions</code> table; PaymentConfirmationController explicitly returns <code>commissions: []</code> (&ldquo;No commission calculation without payment-service&rdquo;). The whole commission feature is dead: rules are stored but no earnings are produced.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F147</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentController.java:74-77</code>
+            </div>
+            <p class="f-desc">The webhook swallows all exceptions and returns <code>200 &ldquo;received&rdquo;</code> even when the DB update to mark PAID fails. Stripe treats 200 as success and will not retry, so a transient DB error permanently loses the payment status. Should return 5xx on processing failure so Stripe redelivers.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F148</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentController.java:60-72 · PaymentConfirmationController.java</code>
+            </div>
+            <p class="f-desc">No idempotency on payment side effects. Stripe delivers at-least-once with no event-id dedupe table; <code>POST /api/payment-confirmation</code> has no idempotency key, so a double submit creates two <code>sales</code> rows + two line-item sets and double-marks the appointment. <code>bill_number = "BILL-"+currentTimeMillis()</code> isn't unique under concurrency and <code>bill_id</code> is a fresh UUID each call, so duplicates aren't even detectable.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F149</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogService.java:363-383</code>
+            </div>
+            <p class="f-desc"><code>updateQuickSaleItems</code> looks up <code>serviceRepository.findById(serviceId)</code> globally with no <code>businessId</code> filter, so a business can inject another tenant's service (name/price/duration copied) into its own quick-sale list. Cross-tenant data pull.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F150</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">ServiceCatalogService.java:57-87</code>
+            </div>
+            <p class="f-desc"><code>createService</code> does not validate that <code>categoryId</code> belongs to <code>businessId</code>, so a service can reference another tenant's category id. <code>businessId</code> itself is never null-checked, so a null-businessId row can be created via <code>POST /api/services</code> when the body omits it.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F151</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">NotificationService.java:57,72</code>
+            </div>
+            <p class="f-desc">Logs recipient email at INFO on every send (&ldquo;Would send&hellip; to {email}&rdquo;, &ldquo;Sent&hellip; to {email}&rdquo;). Combined with <code>NotificationLog</code> persisting full email+phone+body with no redaction or TTL, this is PII retention/exposure in application logs.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F152</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentService.java:54</code>
+            </div>
+            <p class="f-desc"><code>amount.multiply(BigDecimal.valueOf(100)).longValue()</code> truncates toward zero, so any value with &gt;2 decimal places silently drops sub-cent amounts. Should <code>setScale(2, HALF_UP)</code>/<code>movePointRight(2)</code> with rounding before <code>longValueExact</code>.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F153</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentConfirmationController.java:169-173</code>
+            </div>
+            <p class="f-desc"><code>toDoubleOrNull</code> returns <code>null</code> whenever the value equals <code>0.0</code>, conflating &ldquo;absent&rdquo; with &ldquo;zero.&rdquo; A legitimate <code>splitCashAmount=0</code>/<code>splitCardAmount=0</code>/<code>changeAmount</code> is stored as NULL, corrupting split-payment records.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F154</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentConfirmationController.java:46</code>
+            </div>
+            <p class="f-desc"><code>total = subtotal &minus; discountAmount + tipAmount</code> has no floor; a discount larger than subtotal+tip produces a negative sale total with no validation, which then drives the PAID/COMPLETED appointment update. (SalesController validates discount&le;subtotal; this path does not.)</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F155</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">PaymentConfirmationController.java:90-98</code>
+            </div>
+            <p class="f-desc">Line-item inserts are wrapped in <code>catch (Exception ignored)</code>. A failure inserting <code>sale_items</code> leaves the <code>sales</code> header committed with missing/partial line items (silent data loss). It is not in a single transaction with the header — each <code>jdbc.update</code> autocommits.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F156</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">ServiceCatalogService.java:302-346</code>
+            </div>
+            <p class="f-desc"><code>createAddon</code>/<code>updateAddon</code> do <code>new BigDecimal(body.get("price").toString())</code>, which throws <code>NumberFormatException</code> on non-numeric input &rarr; 500 (via the leaky handler) instead of 400. No negative-price validation on addons either, though <code>createService</code>/<code>updateService</code> reject negatives — inconsistent.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F157</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">ServiceCatalogService.java:268-278</code>
+            </div>
+            <p class="f-desc"><code>deleteCategory</code> loads <code>serviceRepository.findAll()</code> (every service of every tenant) into memory and filters by categoryId in Java. <code>findByCategoryIdAndIsActiveTrue(id)</code> is also fetched and never used (dead query). Should be a single <code>findByCategoryId(id)</code> + bulk update.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F158</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">ServiceCatalogService.java:402-417</code>
+            </div>
+            <p class="f-desc"><code>toDto</code> fires <code>categoryRepository.findById(...)</code> AND <code>assignmentRepository.findByServiceId(...)</code> per service, so listing a business's services runs 1 + 2N queries. Batch-load categories and assignments (or use a join/<code>@EntityGraph</code>).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F159</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-perf">Perf</span>
+              <code class="f-ref">NotificationService.java:63-73</code>
+            </div>
+            <p class="f-desc"><code>mailSender.send()</code> (blocking SMTP) runs synchronously in the request thread of <code>POST /api/notifications/booking-event</code> (and inside the booking create flow) — not <code>@Async</code>, no queue/executor. A slow SMTP server stalls booking creation / blocks a servlet thread per notification.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F160</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">NotificationService (model NotificationLog)</code>
+            </div>
+            <p class="f-desc">No idempotency/dedupe key: the same <code>BookingNotificationEvent</code> (same bookingId+type) can be delivered repeatedly (booking retry, at-least-once upstream) &rarr; duplicate customer emails. No unique constraint on <code>NotificationLog</code> to prevent it.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F161</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">NotificationService.java:74-80</code>
+            </div>
+            <p class="f-desc">FAILED sends are logged to the table but never retried; no scheduled re-send, backoff, or dead-letter. A transient SMTP blip permanently loses the notification.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F162</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">EmailTemplateService.java:24</code>
+            </div>
+            <p class="f-desc">No i18n/localization (hardcoded English) and currency is a hardcoded <code>$</code> with <code>%.2f</code> regardless of the booking's actual currency. International tenants get the wrong symbol + English-only mail. Plain-text only (no HTML/multipart).</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F163</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">notification (NotificationLog.java:27)</code>
+            </div>
+            <p class="f-desc">SMS/push never implemented. <code>recipientPhone</code> is captured and persisted (<code>event.clientPhone</code>) but only email is ever sent; the DTO/log imply multi-channel delivery that doesn't exist.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F164</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">catalog · PaymentService</code>
+            </div>
+            <p class="f-desc">No currency or tax fields on <code>ServiceEntity</code>/<code>Addon</code>/<code>QuickSaleItem</code>; <code>PaymentService</code> hardcodes <code>"usd"</code>. No tax/VAT handling anywhere in pricing, checkout, or sale confirmation. Blocks multi-currency and any jurisdiction with tax.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F165</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">NotificationClient.java</code>
+            </div>
+            <p class="f-desc">Unlike <code>ServiceCatalogClient</code> (which has <code>@CircuitBreaker</code> + fallback), <code>NotificationClient</code> has no circuit breaker, retry, or dead-letter; failures are only <code>log.warn</code>. No resilience on the notification egress.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F166</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">PaymentController.java:57</code>
+            </div>
+            <p class="f-desc"><code>new ObjectMapper()</code> re-parses the raw webhook body instead of using the already-verified Stripe <code>Event</code> object; trusting hand-parsed JSON after the signature check is fragile (and a fresh ObjectMapper per request is wasteful).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F167</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">CommissionController.java:118-135</code>
+            </div>
+            <p class="f-desc">The COALESCE update pattern means passing <code>staffId=null</code> can never clear <code>staff_id</code> back to NULL (convert a staff-specific rule to a global/default rule); the field is stuck once set.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F168</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-bug">Bug</span>
+              <code class="f-ref">ServiceCatalogService.java:53</code>
+            </div>
+            <p class="f-desc"><code>getStaffForService</code> returns fabricated staff: <code>new StaffRefDto((int)(long) a.getStaffId(), "Staff "+a.getStaffId(), null, null)</code> — placeholder names/nulls instead of real staff data; <code>(int)(long)</code> also truncates staffIds &gt; Integer.MAX_VALUE.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F169</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">ServiceCatalogService.java:291-293</code>
+            </div>
+            <p class="f-desc"><code>getComboItems</code> is a permanent stub returning <code>List.of()</code>; combo/package services are advertised in the API contract but unimplemented.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F170</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">ServiceCatalogService.java:57-87</code>
+            </div>
+            <p class="f-desc">No image/photo support or URL validation for services; <code>color</code> is a free-form string with no <code>#RRGGBB</code> format validation.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F171</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">CommissionController.java:34-48</code>
+            </div>
+            <p class="f-desc"><code>commission_rules</code> has both <code>category_id BIGINT</code> and <code>category VARCHAR(50)</code> (plus <code>service_id</code>, <code>staff_id</code>) — redundant/overlapping targeting columns with no precedence rules. Confusing resolution model, and no validation that a PERCENTAGE <code>value</code> is within 0&ndash;100 or non-negative.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F172</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">Category.java:33-35</code>
+            </div>
+            <p class="f-desc"><code>Category</code> has only <code>@CreatedDate createdAt</code>, no <code>updatedAt</code>. <code>updateCategory</code> mutates rows with no audit of modification time, unlike Service/Addon/QuickSale which all have <code>updatedAt</code>.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F173</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">ServiceCatalogService.java:256-279</code>
+            </div>
+            <p class="f-desc">Inconsistent delete strategy: a category is hard-deleted (<code>categoryRepository.deleteById</code>) while services/addons are soft-deleted (<code>isActive=false</code>). Mixed model makes recovery/audit inconsistent and loses history.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F174</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">catalog (ServiceCatalogService, controllers)</code>
+            </div>
+            <p class="f-desc">Heavy use of fully-qualified inline names (<code>java.util.List</code>, <code>org.springframework...ResponseStatusException</code>) despite existing imports, and controllers accept untyped <code>Map&lt;String,Object&gt;</code> bodies for categories/addons (no DTO, no bean validation, manual casting).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F175</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">CommissionController.java:10-11</code>
+            </div>
+            <p class="f-desc">Unused imports (<code>java.sql.Date</code>, <code>java.time.LocalDate</code>); the <code>commission_date</code> column is defined but never written (no insert path exists), so commission history has no usable date.</p>
+          </div>
+        </article></div>
+    </section>
+    <section class="area" id="arch">
+      <header class="area-head">
+        <h2 class="area-title">Architecture &middot; Testing &middot; DevOps</h2>
+        <div class="area-meta">
+          <span class="area-count">31 findings</span>
+          <span class="area-mini"><span class="mini crit">3 Critical</span><span class="mini high">9 High</span><span class="mini med">13 Medium</span><span class="mini low">6 Low</span></span>
+        </div>
+        <p class="area-scope">Module boundaries, tests, CI/packaging, config, observability, dependency hygiene.</p>
+      </header>
+      <div class="findings">
+        <article class="finding crit">
+          <div class="f-id">F176</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">booking/service/{ServiceCatalog,Staff,TimeOff,BusinessHours,Notification}Client.java</code>
+            </div>
+            <p class="f-desc">Booking still talks to the other modules over HTTP via 5 WebClient &ldquo;clients&rdquo; pointing at dead microservice URLs (<code>http://staff-service</code>, <code>http://notification-service:8090</code>, <code>http://service-catalog-service</code>, <code>http://time-off-service</code>, <code>http://business-hours-service</code>). In a single process these hosts do not resolve — the unfinished &ldquo;Phase C.&rdquo; Every inter-module call fails at runtime.</p>
+          </div>
+        </article>
+        <article class="finding crit">
+          <div class="f-id">F177</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">AvailabilityCalculationService.java:26-29,385-493</code>
+            </div>
+            <p class="f-desc">The core availability calculation is a reactive (<code>Mono</code>/<code>.block()</code>) pipeline built entirely on those dead WebClient clients. With the hosts unresolvable, every circuit breaker trips to a fallback with no working-hours maps &rarr; <code>isWorkingOn()</code> is false for every day &rarr; <code>/slots</code> and <code>/availability</code> silently return empty. Booking availability is non-functional in the monolith; it should be direct in-process bean calls. (Dominant real-world failure mode; also in the Booking review.)</p>
+          </div>
+        </article>
+        <article class="finding crit">
+          <div class="f-id">F178</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill crit">Critical</span>
+              <span class="chip c-test">Testing</span>
+              <code class="f-ref">src/test/java</code>
+            </div>
+            <p class="f-desc">Exactly one test file exists: <code>platform/security/EdgeAuthenticationFilterTest.java</code>. 114 of 115 production classes have no tests. Modules with zero tests: auth, booking, catalog, staff, hours, timeoff, business, notification, payment, invitation, and all of platform except EdgeAuthenticationFilter. No service, controller, repository, or integration tests at all.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F179</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">booking/service/*Client.java:21-25</code>
+            </div>
+            <p class="f-desc">The clients read <code>@Value("${services.notification.url:...}")</code> etc., but <code>services.*</code> was deliberately deleted from <code>application.yml</code>. Orphaned config keys &rarr; the code silently uses the non-resolvable defaults, and notifications are additionally swallowed (<code>onErrorComplete().subscribe()</code>), so booking confirmations/cancellations are dropped with no error surfaced.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F180</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-test">Testing</span>
+              <code class="f-ref">pom.xml:82</code>
+            </div>
+            <p class="f-desc">README and tech-lead skill claim &ldquo;module boundaries enforced by an ArchUnit test.&rdquo; No ArchUnit test class exists anywhere; the <code>archunit-junit5</code> dependency is declared but unused. Boundaries are entirely unenforced.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F181</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">There are zero <code>api</code> packages (no <code>com.booksy.*/api</code>). The documented boundary contract has no implementation; modules have no published surface to depend on. The de-facto integration mechanism is shared-database raw SQL — the opposite of the stated design.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F182</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-test">Testing</span>
+              <code class="f-ref">pom.xml:80-81</code>
+            </div>
+            <p class="f-desc">Testcontainers (junit-jupiter + postgresql) is declared but never used; no <code>@SpringBootTest</code>, <code>@Testcontainers</code>, or <code>@Container</code> anywhere. Not a single test boots the Spring context, so wiring/config regressions (the broken Flyway/ddl-auto startup, dead WebClient beans) are invisible to the build.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F183</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No CI: no <code>.github/</code>, no workflow files, no pipeline of any kind. Nothing runs <code>mvn verify</code>, compiles, or executes the single test on push.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F184</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No containerization: no Dockerfile, docker-compose, or Jib config, despite Cloud SQL socket-factory + Redis deps implying a GCP deployment. The README references a compose file that is not in the repo.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F185</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">SalesController.java:164-248 · PaymentConfirmationController.java:43-88</code>
+            </div>
+            <p class="f-desc">Money is computed in <code>double</code> (subtotal, discount, tip, tax, split cash/card, change). IEEE-754 rounding corrupts currency; totals and change can be off by cents. Entities correctly use BigDecimal (19 files) but these controllers convert to <code>double</code> and back. Financial math must be BigDecimal end-to-end. (The checkout/sales locus of the double-money theme; see F47, F119, F152.)</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F186</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">SalesController · PaymentConfirmationController · AnalyticsController</code>
+            </div>
+            <p class="f-desc">Fat controllers: request bodies are untyped <code>Map&lt;String,Object&gt;</code> parsed with hand-rolled <code>toDouble/toInt/toLong/toDoubleOrNull</code> helpers duplicated across all three files, with business logic + raw JdbcTemplate SQL inline. No DTOs, no bean validation. BookingController is 572 LOC. Logic belongs in a service layer with validated DTOs.</p>
+          </div>
+        </article>
+        <article class="finding high">
+          <div class="f-id">F187</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill high">High</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No request tracing / correlation IDs: no MDC, no <code>traceId</code>/<code>X-Request-Id</code> filter, no Micrometer Tracing / OTel dependency. <code>logging.level</code> is a single line with no per-module levels and no structured/JSON logging. In a monolith that absorbed 18 services, a request cannot be correlated across modules — very hard to debug production incidents.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F188</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">AnalyticsController.java:349-357 · PublicStudioController</code>
+            </div>
+            <p class="f-desc">booking/business/payment/invitation controllers use JdbcTemplate to query other modules' tables directly (<code>SELECT ... FROM appointments</code>, raw ResultSet over services/staff). Cross-module access goes through the shared schema by raw SQL rather than any module API — an ArchUnit rule couldn't even catch it since it bypasses Java imports. Table-level coupling makes the modules non-separable.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F189</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-test">Testing</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No test covers the money/tax/discount arithmetic in SalesController / PaymentConfirmationController despite it being financial logic done in <code>double</code> (F185). The highest-risk code is completely untested.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F190</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No Maven wrapper (<code>mvnw</code>/<code>.mvn/wrapper</code>); README instructs building with system <code>mvn</code>. The build is not version-pinned/reproducible across machines/CI.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F191</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">application.yml</code>
+            </div>
+            <p class="f-desc">Single config file, no Spring profiles (<code>application-dev.yml</code>/<code>application-prod.yml</code>). Dev/staging/prod diverge only through env vars with permissive defaults; no profile-scoped hardening (show-sql, ddl-auto, log levels) is possible.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F192</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">application.yml</code>
+            </div>
+            <p class="f-desc">No graceful shutdown (<code>server.shutdown: graceful</code> + <code>spring.lifecycle.timeout-per-shutdown-phase</code>), no HikariCP pool tuning, no HTTP/JDBC timeouts, no WebClient response timeouts. In-flight bookings/payments can be cut off on redeploy; a stalled DB or Stripe call has no bound.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F193</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">(repo-wide, 15 files)</code>
+            </div>
+            <p class="f-desc">15 files use JdbcTemplate raw SQL directly, including controllers (Booking, Sales, Analytics, Client, Shift, PublicStudio, Commission, Invitation). Persistence is mixed JPA-repository + ad-hoc SQL in the web layer, with no repository abstraction for the SQL paths — inconsistent and injection-prone if any string is concatenated.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F194</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">DTO mapping is entirely manual; no MapStruct (absent from pom) and no ModelMapper. Given the entity&harr;DTO volume this is boilerplate and drift-prone; MapStruct (compile-time, Lombok-compatible) would remove it.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F195</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">AnalyticsController.java:335-343</code>
+            </div>
+            <p class="f-desc">&ldquo;Stub endpoints for less critical analytics tabs&rdquo;: <code>GET /business/{id}/performance</code> returns <code>{"staffDetails": [], "message": "..."}</code> — a hardcoded empty placeholder masquerading as a real endpoint. The client sees success with no data.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F196</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">ServiceCatalogService.java:288</code>
+            </div>
+            <p class="f-desc">&ldquo;Combo items (stub — returns staff assignments reused as placeholder)&rdquo;: combo functionality returns unrelated staff-assignment data as a placeholder. Wrong data is returned, not an error.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F197</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">application.yml:16-18,46</code>
+            </div>
+            <p class="f-desc">Datasource username/password default to <code>postgres</code>/<code>postgres</code> when env is unset (fail-open, same pattern as F1). Redis password and SMTP/Stripe/Twilio/FCM creds default to empty; nothing validates that required secrets are present at startup.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F198</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">application.yml:124-131</code>
+            </div>
+            <p class="f-desc">Actuator exposure is locked to <code>health</code> only — no <code>metrics</code>, <code>prometheus</code>, or <code>info</code>. Combined with F199 there is no metrics-scraping surface for a production service handling payments.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F199</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">pom.xml:73</code>
+            </div>
+            <p class="f-desc">Actuator is present but <code>micrometer-registry-prometheus</code> is not a dependency, so even if exposure were opened there is no Prometheus endpoint. No metrics backend is wired at all.</p>
+          </div>
+        </article>
+        <article class="finding med">
+          <div class="f-id">F200</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill med">Medium</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">pom.xml:9-10</code>
+            </div>
+            <p class="f-desc">Spring Boot 3.1.5 (Oct 2023) is past end of OSS support; 3.2/3.3/3.4 exist with security fixes. Running an EOL Spring Boot line on a payments backend is a standing CVE-exposure risk, and no dependency scanning (Dependabot/OWASP) is configured.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F201</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-feat">Feature</span>
+              <code class="f-ref">analysis · availability · client · onboarding · referral · sales</code>
+            </div>
+            <p class="f-desc">Six modules are empty <code>package-info.java</code>-only stubs (reserved namespaces). Dead scaffolding; <code>availability</code> in particular overlaps with booking's <code>AvailabilityCalculationService</code>, risking confusion about where availability lives.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F202</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">pom.xml:38,63-67</code>
+            </div>
+            <p class="f-desc"><code>spring-boot-starter-webflux</code> + Resilience4j (3 artifacts) are retained only for Stripe/SMTP and the not-yet-flattened availability pipeline. Once Phase C lands, these are dead weight pulling Reactor/Netty into an otherwise servlet-stack app. Track for removal.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F203</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-sec">Security</span>
+              <code class="f-ref">application.yml:76-79</code>
+            </div>
+            <p class="f-desc"><code>cors.allow-credentials: false</code> while the app is JWT-in-Authorization-header based — fine today, but it precludes cookie-based auth and should be an explicit, documented decision.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F204</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">(repo-wide)</code>
+            </div>
+            <p class="f-desc">No code formatting/linting: no Spotless, Checkstyle, PMD, SpotBugs, or <code>.editorconfig</code>. Style is unenforced and nothing gates the build on it (compounded by F183 — no CI to run it anyway).</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F205</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-qual">Quality</span>
+              <code class="f-ref">pom.xml:21 · README:41</code>
+            </div>
+            <p class="f-desc">pom sets <code>java.version</code> 17 but README warns &ldquo;Requires JDK 17&ndash;21, NOT JDK 25&rdquo; because Lombok's annotation processor produces nothing on 25. This toolchain fragility is documented only in prose; no Maven <code>&lt;release&gt;</code>/toolchains or CI matrix pins it, so a JDK-25 build fails cryptically.</p>
+          </div>
+        </article>
+        <article class="finding low">
+          <div class="f-id">F206</div>
+          <div class="f-main">
+            <div class="f-meta">
+              <span class="pill low">Low</span>
+              <span class="chip c-ops">DevOps/Arch</span>
+              <code class="f-ref">README.md:50-56</code>
+            </div>
+            <p class="f-desc">The README &ldquo;Status&rdquo; says Phases B and C are still outstanding and the app is &ldquo;still to do before this can run&rdquo; — the repo self-documents as not-yet-runnable. There is no accurate runbook/quickstart for the current post-Phase-B state; onboarding docs are stale relative to code.</p>
+          </div>
+        </article></div>
+    </section>
+  </section>
+
+  <footer class="foot">
+    <span>Booksy backend &mdash; consolidated review of <span class="mono">206</span> findings across six areas.</span>
+    <span class="mono">Generated 2026-09-03 &middot; light + dark</span>
+  </footer>
+
+</div>
+</body>
+</html>
