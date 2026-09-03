@@ -101,7 +101,7 @@ public class JwtService {
             parseToken(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            log.warn("JWT validation failed: {}", e.getMessage());
+            log.debug("JWT validation failed: {}", e.getMessage());  // #100: debug, not warn (log-flood)
             return false;
         }
     }
