@@ -303,53 +303,47 @@ public class ServiceCatalogService {
     }
 
     @Transactional
-    public AddonDto createAddon(Long businessId, Map<String, Object> body) {
+    public AddonDto createAddon(Long businessId, AddonRequest req) {
+        if (req.name() == null || req.name().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Addon name is required");
+        }
+        requireNonNegativePrice(req.price());
         Addon addon = new Addon();
         addon.setBusinessId(businessId);
-        addon.setName((String) body.get("name"));
-        addon.setDescription((String) body.getOrDefault("description", null));
-        if (body.get("price") != null) {
-            BigDecimal price = com.booksy.util.MoneyUtils.toBigDecimal(body.get("price"));
-            if (price.signum() < 0) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Addon price cannot be negative");
-            }
-            addon.setPrice(price);
+        addon.setName(req.name().trim());
+        addon.setDescription(req.description());
+        if (req.price() != null) {
+            addon.setPrice(req.price());
         }
-        if (body.get("priceType") != null) {
-            addon.setPriceType(body.get("priceType").toString());
+        if (req.priceType() != null) {
+            addon.setPriceType(req.priceType());
         }
-        addon.setColor((String) body.getOrDefault("color", null));
+        addon.setColor(req.color());
         addon.setIsActive(true);
         addon.setIsVisible(true);
         return toAddonDto(addonRepository.save(addon));
     }
 
     @Transactional
-    public AddonDto updateAddon(Long id, Long businessId, Map<String, Object> body) {
+    public AddonDto updateAddon(Long id, Long businessId, AddonRequest req) {
         Addon addon = addonRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Addon not found: " + id));
-        if (body.containsKey("name") && body.get("name") != null) {
-            addon.setName(body.get("name").toString());
-        }
-        if (body.containsKey("description")) {
-            addon.setDescription((String) body.get("description"));
-        }
-        if (body.containsKey("price") && body.get("price") != null) {
-            addon.setPrice(new BigDecimal(body.get("price").toString()));
-        }
-        if (body.containsKey("priceType") && body.get("priceType") != null) {
-            addon.setPriceType(body.get("priceType").toString());
-        }
-        if (body.containsKey("color")) {
-            addon.setColor((String) body.get("color"));
-        }
-        if (body.containsKey("isActive") && body.get("isActive") != null) {
-            addon.setIsActive(Boolean.parseBoolean(body.get("isActive").toString()));
-        }
-        if (body.containsKey("isVisible") && body.get("isVisible") != null) {
-            addon.setIsVisible(Boolean.parseBoolean(body.get("isVisible").toString()));
-        }
+        // #143: null = leave unchanged (partial update).
+        requireNonNegativePrice(req.price());
+        if (req.name() != null && !req.name().isBlank()) addon.setName(req.name().trim());
+        if (req.description() != null) addon.setDescription(req.description());
+        if (req.price() != null) addon.setPrice(req.price());
+        if (req.priceType() != null) addon.setPriceType(req.priceType());
+        if (req.color() != null) addon.setColor(req.color());
+        if (req.isActive() != null) addon.setIsActive(req.isActive());
+        if (req.isVisible() != null) addon.setIsVisible(req.isVisible());
         return toAddonDto(addonRepository.save(addon));
+    }
+
+    private static void requireNonNegativePrice(BigDecimal price) {
+        if (price != null && price.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Addon price cannot be negative");
+        }
     }
 
     @Transactional

@@ -1,5 +1,6 @@
 package com.booksy.catalog.service;
 
+import com.booksy.catalog.dto.AddonRequest;
 import com.booksy.catalog.dto.ServiceCreateRequest;
 import com.booksy.catalog.model.Category;
 import com.booksy.catalog.model.ServiceEntity;
@@ -32,6 +33,7 @@ class ServiceCatalogTenantValidationTest {
     private ServiceRepository services;
     private CategoryRepository categories;
     private QuickSaleItemRepository quickSale;
+    private AddonRepository addons;
     private ServiceCatalogService svc;
 
     @BeforeEach
@@ -39,8 +41,10 @@ class ServiceCatalogTenantValidationTest {
         services = mock(ServiceRepository.class);
         categories = mock(CategoryRepository.class);
         quickSale = mock(QuickSaleItemRepository.class);
+        addons = mock(AddonRepository.class);
         svc = new ServiceCatalogService(services, categories,
-                mock(ServiceStaffAssignmentRepository.class), mock(AddonRepository.class), quickSale);
+                mock(ServiceStaffAssignmentRepository.class), addons, quickSale);
+        lenient().when(addons.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(services.save(any())).thenAnswer(i -> {
             ServiceEntity e = i.getArgument(0);
             e.setId(1L);
@@ -79,6 +83,37 @@ class ServiceCatalogTenantValidationTest {
     }
 
     @Test
+    @DisplayName("#143: createAddon rejects a blank name with 400")
+    void createAddonRejectsBlankName() {
+        assertThatThrownBy(() -> svc.createAddon(1L,
+                new AddonRequest("  ", null, new BigDecimal("5.00"), null, null, null, null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400");
+        verify(addons, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("#143: createAddon rejects a negative price with 400")
+    void createAddonRejectsNegativePrice() {
+        assertThatThrownBy(() -> svc.createAddon(1L,
+                new AddonRequest("Wax", null, new BigDecimal("-1.00"), null, null, null, null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400");
+        verify(addons, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("#143: createAddon persists a valid request and forces active/visible")
+    void createAddonPersistsValid() {
+        svc.createAddon(1L, new AddonRequest("Scalp massage", "10 min", new BigDecimal("12.50"),
+                "FIXED", "#abc", null, null));
+
+        org.mockito.ArgumentCaptor<com.booksy.catalog.model.Addon> saved =
+                org.mockito.ArgumentCaptor.forClass(com.booksy.catalog.model.Addon.class);
+        verify(addons).save(saved.capture());
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getName()).isEqualTo("Scalp massage");
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsActive()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getIsVisible()).isTrue();
     @DisplayName("#182: deleteCategory soft-deletes (is_active=false) instead of removing the row")
     void deleteCategoryIsSoftDelete() {
         Category own = new Category();
