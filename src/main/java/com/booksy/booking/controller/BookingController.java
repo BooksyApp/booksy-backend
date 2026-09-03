@@ -51,6 +51,7 @@ public class BookingController {
     private final JdbcTemplate jdbcTemplate;
     private final BookingNotificationApi bookingNotifications;
     private final BookingScheduleValidator scheduleValidator;
+    private final com.booksy.booking.service.BusinessClientDirectory businessClients;  // #153
     private static final String APPOINTMENT_SELECT =
         "SELECT id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, " +
         "appointment_date, start_time, end_time, status, payment_status, " +
@@ -83,11 +84,13 @@ public class BookingController {
 
     public BookingController(SimpMessagingTemplate messagingTemplate, JdbcTemplate jdbcTemplate,
                              BookingNotificationApi bookingNotifications,
-                             BookingScheduleValidator scheduleValidator) {
+                             BookingScheduleValidator scheduleValidator,
+                             com.booksy.booking.service.BusinessClientDirectory businessClients) {
         this.messagingTemplate = messagingTemplate;
         this.jdbcTemplate = jdbcTemplate;
         this.bookingNotifications = bookingNotifications;
         this.scheduleValidator = scheduleValidator;
+        this.businessClients = businessClients;
     }
 
     @GetMapping("/business/{businessId}")
@@ -429,62 +432,10 @@ public class BookingController {
         return existing;
     }
 
+    /** #153: shared with GET /api/clients/business/{id} — see BusinessClientDirectory. */
     @GetMapping("/business/{businessId}/clients")
     public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT DISTINCT ON (LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, '')) " +
-                "COALESCE(client_id, 0) AS client_id, client_name, client_phone, client_email, business_id, " +
-                "COUNT(*) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_visits, " +
-                "SUM(price) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_spent, " +
-                "MAX(appointment_date) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS last_visit_date, " +
-                "SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS pending_appointments, " +
-                "SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS confirmed_appointments, " +
-                "SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS completed_appointments, " +
-                "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS cancelled_appointments " +
-                "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
-                "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC",
-                businessId
-        );
-        // Map to camelCase ClientWithStats structure expected by the frontend
-        List<Map<String, Object>> result = new java.util.ArrayList<>();
-        for (Map<String, Object> row : rows) {
-            Map<String, Object> dto = new java.util.LinkedHashMap<>();
-            Object rawName = row.get("client_name");
-            String fullName = rawName != null ? rawName.toString().trim() : "";
-            String[] parts = fullName.split("\\s+", 2);
-            dto.put("id", row.getOrDefault("client_id", 0));
-            dto.put("businessId", row.getOrDefault("business_id", businessId));
-            dto.put("firstName", parts.length > 0 ? parts[0] : fullName);
-            dto.put("lastName", parts.length > 1 ? parts[1] : null);
-            dto.put("email", row.get("client_email"));
-            dto.put("phone", row.get("client_phone"));
-            dto.put("birthday", null);
-            dto.put("gender", null);
-            dto.put("address", null);
-            dto.put("city", null);
-            dto.put("state", null);
-            dto.put("zipCode", null);
-            dto.put("country", null);
-            dto.put("notes", null);
-            dto.put("avatarUrl", null);
-            dto.put("preferredLanguage", null);
-            dto.put("preferredContactMethod", null);
-            dto.put("status", "ACTIVE");
-            dto.put("allowMarketingEmails", null);
-            dto.put("allowSmsNotifications", null);
-            dto.put("createdAt", null);
-            dto.put("updatedAt", null);
-            dto.put("totalVisits", row.getOrDefault("total_visits", 0));
-            dto.put("totalSpent", row.getOrDefault("total_spent", null));
-            Object lastVisit = row.get("last_visit_date");
-            dto.put("lastVisitDate", lastVisit != null ? lastVisit.toString() : null);
-            dto.put("pendingAppointments", row.getOrDefault("pending_appointments", 0));
-            dto.put("confirmedAppointments", row.getOrDefault("confirmed_appointments", 0));
-            dto.put("completedAppointments", row.getOrDefault("completed_appointments", 0));
-            dto.put("cancelledAppointments", row.getOrDefault("cancelled_appointments", 0));
-            result.add(dto);
-        }
-        return result;
+        return businessClients.listForBusiness(businessId);
     }
 
     @PutMapping("/{bookingId}/cancel")
