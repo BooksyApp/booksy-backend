@@ -70,17 +70,19 @@ public class ShiftController {
         Object dateVal = body.containsKey("shiftDate") ? body.get("shiftDate") : body.get("date");
         if (dateVal == null) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "shiftDate is required");
-        LocalDate shiftDate = LocalDate.parse(dateVal.toString());
+        LocalDate shiftDate = com.booksy.util.TimeParsing.parseDate(dateVal.toString(), "shiftDate");
         if (body.get("startTime") == null || body.get("endTime") == null)
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "startTime and endTime are required");
-        String startTime = body.get("startTime").toString();
-        String endTime = body.get("endTime").toString();
+
+        // #140: parse once through the shared helper (no substring truncation), then use
+        // the canonical HH:mm[:ss] form for the ::time casts below.
+        java.time.LocalTime st = com.booksy.util.TimeParsing.parseTime(body.get("startTime").toString(), "startTime");
+        java.time.LocalTime et = com.booksy.util.TimeParsing.parseTime(body.get("endTime").toString(), "endTime");
+        String startTime = st.toString();
+        String endTime = et.toString();
         String notes = body.containsKey("notes") ? (String) body.get("notes") : null;
 
-        // #167: time order + no overlap with the staff member's other shifts that day.
-        java.time.LocalTime st = java.time.LocalTime.parse(startTime.length() >= 5 ? startTime.substring(0, 5) : startTime);
-        java.time.LocalTime et = java.time.LocalTime.parse(endTime.length() >= 5 ? endTime.substring(0, 5) : endTime);
         if (!st.isBefore(et)) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST, "startTime must be before endTime");
         Integer overlap = jdbc.queryForObject(
@@ -121,9 +123,12 @@ public class ShiftController {
                 "notes      = COALESCE(?, notes), " +
                 "updated_at = NOW() " +
                 "WHERE id = ? AND business_id = ?",
-                body.getOrDefault("shiftDate", null) != null ? body.get("shiftDate").toString() : null,
-                body.getOrDefault("startTime", null) != null ? body.get("startTime").toString() : null,
-                body.getOrDefault("endTime", null) != null ? body.get("endTime").toString() : null,
+                body.get("shiftDate") != null
+                        ? com.booksy.util.TimeParsing.parseDate(body.get("shiftDate").toString(), "shiftDate").toString() : null,
+                body.get("startTime") != null
+                        ? com.booksy.util.TimeParsing.parseTime(body.get("startTime").toString(), "startTime").toString() : null,
+                body.get("endTime") != null
+                        ? com.booksy.util.TimeParsing.parseTime(body.get("endTime").toString(), "endTime").toString() : null,
                 body.getOrDefault("notes", null),
                 id, businessId);
 
