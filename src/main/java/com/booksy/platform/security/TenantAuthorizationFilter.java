@@ -47,6 +47,11 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static final Pattern BUSINESS_IN_PATH = Pattern.compile("/business/(\\d+)");
+    private static final int MAX_BODY_BYTES = 1_048_576; // 1 MiB — see #98
+    // #96: the only table names the resolver may query — never anything outside this set.
+    private static final java.util.Set<String> ALLOWED_TABLES = java.util.Set.of(
+            "appointments", "categories", "commission_rules", "commissions", "business_hours",
+            "staff", "time_off", "shifts", "invitations", "services", "clients", "addons", "sales");
     private static final Pattern OWNER_IN_PATH = Pattern.compile("/owner/(\\d+)");
 
     private final JdbcTemplate jdbc;
@@ -137,6 +142,10 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                 || "PATCH".equalsIgnoreCase(method);
         if (bodyMethod && ct != null && ct.toLowerCase().contains("json")) {
             body = StreamUtils.copyToByteArray(request.getInputStream());
+            if (body.length > MAX_BODY_BYTES) {            // #98: don't buffer an unbounded body
+                forbid(response, "Request body too large");
+                return;
+            }
             req = new CachedBodyHttpServletRequest(request, body);
         }
 
@@ -182,6 +191,10 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             if (rm.matches()) {
                 long id = Long.parseLong(rm.group(1));
                 if ("@self".equals(table)) return id;
+                if (!ALLOWED_TABLES.contains(table)) {          // #96
+                    log.warn("tenant.mappings references a non-allowlisted table: {}", table);
+                    return null;
+                }
                 return jdbc.query(
                         "SELECT business_id FROM " + table + " WHERE id = ?",
                         rs -> rs.next() ? rs.getLong(1) : null, id);
@@ -196,8 +209,8 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
         Long owner = jdbc.query(
                 "SELECT owner_id FROM businesses WHERE id = ?",
                 rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, businessId);
-        // Unknown business → let the controller return 404 rather than masking as 403.
-        return owner == null || owner == userId;
+        // #97: fail closed — an unknown or ownerless business is not owned by the caller.
+        return owner != null && owner.longValue() == userId;
     }
 
     @Nullable
