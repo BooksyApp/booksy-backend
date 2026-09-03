@@ -1,0 +1,12 @@
+# Production profile (#220): activated with SPRING_PROFILES_ACTIVE=prod.
+# All secrets/credentials MUST come from the environment; the guards fail startup
+# on the built-in defaults.
+spring:
+  jpa:
+    show-sql: false
+  flyway:
+    clean-disabled: true
+logging:
+  level:
+    com.booksy: INFO
+    org.hibernate.SQL: WARN
