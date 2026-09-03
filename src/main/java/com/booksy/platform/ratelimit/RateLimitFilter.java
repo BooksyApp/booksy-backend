@@ -15,8 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 
 /**
  * Replaces the gateway's Redis-backed RequestRateLimiter.
@@ -38,7 +39,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimitProperties props;
-    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
+    // #78: bounded so a flood of distinct keys can't exhaust the heap. Idle buckets
+    // are evicted after 10 min; a returning client just gets a fresh (full) bucket.
+    private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
+            .maximumSize(100_000)
+            .expireAfterAccess(Duration.ofMinutes(10))
+            .build();
+
+    @org.springframework.beans.factory.annotation.Value("${rate-limit.trust-forwarded-for:true}")
+    private boolean trustForwardedFor;
 
     public RateLimitFilter(RateLimitProperties props) {
         this.props = props;
@@ -61,7 +70,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private Bucket bucket(String key, RateLimitProperties.Bucket cfg) {
-        return buckets.computeIfAbsent(key, k -> Bucket.builder()
+        return buckets.get(key, k -> Bucket.builder()
                 .addLimit(Bandwidth.classic(cfg.getBurst(),
                         Refill.greedy(cfg.getReplenishPerSecond(), Duration.ofSeconds(1))))
                 .build());
@@ -84,8 +93,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return "ip:" + clientIp(request);
     }
 
-    private static String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
+    private String clientIp(HttpServletRequest request) {
+        String xff = trustForwardedFor ? request.getHeader("X-Forwarded-For") : null;
         if (xff != null && !xff.isBlank()) {
             int comma = xff.indexOf(',');
             return (comma > 0 ? xff.substring(0, comma) : xff).trim();

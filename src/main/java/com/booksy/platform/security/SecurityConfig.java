@@ -37,6 +37,17 @@ public class SecurityConfig {
             .httpBasic(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
             .cors(cors -> cors.configurationSource(corsSource))
+            // #107: response security headers. HSTS (1y, subdomains), deny framing,
+            // nosniff, a locked-down CSP (this is a JSON API — it serves no HTML/JS),
+            // and a strict referrer policy.
+            .headers(h -> h
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))
+                .frameOptions(fo -> fo.deny())
+                .contentTypeOptions(org.springframework.security.config.Customizer.withDefaults())
+                .contentSecurityPolicy(csp -> csp.policyDirectives(
+                        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"))
+                .referrerPolicy(rp -> rp.policy(
+                        org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 // Spring forwards here on any 4xx/5xx; authenticating it would mask a
