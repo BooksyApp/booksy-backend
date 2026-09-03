@@ -85,9 +85,11 @@ public class CustomerBookingController {
         String email = auth.getName();
 
         Appointment appt = new Appointment();
-        appt.setBusinessId(Integer.parseInt(body.getOrDefault("businessId", 0).toString()));
-        appt.setServiceId(Integer.parseInt(body.getOrDefault("serviceId", 0).toString()));
-        appt.setStaffId(body.get("staffId") != null ? Integer.parseInt(body.get("staffId").toString()) : 0);
+        // #131: businessId/serviceId must be present and > 0 — defaulting to 0 produced
+        // orphaned appointment rows that referenced no business or service.
+        appt.setBusinessId(requiredPositiveInt(body, "businessId"));
+        appt.setServiceId(requiredPositiveInt(body, "serviceId"));
+        appt.setStaffId(optionalInt(body, "staffId", 0));
         appt.setClientEmail(email);
         appt.setClientName(body.getOrDefault("clientName", email).toString());
         appt.setStatus("CONFIRMED");
@@ -330,6 +332,37 @@ public class CustomerBookingController {
      * failure never breaks the booking. staffName/businessName are left null and
      * resolved downstream, matching the admin path.
      */
+    /** #131: a required id from the JSON body — must be present and strictly positive. */
+    static int requiredPositiveInt(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (v == null || v.toString().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " is required");
+        }
+        int n;
+        try {
+            n = Integer.parseInt(v.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be a positive integer");
+        }
+        if (n <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be a positive integer");
+        }
+        return n;
+    }
+
+    /** #131: an optional int from the JSON body — {@code dflt} when absent, 400 when malformed. */
+    static int optionalInt(Map<String, Object> body, String key, int dflt) {
+        Object v = body.get(key);
+        if (v == null || v.toString().isBlank()) {
+            return dflt;
+        }
+        try {
+            return Integer.parseInt(v.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, key + " must be an integer");
+        }
+    }
+
     private void notifyCustomer(Appointment appt, boolean cancelled) {
         if (appt == null) return;
         if (cancelled) {
