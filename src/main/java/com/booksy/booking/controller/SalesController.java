@@ -211,8 +211,8 @@ public class SalesController {
                     businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
                     body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
                     saleDate, saleTime, subtotal, discountAmount,
-                    toDouble(body.get("discountPercent")), tipAmount,
-                    toDouble(body.get("tipPercent")), total,
+                    MoneyUtils.toBigDecimal(body.get("discountPercent")), tipAmount,
+                    MoneyUtils.toBigDecimal(body.get("tipPercent")), total,
                     paymentMethod,
                     MoneyUtils.toBigDecimalOrNull(body.get("paymentAmount")), MoneyUtils.toBigDecimalOrNull(body.get("changeAmount")),
                     MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
@@ -383,12 +383,5 @@ public class SalesController {
         return i == 0 ? null : i;
     }
 
-    private double toDouble(Object v) {
-        return MoneyUtils.toBigDecimal(v).doubleValue();
-    }
 
-    private Double toDoubleOrNull(Object v) {
-        java.math.BigDecimal bd = MoneyUtils.toBigDecimalOrNull(v);
-        return bd == null ? null : bd.doubleValue();
-    }
 }

@@ -19,6 +19,17 @@ public class MoneyUtilsTest {
     }
 
     @Test
+    public void lineItemMath_hasNoBinaryFloatingPointArtifact() {
+        // #311: `unitPrice 0.1 x quantity 3` used to yield 0.30000000000000004 in the
+        // live checkout response when computed in double.
+        BigDecimal unit = MoneyUtils.toBigDecimal("0.1");
+        BigDecimal total = unit.multiply(BigDecimal.valueOf(3))
+                .setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        assertEquals(new BigDecimal("0.30"), total);
+        assertEquals("0.30", total.toPlainString());
+    }
+
+    @Test
     public void toBigDecimalOrNull_returnsNullForZero() {
         assertNull(MoneyUtils.toBigDecimalOrNull(0));
         assertNull(MoneyUtils.toBigDecimalOrNull("0.00"));
