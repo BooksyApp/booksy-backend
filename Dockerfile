@@ -27,5 +27,6 @@ USER booksy
 COPY --from=build --chown=booksy:booksy /app/app.jar ./app.jar
 
 EXPOSE 8080
-ENV JAVA_OPTS=""
+ENV TZ=UTC
+ENV JAVA_OPTS="-Duser.timezone=UTC"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

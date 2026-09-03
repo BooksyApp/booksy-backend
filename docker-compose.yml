@@ -41,6 +41,7 @@ services:
       REDIS_HOST: redis
       # Local-only. JwtSecretGuard (#23) still allows this under the dev profile.
       SPRING_PROFILES_ACTIVE: dev
+      TZ: UTC
       JWT_SECRET: local-dev-only-secret-change-in-prod!!
     ports:
       - "8080:8080"
