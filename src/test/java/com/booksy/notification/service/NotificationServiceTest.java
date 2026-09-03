@@ -1,0 +1,69 @@
+package com.booksy.notification.service;
+
+import com.booksy.notification.dto.BookingNotificationEvent;
+import com.booksy.notification.model.NotificationLog;
+import com.booksy.notification.repository.NotificationLogRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** #57: BOOKING_UPDATED must not send a "Booking Confirmed" email. */
+class NotificationServiceTest {
+
+    private NotificationLogRepository logRepo;
+    private NotificationService svc;
+
+    @BeforeEach
+    void setUp() {
+        logRepo = mock(NotificationLogRepository.class);
+        when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
+        svc = new NotificationService(mock(JavaMailSender.class), new EmailTemplateService(), logRepo);
+        ReflectionTestUtils.setField(svc, "fromEmail", "noreply@test");
+        ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
+    }
+
+    private BookingNotificationEvent event(String type) {
+        return new BookingNotificationEvent(1L, type, "c@x.test", "Casey", "555",
+                "Haircut", "Alex", "Salon", "2026-01-15", "10:00", "11:00", new BigDecimal("30.00"));
+    }
+
+    private NotificationLog sendAndCapture(String type) {
+        svc.sendBookingNotification(event(type));
+        ArgumentCaptor<NotificationLog> cap = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logRepo, org.mockito.Mockito.atLeastOnce()).save(cap.capture());
+        return cap.getValue();
+    }
+
+    @Test
+    @DisplayName("BOOKING_UPDATED uses the 'Booking Updated' template, not 'Confirmed'")
+    void updatedUsesUpdatedTemplate() {
+        NotificationLog log = sendAndCapture("BOOKING_UPDATED");
+        assertThat(log.getSubject()).startsWith("Booking Updated");
+        assertThat(log.getBody()).contains("has been updated");
+        assertThat(log.getBody()).doesNotContain("has been confirmed!");
+    }
+
+    @Test
+    @DisplayName("an unknown event type does NOT send a confirmation")
+    void unknownTypeIsNotAConfirmation() {
+        NotificationLog log = sendAndCapture("BOOKING_WEIRD");
+        assertThat(log.getSubject()).doesNotStartWith("Booking Confirmed");
+    }
+
+    @Test
+    @DisplayName("BOOKING_CONFIRMED / BOOKING_CANCELLED still use their own templates")
+    void knownTypesUnchanged() {
+        assertThat(sendAndCapture("BOOKING_CONFIRMED").getSubject()).startsWith("Booking Confirmed");
+        assertThat(sendAndCapture("BOOKING_CANCELLED").getSubject()).startsWith("Booking Cancelled");
+    }
+}

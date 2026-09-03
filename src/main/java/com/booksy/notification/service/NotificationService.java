@@ -34,14 +34,25 @@ public class NotificationService {
 
         String subject;
         String body;
-        switch (event.eventType()) {
+        switch (event.eventType() == null ? "" : event.eventType()) {
             case "BOOKING_CANCELLED" -> {
                 subject = templateService.bookingCancelledSubject(event);
                 body = templateService.bookingCancelledBody(event);
             }
-            default -> {
+            case "BOOKING_UPDATED" -> {
+                subject = templateService.bookingUpdatedSubject(event);
+                body = templateService.bookingUpdatedBody(event);
+            }
+            case "BOOKING_CONFIRMED" -> {
                 subject = templateService.bookingConfirmedSubject(event);
                 body = templateService.bookingConfirmedBody(event);
+            }
+            default -> {
+                // An unknown event type must not masquerade as a fresh confirmation (#57).
+                log.warn("Unknown booking notification event type '{}' for booking {} — sending update template",
+                        event.eventType(), event.bookingId());
+                subject = templateService.bookingUpdatedSubject(event);
+                body = templateService.bookingUpdatedBody(event);
             }
         }
 
