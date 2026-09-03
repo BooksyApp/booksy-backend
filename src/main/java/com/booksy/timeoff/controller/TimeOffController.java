@@ -49,7 +49,7 @@ public class TimeOffController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public TimeOffItemDto create(@RequestBody CreateTimeOffRequest request) {
+    public TimeOffItemDto create(@jakarta.validation.Valid @RequestBody CreateTimeOffRequest request) {
         // Without a businessId the tenant filter can't resolve the target tenant and
         // skips its ownership check, letting a caller create time-off against another
         // business's staff. Require it so ownership is always enforced.
@@ -63,7 +63,7 @@ public class TimeOffController {
     @PutMapping("/{id}")
     public TimeOffItemDto update(
             @PathVariable Long id,
-            @RequestBody CreateTimeOffRequest request) {
+            @jakarta.validation.Valid @RequestBody CreateTimeOffRequest request) {
         return timeOffService.update(id, request);
     }
 

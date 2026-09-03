@@ -1,5 +1,9 @@
 package com.booksy.staff.dto;
 
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
 import java.util.Map;
 
 /**
@@ -21,12 +25,12 @@ import java.util.Map;
  * </pre>
  */
 public record StaffCreateRequest(
-        Long businessId,
-        String name,
-        String email,
-        String phone,
-        String position,
-        String avatarUrl,
+        @Positive(message = "businessId must be positive") Long businessId,
+        @Size(max = 255, message = "name must be at most 255 characters") String name,
+        @Email(message = "email must be valid") String email,
+        @Size(max = 50) String phone,
+        @Size(max = 255) String position,
+        @Size(max = 500) String avatarUrl,
         Map<String, String[]> schedule
 ) {
 }

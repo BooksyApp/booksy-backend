@@ -1,15 +1,20 @@
 package com.booksy.catalog.dto;
 
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+
 import java.math.BigDecimal;
 import java.util.List;
 
+/** #147: request-shape validation for service create/update. */
 public record ServiceCreateRequest(
-    Long businessId,
-    Long categoryId,
-    String name,
+    @Positive(message = "businessId must be positive") Long businessId,
+    @Positive(message = "categoryId must be positive") Long categoryId,
+    @Size(max = 255, message = "name must be at most 255 characters") String name,
     String description,
-    Integer durationMinutes,
-    BigDecimal price,
+    @Positive(message = "durationMinutes must be positive") Integer durationMinutes,
+    @PositiveOrZero(message = "price cannot be negative") BigDecimal price,
     String serviceType,
     String color,
     String priceType,
@@ -17,9 +22,9 @@ public record ServiceCreateRequest(
     Boolean isVisible,
     Boolean mobileService,
     Boolean virtualAppointment,
-    Integer bookingInterval,
-    Integer paddingBefore,
-    Integer paddingAfter,
-    Integer processingDuring,
-    Integer processingAfter
+    @PositiveOrZero Integer bookingInterval,
+    @PositiveOrZero Integer paddingBefore,
+    @PositiveOrZero Integer paddingAfter,
+    @PositiveOrZero Integer processingDuring,
+    @PositiveOrZero Integer processingAfter
 ) {}

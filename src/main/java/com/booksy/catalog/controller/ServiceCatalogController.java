@@ -45,7 +45,7 @@ public class ServiceCatalogController {
 
     @PostMapping("/api/services")
     @ResponseStatus(HttpStatus.CREATED)
-    public ServiceDto createService(@RequestBody ServiceCreateRequest request) {
+    public ServiceDto createService(@jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         return catalogService.createService(request);
     }
 
@@ -53,7 +53,7 @@ public class ServiceCatalogController {
     @PostMapping("/api/services/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public ServiceDto createServiceForBusiness(@PathVariable Long businessId,
-                                                @RequestBody ServiceCreateRequest request) {
+                                                @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         ServiceCreateRequest withBiz = request.businessId() != null ? request
                 : new ServiceCreateRequest(businessId, request.categoryId(), request.name(),
                         request.description(), request.durationMinutes(), request.price(), request.serviceType(),
@@ -65,7 +65,7 @@ public class ServiceCatalogController {
     }
 
     @PutMapping("/api/services/{id}")
-    public ServiceDto updateService(@PathVariable Long id, @RequestBody ServiceCreateRequest request) {
+    public ServiceDto updateService(@PathVariable Long id, @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         return catalogService.updateService(id, request);
     }
 
@@ -73,7 +73,7 @@ public class ServiceCatalogController {
     @PutMapping("/api/services/{id}/business/{businessId}")
     public ServiceDto updateServiceForBusiness(@PathVariable Long id,
                                                 @PathVariable Long businessId,
-                                                @RequestBody ServiceCreateRequest request) {
+                                                @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         // Merge path businessId into request so the service layer can validate ownership
         ServiceCreateRequest withBiz = new ServiceCreateRequest(
                 businessId, request.categoryId(), request.name(),
