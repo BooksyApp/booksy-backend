@@ -101,14 +101,42 @@ public class CustomerBookingController {
         if (body.get("endTime") != null)
             appt.setEndTime(TimeParsing.parseTime(body.get("endTime").toString(), "endTime"));
 
+        // #173: date + start are mandatory. Fetch the service (name/price/duration)
+        // once, up front — the duration is what lets us derive a missing endTime, and
+        // without endTime the auto-assign and conflict checks below were silently
+        // skipped and the insert then failed the NOT NULL on end_time with a 500.
+        if (appt.getAppointmentDate() == null || appt.getStartTime() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "appointmentDate and startTime are required");
+        }
+        Integer serviceDuration = null;
+        try {
+            Map<String, Object> svc = jdbcTemplate.queryForMap(
+                    "SELECT name, price, duration FROM services WHERE id = ? AND business_id = ?",
+                    appt.getServiceId(), appt.getBusinessId());
+            appt.setServiceName((String) svc.get("name"));
+            Object price = svc.get("price");
+            if (price instanceof BigDecimal) appt.setPrice((BigDecimal) price);
+            Object d = svc.get("duration");
+            if (d instanceof Number) serviceDuration = ((Number) d).intValue();
+        } catch (org.springframework.dao.EmptyResultDataAccessException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unknown service " + appt.getServiceId() + " for this business");
+        }
+        if (appt.getEndTime() == null) {
+            int mins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
+            appt.setEndTime(appt.getStartTime().plusMinutes(mins));
+        }
+        if (!appt.getStartTime().isBefore(appt.getEndTime())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
+        }
+
         // Reject bookings in the past. now() is the salon wall-clock (container
         // TZ=Europe/Warsaw), so this holds even for direct API calls that bypass
         // the app's slot list (which already hides past times).
-        if (appt.getAppointmentDate() != null && appt.getStartTime() != null) {
-            java.time.LocalDateTime when = java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
-            if (when.isBefore(java.time.LocalDateTime.now())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot book a time in the past");
-            }
+        java.time.LocalDateTime when = java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
+        if (when.isBefore(java.time.LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot book a time in the past");
         }
 
         // "No preference": the app promises auto-assignment but sends no staffId.
@@ -160,17 +188,7 @@ public class CustomerBookingController {
             }
         }
 
-        // Fetch service name and price from services table
-        try {
-            Map<String, Object> svc = jdbcTemplate.queryForMap(
-                    "SELECT name, price FROM services WHERE id = ? AND business_id = ?",
-                    appt.getServiceId(), appt.getBusinessId());
-            appt.setServiceName((String) svc.get("name"));
-            Object price = svc.get("price");
-            if (price instanceof BigDecimal) appt.setPrice((BigDecimal) price);
-        } catch (Exception ignored) {
-            // Service not found — proceed without name/price rather than failing the booking
-        }
+        // (service name/price/duration were resolved up front — see #173 block above)
 
         // The COUNT check above is a fast-path only (TOCTOU under concurrency). The
         // real guard is the DB exclusion constraint (V4__no_double_booking_constraint):
