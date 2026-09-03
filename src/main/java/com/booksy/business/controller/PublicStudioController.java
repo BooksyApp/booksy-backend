@@ -1,5 +1,7 @@
 package com.booksy.business.controller;
 
+import com.booksy.business.dto.ReviewDto;
+import com.booksy.business.service.ReviewService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,9 +23,11 @@ import java.util.stream.Collectors;
 public class PublicStudioController {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ReviewService reviewService;
 
-    public PublicStudioController(JdbcTemplate jdbcTemplate) {
+    public PublicStudioController(JdbcTemplate jdbcTemplate, ReviewService reviewService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.reviewService = reviewService;
     }
 
     // -------------------------------------------------------------------------
@@ -115,6 +119,7 @@ public class PublicStudioController {
         return rows.stream().map(row -> {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
+            boolean hasReviews = reviewService.hasReviews(row.id());
             double minPrice = bizServices.stream()
                     .mapToDouble(s -> {
                         Number p = (Number) s.get("price");
@@ -132,7 +137,7 @@ public class PublicStudioController {
                     row.longitude(),
                     minPrice == 0d ? null : minPrice,
                     hasTeam,
-                    false   // reviews not yet implemented
+                    hasReviews
             );
         }).toList();
     }
@@ -175,9 +180,10 @@ public class PublicStudioController {
         // Step 2 & 3: Fetch services and staff after the ResultSet is closed.
         List<PublicServiceDto> services = fetchServices(studioId);
         List<PublicStaffDto> staff = fetchStaff(studioId);
+        List<ReviewDto> reviews = reviewService.getReviewsByBusinessId(studioId);
 
-        log.debug("Fetched studio {} with {} services and {} staff in 3 queries",
-                studioId, services.size(), staff.size());
+        log.debug("Fetched studio {} with {} services, {} staff, and {} reviews in multiple queries",
+                studioId, services.size(), staff.size(), reviews.size());
 
         return new PublicStudioDetailDto(
                 row.id(),
@@ -191,7 +197,7 @@ public class PublicStudioController {
                 row.category(),
                 services,
                 staff,
-                List.of()
+                reviews
         );
     }
 
@@ -316,7 +322,7 @@ public class PublicStudioController {
             String category,
             List<PublicServiceDto> services,
             List<PublicStaffDto> staff,
-            List<Object> reviews
+            List<ReviewDto> reviews
     ) {}
 
     public record PublicServiceDto(
