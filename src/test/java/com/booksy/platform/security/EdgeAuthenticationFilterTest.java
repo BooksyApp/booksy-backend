@@ -36,11 +36,13 @@ class EdgeAuthenticationFilterTest {
     void setUp() {
         filter = new EdgeAuthenticationFilter();
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
+        ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
     }
 
     private String token(long userId, String role, String email) {
         SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
         return Jwts.builder()
+                .issuer("booksy")
                 .subject(email)
                 .claim("userId", userId)
                 .claim("role", role)
@@ -158,6 +160,7 @@ class EdgeAuthenticationFilterTest {
     void expiredTokenIsRejected() throws Exception {
         SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
         String expired = Jwts.builder()
+                .issuer("booksy")
                 .subject("owner@salon.test")
                 .claim("userId", 42L)
                 .claim("role", "OWNER")
@@ -175,6 +178,7 @@ class EdgeAuthenticationFilterTest {
     void wrongSignatureIsRejected() throws Exception {
         SecretKey other = Keys.hmacShaKeyFor("a-completely-different-secret-key-value-here!!".getBytes(StandardCharsets.UTF_8));
         String forged = Jwts.builder()
+                .issuer("booksy")
                 .subject("attacker@evil.test")
                 .claim("userId", 1L)
                 .claim("role", "ADMIN")

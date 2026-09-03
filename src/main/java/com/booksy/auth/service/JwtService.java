@@ -26,6 +26,12 @@ public class JwtService {
     @Value("${jwt.refresh-expiration:2592000000}")
     private long refreshExpirationMs;
 
+    @Value("${jwt.issuer:booksy}")
+    private String issuer;
+
+    @Value("${jwt.audience:booksy-api}")
+    private String audience;
+
     private SecretKey getSigningKey() {
         return Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
     }
@@ -40,6 +46,9 @@ public class JwtService {
         Date expiry = new Date(now.getTime() + jwtExpirationMs);
 
         String token = Jwts.builder()
+                .issuer(issuer)
+                .audience().add(audience).and()
+                .id(UUID.randomUUID().toString())          // jti — enables per-token tracking/revocation
                 .subject(email)
                 .claim("role", role)
                 .claim("userId", userId)
@@ -72,11 +81,16 @@ public class JwtService {
      * Throws JwtException (or subclass) if invalid or expired.
      */
     public Claims parseToken(String token) {
-        return Jwts.parser()
-                .verifyWith(getSigningKey())
+        Claims claims = Jwts.parser()
+                .verifyWith(getSigningKey())   // HMAC key -> only HS* algorithms are accepted
+                .requireIssuer(issuer)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+        if (claims.getAudience() == null || !claims.getAudience().contains(audience)) {
+            throw new JwtException("JWT audience does not contain the expected value [" + audience + "]");
+        }
+        return claims;
     }
 
     /**

@@ -39,6 +39,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
     private String jwtSecret;
 
+    @Value("${jwt.issuer:booksy}")
+    private String jwtIssuer;
+
     private volatile SecretKey key;
 
     private SecretKey signingKey() {
@@ -62,7 +65,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             String token = authHeader.substring(7);
             try {
                 SecretKey key = signingKey();
-                Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+                Claims claims = Jwts.parser().verifyWith(key).requireIssuer(jwtIssuer).build()
+                        .parseSignedClaims(token).getPayload();
                 String role = claims.get("role", String.class);
                 List<SimpleGrantedAuthority> authorities = role != null
                         ? List.of(new SimpleGrantedAuthority("ROLE_" + role))

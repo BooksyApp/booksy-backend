@@ -53,6 +53,9 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
     private String jwtSecret;
 
+    @Value("${jwt.issuer:booksy}")
+    private String jwtIssuer;
+
     private volatile SecretKey key;
 
     private SecretKey signingKey() {
@@ -101,6 +104,7 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
         try {
             claims = Jwts.parser()
                     .verifyWith(signingKey())
+                    .requireIssuer(jwtIssuer)
                     .build()
                     .parseSignedClaims(authHeader.substring(7))
                     .getPayload();

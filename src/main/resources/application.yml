@@ -67,9 +67,13 @@ server:
 jwt:
   # WARNING: JWT_SECRET MUST be overridden in production. Reuse the existing secret on
   # cutover — a new one signs out every logged-in user and customer-app session at once.
+  # JwtSecretGuard fails startup if this built-in default is still in effect outside a
+  # dev/test/local profile.
   secret: ${JWT_SECRET:local-dev-only-secret-change-in-prod!!}
   expiration: ${JWT_EXPIRATION_MS:86400000}
   refresh-expiration: ${JWT_REFRESH_EXPIRATION_MS:2592000000}
+  issuer: ${JWT_ISSUER:booksy}
+  audience: ${JWT_AUDIENCE:booksy-api}
 
 # Replaces spring.cloud.gateway.globalcors, values carried over verbatim.
 cors:
