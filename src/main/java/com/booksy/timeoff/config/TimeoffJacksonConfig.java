@@ -8,9 +8,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-public class JacksonConfig {
+public class TimeoffJacksonConfig {
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer jacksonCustomizer() {
+    public Jackson2ObjectMapperBuilderCustomizer timeoffJacksonCustomizer() {
         return builder -> builder
             .serializationInclusion(JsonInclude.Include.NON_NULL)
             .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
