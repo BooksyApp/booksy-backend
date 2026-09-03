@@ -1,5 +1,6 @@
 package com.booksy.platform.security;
 
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -91,5 +92,19 @@ public class SecurityConfig {
             )
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    /**
+     * #90: {@link JwtAuthFilter} is a {@code @Component} extending {@code OncePerRequestFilter},
+     * which Spring Boot would otherwise auto-register with the servlet container in addition
+     * to the explicit {@code addFilterBefore} above — two registrations of the same filter,
+     * with undefined ordering relative to the Security chain. Disable the container
+     * registration; the chain is the only place it runs.
+     */
+    @Bean
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter filter) {
+        FilterRegistrationBean<JwtAuthFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
     }
 }
