@@ -35,8 +35,8 @@ public class Addon {
     @Column(name = "description")
     private String description;
 
-    @Column(name = "price", precision = 10, scale = 2)
-    private BigDecimal price;
+    @Column(name = "price", precision = 10, scale = 2, nullable = false)   // #120
+    private BigDecimal price = BigDecimal.ZERO;
 
     @Column(name = "price_type")
     @Builder.Default
