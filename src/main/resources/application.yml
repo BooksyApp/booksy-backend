@@ -158,6 +158,8 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+      roles: ADMIN          # #110: components/details only for an authenticated ADMIN;
+                            # every other caller (incl. other authenticated users) sees just {status}
   prometheus:
     metrics:
       export:
