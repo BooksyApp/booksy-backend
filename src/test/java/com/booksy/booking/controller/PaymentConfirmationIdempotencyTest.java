@@ -3,6 +3,7 @@ package com.booksy.booking.controller;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.booksy.payment.api.CommissionApi;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
@@ -28,7 +29,7 @@ class PaymentConfirmationIdempotencyTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        controller = new PaymentConfirmationController(jdbc);
+        controller = new PaymentConfirmationController(jdbc, mock(CommissionApi.class));
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), any(), any()))
                 .thenReturn(new BigDecimal("20.00"));
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))

@@ -22,13 +22,15 @@ import static org.mockito.Mockito.when;
 class PaymentConfirmationSaleTotalTest {
 
     private JdbcTemplate jdbc;
+    private com.booksy.payment.api.CommissionApi commissionApi;
     private PaymentConfirmationController controller;
     private Object[] salesInsertArgs;
 
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        controller = new PaymentConfirmationController(jdbc);
+        commissionApi = mock(com.booksy.payment.api.CommissionApi.class);
+        controller = new PaymentConfirmationController(jdbc, commissionApi);
 
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("30.00"));
