@@ -42,8 +42,8 @@ public class ServiceEntity {
     @Builder.Default
     private Integer duration = 60;
 
-    @Column(name = "price", precision = 10, scale = 2)
-    private BigDecimal price;
+    @Column(name = "price", precision = 10, scale = 2, nullable = false)   // #120
+    private BigDecimal price = BigDecimal.ZERO;
 
     @Column(name = "service_type")
     @Builder.Default

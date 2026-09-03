@@ -76,7 +76,7 @@ public class ServiceCatalogService {
         entity.setName(req.name());
         entity.setDescription(req.description());
         entity.setDuration(req.durationMinutes() != null ? req.durationMinutes() : 60);
-        entity.setPrice(req.price());
+        entity.setPrice(req.price() != null ? req.price() : java.math.BigDecimal.ZERO);   // #120: price is NOT NULL
         entity.setServiceType(req.serviceType() != null ? req.serviceType() : "standard");
         entity.setColor(req.color());
         entity.setPriceType(req.priceType() != null ? req.priceType() : "FIXED");
