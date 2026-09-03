@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                         "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration"
         })
 @ActiveProfiles("test")
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class AppointmentOverlapConstraintTest {
 
     @Container
@@ -51,8 +51,11 @@ class AppointmentOverlapConstraintTest {
     private void insert(int staffId, String start, String end) {
         jdbc.update("INSERT INTO appointments " +
                 "(business_id, staff_id, service_id, appointment_date, start_time, end_time, status) " +
-                "VALUES (1, ?, 10, DATE '2026-10-01', TIME ?, TIME ?, 'CONFIRMED')",
-                staffId, start, end);
+                "VALUES (1, ?, 10, ?, ?, ?, 'CONFIRMED')",
+                staffId,
+                java.time.LocalDate.of(2026, 10, 1),
+                java.time.LocalTime.parse(start),
+                java.time.LocalTime.parse(end));
     }
 
     @Test

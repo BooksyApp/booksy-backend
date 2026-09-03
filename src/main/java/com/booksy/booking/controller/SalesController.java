@@ -168,7 +168,9 @@ public class SalesController {
                     "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
                     "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
                     "status, notes, bill_number, bill_id, appointment_id, created_at, updated_at) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id",
+                    // sale_date/sale_time are passed as 'yyyy-MM-dd' / 'HH:mm' strings — Postgres
+                    // won't implicitly bind a varchar param to a date/time column, so cast here.
+                    "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id",
                     Long.class,
                     businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
                     body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
