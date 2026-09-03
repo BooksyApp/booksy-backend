@@ -4,16 +4,17 @@
 # JDK 21: Lombok 1.18.38's annotation processor produces nothing on JDK 25, and
 # pom.xml targets Java 17, so 21 is the highest LTS the toolchain tolerates.
 # (The repo has no Maven wrapper, so use the maven image.)
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM eclipse-temurin:21-jdk AS build
 WORKDIR /app
 
-# Cache dependencies: resolve against the POM before copying sources.
-COPY pom.xml ./
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -q dependency:go-offline || true
+# Maven wrapper — pinned Maven version, no maven install needed.
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp -q dependency:go-offline || true
 
 COPY src ./src
 # -Dmaven.test.skip=true: don't compile or run tests in the image build (CI does that).
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Dmaven.test.skip=true clean package \
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp -Dmaven.test.skip=true clean package \
     && cp target/*.jar /app/app.jar
 
 # ---- runtime ----

@@ -9,6 +9,8 @@
 spring:
   application:
     name: booksy-backend
+  lifecycle:
+    timeout-per-shutdown-phase: 20s   # #221
 
   datasource:
     # booking-service used to default to booking_db, but in production every service
@@ -17,6 +19,12 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
+    hikari:                       # #221: bounded pool + timeouts
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
+      connection-timeout: 10000
+      max-lifetime: 1800000
+      keepalive-time: 300000
 
   flyway:
     enabled: true
@@ -67,6 +75,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}          # the port the gateway used to own
+  shutdown: graceful                 # #221: drain in-flight requests on SIGTERM
   compression:
     enabled: true
     mime-types: application/json,application/xml,text/html,text/xml,text/plain
@@ -140,10 +149,16 @@ management:
         # Locked to health. The gateway used to be an implicit allowlist — only routed
         # paths reached a service, so /actuator/prometheus 404'd. In the monolith every
         # mapping is reachable, so this must be closed explicitly.
-        include: health
+        # #227/#228: health/info public (see SecurityConfig); metrics + prometheus
+        # fall through to .anyRequest().authenticated() — for monitoring, not the world.
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when-authorized
+  prometheus:
+    metrics:
+      export:
+        enabled: true
   health:
     mail:
       enabled: false   # SMTP health check can time out and cause a false DOWN

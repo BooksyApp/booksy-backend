@@ -53,3 +53,4 @@ out/
 .playwright-mcp/
 test-results/
 playwright-report/
+!.mvn/wrapper/maven-wrapper.properties
