@@ -3,12 +3,19 @@ package com.booksy.booking.service;
 import com.booksy.booking.dto.*;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
+import com.booksy.catalog.api.ServiceCatalogApi;
+import com.booksy.catalog.api.ServiceInfo;
+import com.booksy.hours.api.BusinessDayHours;
+import com.booksy.hours.api.BusinessHoursApi;
+import com.booksy.staff.api.StaffDirectoryApi;
+import com.booksy.staff.api.StaffInfo;
+import com.booksy.timeoff.api.TimeOffApi;
+import com.booksy.timeoff.api.TimeOffPeriod;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -18,167 +25,118 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Availability + slot engine.
+ *
+ * Was a reactive ({@code Mono}/{@code Flux}/{@code .block()}) pipeline over five
+ * {@code WebClient} "clients" pointing at dead microservice hosts — every call failed
+ * and the circuit breakers returned empty fallbacks, so {@code /availability} and
+ * {@code /slots} silently returned nothing (#62, #63). It now calls the other modules'
+ * in-process {@code api} beans directly and runs synchronously.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AvailabilityCalculationService {
 
-    private final BusinessHoursClient businessHoursClient;
-    private final TimeOffClient timeOffClient;
-    private final StaffClient staffClient;
-    private final ServiceCatalogClient serviceCatalogClient;
+    private final ServiceCatalogApi serviceCatalogApi;
+    private final StaffDirectoryApi staffDirectoryApi;
+    private final BusinessHoursApi businessHoursApi;
+    private final TimeOffApi timeOffApi;
     private final AppointmentRepository appointmentRepository;
-
-    /**
-     * Calculate comprehensive service availability considering all constraints:
-     * - Current date/time filtering
-     * - Staff time-off
-     * - Booked appointments (prevent double-booking)
-     * - Business hours
-     * - Staff working hours
-     */
-    public Mono<ServiceAvailability> calculateServiceAvailability(
-            int studioId, int serviceId, int daysAhead) {
-
-        LocalDate startDate = LocalDate.now();
-        LocalDate endDate = startDate.plusDays(daysAhead);
-
-        log.debug("Calculating availability for studioId: " + studioId + ", serviceId: " + serviceId +
-                          ", from: " + startDate + " to: " + endDate);
-
-        return getServiceStaff(serviceId)
-            .flatMap(staffList -> {
-        if (staffList.isEmpty()) {
-            log.debug("No staff found for serviceId: " + serviceId);
-            ServiceAvailability empty = new ServiceAvailability();
-            empty.setServiceId(serviceId);
-            empty.setServiceName("Service");
-            empty.setDurationMinutes(60);
-            empty.setAvailableMasters(List.of());
-            empty.setAvailableDates(List.of());
-            return Mono.just(empty);
-        }
-
-                List<Mono<AvailableDate>> dateMonos = new ArrayList<>();
-                for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
-                    dateMonos.add(calculateDateAvailability(studioId, serviceId, staffList, date));
-                }
-
-                return Flux.fromIterable(dateMonos)
-                    .flatMap(mono -> mono)
-                    .collectList()
-                    .zipWith(getServiceInfo(serviceId))
-                    .map(tuple -> {
-                        List<AvailableDate> dates = tuple.getT1();
-                        ServiceCatalogClient.ServiceInfo serviceInfo = tuple.getT2();
-
-                        ServiceAvailability result = new ServiceAvailability();
-                        result.setServiceId(serviceId);
-                        result.setServiceName(serviceInfo.getName());
-                        result.setDurationMinutes(serviceInfo.getDurationMinutes());
-                        result.setAvailableMasters(staffList);
-                        result.setAvailableDates(dates);
-                        return result;
-                    });
-            })
-            .doOnError(error -> log.warn("Error calculating service availability: " + error.getMessage()));
-    }
 
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
     private static final int[] ZERO_PAD = {0, 0};
 
     /**
-     * Phase 2 slot engine: compute the actual bookable start times for a service on
-     * a single date. Unlike {@link #calculateServiceAvailability} (a coarse count),
-     * this returns concrete wall-clock start times respecting:
-     *   business hours ∩ staff working hours − time-off − existing appointments,
-     * such that the service duration fits, stepped by the service's booking interval,
-     * with padding (buffer) reserved before/after each candidate slot.
-     *
-     * @param staffId optional — if non-null, only that staff's slots; otherwise the
-     *                union across all staff assigned to the service.
+     * Coarse per-date availability (staff ids + a slot count) for the next
+     * {@code daysAhead} days, considering business hours, staff working hours,
+     * staff time-off and existing appointments.
      */
-    public Mono<DailySlots> calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
-        if (date.isBefore(LocalDate.now())) {
-            return Mono.just(DailySlots.empty(serviceId, date.toString(), 60));
+    @Transactional(readOnly = true)
+    public ServiceAvailability calculateServiceAvailability(int studioId, int serviceId, int daysAhead) {
+        LocalDate startDate = LocalDate.now();
+        LocalDate endDate = startDate.plusDays(daysAhead);
+        log.debug("Availability studioId={} serviceId={} {}..{}", studioId, serviceId, startDate, endDate);
+
+        List<AvailableMaster> staffList = resolveServiceStaff(studioId, serviceId);
+        ServiceInfo info = resolveServiceInfo(serviceId);
+
+        ServiceAvailability result = new ServiceAvailability();
+        result.setServiceId(serviceId);
+        result.setServiceName(info.name());
+        result.setDurationMinutes(info.durationMinutes());
+        result.setAvailableMasters(staffList);
+
+        if (staffList.isEmpty()) {
+            result.setAvailableDates(List.of());
+            return result;
         }
-        return getServiceStaff(serviceId)
-            .flatMap(allStaff -> {
-                List<AvailableMaster> staffList = staffId == null
-                    ? allStaff
-                    : allStaff.stream().filter(s -> s.getId() == staffId.intValue()).collect(Collectors.toList());
-                if (staffList.isEmpty()) {
-                    return Mono.just(DailySlots.empty(serviceId, date.toString(), 60));
-                }
-                return Mono.zip(
-                    getBusinessHours(studioId, date),
-                    getAllStaffTimeOff(staffList, date),
-                    getBookedAppointments(studioId, date),
-                    getServiceInfo(serviceId)
-                )
-                // getStaffDetailsSync() blocks (WebClient .block()), which is illegal on
-                // the Reactor event loop; hop to a bounded-elastic worker for the mapping.
-                .publishOn(reactor.core.scheduler.Schedulers.boundedElastic())
-                .map(tuple -> {
-                    BusinessHoursResponse businessHours = tuple.getT1();
-                    List<TimeOffResponse> timeOffs = tuple.getT2();
-                    List<Appointment> appointments = tuple.getT3();
-                    ServiceCatalogClient.ServiceInfo info = tuple.getT4();
 
-                    int duration = info.getDurationMinutes() > 0 ? info.getDurationMinutes() : 60;
-                    if (!businessHours.isOpenOn(date)) {
-                        return DailySlots.empty(serviceId, date.toString(), duration);
-                    }
-                    int interval = info.getBookingInterval() > 0 ? info.getBookingInterval() : duration;
-                    int padBefore = Math.max(0, info.getPaddingBefore());
-                    int padAfter = Math.max(0, info.getPaddingAfter());
-                    // Processing time: extra client-visit minutes AFTER the active work where
-                    // the staff is free. The full visit must fit within opening hours, but the
-                    // staff-busy interval (used for conflicts/padding) stays = active duration,
-                    // so another booking may start during this appointment's processing tail.
-                    int visitTotal = duration + Math.max(0, info.getProcessingDuring()) + Math.max(0, info.getProcessingAfter());
-
-                    // Each existing appointment reserves buffer per ITS OWN service's padding,
-                    // not the candidate's. Resolve {before,after} once per distinct service.
-                    Map<Integer, int[]> padByService = new HashMap<>();
-                    padByService.put(serviceId, new int[]{padBefore, padAfter}); // candidate already known
-                    for (Appointment a : appointments) {
-                        if (a.getStatus() != null && !"CANCELLED".equalsIgnoreCase(a.getStatus())) {
-                            padByService.computeIfAbsent(a.getServiceId(), sid -> {
-                                try {
-                                    ServiceCatalogClient.ServiceInfo si = serviceCatalogClient.getServiceInfo(sid)
-                                        .block(java.time.Duration.ofSeconds(5));
-                                    return si == null ? ZERO_PAD
-                                        : new int[]{Math.max(0, si.getPaddingBefore()), Math.max(0, si.getPaddingAfter())};
-                                } catch (Exception e) {
-                                    return ZERO_PAD;
-                                }
-                            });
-                        }
-                    }
-
-                    TreeSet<LocalTime> slots = new TreeSet<>();
-                    for (AvailableMaster staff : staffList) {
-                        addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
-                                      duration, visitTotal, interval, padBefore, padAfter, padByService);
-                    }
-                    List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
-                    log.debug("Slots for service {} on {} (staff {}): {} slots", serviceId, date, staffId, formatted.size());
-                    return new DailySlots(serviceId, date.toString(), duration, formatted);
-                });
-            })
-            .onErrorResume(e -> {
-                log.warn("Error computing daily slots for service {} on {}: {}", serviceId, date, e.getMessage());
-                return Mono.just(DailySlots.empty(serviceId, date.toString(), 60));
-            });
+        List<AvailableDate> dates = new ArrayList<>();
+        for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+            dates.add(calculateDateAvailability(studioId, serviceId, staffList, date, info.durationMinutes()));
+        }
+        result.setAvailableDates(dates);
+        return result;
     }
 
     /**
-     * Add every free start time for one staff member on {@code date} to {@code out}.
-     * A candidate slot [start, start+duration] is rejected if its padded window
-     * [start-padBefore, start+duration+padAfter] overlaps any existing appointment,
-     * if it falls in the past (today), or if it runs past the effective window.
+     * The concrete bookable start times (HH:mm) for a service on one date:
+     * business hours ∩ staff working hours − time-off − existing appointments,
+     * with the service duration fitting, stepped by the booking interval and
+     * padding reserved before/after each candidate.
      */
+    @Transactional(readOnly = true)
+    public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
+        if (date.isBefore(LocalDate.now())) {
+            return DailySlots.empty(serviceId, date.toString(), 60);
+        }
+
+        List<AvailableMaster> allStaff = resolveServiceStaff(studioId, serviceId);
+        List<AvailableMaster> staffList = staffId == null
+                ? allStaff
+                : allStaff.stream().filter(s -> s.getId() == staffId.intValue()).collect(Collectors.toList());
+        if (staffList.isEmpty()) {
+            return DailySlots.empty(serviceId, date.toString(), 60);
+        }
+
+        BusinessHoursResponse businessHours = businessHours(studioId, date);
+        List<TimeOffResponse> timeOffs = staffTimeOff(staffList, date);
+        List<Appointment> appointments = bookedAppointments(studioId, date);
+        ServiceInfo info = resolveServiceInfo(serviceId);
+
+        int duration = info.durationMinutes() > 0 ? info.durationMinutes() : 60;
+        if (!businessHours.isOpenOn(date)) {
+            return DailySlots.empty(serviceId, date.toString(), duration);
+        }
+        int interval = info.bookingInterval() > 0 ? info.bookingInterval() : duration;
+        int padBefore = Math.max(0, info.paddingBefore());
+        int padAfter = Math.max(0, info.paddingAfter());
+        int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter());
+
+        // Each existing appointment reserves buffer per ITS OWN service's padding.
+        Map<Integer, int[]> padByService = new HashMap<>();
+        padByService.put(serviceId, new int[]{padBefore, padAfter});
+        for (Appointment a : appointments) {
+            if (a.getStatus() != null && !"CANCELLED".equalsIgnoreCase(a.getStatus())) {
+                padByService.computeIfAbsent(a.getServiceId(), sid ->
+                        serviceCatalogApi.findService(sid)
+                                .map(si -> new int[]{Math.max(0, si.paddingBefore()), Math.max(0, si.paddingAfter())})
+                                .orElse(ZERO_PAD));
+            }
+        }
+
+        TreeSet<LocalTime> slots = new TreeSet<>();
+        for (AvailableMaster staff : staffList) {
+            addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
+                    duration, visitTotal, interval, padBefore, padAfter, padByService);
+        }
+        List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
+        log.debug("Slots service={} {} staff={}: {}", serviceId, date, staffId, formatted.size());
+        return new DailySlots(serviceId, date.toString(), duration, formatted);
+    }
+
     private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
             List<Appointment> appointments, int duration, int visitTotal, int interval, int padBefore, int padAfter,
@@ -210,16 +168,20 @@ public class AvailabilityCalculationService {
         LocalTime now = LocalTime.now();
         int step = interval > 0 ? interval : (duration > 0 ? duration : 60);
 
-        // Full client visit (active + processing) must fit inside opening hours…
         for (LocalTime t = effStart; !t.plusMinutes(visitTotal).isAfter(effEnd); t = t.plusMinutes(step)) {
             if (isToday && t.isBefore(now)) continue;
-            // …but the staff is only occupied for the active `duration` (+ padding),
-            // so conflicts/padding are checked against that shorter busy window.
+            // Partial-day time-off narrows the day rather than blocking it.
+            LocalTime slotEndActive = t.plusMinutes(duration);
+            boolean offBlocked = false;
+            for (TimeOffResponse to : timeOffs) {
+                if (to.conflictsWithSlot(staff.getId(), date, t, slotEndActive)) { offBlocked = true; break; }
+            }
+            if (offBlocked) continue;
+
             LocalTime candStart = minusClamped(t, padBefore);
-            LocalTime candEnd = plusClamped(t.plusMinutes(duration), padAfter);
+            LocalTime candEnd = plusClamped(slotEndActive, padAfter);
             boolean conflict = false;
             for (Appointment a : busy) {
-                // Expand each existing appointment by ITS OWN service's padding.
                 int[] ep = padByService.getOrDefault(a.getServiceId(), ZERO_PAD);
                 LocalTime existStart = minusClamped(a.getStartTime(), ep[0]);
                 LocalTime existEnd = plusClamped(a.getEndTime(), ep[1]);
@@ -244,101 +206,56 @@ public class AvailabilityCalculationService {
         return s >= 86400 ? LocalTime.MAX : LocalTime.ofSecondOfDay(s);
     }
 
-    /**
-     * Calculate availability for a specific date considering all constraints
-     */
-    private Mono<AvailableDate> calculateDateAvailability(int studioId, int serviceId,
-            List<AvailableMaster> staffList, LocalDate date) {
+    private AvailableDate calculateDateAvailability(int studioId, int serviceId,
+            List<AvailableMaster> staffList, LocalDate date, int serviceDurationMinutes) {
 
-        // ✅ CONSTRAINT 1: Current date/time filtering - Skip past dates
         if (date.isBefore(LocalDate.now())) {
-            log.debug("Skipping past date: " + date);
             AvailableDate emptyDate = new AvailableDate();
             emptyDate.setDate(date.toString());
             emptyDate.setHasAvailability(false);
             emptyDate.setAvailableSlotsCount(0);
             emptyDate.setAvailableMasterIds(Collections.emptyList());
-            return Mono.just(emptyDate);
+            return emptyDate;
         }
 
-        return Mono.zip(
-            getBusinessHours(studioId, date),
-            getAllStaffTimeOff(staffList, date),
-            getBookedAppointments(studioId, date),
-            getServiceDuration(serviceId)
-        ).map(tuple -> {
-            BusinessHoursResponse businessHours = tuple.getT1();
-            List<TimeOffResponse> timeOffs = tuple.getT2();
-            List<Appointment> appointments = tuple.getT3();
-            int serviceDurationMinutes = tuple.getT4();
+        BusinessHoursResponse businessHours = businessHours(studioId, date);
+        List<TimeOffResponse> timeOffs = staffTimeOff(staffList, date);
+        List<Appointment> appointments = bookedAppointments(studioId, date);
+        int duration = serviceDurationMinutes > 0 ? serviceDurationMinutes : 60;
 
-            List<Integer> availableStaffIds = new ArrayList<>();
-            int totalSlots = 0;
-
-            for (AvailableMaster staff : staffList) {
-                if (isStaffAvailable(staff, date, businessHours, timeOffs, appointments, serviceDurationMinutes)) {
-                    availableStaffIds.add(staff.getId());
-                    int staffSlots = calculateAvailableSlotsForStaff(staff, date, businessHours,
-                                                                   appointments, serviceDurationMinutes);
-                    totalSlots += staffSlots;
-                }
+        List<Integer> availableStaffIds = new ArrayList<>();
+        int totalSlots = 0;
+        for (AvailableMaster staff : staffList) {
+            if (isStaffAvailable(staff, date, businessHours, timeOffs, appointments, duration)) {
+                availableStaffIds.add(staff.getId());
+                totalSlots += calculateAvailableSlotsForStaff(staff, date, businessHours, appointments, duration);
             }
+        }
 
-            boolean hasAvailability = !availableStaffIds.isEmpty() && totalSlots > 0;
-            log.debug("Date " + date + ": " + availableStaffIds.size() + " available staff, " + totalSlots + " total slots");
-
-            AvailableDate result = new AvailableDate();
-            result.setDate(date.toString());
-            result.setHasAvailability(hasAvailability);
-            result.setAvailableSlotsCount(totalSlots);
-            result.setAvailableMasterIds(availableStaffIds);
-            return result;
-        });
+        AvailableDate result = new AvailableDate();
+        result.setDate(date.toString());
+        result.setHasAvailability(!availableStaffIds.isEmpty() && totalSlots > 0);
+        result.setAvailableSlotsCount(totalSlots);
+        result.setAvailableMasterIds(availableStaffIds);
+        return result;
     }
 
-    /**
-     * Check if a staff member is available on a given date considering all constraints
-     */
     private boolean isStaffAvailable(AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
             List<Appointment> appointments, int serviceDurationMinutes) {
 
-        // ✅ CONSTRAINT 4: Business hours - Check if business is open
-        if (!businessHours.isOpenOn(date)) {
-            log.debug("Staff " + staff.getId() + " unavailable: business closed on " + date);
-            return false;
-        }
+        if (!businessHours.isOpenOn(date)) return false;
 
-        // Get staff details for working hours
         StaffResponse staffDetails = getStaffDetailsSync(staff.getId());
-        if (staffDetails == null) {
-            log.warn("Could not retrieve staff details for staffId: " + staff.getId());
-            return false;
-        }
+        if (staffDetails == null) return false;
+        if (!staffDetails.isWorkingOn(date.getDayOfWeek())) return false;
 
-        // ✅ CONSTRAINT 5: Staff working hours - Check if staff is working on this day
-        if (!staffDetails.isWorkingOn(date.getDayOfWeek())) {
-            log.debug("Staff " + staff.getId() + " unavailable: not working on " + date.getDayOfWeek());
-            return false;
-        }
-
-        // ✅ CONSTRAINT 2: Staff time-off - Check for time-off conflicts
         for (TimeOffResponse timeOff : timeOffs) {
-            if (timeOff.conflictsWith(staff.getId(), date)) {
-                log.debug("Staff " + staff.getId() + " unavailable: time-off conflict on " + date);
-                return false;
-            }
+            if (timeOff.conflictsWith(staff.getId(), date)) return false;
         }
-
-        // ✅ CONSTRAINT 3: Booked appointments - Check for double-booking
-        // This is checked in calculateAvailableSlotsForStaff method
-
         return true;
     }
 
-    /**
-     * Calculate available time slots for a staff member on a specific date
-     */
     private int calculateAvailableSlotsForStaff(AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<Appointment> appointments, int serviceDurationMinutes) {
 
@@ -349,153 +266,97 @@ public class AvailabilityCalculationService {
         LocalTime businessEnd = businessHours.getEndTime();
         LocalTime staffStart = staffDetails.getWorkingStartTime(date.getDayOfWeek());
         LocalTime staffEnd = staffDetails.getWorkingEndTime(date.getDayOfWeek());
-
         if (staffStart == null || staffEnd == null) return 0;
 
-        // Find overlapping time between business hours and staff working hours
         LocalTime effectiveStart = businessStart.isAfter(staffStart) ? businessStart : staffStart;
         LocalTime effectiveEnd = businessEnd.isBefore(staffEnd) ? businessEnd : staffEnd;
+        if (!effectiveStart.isBefore(effectiveEnd)) return 0;
 
-        if (effectiveStart.isAfter(effectiveEnd) || effectiveStart.equals(effectiveEnd)) {
-            log.debug("No overlapping hours for staff " + staff.getId() + " on " + date);
-            return 0;
-        }
-
-        // Calculate total possible slots
         long totalMinutes = ChronoUnit.MINUTES.between(effectiveStart, effectiveEnd);
         int totalSlots = (int) (totalMinutes / serviceDurationMinutes);
 
-        // ✅ CONSTRAINT 3: Subtract booked appointments to prevent double-booking
         long bookedSlots = appointments.stream()
-            .filter(apt -> apt.getStaffId() == staff.getId() &&
-                          apt.getAppointmentDate().equals(date) &&
-                          !apt.getStatus().equals("CANCELLED"))
+            .filter(apt -> apt.getStaffId() == staff.getId()
+                    && date.equals(apt.getAppointmentDate())
+                    && apt.getStatus() != null && !"CANCELLED".equalsIgnoreCase(apt.getStatus()))
             .count();
 
-        int availableSlots = Math.max(0, totalSlots - (int)bookedSlots);
-        log.debug("Staff " + staff.getId() + " on " + date + ": total slots " + totalSlots + ", booked " + bookedSlots + ", available " + availableSlots);
-
-        return availableSlots;
+        return Math.max(0, totalSlots - (int) bookedSlots);
     }
 
-    // Helper methods
+    // ── data access via in-process module apis ──────────────────────────────
 
-    private Mono<List<AvailableMaster>> getServiceStaff(int serviceId) {
-        // Call service-catalog-service to get staff assigned to this service
-        return serviceCatalogClient.getServiceStaff(serviceId)
-            .collectList()
-            .map(staffList -> staffList.stream()
-                .map(staff -> {
-                    AvailableMaster master = new AvailableMaster();
-                    master.setId(staff.getId());
-                    String name = staff.getName() != null ? staff.getName() : "Staff " + staff.getId();
-                    master.setName(name);
-                    master.setAvatarUrl(null);
-                    master.setInitials(name.substring(0, Math.min(2, name.length())).toUpperCase());
-                    master.setIsAvailable(true);
-                    return master;
-                })
-                .collect(Collectors.toList()))
-            .onErrorResume(e -> {
-                log.warn("Failed to load staff from service-catalog-service, trying staff-service as fallback: " + e.getMessage());
-                // Fallback: try to get all staff from staff-service
-                return getAllStaff()
-                    .map(staffList -> staffList.stream()
-                        .map(staff -> {
-                            AvailableMaster master = new AvailableMaster();
-                            master.setId(staff.getId());
-                            String name = staff.getName() != null ? staff.getName() : "Staff " + staff.getId();
-                            master.setName(name);
-                            master.setAvatarUrl(null);
-                            master.setInitials(name.substring(0, Math.min(2, name.length())).toUpperCase());
-                            master.setIsAvailable(true);
-                            return master;
-                        })
-                        .collect(Collectors.toList()))
-                    .onErrorResume(e2 -> {
-                        log.warn("Failed to load staff from any service, using minimal fallback: " + e2.getMessage());
-                        // Final fallback: return empty list
-                        return Mono.just(List.of());
-                    });
-            });
+    private List<AvailableMaster> resolveServiceStaff(int studioId, int serviceId) {
+        List<Long> ids = serviceCatalogApi.assignedStaffIds(serviceId);
+        List<AvailableMaster> masters = new ArrayList<>();
+        for (Long id : ids) {
+            staffDirectoryApi.findStaff(id).ifPresent(s -> masters.add(toMaster(s.id(), s.name())));
+        }
+        if (masters.isEmpty()) {
+            // Fall back to every active staff member at the studio.
+            for (StaffInfo s : staffDirectoryApi.activeStaff(studioId)) {
+                masters.add(toMaster(s.id(), s.name()));
+            }
+        }
+        return masters;
     }
 
-    private Mono<List<StaffResponse>> getAllStaff() {
-        // Call the real staff-service to get all staff
-        return staffClient.getAllStaff()
-            .collectList()
-            .onErrorResume(e -> {
-                log.warn("Failed to load staff from staff-service, returning empty list: " + e.getMessage());
-                return Mono.just(List.of());
-            });
+    private static AvailableMaster toMaster(long id, String rawName) {
+        AvailableMaster m = new AvailableMaster();
+        m.setId((int) id);
+        String name = rawName != null ? rawName : "Staff " + id;
+        m.setName(name);
+        m.setAvatarUrl(null);
+        m.setInitials(name.substring(0, Math.min(2, name.length())).toUpperCase());
+        m.setIsAvailable(true);
+        return m;
     }
 
-    private Mono<BusinessHoursResponse> getBusinessHours(int businessId, LocalDate date) {
-        return businessHoursClient.getBusinessHours(businessId, date);
+    private ServiceInfo resolveServiceInfo(int serviceId) {
+        return serviceCatalogApi.findService(serviceId)
+                .orElseGet(() -> new ServiceInfo(serviceId, null, "Service #" + serviceId, 60, 0, 0, 0, 0, 0));
     }
 
-    private Mono<List<TimeOffResponse>> getAllStaffTimeOff(List<AvailableMaster> staffList, LocalDate date) {
-        List<Integer> staffIds = staffList.stream()
-            .map(AvailableMaster::getId)
-            .collect(Collectors.toList());
-
-        // Get time-off for all staff members for this date
-        return Flux.fromIterable(staffIds)
-            .flatMap(staffId -> timeOffClient.getStaffTimeOff(staffId, date, date))
-            .collectList();
+    private BusinessHoursResponse businessHours(int businessId, LocalDate date) {
+        BusinessDayHours h = businessHoursApi.hoursForDate(businessId, date);
+        Set<DayOfWeek> openDays = h.openDays() != null ? h.openDays() : Set.of();
+        LocalTime start = h.start() != null ? h.start() : LocalTime.of(9, 0);
+        LocalTime end = h.end() != null ? h.end() : LocalTime.of(17, 0);
+        return new BusinessHoursResponse(businessId, start, end, openDays);
     }
 
-    private Mono<List<Appointment>> getBookedAppointments(int businessId, LocalDate date) {
-        // Use reactive repository query
-        // Try the standard method first, fallback to alternative approaches
+    private List<TimeOffResponse> staffTimeOff(List<AvailableMaster> staffList, LocalDate date) {
+        List<TimeOffResponse> out = new ArrayList<>();
+        for (AvailableMaster m : staffList) {
+            for (TimeOffPeriod p : timeOffApi.timeOffFor(m.getId(), date, date)) {
+                out.add(new TimeOffResponse((int) p.staffId(), p.startDate(), p.endDate(),
+                        p.start(), p.end(), p.fullDay()));
+            }
+        }
+        return out;
+    }
+
+    private List<Appointment> bookedAppointments(int businessId, LocalDate date) {
         try {
-            return Mono.fromCallable(() -> {
-                try {
-                    // Try the standard method name
-                    return appointmentRepository.findByBusinessIdAndAppointmentDate(businessId, date);
-                } catch (Exception e) {
-                    log.debug("Standard repository method not found, trying alternative: " + e.getMessage());
-                    // Fallback: return empty list if method doesn't exist
-                    return new ArrayList<Appointment>();
-                }
-            });
+            return appointmentRepository.findByBusinessIdAndAppointmentDate(businessId, date);
         } catch (Exception e) {
-            log.debug("Repository method failed, returning empty appointments: " + e.getMessage());
-            return Mono.just(new ArrayList<>());
+            log.debug("Could not load appointments for business {} on {}: {}", businessId, date, e.getMessage());
+            return new ArrayList<>();
         }
     }
 
-    private Mono<Integer> getServiceDuration(int serviceId) {
-        // Call service-catalog-service to get actual service duration
-        return serviceCatalogClient.getServiceInfo(serviceId)
-            .map(ServiceCatalogClient.ServiceInfo::getDurationMinutes)
-            .onErrorResume(e -> {
-                log.warn("Failed to get service duration from service-catalog, using default 60 minutes: " + e.getMessage());
-                return Mono.just(60);
-            });
-    }
-
-    private Mono<ServiceCatalogClient.ServiceInfo> getServiceInfo(int serviceId) {
-        return serviceCatalogClient.getServiceInfo(serviceId)
-            .onErrorResume(e -> {
-                log.warn("Failed to get service info, using fallback: " + e.getMessage());
-                ServiceCatalogClient.ServiceInfo fallback = new ServiceCatalogClient.ServiceInfo();
-                fallback.setId(serviceId);
-                fallback.setName("Service #" + serviceId);
-                fallback.setDurationMinutes(60);
-                return Mono.just(fallback);
-            });
-    }
-
+    /** Cached per staff id for the duration of a request cycle. */
     @Cacheable(value = "staffDetails", key = "#staffId")
     public StaffResponse getStaffDetailsSync(int staffId) {
-        try {
-            return staffClient.getStaffDetails(staffId)
-                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-                .block(java.time.Duration.ofSeconds(10));
-        } catch (Exception e) {
-            log.warn("Error getting staff details for staffId={}: {}", staffId, e.getMessage());
-            return null;
-        }
+        return staffDirectoryApi.findStaff(staffId)
+                .map(s -> {
+                    StaffResponse r = new StaffResponse();
+                    r.setId((int) s.id());
+                    r.setName(s.name());
+                    r.setWorkingHoursStart(s.workStart());
+                    r.setWorkingHoursEnd(s.workEnd());
+                    return r;
+                })
+                .orElse(null);
     }
 }

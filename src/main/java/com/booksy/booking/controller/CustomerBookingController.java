@@ -2,7 +2,8 @@ package com.booksy.booking.controller;
 
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
-import com.booksy.booking.service.NotificationClient;
+import com.booksy.notification.api.BookingNotification;
+import com.booksy.notification.api.BookingNotificationApi;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -36,7 +37,7 @@ public class CustomerBookingController {
     private final AppointmentRepository appointmentRepository;
     private final JdbcTemplate jdbcTemplate;
     private final SimpMessagingTemplate messagingTemplate;
-    private final NotificationClient notificationClient;
+    private final BookingNotificationApi bookingNotifications;
 
     /**
      * GET /api/customer/bookings
@@ -325,15 +326,15 @@ public class CustomerBookingController {
     private void notifyCustomer(Appointment appt, boolean cancelled) {
         if (appt == null) return;
         if (cancelled) {
-            notificationClient.notifyBookingCancelled(
+            bookingNotifications.bookingCancelled(new BookingNotification(
                     appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
                     appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice());
+                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice()));
         } else {
-            notificationClient.notifyBookingConfirmed(
+            bookingNotifications.bookingConfirmed(new BookingNotification(
                     appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
                     appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice());
+                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice()));
         }
     }
 }
