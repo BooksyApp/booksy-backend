@@ -1,5 +1,6 @@
 package com.booksy.booking.controller;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -24,6 +25,7 @@ import com.booksy.util.MoneyUtils;
  * related appointment's payment_status to PAID.
  */
 @RestController
+@Slf4j
 @RequestMapping("/api/payment-confirmation")
 public class PaymentConfirmationController {
 
@@ -80,7 +82,8 @@ public class PaymentConfirmationController {
                 if (attempt == 0) {
                     createSalesTable();
                 } else {
-                    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale: " + e.getMessage());
+                    log.error("Failed to create sale", e);
+                    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale");
                 }
             }
         }
