@@ -30,8 +30,8 @@ public class TimeOffClient {
                      staffId, startDate, endDate)
                 .retrieve()
                 .bodyToFlux(TimeOffResponse.class)
-                .doOnNext(timeOff -> log.warn("Retrieved time-off: " + timeOff))
-                .doOnError(error -> System.out.println("Error fetching time-off for staffId: " + staffId + ", date range: " + startDate + "-" + endDate + " - " + error.getMessage()));
+                .doOnNext(timeOff -> log.info("Retrieved time-off: {}", timeOff))
+                .doOnError(error -> log.error("Error fetching time-off for staffId: " + staffId + ", date range: " + startDate + "-" + endDate, error));
     }
 
     public Flux<TimeOffResponse> getStaffTimeOffFallback(int staffId, LocalDate startDate, LocalDate endDate, Throwable t) {

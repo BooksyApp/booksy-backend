@@ -33,8 +33,8 @@ public class StaffClient {
                 .uri(staffServiceUrl + "/api/staff/{staffId}", staffId)
                 .retrieve()
                 .bodyToMono(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff details: " + staff))
-                .doOnError(error -> System.out.println("Error fetching staff details for staffId: " + staffId + " - " + error.getMessage()));
+                .doOnNext(staff -> log.info("Retrieved staff details: {}", staff))
+                .doOnError(error -> log.error("Error fetching staff details for staffId: " + staffId, error));
     }
 
     @CircuitBreaker(name = "staffService", fallbackMethod = "getAllStaffFallback")
@@ -45,8 +45,8 @@ public class StaffClient {
                 .uri(staffServiceUrl + "/api/staff")
                 .retrieve()
                 .bodyToFlux(StaffResponse.class)
-                .doOnNext(staff -> log.warn("Retrieved staff: " + staff.getName()))
-                .doOnError(error -> System.out.println("Error fetching all staff: " + error.getMessage()));
+                .doOnNext(staff -> log.info("Retrieved staff: {}", staff.getName()))
+                .doOnError(error -> log.error("Error fetching all staff", error));
     }
 
     public Flux<StaffResponse> getAllStaffFallback(Throwable t) {

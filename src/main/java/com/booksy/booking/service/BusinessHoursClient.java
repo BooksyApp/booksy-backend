@@ -30,8 +30,8 @@ public class BusinessHoursClient {
                      businessId, date)
                 .retrieve()
                 .bodyToMono(BusinessHoursResponse.class)
-                .doOnNext(response -> log.warn("Retrieved business hours: " + response))
-                .doOnError(error -> System.out.println("Error fetching business hours for businessId: " + businessId + ", date: " + date + " - " + error.getMessage()));
+                .doOnNext(response -> log.info("Retrieved business hours: {}", response))
+                .doOnError(error -> log.error("Error fetching business hours for businessId: " + businessId + ", date: " + date, error));
     }
 
     public Mono<BusinessHoursResponse> getBusinessHoursFallback(int businessId, LocalDate date, Throwable t) {
