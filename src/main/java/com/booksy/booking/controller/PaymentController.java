@@ -1,6 +1,7 @@
 package com.booksy.booking.controller;
 
 import com.booksy.booking.service.PaymentService;
+import com.booksy.platform.web.RedirectUrlValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final JdbcTemplate jdbcTemplate;
+    private final RedirectUrlValidator redirectUrls;
 
     @PostMapping("/checkout/{bookingId}")
     public Map<String, String> createCheckout(
@@ -41,7 +43,10 @@ public class PaymentController {
         if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
             return Map.of("checkoutUrl", "no-payment-required");
         }
-        String url = paymentService.createCheckoutSession(bookingId, price, "usd", successUrl, cancelUrl, email);
+        // #39: never hand a caller-supplied redirect target to Stripe unchecked.
+        String safeSuccess = redirectUrls.sanitize(successUrl);
+        String safeCancel = redirectUrls.sanitize(cancelUrl);
+        String url = paymentService.createCheckoutSession(bookingId, price, "usd", safeSuccess, safeCancel, email);
         return Map.of("checkoutUrl", url);
     }
 
