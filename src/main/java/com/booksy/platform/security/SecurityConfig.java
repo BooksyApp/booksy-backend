@@ -63,6 +63,13 @@ public class SecurityConfig {
 
                 .requestMatchers("/api/public/**").permitAll()
 
+                // Stripe payment webhook: called server-to-server by Stripe with no JWT.
+                // Declared public in PublicRoutes.isPublic(); without a matching entry here
+                // the request falls through to .anyRequest().authenticated() and Spring
+                // Security 403s it before PaymentService.verifyWebhookEvent (which fails
+                // closed on a missing/invalid signature) ever runs.
+                .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
+
                 // Customer endpoints authorize on the caller's own identity in the
                 // controller; they still require a valid CUSTOMER JWT.
                 .requestMatchers("/api/customer/**").authenticated()

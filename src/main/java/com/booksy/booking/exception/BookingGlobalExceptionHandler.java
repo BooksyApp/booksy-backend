@@ -10,7 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.net.URI;
 
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class BookingGlobalExceptionHandler {
 
     @ExceptionHandler(ResponseStatusException.class)
     public ProblemDetail handleResponseStatus(ResponseStatusException ex) {

@@ -17,10 +17,10 @@ import org.springframework.context.annotation.Configuration;
  * <p>These shapes are required by the booking-service {@code StaffResponse} deserialization.</p>
  */
 @Configuration
-public class JacksonConfig {
+public class StaffJacksonConfig {
 
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer jacksonCustomizer() {
+    public Jackson2ObjectMapperBuilderCustomizer staffJacksonCustomizer() {
         return builder -> builder
                 .serializationInclusion(JsonInclude.Include.NON_NULL)
                 .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
