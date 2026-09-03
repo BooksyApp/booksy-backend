@@ -61,7 +61,7 @@ public class BookingController {
             appointment.setId(rs.getLong("id"));
             appointment.setBusinessId(rs.getInt("business_id"));
             appointment.setStaffId(rs.getInt("staff_id"));
-            appointment.setClientId(rs.getInt("client_id"));
+            appointment.setClientId(rs.getObject("client_id", Integer.class)); // #126: nullable-safe
             appointment.setServiceId(rs.getInt("service_id"));
             appointment.setAppointmentDate(rs.getDate("appointment_date").toLocalDate());
             appointment.setStartTime(rs.getTime("start_time").toLocalTime());
@@ -136,9 +136,6 @@ public class BookingController {
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate) {
         StringBuilder sql = new StringBuilder(APPOINTMENT_SELECT + " FROM appointments WHERE 1=1");
-        new Object() {
-            final java.util.List<Object> params = new java.util.ArrayList<>();
-        };
         java.util.List<Object> params = new java.util.ArrayList<>();
         LocalDate rangeStart = date != null ? date : startDate;
         LocalDate rangeEnd = date != null ? date : endDate;
