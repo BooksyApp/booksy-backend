@@ -33,7 +33,15 @@ spring:
     # makes the shared-table race (three services each CREATE TABLE IF NOT EXISTS services)
     # structurally impossible.
     table: flyway_schema_history
-    baseline-on-migrate: false
+    # #91: on a FRESH/empty database this is a no-op and V1..V12 all run (Testcontainers
+    # boot test, new installs). On the EXISTING production database — which already has
+    # the tables from the old per-service migrations but no flyway_schema_history — Flyway
+    # baselines it at V1 and then applies V2 onward. Cutover still requires a one-time
+    # schema diff between prod and V1__baseline.sql; this makes the config correct so the
+    # first `migrate` doesn't hard-fail on "relation already exists".
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: "Existing schema adopted as V1 baseline (#91)"
 
   jpa:
     hibernate:
