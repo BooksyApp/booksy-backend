@@ -1,0 +1,54 @@
+package com.booksy.notification.service;
+
+import com.booksy.notification.api.BookingNotification;
+import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.notification.dto.BookingNotificationEvent;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Service;
+
+/**
+ * In-process implementation of {@link BookingNotificationApi}. Delegates to
+ * {@link NotificationService} off the caller's thread and swallows all errors —
+ * a failed email must never roll back a booking.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class BookingNotificationApiImpl implements BookingNotificationApi {
+
+    private final NotificationService notificationService;
+
+    @Override
+    @Async
+    public void bookingConfirmed(BookingNotification n) {
+        send(n, "BOOKING_CONFIRMED");
+    }
+
+    @Override
+    @Async
+    public void bookingCancelled(BookingNotification n) {
+        send(n, "BOOKING_CANCELLED");
+    }
+
+    private void send(BookingNotification n, String eventType) {
+        try {
+            notificationService.sendBookingNotification(new BookingNotificationEvent(
+                    n.bookingId(),
+                    eventType,
+                    n.clientEmail(),
+                    n.clientName(),
+                    n.clientPhone(),
+                    n.serviceName(),
+                    n.staffName(),
+                    n.businessName(),
+                    n.appointmentDate() != null ? n.appointmentDate().toString() : null,
+                    n.startTime() != null ? n.startTime().toString() : null,
+                    n.endTime() != null ? n.endTime().toString() : null,
+                    n.price()));
+        } catch (Exception ex) {
+            log.warn("Booking notification ({}) for booking {} failed: {}", eventType, n.bookingId(), ex.toString());
+        }
+    }
+}
