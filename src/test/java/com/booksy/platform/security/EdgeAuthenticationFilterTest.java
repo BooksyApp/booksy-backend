@@ -186,4 +186,26 @@ class EdgeAuthenticationFilterTest {
 
         assertThat(run(req).response().getStatus()).isEqualTo(401);
     }
+
+    @Test
+    @DisplayName("(e) POST /api/public/bookings requires authentication and injects identity headers")
+    void postPublicBookingsRequiresAuthAndInjectsIdentity() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/public/bookings");
+
+        // No token → 401
+        Result r = run(req);
+        assertThat(r.response().getStatus()).isEqualTo(401);
+        assertThat(r.forwarded()).isNull();
+
+        // With valid token → identity headers injected
+        req = new MockHttpServletRequest("POST", "/api/public/bookings");
+        req.addHeader("Authorization", "Bearer " + token(99L, "CUSTOMER", "customer@app.test"));
+
+        HttpServletRequest fwd = run(req).forwarded();
+
+        assertThat(fwd).isNotNull();
+        assertThat(fwd.getHeader("X-User-Id")).isEqualTo("99");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("CUSTOMER");
+        assertThat(fwd.getHeader("X-User-Email")).isEqualTo("customer@app.test");
+    }
 }
