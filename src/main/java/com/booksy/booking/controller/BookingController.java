@@ -10,6 +10,8 @@ import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -296,7 +298,7 @@ public class BookingController {
             created.setId(generatedId.longValue());
         }
         publishAppointmentUpdate(created);
-        bookingNotifications.bookingConfirmed(new BookingNotification(
+        afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
                 created.getId(),
                 request.clientEmail(),
                 created.getClientName(),
@@ -308,7 +310,7 @@ public class BookingController {
                 created.getStartTime(),
                 created.getEndTime(),
                 created.getPrice() != null ? created.getPrice() : request.price()
-        ));
+        )));
         return created;
     }
 
@@ -407,6 +409,7 @@ public class BookingController {
     }
 
     @PutMapping("/{bookingId}/confirm")
+    @Transactional
     public Appointment confirmBooking(@PathVariable long bookingId) {
         Appointment existing = findById(bookingId);
         if (existing == null) {
@@ -483,6 +486,7 @@ public class BookingController {
 
     @PutMapping("/{bookingId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void cancelBooking(@PathVariable long bookingId) {
         Appointment existing = findById(bookingId);
         if (existing == null) {
@@ -501,7 +505,7 @@ public class BookingController {
                 bookingId
         );
         publishAppointmentUpdate(existing);
-        bookingNotifications.bookingCancelled(new BookingNotification(
+        afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
                 bookingId,
                 clientEmail,
                 existing.getClientName(),
@@ -513,11 +517,12 @@ public class BookingController {
                 existing.getStartTime(),
                 existing.getEndTime(),
                 existing.getPrice()
-        ));
+        )));
     }
 
     @DeleteMapping("/{bookingId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
     public void deleteBooking(@PathVariable long bookingId) {
         Appointment removed = findById(bookingId);
         if (removed == null) {
@@ -565,8 +570,27 @@ public class BookingController {
 
     private void publishAppointmentUpdate(Appointment appointment) {
         if (appointment == null) return;
-        messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId(), appointment);
-        messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId() + "/staff/" + appointment.getStaffId(), appointment);
+        // #125: don't emit realtime/notification side-effects until the DB write commits —
+        // a rolled-back transaction must not tell every connected client the booking changed.
+        afterCommit(() -> {
+            messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId(), appointment);
+            messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId() + "/staff/" + appointment.getStaffId(), appointment);
+        });
+    }
+
+    /**
+     * #125: run {@code action} after the current transaction commits; if no transaction
+     * is active (e.g. a read path), run it inline. Keeps WebSocket + notification
+     * side-effects from firing on a flow that ends up rolling back.
+     */
+    private void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { action.run(); }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private Appointment toAppointment(long id, BookingRequest request) {
