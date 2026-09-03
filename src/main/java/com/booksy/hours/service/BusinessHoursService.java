@@ -72,17 +72,12 @@ public class BusinessHoursService {
         // Use today's times if available, otherwise the first enabled entry, otherwise defaults
         LocalTime start = DEFAULT_START_TIME;
         LocalTime end   = DEFAULT_END_TIME;
+        // #193: use THIS day's configured hours, or the default window — never another
+        // day's hours (returning Saturday 10-15 for a Monday query is just wrong; the
+        // day's open/closed state is carried separately by openDays).
         if (todayEntry.isPresent() && todayEntry.get().getStartTime() != null) {
             start = todayEntry.get().getStartTime();
             end   = todayEntry.get().getEndTime();
-        } else {
-            Optional<BusinessHours> anyEnabled = hours.stream()
-                    .filter(h -> h.isEnabled() && h.getStartTime() != null)
-                    .findFirst();
-            if (anyEnabled.isPresent()) {
-                start = anyEnabled.get().getStartTime();
-                end   = anyEnabled.get().getEndTime();
-            }
         }
 
         return new BusinessHoursRangeDto(

@@ -257,6 +257,13 @@ public class CustomerBookingController {
         if (body.get("startTime") != null) {
             String t = body.get("startTime").toString();
             newStart = java.time.LocalTime.parse(t.length() >= 5 ? t.substring(0, 5) : t);
+            // #189: if the start moves but no new end is given, shift the end by the
+            // same delta so the service duration is preserved.
+            if (body.get("endTime") == null && appt.getStartTime() != null && appt.getEndTime() != null) {
+                long durationMin = java.time.temporal.ChronoUnit.MINUTES.between(
+                        appt.getStartTime(), appt.getEndTime());
+                newEnd = newStart.plusMinutes(durationMin);
+            }
         }
         if (body.get("endTime") != null) {
             String t = body.get("endTime").toString();

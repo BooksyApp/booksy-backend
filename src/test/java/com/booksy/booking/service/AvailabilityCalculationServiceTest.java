@@ -112,6 +112,7 @@ class AvailabilityCalculationServiceTest {
     void availabilityReportsStaff() {
         ServiceAvailability a = svc.calculateServiceAvailability(5, 1, 8);
 
+        assertThat(a.getAvailableDates()).as("#146: exactly daysAhead dates, not daysAhead+1").hasSize(8);
         assertThat(a.getServiceName()).isEqualTo("Cut");
         assertThat(a.getAvailableDates()).anySatisfy(d -> {
             if (d.getDate().equals(day.toString())) {

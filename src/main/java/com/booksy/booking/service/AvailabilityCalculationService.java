@@ -56,7 +56,7 @@ public class AvailabilityCalculationService {
     @Transactional(readOnly = true)
     public ServiceAvailability calculateServiceAvailability(int studioId, int serviceId, int daysAhead) {
         LocalDate startDate = LocalDate.now();
-        LocalDate endDate = startDate.plusDays(daysAhead);
+        LocalDate endDate = startDate.plusDays(Math.max(0, daysAhead - 1)); // #146: inclusive loop -> exactly daysAhead days
         log.debug("Availability studioId={} serviceId={} {}..{}", studioId, serviceId, startDate, endDate);
 
         List<AvailableMaster> staffList = resolveServiceStaff(studioId, serviceId);
