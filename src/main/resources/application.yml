@@ -38,6 +38,14 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # #34: read/write all timestamps in UTC regardless of the server's zone, so
+        # LocalDateTime <-> TIMESTAMP WITHOUT TIME ZONE is unambiguous across DST /
+        # a server-zone change. UtcTimeZoneConfig also pins the JVM default to UTC.
+        jdbc:
+          time_zone: UTC
+
+  jackson:
+    time-zone: UTC
 
   data:
     redis:
