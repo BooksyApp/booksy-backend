@@ -16,6 +16,13 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class NotificationService {
 
+    /** #202: purge notification_log PII on a schedule. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${notification.log-purge-cron:0 30 3 * * *}")
+    public void purgeOldLogs() {
+        int deleted = logRepository.deleteOlderThan(java.time.LocalDateTime.now().minusDays(logRetentionDays));
+        if (deleted > 0) log.info("Purged {} notification_log rows older than {} days", deleted, logRetentionDays);
+    }
+
     private final JavaMailSender mailSender;
     private final EmailTemplateService templateService;
     private final NotificationLogRepository logRepository;
@@ -26,10 +33,25 @@ public class NotificationService {
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
 
+    @Value("${notification.dedup-window-minutes:10}")
+    private long dedupWindowMinutes;
+
+    @Value("${notification.log-retention-days:90}")
+    private int logRetentionDays;
+
     public NotificationResult sendBookingNotification(BookingNotificationEvent event) {
         if (event.clientEmail() == null || event.clientEmail().isBlank()) {
             log.warn("No client email for booking {}, skipping notification", event.bookingId());
             return new NotificationResult(false, "No recipient email");
+        }
+        // #211: don't send the same booking event twice within the dedup window
+        // (Stripe/webhook retries, double submits).
+        if (event.bookingId() != null && dedupWindowMinutes > 0
+                && logRepository.countRecentSent(event.bookingId(), event.eventType(),
+                        java.time.LocalDateTime.now().minusMinutes(dedupWindowMinutes)) > 0) {
+            log.info("Duplicate {} notification for booking {} within {}m — skipping",
+                    event.eventType(), event.bookingId(), dedupWindowMinutes);
+            return new NotificationResult(true, "Duplicate suppressed");
         }
 
         String subject;

@@ -6,6 +6,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class EmailTemplateService {
 
+    @org.springframework.beans.factory.annotation.Value("${notification.currency-symbol:$}")
+    private String currencySymbol;
+
     public String bookingConfirmedSubject(BookingNotificationEvent e) {
         return "Booking Confirmed - " + e.serviceName() + " on " + e.appointmentDate();
     }
@@ -20,7 +23,7 @@ public class EmailTemplateService {
                 Staff: %s
                 Date: %s
                 Time: %s - %s
-                Price: $%.2f
+                Price: %s%.2f
 
                 Thank you for choosing %s.
                 """.formatted(
@@ -30,6 +33,7 @@ public class EmailTemplateService {
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
+                currencySymbol,
                 e.price() != null ? e.price() : java.math.BigDecimal.ZERO,
                 e.businessName() != null ? e.businessName() : "us");
     }
@@ -71,7 +75,7 @@ public class EmailTemplateService {
                 Staff: %s
                 Date: %s
                 Time: %s - %s
-                Price: $%.2f
+                Price: %s%.2f
 
                 If this doesn't look right, please contact %s.
                 """.formatted(
@@ -81,6 +85,7 @@ public class EmailTemplateService {
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
+                currencySymbol,
                 e.price() != null ? e.price() : java.math.BigDecimal.ZERO,
                 e.businessName() != null ? e.businessName() : "us");
     }
