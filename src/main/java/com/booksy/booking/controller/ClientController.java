@@ -37,8 +37,10 @@ public class ClientController {
 
     /** #153: one shared implementation with GET /api/bookings/business/{id}/clients. */
     @GetMapping("/business/{businessId}")
-    public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId) {
-        return businessClients.listForBusiness(businessId);
+    public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        return businessClients.listForBusiness(businessId, com.booksy.platform.web.PageBounds.of(limit, offset));  // #157
     }
 
     // ── GET /api/clients/{id} ─────────────────────────────────────────────

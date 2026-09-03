@@ -34,12 +34,13 @@ public class BusinessClientDirectory {
             "SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS completed_appointments, " +
             "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS cancelled_appointments " +
             "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
-            "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC";
+            "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC " +
+            "LIMIT ? OFFSET ?";   // #157
 
     /** Every distinct client seen in this business's appointment history, with visit stats. */
-    public List<Map<String, Object>> listForBusiness(int businessId) {
+    public List<Map<String, Object>> listForBusiness(int businessId, com.booksy.platform.web.PageBounds page) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId)) {
+        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, page.limit(), page.offset())) {
             out.add(toDto(row, businessId));
         }
         return out;

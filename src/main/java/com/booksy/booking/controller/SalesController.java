@@ -46,14 +46,18 @@ public class SalesController {
             @PathVariable int businessId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
 
         // #142: the sales table has existed since V1 — read it directly. A real DB
         // error must surface, not be swallowed by a second query against appointments.
-        return getSalesFromSalesTable(businessId, date, startDate, endDate);
+        return getSalesFromSalesTable(businessId, date, startDate, endDate,
+                com.booksy.platform.web.PageBounds.of(limit, offset));   // #157
     }
 
-    private List<Map<String, Object>> getSalesFromSalesTable(int businessId, LocalDate date, LocalDate startDate, LocalDate endDate) {
+    private List<Map<String, Object>> getSalesFromSalesTable(int businessId, LocalDate date, LocalDate startDate, LocalDate endDate,
+                                                             com.booksy.platform.web.PageBounds page) {
         LocalDate rangeStart = date != null ? date : (startDate != null ? startDate : null);
         LocalDate rangeEnd = date != null ? date : (endDate != null ? endDate : null);
 
@@ -77,7 +81,9 @@ public class SalesController {
             params.add(rangeStart);
         }
 
-        sql += " ORDER BY s.sale_date DESC, s.sale_time DESC";
+        sql += " ORDER BY s.sale_date DESC, s.sale_time DESC LIMIT ? OFFSET ?";   // #157
+        params.add(page.limit());
+        params.add(page.offset());
 
         List<Map<String, Object>> sales = jdbc.queryForList(sql, params.toArray());
         List<Map<String, Object>> result = new ArrayList<>();

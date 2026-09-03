@@ -98,18 +98,21 @@ public class BookingController {
             @PathVariable int businessId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
         LocalDate rangeStart = date != null ? date : startDate;
         LocalDate rangeEnd = date != null ? date : endDate;
+        var p = com.booksy.platform.web.PageBounds.of(limit, offset);   // #157
         if (rangeStart != null && rangeEnd != null) {
             return jdbcTemplate.query(
-                    APPOINTMENT_SELECT + " FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? ORDER BY appointment_date ASC, start_time ASC",
-                    appointmentRowMapper, businessId, rangeStart, rangeEnd
+                    APPOINTMENT_SELECT + " FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? ORDER BY appointment_date ASC, start_time ASC LIMIT ? OFFSET ?",
+                    appointmentRowMapper, businessId, rangeStart, rangeEnd, p.limit(), p.offset()
             );
         }
         return jdbcTemplate.query(
-                APPOINTMENT_SELECT + " FROM appointments WHERE business_id = ? ORDER BY appointment_date ASC, start_time ASC",
-                appointmentRowMapper, businessId
+                APPOINTMENT_SELECT + " FROM appointments WHERE business_id = ? ORDER BY appointment_date ASC, start_time ASC LIMIT ? OFFSET ?",
+                appointmentRowMapper, businessId, p.limit(), p.offset()
         );
     }
 
@@ -118,18 +121,21 @@ public class BookingController {
             @PathVariable int staffId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
         LocalDate rangeStart = date != null ? date : startDate;
         LocalDate rangeEnd = date != null ? date : endDate;
+        var p = com.booksy.platform.web.PageBounds.of(limit, offset);   // #157
         if (rangeStart != null && rangeEnd != null) {
             return jdbcTemplate.query(
-                    APPOINTMENT_SELECT + " FROM appointments WHERE staff_id = ? AND appointment_date BETWEEN ? AND ? ORDER BY appointment_date ASC, start_time ASC",
-                    appointmentRowMapper, staffId, rangeStart, rangeEnd
+                    APPOINTMENT_SELECT + " FROM appointments WHERE staff_id = ? AND appointment_date BETWEEN ? AND ? ORDER BY appointment_date ASC, start_time ASC LIMIT ? OFFSET ?",
+                    appointmentRowMapper, staffId, rangeStart, rangeEnd, p.limit(), p.offset()
             );
         }
         return jdbcTemplate.query(
-                APPOINTMENT_SELECT + " FROM appointments WHERE staff_id = ? ORDER BY appointment_date ASC, start_time ASC",
-                appointmentRowMapper, staffId
+                APPOINTMENT_SELECT + " FROM appointments WHERE staff_id = ? ORDER BY appointment_date ASC, start_time ASC LIMIT ? OFFSET ?",
+                appointmentRowMapper, staffId, p.limit(), p.offset()
         );
     }
 
@@ -139,7 +145,9 @@ public class BookingController {
             @RequestParam(required = false) Integer staffId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
         StringBuilder sql = new StringBuilder(APPOINTMENT_SELECT + " FROM appointments WHERE 1=1");
         java.util.List<Object> params = new java.util.ArrayList<>();
         LocalDate rangeStart = date != null ? date : startDate;
@@ -161,7 +169,10 @@ public class BookingController {
             sql.append(" AND appointment_date <= ?");
             params.add(rangeEnd);
         }
-        sql.append(" ORDER BY appointment_date ASC, start_time ASC");
+        var p = com.booksy.platform.web.PageBounds.of(limit, offset);   // #157
+        sql.append(" ORDER BY appointment_date ASC, start_time ASC LIMIT ? OFFSET ?");
+        params.add(p.limit());
+        params.add(p.offset());
         return jdbcTemplate.query(sql.toString(), appointmentRowMapper, params.toArray());
     }
 
@@ -434,8 +445,10 @@ public class BookingController {
 
     /** #153: shared with GET /api/clients/business/{id} — see BusinessClientDirectory. */
     @GetMapping("/business/{businessId}/clients")
-    public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId) {
-        return businessClients.listForBusiness(businessId);
+    public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        return businessClients.listForBusiness(businessId, com.booksy.platform.web.PageBounds.of(limit, offset));  // #157
     }
 
     @PutMapping("/{bookingId}/cancel")
