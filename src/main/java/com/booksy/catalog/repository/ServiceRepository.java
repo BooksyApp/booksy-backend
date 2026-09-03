@@ -14,4 +14,5 @@ public interface ServiceRepository extends JpaRepository<ServiceEntity, Long> {
     Optional<ServiceEntity> findByIdAndIsActiveTrue(Long id);
     List<ServiceEntity> findByBusinessIdAndCategoryIdAndIsActiveTrue(Long businessId, Long categoryId);
     List<ServiceEntity> findByCategoryIdAndIsActiveTrue(Long categoryId);
+    List<ServiceEntity> findByCategoryId(Long categoryId);
 }

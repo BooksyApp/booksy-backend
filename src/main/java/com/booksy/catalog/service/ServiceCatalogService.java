@@ -280,13 +280,9 @@ public class ServiceCatalogService {
                     org.springframework.http.HttpStatus.FORBIDDEN,
                     "Category does not belong to business " + businessId);
         }
-        // Unlink all services from this category to avoid dangling foreign keys
-        List<ServiceEntity> services = serviceRepository.findByCategoryIdAndIsActiveTrue(id);
-        // Also unlink inactive services in the same category
-        List<ServiceEntity> allServices = serviceRepository.findAll().stream()
-            .filter(s -> id.equals(s.getCategoryId()))
-            .toList();
-        for (ServiceEntity svc : allServices) {
+        // Unlink every service in this category (#208: query by category, do not scan
+        // findAll() across all tenants).
+        for (ServiceEntity svc : serviceRepository.findByCategoryId(id)) {
             svc.setCategoryId(null);
             serviceRepository.save(svc);
         }
