@@ -23,7 +23,7 @@ public class NotificationService {
     @Value("${notification.email.from:noreply@booksy.com}")
     private String fromEmail;
 
-    @Value("${notification.email.enabled:true}")
+    @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
 
     public NotificationResult sendBookingNotification(BookingNotificationEvent event) {

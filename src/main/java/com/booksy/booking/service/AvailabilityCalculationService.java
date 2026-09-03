@@ -346,7 +346,7 @@ public class AvailabilityCalculationService {
     }
 
     /** Cached per staff id for the duration of a request cycle. */
-    @Cacheable(value = "staffDetails", key = "#staffId")
+    @Cacheable(value = "staffDetails", key = "#staffId", unless = "#result == null")  // #148
     public StaffResponse getStaffDetailsSync(int staffId) {
         return staffDirectoryApi.findStaff(staffId)
                 .map(s -> {
