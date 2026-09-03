@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Service
 @Slf4j
@@ -34,6 +35,10 @@ public class PaymentService {
         }
     }
 
+    private static long toCents(BigDecimal amount) {
+        return amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
     public String createCheckoutSession(long bookingId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail) {
         if (!stripeEnabled || stripeSecretKey.isBlank()) {
@@ -51,7 +56,7 @@ public class PaymentService {
                     .setQuantity(1L)
                     .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
                         .setCurrency(currency != null ? currency : "usd")
-                        .setUnitAmount(amount.multiply(BigDecimal.valueOf(100)).longValue())
+                        .setUnitAmount(toCents(amount))
                         .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
                             .setName("Booking #" + bookingId)
                             .build())
