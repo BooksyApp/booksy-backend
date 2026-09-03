@@ -33,10 +33,15 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-// The gateway used to expose these same endpoints a second time at
-// /api/public/bookings via a RewritePath filter, which the customer app calls.
-// With the gateway gone the alias is declared here instead — visible and greppable.
-@RequestMapping({"/api/bookings", "/api/public/bookings"})
+// Admin/owner booking management. Tenant-owned: every route here is authenticated
+// and ownership-checked by TenantAuthorizationFilter via the /api/bookings mapping.
+//
+// The legacy /api/public/bookings alias (a gateway-era RewritePath) was removed: the
+// /api/public/ prefix is treated as unauthenticated by PublicRoutes/EdgeAuthenticationFilter,
+// which exposed this whole controller — list/read/update/confirm/cancel/delete of any
+// business's appointments — anonymously (#36). Customer-facing booking flows have their
+// own tenant-exempt home at /api/customer/bookings (CustomerBookingController).
+@RequestMapping("/api/bookings")
 public class BookingController {
     private final SimpMessagingTemplate messagingTemplate;
     private final JdbcTemplate jdbcTemplate;

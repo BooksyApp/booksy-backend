@@ -208,4 +208,17 @@ class EdgeAuthenticationFilterTest {
         assertThat(fwd.getHeader("X-User-Role")).isEqualTo("CUSTOMER");
         assertThat(fwd.getHeader("X-User-Email")).isEqualTo("customer@app.test");
     }
+
+    @Test
+    @DisplayName("#36: reads under /api/public/bookings/** are NOT public — no token → 401")
+    void publicBookingsReadsAreNotAnonymous() throws Exception {
+        for (String path : new String[]{
+                "/api/public/bookings/business/42",
+                "/api/public/bookings/123",
+                "/api/public/bookings"}) {
+            Result r = run(new MockHttpServletRequest("GET", path));
+            assertThat(r.response().getStatus()).as("GET %s must require auth", path).isEqualTo(401);
+            assertThat(r.forwarded()).as("GET %s must not reach the chain", path).isNull();
+        }
+    }
 }

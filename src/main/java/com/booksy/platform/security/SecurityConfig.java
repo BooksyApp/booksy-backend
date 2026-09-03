@@ -54,12 +54,10 @@ public class SecurityConfig {
                         "/api/auth/validate"
                 ).permitAll()
 
-                // The customer app's booking creation. Reached at /api/public/bookings,
-                // which the gateway used to rewrite to /api/bookings; BookingController now
-                // answers on both. It stays authenticated (by the customer's own JWT),
-                // exactly as booking-service required for POST /api/bookings. Must be
-                // declared before the blanket /api/public/** rule below.
-                .requestMatchers(HttpMethod.POST, "/api/public/bookings", "/api/bookings").authenticated()
+                // The admin BookingController. Its gateway-era /api/public/bookings alias
+                // was removed (#36); belt-and-braces, nothing under that path is public.
+                .requestMatchers("/api/public/bookings", "/api/public/bookings/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/bookings").authenticated()
 
                 .requestMatchers("/api/public/**").permitAll()
 
