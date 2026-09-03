@@ -1,6 +1,7 @@
 package com.booksy.booking.controller;
 
 import com.booksy.booking.service.PaymentService;
+import com.booksy.platform.web.RedirectUrlValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class PaymentWebhookTest {
     void setUp() {
         payments = mock(PaymentService.class);
         jdbc = mock(JdbcTemplate.class);
-        controller = new PaymentController(payments, jdbc);
+        controller = new PaymentController(payments, jdbc, mock(RedirectUrlValidator.class));
         when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);
     }
 
