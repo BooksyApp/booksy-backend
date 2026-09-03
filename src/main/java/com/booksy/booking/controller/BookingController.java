@@ -194,6 +194,11 @@ public class BookingController {
         if (request.appointmentDate() != null && request.appointmentDate().isBefore(LocalDate.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create bookings in the past");
         }
+        // #152: also reject a time earlier today (the customer path already does this).
+        if (request.appointmentDate() != null && request.appointmentDate().isEqual(LocalDate.now())
+                && request.startTime() != null && request.startTime().isBefore(LocalTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create bookings in the past");
+        }
         // Validate email format
         if (request.clientEmail() != null && !request.clientEmail().isBlank()
                 && !request.clientEmail().matches("^[^@]+@[^@]+\\.[^@]+$")) {
