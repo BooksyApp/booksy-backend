@@ -55,28 +55,18 @@ public class AnalyticsController {
         LocalDate prevStart = start.minusDays(ChronoUnit.DAYS.between(start, end) + 1);
         LocalDate prevEnd = start.minusDays(1);
 
-        // Try sales table first for accurate revenue (includes discounts/tips)
-        // Fall back to appointments.price if no sales data exists
-        Map<String, Object> current;
-        try {
-            current = jdbc.queryForMap(
-                "SELECT COALESCE(SUM(s.total),0) AS total_revenue, " +
-                "COUNT(DISTINCT a.id) AS total_bookings, " +
-                "COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients, " +
-                "COALESCE(AVG(s.total),0) AS average_ticket " +
-                "FROM appointments a " +
-                "LEFT JOIN sales s ON s.appointment_id = a.id " +
-                "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED'",
-                businessId, start, end);
-        } catch (Exception e) {
-            // Fall back to appointments.price if sales table join fails
-            current = jdbc.queryForMap(
-                "SELECT COALESCE(SUM(price),0) AS total_revenue, COUNT(*) AS total_bookings, " +
-                "COUNT(DISTINCT LOWER(COALESCE(client_name,''))) FILTER (WHERE client_name IS NOT NULL) AS new_clients, " +
-                "COALESCE(AVG(price),0) AS average_ticket " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED'",
-                businessId, start, end);
-        }
+        // #142: revenue comes from the sales table (discounts/tips included), joined to
+        // appointments in the window. The sales table has existed since V1 — a real DB
+        // error must surface, not be masked by a second query against appointments.price.
+        Map<String, Object> current = jdbc.queryForMap(
+            "SELECT COALESCE(SUM(s.total),0) AS total_revenue, " +
+            "COUNT(DISTINCT a.id) AS total_bookings, " +
+            "COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients, " +
+            "COALESCE(AVG(s.total),0) AS average_ticket " +
+            "FROM appointments a " +
+            "LEFT JOIN sales s ON s.appointment_id = a.id " +
+            "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED'",
+            businessId, start, end);
 
         // Previous period totals (for change %)
         Map<String, Object> prev = jdbc.queryForMap(
