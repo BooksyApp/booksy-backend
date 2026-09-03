@@ -144,4 +144,46 @@ class AuthServiceTest {
         verify(denylist).revoke(org.mockito.ArgumentMatchers.eq("jti-123"),
                 org.mockito.ArgumentMatchers.eq(7L), any());
     }
+
+    @Test
+    @DisplayName("#88: a locked account is rejected with 429 before the password is checked")
+    void lockedAccountRejected() {
+        User u = user(true);
+        u.setLockedUntil(LocalDateTime.now().plusMinutes(10));
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(u));
+
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("429");
+    }
+
+    @Test
+    @DisplayName("#88: repeated wrong passwords increment the counter and lock at the threshold")
+    void wrongPasswordLocksAtThreshold() {
+        ReflectionTestUtils.setField(svc, "lockoutMaxAttempts", 3);
+        ReflectionTestUtils.setField(svc, "lockoutBaseCooldownSeconds", 60L);
+        ReflectionTestUtils.setField(svc, "lockoutMaxCooldownSeconds", 3600L);
+        when(encoder.matches(any(), any())).thenReturn(false);
+        User u = user(true);
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(u));
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "bad")))
+                    .isInstanceOf(ResponseStatusException.class);
+        }
+        assertThat(u.getFailedLoginCount()).isEqualTo(3);
+        assertThat(u.getLockedUntil()).isAfter(LocalDateTime.now());
+    }
+
+    @Test
+    @DisplayName("#88: a successful login clears the failed-attempt counter")
+    void successResetsCounter() {
+        User u = user(true);
+        u.setFailedLoginCount(4);
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(u));
+
+        svc.login(new LoginRequest("a@x.test", "pw"));
+
+        assertThat(u.getFailedLoginCount()).isZero();
+    }
 }

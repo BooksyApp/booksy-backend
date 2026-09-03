@@ -35,6 +35,15 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
 
+    // #80/#88: lock the account after this many consecutive failures; the cooldown
+    // starts at base and doubles per further failure, capped at max.
+    @org.springframework.beans.factory.annotation.Value("${auth.lockout.max-attempts:5}")
+    private int lockoutMaxAttempts;
+    @org.springframework.beans.factory.annotation.Value("${auth.lockout.base-cooldown-seconds:60}")
+    private long lockoutBaseCooldownSeconds;
+    @org.springframework.beans.factory.annotation.Value("${auth.lockout.max-cooldown-seconds:3600}")
+    private long lockoutMaxCooldownSeconds;
+
     /** #117: expired refresh tokens accumulate forever; clear them nightly. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${auth.refresh-token-purge-cron:0 15 3 * * *}")
     @Transactional
@@ -100,7 +109,9 @@ public class AuthService {
      * Authenticates an existing user by email (or phone treated as email for now).
      * Throws 401 for any credential mismatch to avoid user enumeration.
      */
-    @Transactional
+    // #88: a failed-login counter must persist even though this method then throws, so
+    // ResponseStatusException must NOT roll the transaction back. Real errors still do.
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthResponse login(LoginRequest request) {
         String key = request.emailOrPhone() == null ? "" : request.emailOrPhone().trim();
         log.info("Login attempt for [{}]", maskEmail(key));
@@ -111,6 +122,13 @@ public class AuthService {
                     log.warn("Login failed — no account for [{}]", maskEmail(key));
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
                 });
+
+        // #80/#88: account locked? Reject before even checking the password.
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
+            log.warn("Login blocked — account locked until {} for [{}]", user.getLockedUntil(), maskEmail(key));
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Account temporarily locked due to repeated failed logins. Try again later.");
+        }
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             log.warn("Login failed — account inactive for [{}]", maskEmail(key));
@@ -124,12 +142,34 @@ public class AuthService {
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            log.warn("Login failed — wrong password for [{}]", maskEmail(key));
+            registerFailedLogin(user, key);   // #88: increment + maybe lock, then 401
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
+        // #88: successful auth clears the counter.
+        if (user.getFailedLoginCount() != 0 || user.getLockedUntil() != null) {
+            user.setFailedLoginCount(0);
+            user.setLockedUntil(null);
+            userRepository.save(user);
+        }
         log.info("Login successful for user [{}]", user.getId());
         return buildAuthResponse(user);
+    }
+
+    /** #88: bump the failed-attempt counter and, at the threshold, lock with a doubling cooldown. */
+    private void registerFailedLogin(User user, String maskKey) {
+        int count = user.getFailedLoginCount() + 1;
+        user.setFailedLoginCount(count);
+        if (count >= lockoutMaxAttempts) {
+            long over = count - lockoutMaxAttempts;                 // 0 on the first lock
+            long cooldown = Math.min(lockoutMaxCooldownSeconds,
+                    lockoutBaseCooldownSeconds << Math.min(over, 20));   // base * 2^over, capped
+            user.setLockedUntil(LocalDateTime.now().plusSeconds(cooldown));
+            log.warn("Account locked for {}s after {} failed logins for [{}]", cooldown, count, maskEmail(maskKey));
+        } else {
+            log.warn("Login failed — wrong password ({}/{}) for [{}]", count, lockoutMaxAttempts, maskEmail(maskKey));
+        }
+        userRepository.save(user);
     }
 
     /**

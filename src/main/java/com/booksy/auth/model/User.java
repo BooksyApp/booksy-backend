@@ -53,6 +53,14 @@ public class User {
     @Builder.Default
     private Boolean emailVerified = false;
 
+    // #80/#88: per-account brute-force lockout, independent of the IP rate limiter.
+    @Column(name = "failed_login_count", nullable = false)
+    @Builder.Default
+    private int failedLoginCount = 0;
+
+    @Column(name = "locked_until")
+    private LocalDateTime lockedUntil;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
