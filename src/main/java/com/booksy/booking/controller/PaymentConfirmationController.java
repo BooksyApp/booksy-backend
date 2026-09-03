@@ -37,9 +37,36 @@ public class PaymentConfirmationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Object> confirmPayment(@RequestBody Map<String, Object> body) {
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> confirmPayment(
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader) {
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
+
+        // #61: replay protection. First request for a key claims the row; a replay finds
+        // it already there and returns the same sale instead of recording a second one.
+        String idemKey = idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()
+                ? idempotencyKeyHeader.trim()
+                : Objects.toString(body.get("idempotencyKey"), null);
+        if (idemKey != null && !idemKey.isBlank()) {
+            int claimed = jdbc.update(
+                    "INSERT INTO payment_confirmations (idempotency_key, business_id) VALUES (?, ?) " +
+                    "ON CONFLICT (idempotency_key) DO NOTHING", idemKey, businessId);
+            if (claimed == 0) {
+                Map<String, Object> prior = jdbc.queryForMap(
+                        "SELECT sale_id, total_amount, business_id FROM payment_confirmations WHERE idempotency_key = ?",
+                        idemKey);
+                Map<String, Object> replay = new LinkedHashMap<>();
+                replay.put("saleId", prior.get("sale_id"));
+                replay.put("businessId", prior.get("business_id"));
+                replay.put("totalAmount", prior.get("total_amount"));
+                replay.put("commissions", List.of());
+                replay.put("appointmentUpdated", false);
+                replay.put("message", "Payment already processed (idempotent replay)");
+                return replay;
+            }
+        }
 
         // #56: the sale total is computed server-side. For any line item that names a
         // catalog service, its unit price is the authoritative `services.price` for
@@ -136,6 +163,12 @@ public class PaymentConfirmationController {
         response.put("commissions", List.of()); // No commission calculation without payment-service
         response.put("appointmentUpdated", appointmentUpdated);
         response.put("message", "Payment processed successfully");
+
+        // Record the result against the idempotency key so a replay returns this sale.
+        if (idemKey != null && !idemKey.isBlank()) {
+            jdbc.update("UPDATE payment_confirmations SET sale_id = ?, total_amount = ? WHERE idempotency_key = ?",
+                    saleId, total, idemKey);
+        }
         return response;
     }
 

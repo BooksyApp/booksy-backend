@@ -64,7 +64,7 @@ class PaymentConfirmationSaleTotalTest {
         Map<String, Object> body = new HashMap<>();
         body.put("businessId", 1);
         body.put("items", List.of(item(5, 1, 0)));
-        controller.confirmPayment(body);
+        controller.confirmPayment(body, null);
 
         assertThat(subtotal()).isEqualByComparingTo("30.00");
         assertThat(total()).isEqualByComparingTo("30.00");
@@ -77,7 +77,7 @@ class PaymentConfirmationSaleTotalTest {
         body.put("businessId", 1);
         body.put("discountAmount", 999);
         body.put("items", List.of(item(5, 1, 30)));
-        controller.confirmPayment(body);
+        controller.confirmPayment(body, null);
 
         assertThat(discount()).isEqualByComparingTo("30.00");
         assertThat(total()).isEqualByComparingTo("0.00");
@@ -89,7 +89,7 @@ class PaymentConfirmationSaleTotalTest {
         Map<String, Object> body = new HashMap<>();
         body.put("businessId", 1);
         body.put("items", List.of(item(5, 3, 1)));
-        controller.confirmPayment(body);
+        controller.confirmPayment(body, null);
 
         assertThat(total()).isEqualByComparingTo("90.00");
     }
