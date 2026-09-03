@@ -23,6 +23,9 @@ public class ServiceEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @jakarta.persistence.Version
+    private Long version = 0L;
+
     @Column(name = "business_id", nullable = false)
     private Long businessId;
 

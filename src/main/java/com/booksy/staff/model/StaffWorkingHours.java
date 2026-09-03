@@ -18,6 +18,9 @@ public class StaffWorkingHours {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @jakarta.persistence.Version
+    private Long version = 0L;
+
     @Column(name = "staff_id", nullable = false)
     private Long staffId;
 
