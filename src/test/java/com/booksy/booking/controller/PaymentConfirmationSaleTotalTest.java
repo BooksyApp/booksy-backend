@@ -1,0 +1,96 @@
+package com.booksy.booking.controller;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** #56: the sale total is computed from catalog prices, not client-supplied unitPrice. */
+class PaymentConfirmationSaleTotalTest {
+
+    private JdbcTemplate jdbc;
+    private PaymentConfirmationController controller;
+    private Object[] salesInsertArgs;
+
+    @BeforeEach
+    void setUp() {
+        jdbc = mock(JdbcTemplate.class);
+        controller = new PaymentConfirmationController(jdbc);
+
+        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
+                .thenReturn(new BigDecimal("30.00"));
+
+        lenient().when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenAnswer(inv -> {
+                    Object[] all = inv.getArguments();
+                    // all[0]=sql, all[1]=Long.class, all[2..]=the varargs
+                    Object[] varargs = java.util.Arrays.copyOfRange(all, 2, all.length);
+                    if (varargs.length == 1 && varargs[0] instanceof Object[] a) {
+                        varargs = a; // Mockito may deliver the vararg array as a single element
+                    }
+                    salesInsertArgs = varargs;
+                    return 42L;
+                });
+    }
+
+    private BigDecimal subtotal() { return (BigDecimal) salesInsertArgs[8]; }
+    private BigDecimal discount() { return (BigDecimal) salesInsertArgs[9]; }
+    private BigDecimal total() { return (BigDecimal) salesInsertArgs[13]; }
+
+    private static Map<String, Object> item(int serviceId, int qty, Object unitPrice) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("serviceId", serviceId);
+        m.put("quantity", qty);
+        m.put("unitPrice", unitPrice);
+        return m;
+    }
+
+    @Test
+    @DisplayName("client unitPrice=0 for a catalog service is ignored — total uses the catalog price")
+    void clientZeroPriceIsIgnored() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("items", List.of(item(5, 1, 0)));
+        controller.confirmPayment(body);
+
+        assertThat(subtotal()).isEqualByComparingTo("30.00");
+        assertThat(total()).isEqualByComparingTo("30.00");
+    }
+
+    @Test
+    @DisplayName("a discount larger than the subtotal is clamped (total never negative)")
+    void discountClampedToSubtotal() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("discountAmount", 999);
+        body.put("items", List.of(item(5, 1, 30)));
+        controller.confirmPayment(body);
+
+        assertThat(discount()).isEqualByComparingTo("30.00");
+        assertThat(total()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("quantity multiplies the catalog price")
+    void quantityMultiplies() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("items", List.of(item(5, 3, 1)));
+        controller.confirmPayment(body);
+
+        assertThat(total()).isEqualByComparingTo("90.00");
+    }
+}
