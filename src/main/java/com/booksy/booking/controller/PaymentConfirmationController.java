@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
 
+import com.booksy.util.MoneyUtils;
+
 /**
  * Payment confirmation endpoint — processes a payment and creates a sale record.
  *
@@ -40,10 +42,12 @@ public class PaymentConfirmationController {
         // Compute total from items
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) body.getOrDefault("items", List.of());
-        double subtotal = items.stream().mapToDouble(i -> toDouble(i.get("unitPrice")) * Math.max(1, toInt(i.get("quantity")))).sum();
-        double discountAmount = toDouble(body.get("discountAmount"));
-        double tipAmount = toDouble(body.get("tipAmount"));
-        double total = subtotal - discountAmount + tipAmount;
+        BigDecimal subtotal = items.stream()
+                .map(i -> MoneyUtils.toBigDecimal(i.get("unitPrice")).multiply(BigDecimal.valueOf(Math.max(1, toInt(i.get("quantity"))))))
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        BigDecimal discountAmount = MoneyUtils.toBigDecimal(body.get("discountAmount"));
+        BigDecimal tipAmount = MoneyUtils.toBigDecimal(body.get("tipAmount"));
+        BigDecimal total = subtotal.subtract(discountAmount).add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
 
         LocalDateTime now = LocalDateTime.now();
         java.sql.Date saleDate = java.sql.Date.valueOf(LocalDate.now());
@@ -66,8 +70,8 @@ public class PaymentConfirmationController {
                         toDouble(body.get("discountPercent")), tipAmount,
                         toDouble(body.get("tipPercent")), total,
                         body.getOrDefault("paymentMethod", "CASH").toString(),
-                        toDouble(body.get("paymentAmount")), toDouble(body.get("changeAmount")),
-                        toDoubleOrNull(body.get("splitCashAmount")), toDoubleOrNull(body.get("splitCardAmount")),
+                        MoneyUtils.toBigDecimalOrNull(body.get("paymentAmount")), MoneyUtils.toBigDecimalOrNull(body.get("changeAmount")),
+                        MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
                         body.get("notes"),
                         "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
                         Timestamp.valueOf(now), Timestamp.valueOf(now));
@@ -85,15 +89,16 @@ public class PaymentConfirmationController {
 
         // Insert line items
         for (Map<String, Object> item : items) {
-            double unitPrice = toDouble(item.get("unitPrice"));
+            BigDecimal unitPrice = MoneyUtils.toBigDecimal(item.get("unitPrice"));
             int qty = Math.max(1, toInt(item.get("quantity")));
+            BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
             try {
                 jdbc.update(
                         "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
                         "VALUES (?,?,?,?,?,?,?,?,?)",
                         saleId, toIntOrNull(item.get("serviceId")),
                         item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
-                        qty, unitPrice, unitPrice * qty,
+                        qty, unitPrice, totalPrice,
                         item.get("duration"), item.get("notes"));
             } catch (Exception ignored) { /* non-fatal */ }
         }
@@ -161,14 +166,11 @@ public class PaymentConfirmationController {
     }
 
     private double toDouble(Object v) {
-        if (v == null) return 0.0;
-        if (v instanceof Number) return ((Number) v).doubleValue();
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0.0; }
+        return MoneyUtils.toBigDecimal(v).doubleValue();
     }
 
     private Double toDoubleOrNull(Object v) {
-        if (v == null) return null;
-        double d = toDouble(v);
-        return d == 0.0 ? null : d;
+        java.math.BigDecimal bd = MoneyUtils.toBigDecimalOrNull(v);
+        return bd == null ? null : bd.doubleValue();
     }
 }
