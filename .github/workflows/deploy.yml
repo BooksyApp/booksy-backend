@@ -67,6 +67,20 @@ jobs:
       contents: read
       packages: read
     steps:
+      - uses: actions/checkout@v7
+      # deploy.yml only ever ran `compose pull && up -d` against whatever
+      # docker-compose.prod.yml / Caddyfile bootstrap.sh happened to drop on the box
+      # once — a later change to either (like adding the frontend's static mount)
+      # never reached the VPS. Sync the current deploy/ config there on every deploy.
+      - name: sync deploy/ config to the VPS
+        uses: burnett01/rsync-deployments@7.0.2
+        with:
+          switches: -avz --include=docker-compose.prod.yml --include=Caddyfile --include=backup.sh --exclude=*
+          path: deploy/
+          remote_path: /opt/booksy/
+          remote_host: ${{ secrets.VPS_HOST }}
+          remote_user: ${{ secrets.VPS_USER }}
+          remote_key: ${{ secrets.VPS_SSH_KEY }}
       - name: SSH deploy
         uses: appleboy/ssh-action@v1
         with:
@@ -78,11 +92,16 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/booksy
+            chmod +x backup.sh
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
             # pin this deploy to the exact sha, keep .env's IMAGE_TAG for manual rollback
             export IMAGE_TAG
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            # up -d only recreates caddy when the compose file's own service definition
+            # changed (e.g. a new volume) — a Caddyfile-only content edit needs this to
+            # actually take effect.
+            docker compose -f docker-compose.prod.yml restart caddy
             docker image prune -f
             # wait for health
             for i in $(seq 1 30); do
