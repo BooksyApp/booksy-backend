@@ -1,0 +1,210 @@
+package com.booksy.booking.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.dto.CustomerBookingCreateRequest;
+import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
+import com.booksy.booking.model.Appointment;
+import com.booksy.booking.repository.AppointmentRepository;
+import com.booksy.notification.api.BookingNotificationApi;
+
+/** #72: the logic moved out of CustomerBookingController. */
+class CustomerBookingServiceTest {
+
+    private AppointmentRepository repo;
+    private JdbcTemplate jdbc;
+    private SimpMessagingTemplate messaging;
+    private BookingNotificationApi notifications;
+    private CustomerBookingService svc;
+
+    private static final String EMAIL = "cust@x.test";
+    private final String futureDate = LocalDate.now().plusDays(7).toString();
+
+    @BeforeEach
+    void setUp() {
+        repo = mock(AppointmentRepository.class);
+        jdbc = mock(JdbcTemplate.class);
+        messaging = mock(SimpMessagingTemplate.class);
+        notifications = mock(BookingNotificationApi.class);
+        svc = new CustomerBookingService(repo, jdbc, messaging, notifications);
+        when(repo.save(any(Appointment.class))).thenAnswer(i -> {
+            Appointment a = i.getArgument(0);
+            if (a.getId() == null) {
+                a.setId(99L);
+            }
+            return a;
+        });
+    }
+
+    private CustomerBookingCreateRequest create(Integer staffId, String date, String start) {
+        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null);
+    }
+
+    /** The `services` lookup finds a 30-min service. */
+    private void stubServiceFound() {
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
+    }
+
+    private Appointment owned(String status) {
+        Appointment a = new Appointment();
+        a.setId(5L);
+        a.setClientEmail(EMAIL);
+        a.setStaffId(7);
+        a.setStatus(status);
+        a.setAppointmentDate(LocalDate.now().plusDays(7));
+        a.setStartTime(LocalTime.of(10, 0));
+        a.setEndTime(LocalTime.of(11, 0));
+        return a;
+    }
+
+    @Test
+    void createWithExplicitStaffPersistsAndBroadcasts() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("status", "CONFIRMED").containsKey("id");
+        verify(repo).save(any(Appointment.class));
+        verify(messaging, org.mockito.Mockito.atLeastOnce()).convertAndSend(contains("/topic/appointments/"), any(Object.class));
+        verify(notifications).bookingConfirmed(any());
+    }
+
+    @Test
+    void createWithNoStaffAutoAssignsTheChosenOne() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("SELECT s.id FROM staff s"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(42);
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+
+        svc.create(EMAIL, create(null, futureDate, "10:00"));
+
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getStaffId()).isEqualTo(42L);
+    }
+
+    @Test
+    void createWithNoStaffAndNobodyAvailableIs409() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("SELECT s.id FROM staff s"), eq(Integer.class), any(Object[].class)))
+                .thenThrow(new EmptyResultDataAccessException(1));
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(null, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("No staff is available");
+    }
+
+    @Test
+    void createWithUnknownServiceIs400() {
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenThrow(new EmptyResultDataAccessException(1));
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400")
+                .hasMessageContaining("Unknown service");
+    }
+
+    @Test
+    void createInThePastIs400() {
+        stubServiceFound();
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, LocalDate.now().minusDays(1).toString(), "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400")
+                .hasMessageContaining("past");
+    }
+
+    @Test
+    void createIntoATakenSlotIs409() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(1);
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("already booked");
+    }
+
+    @Test
+    void cancelSomeoneElsesBookingIs403() {
+        Appointment other = owned("CONFIRMED");
+        other.setClientEmail("someone@else.test");
+        when(repo.findById(5L)).thenReturn(Optional.of(other));
+
+        assertThatThrownBy(() -> svc.cancel(EMAIL, 5L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("403");
+    }
+
+    @Test
+    void cancelOwnConfirmedBookingSetsCancelled() {
+        when(repo.findById(5L)).thenReturn(Optional.of(owned("CONFIRMED")));
+
+        Map<String, Object> resp = svc.cancel(EMAIL, 5L);
+
+        assertThat(resp).containsEntry("status", "CANCELLED");
+        verify(notifications).bookingCancelled(any());
+    }
+
+    @Test
+    void cancelAlreadyCompletedBookingIs409() {
+        when(repo.findById(5L)).thenReturn(Optional.of(owned("COMPLETED")));
+
+        assertThatThrownBy(() -> svc.cancel(EMAIL, 5L))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409");
+    }
+
+    @Test
+    void rescheduleShiftsEndByTheSameDeltaWhenOnlyStartMoves() {
+        when(repo.findById(5L)).thenReturn(Optional.of(owned("CONFIRMED")));
+        when(jdbc.queryForObject(contains("id <> ?"), eq(Integer.class), any(Object[].class))).thenReturn(0);
+
+        // original 10:00–11:00 (60 min); move start to 14:00 with no end → end 15:00
+        svc.reschedule(EMAIL, 5L, new CustomerBookingRescheduleRequest(futureDate, "14:00", null));
+
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getStartTime()).isEqualTo(LocalTime.of(14, 0));
+        assertThat(saved.getValue().getEndTime()).isEqualTo(LocalTime.of(15, 0));
+        assertThat(saved.getValue().getStatus()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void rescheduleSomeoneElsesBookingIs403() {
+        Appointment other = owned("CONFIRMED");
+        other.setClientEmail("nope@x.test");
+        when(repo.findById(5L)).thenReturn(Optional.of(other));
+
+        assertThatThrownBy(() ->
+                        svc.reschedule(EMAIL, 5L, new CustomerBookingRescheduleRequest(futureDate, "14:00", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("403");
+    }
+}
