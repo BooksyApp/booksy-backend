@@ -29,7 +29,8 @@ class SalesServiceTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final IdempotencyGuard idem = mock(IdempotencyGuard.class);
-    private final SalesService svc = new SalesService(jdbc, idem);
+    private final RefundService refunds = mock(RefundService.class);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds);
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
