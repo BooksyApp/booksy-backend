@@ -1,0 +1,130 @@
+package com.booksy.booking.service;
+
+import com.booksy.booking.dto.SaleItemRequest;
+import com.booksy.booking.dto.SaleRequest;
+import com.booksy.platform.web.IdempotencyGuard;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** #72: SalesService — the logic lifted out of SalesController. */
+class SalesServiceTest {
+
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final IdempotencyGuard idem = mock(IdempotencyGuard.class);
+    private final SalesService svc = new SalesService(jdbc, idem);
+
+    private static SaleItemRequest item(String name, String unit, int qty) {
+        return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
+    }
+
+    private static SaleRequest sale(BigDecimal subtotal, BigDecimal discount, String method,
+                                    BigDecimal splitCash, BigDecimal splitCard, List<SaleItemRequest> items) {
+        return new SaleRequest(1, null, null, null, "C", null, null, null, null,
+                subtotal, discount, null, null, null, null, null, splitCash, splitCard, method, null, items);
+    }
+
+    @Test
+    void missingBusinessIdIs400() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        SaleRequest r = new SaleRequest(0, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, "CASH", null, List.of());
+        assertThatThrownBy(() -> svc.create(r, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+    }
+
+    @Test
+    void subtotalMismatchIs400() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        SaleRequest r = sale(new BigDecimal("99.00"), null, "CASH", null, null,
+                List.of(item("Cut", "30.00", 1)));   // items sum 30.00, claimed 99.00
+        assertThatThrownBy(() -> svc.create(r, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("does not match items sum");
+    }
+
+    @Test
+    void discountOverSubtotalIs400() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        SaleRequest r = sale(null, new BigDecimal("50.00"), "CASH", null, null,
+                List.of(item("Cut", "30.00", 1)));   // discount 50 > subtotal 30
+        assertThatThrownBy(() -> svc.create(r, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("cannot exceed subtotal");
+    }
+
+    @Test
+    void splitAmountsMustSumToTotal() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        SaleRequest r = sale(null, null, "SPLIT", new BigDecimal("10.00"), new BigDecimal("5.00"),
+                List.of(item("Cut", "30.00", 1)));   // total 30, split sums 15
+        assertThatThrownBy(() -> svc.create(r, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("must sum to total");
+    }
+
+    @Test
+    void happyPathInsertsSaleAndItemsAndRecordsIdempotency() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class))).thenReturn(42L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(42L)))
+                .thenReturn(List.of(Map.of("id", 42L, "total", new BigDecimal("50.00"))));
+
+        SaleRequest r = sale(new BigDecimal("50.00"), null, "CASH", null, null,
+                List.of(item("Cut", "30.00", 1), item("Wash", "20.00", 1)));
+
+        Map<String, Object> out = svc.create(r, "key-1");
+
+        assertThat(out).containsEntry("id", 42L);
+        verify(idem).record("sale", "key-1", 42L);
+        verify(jdbc).batchUpdate(contains("INSERT INTO sale_items"), any(List.class));
+    }
+
+    @Test
+    void idempotentReplayReturnsExistingSaleWithoutInserting() {
+        when(idem.lookup("sale", "dup")).thenReturn(Optional.of(7L));
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(7L)))
+                .thenReturn(List.of(Map.of("id", 7L)));
+
+        Map<String, Object> out = svc.create(sale(null, null, "CASH", null, null, List.of()), "dup");
+
+        assertThat(out).containsEntry("id", 7L);
+        verify(jdbc, never()).queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class));
+    }
+
+    @Test
+    void getByIdFallsBackToAppointmentThen404() {
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), anyLong())).thenReturn(List.of());
+        when(jdbc.queryForList(contains("FROM appointments WHERE id = ?"), anyLong())).thenReturn(List.of());
+        assertThatThrownBy(() -> svc.getById(999L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+    }
+
+    @Test
+    void cancelHitsSalesFirstThenAppointmentThen404() {
+        // sale row cancelled
+        when(jdbc.update(contains("UPDATE sales SET status = 'CANCELLED'"), any(), eq(1L))).thenReturn(1);
+        svc.cancel(1L);
+        verify(jdbc, never()).update(contains("UPDATE appointments SET status = 'CANCELLED'"), any(), eq(1L));
+
+        // no sale, no appointment → 404
+        when(jdbc.update(contains("UPDATE sales SET status = 'CANCELLED'"), any(), eq(2L))).thenReturn(0);
+        when(jdbc.update(contains("UPDATE appointments SET status = 'CANCELLED'"), any(), eq(2L))).thenReturn(0);
+        assertThatThrownBy(() -> svc.cancel(2L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+    }
+}
