@@ -52,10 +52,21 @@ class BusinessServiceTest {
 
     @Test
     void updatePassesNullsThroughForCoalesce() {
-        svc.updateBusiness(5L, new BusinessUpdateRequest("New name", null, null, null, null, null));
+        svc.updateBusiness(5L, new BusinessUpdateRequest("New name", null, null, null, null, null, null, null, null));
 
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
-                eq("New name"), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq("New name"), eq(null), eq(null), eq(null), eq(null), eq(null),
+                eq(null), eq(null), eq(null), eq(5L));
+    }
+
+    @Test
+    void updateWritesDepositAndCancellationPolicy() {
+        svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, null, null, null,
+                new java.math.BigDecimal("20"), 24, new java.math.BigDecimal("15.00")));
+
+        verify(jdbc).update(contains("deposit_percent=COALESCE(?,deposit_percent)"),
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
+                eq(new java.math.BigDecimal("20")), eq(24), eq(new java.math.BigDecimal("15.00")), eq(5L));
     }
 
     @Test
