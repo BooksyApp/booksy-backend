@@ -34,10 +34,12 @@ public class SalesService {
 
     private final JdbcTemplate jdbc;
     private final IdempotencyGuard idempotency;   // #160
+    private final RefundService refundService;    // #242
 
-    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency) {
+    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
+        this.refundService = refundService;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -208,16 +210,27 @@ public class SalesService {
 
     // ── cancel ───────────────────────────────────────────────────────────
 
+    @Transactional
     public void cancel(long id) {
         Timestamp now = Timestamp.valueOf(LocalDateTime.now());
         // #142: no swallow-and-retry. Cancel the sale row; only if there is none, try
         // the same id as a legacy appointment-as-sale. A DB error propagates.
-        if (jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id) > 0) {
+        Long linkedAppointment = jdbc.query(
+                "SELECT appointment_id FROM sales WHERE id = ?",
+                rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, id);
+        int salesRows = jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id);
+
+        if (salesRows > 0) {
+            // #242: a cancelled sale must reconcile the money — refund a linked paid
+            // booking and cancel its commissions.
+            refundService.reconcileCancelledSale(linkedAppointment, "Sale " + id + " cancelled");
             return;
         }
+        // legacy appointment-as-sale path
         if (jdbc.update("UPDATE appointments SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found");
         }
+        refundService.reconcileCancelledSale(id, "Sale " + id + " cancelled");
     }
 
     // ── response builders ────────────────────────────────────────────────

@@ -2,8 +2,10 @@ package com.booksy.booking.service;
 
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
+import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
+import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +76,37 @@ public class PaymentService {
         } catch (StripeException ex) {
             log.error("Failed to create Stripe session for booking {}: {}", bookingId, ex.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * #238: issue a Stripe refund against a PaymentIntent. When Stripe is disabled (or
+     * there is no intent to target) this is a no-op that returns a synthetic id so the
+     * caller can still record the refund and flip {@code payment_status}. A Stripe
+     * failure is a 502 — the caller must not mark the booking REFUNDED if the money
+     * didn't actually move.
+     *
+     * @param amount null → full refund of the intent; otherwise a partial amount.
+     */
+    public String refund(String paymentIntentId, BigDecimal amount, String reason) {
+        if (!stripeEnabled || stripeSecretKey.isBlank() || paymentIntentId == null || paymentIntentId.isBlank()) {
+            log.info("Stripe disabled / no intent — recording refund without a provider call (reason: {})", reason);
+            return "mock-refund-" + System.currentTimeMillis();
+        }
+        try {
+            RefundCreateParams.Builder b = RefundCreateParams.builder().setPaymentIntent(paymentIntentId);
+            if (amount != null) {
+                b.setAmount(toCents(amount));
+            }
+            if (reason != null && !reason.isBlank()) {
+                b.putMetadata("reason", reason);
+            }
+            Refund refund = Refund.create(b.build());
+            log.info("Issued Stripe refund {} for intent {}", refund.getId(), paymentIntentId);
+            return refund.getId();
+        } catch (StripeException ex) {
+            log.error("Stripe refund failed for intent {}: {}", paymentIntentId, ex.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Refund provider error: " + ex.getMessage());
         }
     }
 

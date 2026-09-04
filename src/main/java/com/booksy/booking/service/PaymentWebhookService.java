@@ -111,6 +111,8 @@ public class PaymentWebhookService {
                     bookingIdStr = object.path("client_reference_id").asText(null);
                 }
                 String businessIdStr = metadata.path("businessId").asText(null);
+                // #238: keep the PaymentIntent so a later refund can target it.
+                String paymentIntent = object.path("payment_intent").asText(null);
                 if (bookingIdStr != null && !bookingIdStr.isEmpty()) {
                     long bookingId = Long.parseLong(bookingIdStr);
                     // #163: scope the update to the business named in the session metadata
@@ -122,12 +124,16 @@ public class PaymentWebhookService {
                     int rows;
                     if (businessIdStr != null && !businessIdStr.isEmpty()) {
                         rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ? AND business_id = ?",
-                            bookingId, Long.parseLong(businessIdStr));
+                            "UPDATE appointments SET payment_status = 'PAID', "
+                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), updated_at = NOW() "
+                            + "WHERE id = ? AND business_id = ?",
+                            paymentIntent, bookingId, Long.parseLong(businessIdStr));
                     } else {
                         rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ?",
-                            bookingId);
+                            "UPDATE appointments SET payment_status = 'PAID', "
+                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), updated_at = NOW() "
+                            + "WHERE id = ?",
+                            paymentIntent, bookingId);
                     }
                     if (rows == 0) {
                         // Unknown booking (or business mismatch) — nothing we can do; don't

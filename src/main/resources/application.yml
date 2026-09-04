@@ -128,7 +128,7 @@ rate-limit:
 # Ordered longest-prefix-first defensively; the filter's ^prefix/(\d+) match already
 # makes these mutually exclusive.
 tenant:
-  mappings: "/api/commissions/appointment:appointments,/api/notifications/booking:appointments,/api/payments/checkout:appointments,/api/services/category:categories,/api/commission-rules:commission_rules,/api/business-hours:business_hours,/api/bookings/staff:staff,/api/time-off/staff:staff,/api/shifts/staff:staff,/api/appointments:appointments,/api/commissions:commissions,/api/invitations:invitations,/api/businesses:@self,/api/categories:categories,/api/services:services,/api/bookings:appointments,/api/time-off:time_off,/api/clients:clients,/api/addons:addons,/api/shifts:shifts,/api/staff:staff,/api/sales:sales"
+  mappings: "/api/commissions/appointment:appointments,/api/notifications/booking:appointments,/api/payments/checkout:appointments,/api/payments/refund:appointments,/api/services/category:categories,/api/commission-rules:commission_rules,/api/business-hours:business_hours,/api/bookings/staff:staff,/api/time-off/staff:staff,/api/shifts/staff:staff,/api/appointments:appointments,/api/commissions:commissions,/api/invitations:invitations,/api/businesses:@self,/api/categories:categories,/api/services:services,/api/bookings:appointments,/api/time-off:time_off,/api/clients:clients,/api/addons:addons,/api/shifts:shifts,/api/staff:staff,/api/sales:sales"
   # Customer-facing endpoints scope by the customer's own identity, not tenant ownership.
   # #299: a client submits a review for their own visit — not owned by them.
   exempt-prefixes: "/api/customer,/api/reviews"

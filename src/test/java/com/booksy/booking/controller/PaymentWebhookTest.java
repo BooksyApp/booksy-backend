@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,12 +38,18 @@ class PaymentWebhookTest {
             {"id":"evt_2","type":"checkout.session.completed",
              "data":{"object":{"metadata":{"bookingId":"55","businessId":"9"}}}}""";
 
+    /** #238: a session that carries the PaymentIntent id. */
+    private static final String EVENT_WITH_INTENT = """
+            {"id":"evt_3","type":"checkout.session.completed",
+             "data":{"object":{"payment_intent":"pi_123","metadata":{"bookingId":"55"}}}}""";
+
     @BeforeEach
     void setUp() {
         payments = mock(PaymentService.class);
         jdbc = mock(JdbcTemplate.class);
         controller = new PaymentController(payments,
                 new com.booksy.booking.service.PaymentWebhookService(jdbc, payments),
+                mock(com.booksy.booking.service.RefundService.class),
                 mock(RedirectUrlValidator.class));
         when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);
     }
@@ -51,24 +58,36 @@ class PaymentWebhookTest {
     @DisplayName("a fresh event marks the booking PAID and returns 200")
     void freshEventProcessed() {
         when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_1"), anyString())).thenReturn(1);
-        when(jdbc.update(contains("UPDATE appointments SET payment_status"), eq(55L))).thenReturn(1);
+        when(jdbc.update(contains("UPDATE appointments SET payment_status"), isNull(), eq(55L))).thenReturn(1);
 
         ResponseEntity<String> res = controller.handleWebhook(EVENT, "sig");
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
-        verify(jdbc).update(contains("UPDATE appointments SET payment_status"), eq(55L));
+        verify(jdbc).update(contains("UPDATE appointments SET payment_status"), isNull(), eq(55L));
     }
 
     @Test
     @DisplayName("#163: businessId in metadata scopes the update to that tenant")
     void businessScopedUpdate() {
         when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_2"), anyString())).thenReturn(1);
-        when(jdbc.update(contains("business_id = ?"), eq(55L), eq(9L))).thenReturn(1);
+        when(jdbc.update(contains("business_id = ?"), isNull(), eq(55L), eq(9L))).thenReturn(1);
 
         ResponseEntity<String> res = controller.handleWebhook(EVENT_WITH_BUSINESS, "sig");
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
-        verify(jdbc).update(contains("business_id = ?"), eq(55L), eq(9L));
+        verify(jdbc).update(contains("business_id = ?"), isNull(), eq(55L), eq(9L));
+    }
+
+    @Test
+    @DisplayName("#238: the PaymentIntent id from the session is persisted")
+    void paymentIntentCaptured() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_3"), anyString())).thenReturn(1);
+        when(jdbc.update(contains("stripe_payment_intent"), eq("pi_123"), eq(55L))).thenReturn(1);
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT_WITH_INTENT, "sig");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        verify(jdbc).update(contains("stripe_payment_intent"), eq("pi_123"), eq(55L));
     }
 
     @Test
@@ -87,7 +106,7 @@ class PaymentWebhookTest {
     @DisplayName("a processing failure throws (→ 500) so Stripe redelivers")
     void failurePropagatesAs500() {
         when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_1"), anyString())).thenReturn(1);
-        when(jdbc.update(contains("UPDATE appointments SET payment_status"), eq(55L)))
+        when(jdbc.update(contains("UPDATE appointments SET payment_status"), isNull(), eq(55L)))
                 .thenThrow(new RuntimeException("db down"));
 
         assertThatThrownBy(() -> controller.handleWebhook(EVENT, "sig"))

@@ -1,5 +1,6 @@
 package com.booksy.booking.controller;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.service.PaymentService;
 import com.booksy.booking.service.PaymentWebhookService;
+import com.booksy.booking.service.RefundService;
 import com.booksy.platform.web.RedirectUrlValidator;
 
 /**
@@ -22,6 +24,7 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final PaymentWebhookService paymentWebhook;
+    private final RefundService refundService;
     private final RedirectUrlValidator redirectUrls;
 
     @PostMapping("/checkout/{bookingId}")
@@ -33,6 +36,21 @@ public class PaymentController {
         return paymentWebhook.createCheckout(bookingId,
                 redirectUrls.sanitize(successUrl), redirectUrls.sanitize(cancelUrl));
     }
+
+    /**
+     * #238: refund a paid booking. Body is optional — {@code {"amount": 12.50, "reason": "..."}};
+     * omit {@code amount} for a full refund of the booking price. Tenant-scoped by the
+     * {@code /api/payments/refund} → {@code appointments} mapping in tenant.mappings.
+     */
+    @PostMapping("/refund/{bookingId}")
+    public Map<String, Object> refund(@PathVariable long bookingId,
+                                      @RequestBody(required = false) RefundRequest body) {
+        BigDecimal amount = body != null ? body.amount() : null;
+        String reason = body != null ? body.reason() : null;
+        return refundService.refundBooking(bookingId, amount, reason);
+    }
+
+    public record RefundRequest(BigDecimal amount, String reason) {}
 
     @PostMapping("/webhook")
     public ResponseEntity<String> handleWebhook(
