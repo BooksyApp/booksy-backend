@@ -1,0 +1,24 @@
+# #229: automated dependency + security-advisory scanning. Weekly PRs for Maven and
+# GitHub Actions updates; security patches are opened as soon as an advisory lands.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      spring-boot:
+        patterns:
+          - "org.springframework*"
+          - "org.springframework.boot*"
+      test:
+        patterns:
+          - "org.junit*"
+          - "org.mockito*"
+          - "org.testcontainers*"
+          - "org.assertj*"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
