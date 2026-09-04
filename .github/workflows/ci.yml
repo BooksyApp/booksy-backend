@@ -20,7 +20,7 @@ jobs:
       # JDK 25, so the build fails cryptically there. pom.xml targets Java 17;
       # 21 is the highest LTS that works with the current toolchain.
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
