@@ -21,8 +21,11 @@ public class InvitationController {
         "id, business_id, client_email, client_name, referral_code, status, invited_by, " +
         "message, sent_at, accepted_at, expires_at, created_at";
 
-    public InvitationController(JdbcTemplate jdbc) {
+    private final com.booksy.platform.web.IdempotencyGuard idempotency;   // #160
+
+    public InvitationController(JdbcTemplate jdbc, com.booksy.platform.web.IdempotencyGuard idempotency) {
         this.jdbc = jdbc;
+        this.idempotency = idempotency;
     }
 
     /** GET /api/invitations/business/{businessId} */
@@ -88,7 +91,11 @@ public class InvitationController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@RequestBody Map<String, Object> body,
-                                      @RequestHeader(value = "X-User-Id", required = false) String userId) {
+                                      @RequestHeader(value = "X-User-Id", required = false) String userId,
+                                      @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
+        var replay = idempotency.lookup("invitation", idemKey);   // #160
+        if (replay.isPresent()) return getById(replay.get());
+
         String code = body.getOrDefault("referralCode", UUID.randomUUID().toString().substring(0, 8).toUpperCase()).toString();
         // #83: the inviting user is the authenticated caller, never a body field —
         // otherwise a caller could attribute invitations to anyone. Fall back to the
@@ -106,6 +113,7 @@ public class InvitationController {
             body.get("message"),
             body.get("expiresAt") != null ? Timestamp.valueOf(body.get("expiresAt").toString()) : null
         );
+        if (id != null) idempotency.record("invitation", idemKey, id);   // #160
         return getById(id);
     }
 

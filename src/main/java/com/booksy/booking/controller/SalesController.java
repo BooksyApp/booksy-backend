@@ -34,9 +34,11 @@ import com.booksy.util.MoneyUtils;
 public class SalesController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.web.IdempotencyGuard idempotency;   // #160
 
-    public SalesController(JdbcTemplate jdbc) {
+    public SalesController(JdbcTemplate jdbc, com.booksy.platform.web.IdempotencyGuard idempotency) {
         this.jdbc = jdbc;
+        this.idempotency = idempotency;
     }
 
     // ── GET /api/sales/business/{businessId} ──────────────────────────────
@@ -114,7 +116,12 @@ public class SalesController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public Map<String, Object> createSale(@RequestBody Map<String, Object> body) {
+    public Map<String, Object> createSale(@RequestBody Map<String, Object> body,
+                                          @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
+        // #160: a retry with the same Idempotency-Key returns the already-created sale.
+        var replay = idempotency.lookup("sale", idemKey);
+        if (replay.isPresent()) return getSaleById(replay.get());
+
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
@@ -187,6 +194,7 @@ public class SalesController {
 
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale");
+        idempotency.record("sale", idemKey, saleId);   // #160
 
         // Insert items — #144: one batchUpdate instead of a jdbc.update per row.
         if (!items.isEmpty()) {
