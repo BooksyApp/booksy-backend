@@ -1,0 +1,22 @@
+package com.booksy.growth.service;
+
+import java.math.BigDecimal;
+
+import org.springframework.stereotype.Service;
+
+import com.booksy.growth.api.LoyaltyApi;
+
+@Service
+public class LoyaltyApiImpl implements LoyaltyApi {
+
+    private final LoyaltyService loyalty;
+
+    public LoyaltyApiImpl(LoyaltyService loyalty) {
+        this.loyalty = loyalty;
+    }
+
+    @Override
+    public long earnForSale(long businessId, long clientId, BigDecimal amountSpent, Long saleId, Long appointmentId) {
+        return loyalty.earn(businessId, clientId, amountSpent, saleId, appointmentId);
+    }
+}
