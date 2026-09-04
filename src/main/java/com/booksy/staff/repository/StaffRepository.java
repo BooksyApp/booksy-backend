@@ -15,4 +15,9 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
     List<Staff> findByBusinessIdAndIsActiveTrue(Long businessId);
 
     Optional<Staff> findByIdAndIsActiveTrue(Long id);
+
+    // #271: duplicate contact detection within a business (active staff only).
+    Optional<Staff> findFirstByBusinessIdAndEmailIgnoreCaseAndIsActiveTrue(Long businessId, String email);
+
+    Optional<Staff> findFirstByBusinessIdAndPhoneAndIsActiveTrue(Long businessId, String phone);
 }

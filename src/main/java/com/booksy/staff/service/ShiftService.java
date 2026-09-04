@@ -84,13 +84,24 @@ public class ShiftService {
                     "This staff member already has a shift overlapping that time");
         }
 
-        // The path businessId is owner-verified by the tenant filter; make sure the
-        // staff member actually belongs to it so a shift can't be created against
-        // another tenant's staff.
-        Long staffBusinessId = jdbc.query("SELECT business_id FROM staff WHERE id = ?",
-                rs -> rs.next() ? rs.getLong(1) : null, staffId);
+        // The path businessId is owner-verified by the tenant filter; the staff member
+        // must exist, belong to it, and be active (#267 — a shift can't be created
+        // against another tenant's staff or a deactivated person).
+        Object[] staffRow = jdbc.query("SELECT business_id, is_active FROM staff WHERE id = ?",
+                rs -> rs.next()
+                        ? new Object[] {rs.getObject("business_id", Long.class), rs.getObject("is_active", Boolean.class)}
+                        : null,
+                staffId);
+        if (staffRow == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Unknown staff member " + staffId);
+        }
+        Long staffBusinessId = (Long) staffRow[0];
         if (staffBusinessId != null && !staffBusinessId.equals(businessId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Staff does not belong to business " + businessId);
+        }
+        if (!Boolean.TRUE.equals(staffRow[1])) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Staff member " + staffId + " is deactivated");
         }
 
         Long id = jdbc.queryForObject(

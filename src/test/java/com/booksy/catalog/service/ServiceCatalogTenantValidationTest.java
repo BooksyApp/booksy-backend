@@ -43,7 +43,8 @@ class ServiceCatalogTenantValidationTest {
         quickSale = mock(QuickSaleItemRepository.class);
         addons = mock(AddonRepository.class);
         svc = new ServiceCatalogService(services, categories,
-                mock(ServiceStaffAssignmentRepository.class), addons, quickSale);
+                mock(ServiceStaffAssignmentRepository.class), addons, quickSale,
+                mock(com.booksy.staff.api.StaffDirectoryApi.class));
         lenient().when(addons.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(services.save(any())).thenAnswer(i -> {
             ServiceEntity e = i.getArgument(0);
@@ -56,6 +57,19 @@ class ServiceCatalogTenantValidationTest {
     private ServiceCreateRequest req(Long businessId, Long categoryId) {
         return new ServiceCreateRequest(businessId, categoryId, "Cut", null, 60, new BigDecimal("20.00"),
                 "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("#275: createService rejects a name already used by an active service in the business (409)")
+    void createServiceRejectsDuplicateName() {
+        ServiceEntity existing = new ServiceEntity();
+        existing.setId(42L);
+        when(services.findFirstByBusinessIdAndNameIgnoreCaseAndIsActiveTrue(1L, "Cut"))
+                .thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> svc.createService(req(1L, null)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        verify(services, never()).save(any());
     }
 
     @Test

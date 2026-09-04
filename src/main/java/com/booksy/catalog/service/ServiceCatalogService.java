@@ -1,15 +1,5 @@
 package com.booksy.catalog.service;
 
-import com.booksy.catalog.dto.*;
-import com.booksy.catalog.model.*;
-import com.booksy.catalog.repository.*;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,6 +9,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.catalog.dto.*;
+import com.booksy.catalog.model.*;
+import com.booksy.catalog.repository.*;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class ServiceCatalogService {
     private final ServiceStaffAssignmentRepository assignmentRepository;
     private final AddonRepository addonRepository;
     private final QuickSaleItemRepository quickSaleItemRepository;
+    private final com.booksy.staff.api.StaffDirectoryApi staffDirectory;   // #268
 
     @Transactional(readOnly = true)
     public ServiceDto getServiceById(Long id) {
@@ -76,6 +78,7 @@ public class ServiceCatalogService {
                     "Category " + req.categoryId() + " does not belong to business " + req.businessId());
             }
         }
+        requireUniqueServiceName(req.businessId(), req.name(), null);   // #275
         ServiceEntity entity = new ServiceEntity();
         entity.setBusinessId(req.businessId());
         entity.setCategoryId(req.categoryId());
@@ -130,6 +133,9 @@ public class ServiceCatalogService {
         if (req.businessId() != null && !req.businessId().equals(entity.getBusinessId())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your service");
         }
+        if (req.name() != null && !req.name().equalsIgnoreCase(entity.getName())) {
+            requireUniqueServiceName(entity.getBusinessId(), req.name(), id);   // #275
+        }
         if (req.name() != null) entity.setName(req.name());
         if (req.description() != null) entity.setDescription(req.description());
         if (req.durationMinutes() != null) entity.setDuration(req.durationMinutes());
@@ -175,7 +181,27 @@ public class ServiceCatalogService {
     }
 
     @Transactional
+    /** #275: reject a create/rename that collides with another active service's name in the business. */
+    private void requireUniqueServiceName(Long businessId, String name, Long excludeId) {
+        if (businessId == null || name == null || name.isBlank()) {
+            return;
+        }
+        serviceRepository.findFirstByBusinessIdAndNameIgnoreCaseAndIsActiveTrue(businessId, name.trim())
+            .filter(s -> !s.getId().equals(excludeId))
+            .ifPresent(s -> {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A service named \"" + name.trim() + "\" already exists in this business");
+            });
+    }
+
     public void assignStaffToService(Long serviceId, Long staffId) {
+        // #268: the staff member must be an active member of the service's own business.
+        Long serviceBiz = serviceRepository.findById(serviceId).map(ServiceEntity::getBusinessId).orElse(null);
+        Long staffBiz = staffDirectory.findStaff(staffId).map(com.booksy.staff.api.StaffInfo::businessId).orElse(null);
+        if (serviceBiz != null && (staffBiz == null || !staffBiz.equals(serviceBiz))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "Staff member " + staffId + " is not an active member of this service's business");
+        }
         if (!assignmentRepository.existsByServiceIdAndStaffId(serviceId, staffId)) {
             ServiceStaffAssignment assignment = new ServiceStaffAssignment();
             assignment.setServiceId(serviceId);

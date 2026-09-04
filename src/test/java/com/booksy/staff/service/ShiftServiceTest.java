@@ -65,18 +65,38 @@ class ShiftServiceTest {
     void staffFromAnotherBusinessIs403() {
         when(jdbc.queryForObject(contains("COUNT(*) FROM shifts"), eq(Integer.class), any(), any(), any(), any()))
                 .thenReturn(0);
-        when(jdbc.query(contains("business_id FROM staff"), any(ResultSetExtractor.class), eq(7L)))
-                .thenReturn(999L);
+        when(jdbc.query(contains("business_id, is_active FROM staff"), any(ResultSetExtractor.class), eq(7L)))
+                .thenReturn(new Object[] {999L, Boolean.TRUE});
         assertThatThrownBy(() -> service.create(1L, req(7L, "2026-10-01", "09:00", "12:00")))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
+    }
+
+    @Test
+    void unknownStaffIs422() {
+        when(jdbc.queryForObject(contains("COUNT(*) FROM shifts"), eq(Integer.class), any(), any(), any(), any()))
+                .thenReturn(0);
+        when(jdbc.query(contains("business_id, is_active FROM staff"), any(ResultSetExtractor.class), eq(7L)))
+                .thenReturn(null);
+        assertThatThrownBy(() -> service.create(1L, req(7L, "2026-10-01", "09:00", "12:00")))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("422");
+    }
+
+    @Test
+    void deactivatedStaffIs422() {
+        when(jdbc.queryForObject(contains("COUNT(*) FROM shifts"), eq(Integer.class), any(), any(), any(), any()))
+                .thenReturn(0);
+        when(jdbc.query(contains("business_id, is_active FROM staff"), any(ResultSetExtractor.class), eq(7L)))
+                .thenReturn(new Object[] {1L, Boolean.FALSE});
+        assertThatThrownBy(() -> service.create(1L, req(7L, "2026-10-01", "09:00", "12:00")))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("422");
     }
 
     @Test
     void validShiftIsInsertedAndReturned() {
         when(jdbc.queryForObject(contains("COUNT(*) FROM shifts"), eq(Integer.class), any(), any(), any(), any()))
                 .thenReturn(0);
-        when(jdbc.query(contains("business_id FROM staff"), any(ResultSetExtractor.class), eq(7L)))
-                .thenReturn(1L);   // same business
+        when(jdbc.query(contains("business_id, is_active FROM staff"), any(ResultSetExtractor.class), eq(7L)))
+                .thenReturn(new Object[] {1L, Boolean.TRUE});   // same business, active
         when(jdbc.queryForObject(contains("INSERT INTO shifts"), eq(Long.class),
                 any(), any(), any(), any(), any(), any())).thenReturn(55L);
         when(jdbc.queryForList(contains("WHERE s.id = ?"), eq(55L)))
