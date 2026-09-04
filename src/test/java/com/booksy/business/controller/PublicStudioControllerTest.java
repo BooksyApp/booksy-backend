@@ -1,5 +1,6 @@
 package com.booksy.business.controller;
 
+import com.booksy.business.service.PublicStudioService;
 import com.booksy.business.service.ReviewService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +34,7 @@ class PublicStudioControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new PublicStudioController(jdbcTemplate, reviewService);
+        controller = new PublicStudioController(new PublicStudioService(jdbcTemplate, reviewService));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
