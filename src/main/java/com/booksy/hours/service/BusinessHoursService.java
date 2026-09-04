@@ -1,16 +1,5 @@
 package com.booksy.hours.service;
 
-import com.booksy.hours.dto.BusinessHoursItemDto;
-import com.booksy.hours.dto.BusinessHoursRangeDto;
-import com.booksy.hours.model.BusinessHours;
-import com.booksy.hours.repository.BusinessHoursRepository;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -19,6 +8,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.hours.dto.BusinessHoursItemDto;
+import com.booksy.hours.dto.BusinessHoursRangeDto;
+import com.booksy.hours.model.BusinessHours;
+import com.booksy.hours.repository.BusinessHoursRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +38,13 @@ public class BusinessHoursService {
     /**
      * Returns the full weekly schedule for the admin dashboard.
      */
-    @Transactional(readOnly = true)
+    // #450: NOT readOnly — the empty-schedule branch below writes default rows via
+    // initializeDefaults(). That's a same-class (self-invocation) call, which bypasses
+    // Spring's proxy and therefore initializeDefaults()'s own @Transactional, so the
+    // insert actually runs inside *this* method's transaction. With readOnly = true here,
+    // Postgres itself rejected the INSERT ("cannot execute INSERT in a read-only
+    // transaction") for every business that had no hours rows yet.
+    @Transactional
     public List<BusinessHoursItemDto> getByBusiness(Long businessId) {
         List<BusinessHours> hours = repository.findByBusinessId(businessId);
         if (hours.isEmpty()) {

@@ -1,5 +1,13 @@
 package com.booksy.booking.config;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.crypto.SecretKey;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -19,12 +27,6 @@ import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
-
-import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Realtime broker for calendar/sales/time-off updates.
@@ -67,6 +69,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
     private String jwtSecret;
 
+    // #449: this used to be a hardcoded literal list (an old Vercel domain + an old VPS
+    // IP), which silently went stale the moment the deploy target changed and broke every
+    // WebSocket handshake in production. Reuse the same cors.allowed-origins the rest of
+    // the app is already configured with via CORS_ALLOWED_ORIGINS, so there is exactly one
+    // place that knows this app's real origins.
+    @Value("${cors.allowed-origins}")
+    private String allowedOrigins;
+
     private SecretKey key;
 
     public WebSocketConfig(JdbcTemplate jdbc) {
@@ -90,16 +100,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
                 .setAllowedOriginPatterns(
-                    "http://localhost:5173",
-                    "http://localhost:3000",
-                    // Named production origin only — the broad "https://*.vercel.app"
-                    // wildcard let any Vercel-hosted site open a handshake.
-                    "https://salon-hub-omega.vercel.app",
-                    // Dashboard served directly from the VPS (nginx) — same origin as /ws.
-                    // Without this the browser SockJS handshake is rejected and realtime
-                    // calendar updates silently stop working on the VPS deployment.
-                    "http://187.124.190.92",
-                    "http://187.124.190.92:*"
+                    Arrays.stream(allowedOrigins.split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .toArray(String[]::new)
                 )
                 .withSockJS();
     }
