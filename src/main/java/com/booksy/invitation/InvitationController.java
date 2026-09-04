@@ -27,9 +27,13 @@ public class InvitationController {
 
     /** GET /api/invitations/business/{businessId} */
     @GetMapping("/business/{businessId}")
-    public List<Map<String, Object>> getByBusiness(@PathVariable Long businessId) {
+    public List<Map<String, Object>> getByBusiness(@PathVariable Long businessId,
+                                                  @RequestParam(required = false) Integer limit,
+                                                  @RequestParam(required = false) Integer offset) {
+        var p = com.booksy.platform.web.PageBounds.of(limit, offset);   // #157
         return jdbc.queryForList(
-            "SELECT " + COLS + " FROM invitations WHERE business_id = ? ORDER BY created_at DESC", businessId);
+            "SELECT " + COLS + " FROM invitations WHERE business_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            businessId, p.limit(), p.offset());
     }
 
     /**
