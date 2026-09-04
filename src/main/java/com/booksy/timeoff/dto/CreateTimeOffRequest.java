@@ -7,7 +7,11 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
-/** #147: request-shape validation. Range/conflict rules live in TimeOffService (#191). */
+/**
+ * #147: request-shape validation. Range/conflict rules live in TimeOffService (#191).
+ * #255: {@code isFullDay}/{@code isRecurring} are boxed so a partial update (PUT) can
+ * omit them and leave the stored value unchanged; create() defaults them to true / false.
+ */
 public record CreateTimeOffRequest(
     @Positive(message = "businessId must be positive") Long businessId,
     @NotNull(message = "staffId is required") @Positive Long staffId,
@@ -15,9 +19,9 @@ public record CreateTimeOffRequest(
     @NotNull(message = "endDate is required") LocalDate endDate,
     LocalTime startTime,
     LocalTime endTime,
-    boolean isFullDay,
+    Boolean isFullDay,
     @Size(max = 500) String reason,
-    boolean isRecurring,
+    Boolean isRecurring,
     @Size(max = 50) String recurrencePattern,
     LocalDate recurrenceEndDate
 ) {}
