@@ -232,6 +232,7 @@ public class CustomerBookingController {
         if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
         }
+        com.booksy.booking.service.BookingStateMachine.assertCanTransition(appt.getStatus(), "CANCELLED");   // #187
 
         appt.setStatus("CANCELLED");
         Appointment saved = appointmentRepository.save(appt);
@@ -302,6 +303,9 @@ public class CustomerBookingController {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
             }
         }
+
+        // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
+        com.booksy.booking.service.BookingStateMachine.assertCanTransition(appt.getStatus(), "CONFIRMED");
 
         appt.setAppointmentDate(newDate);
         appt.setStartTime(newStart);
