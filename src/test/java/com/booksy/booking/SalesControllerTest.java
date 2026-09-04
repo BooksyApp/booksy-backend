@@ -1,11 +1,12 @@
 package com.booksy.booking;
 
-import com.booksy.booking.controller.SalesController;
-import com.booksy.booking.dto.SaleItemRequest;
-import com.booksy.booking.dto.SaleRequest;
-import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,10 +17,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.util.List;
-import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import com.booksy.booking.controller.SalesController;
+import com.booksy.booking.dto.SaleItemRequest;
+import com.booksy.booking.dto.SaleRequest;
 
 /** #144: sale items are batch-inserted; #142: getSaleById reads them back without a swallow-and-retry. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK,

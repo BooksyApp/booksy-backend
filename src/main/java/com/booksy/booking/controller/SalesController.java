@@ -1,16 +1,18 @@
 package com.booksy.booking.controller;
 
-import com.booksy.booking.dto.SaleRequest;
-import com.booksy.booking.service.SalesService;
-import com.booksy.platform.web.PageBounds;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
 import jakarta.validation.Valid;
+
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
+import com.booksy.booking.dto.SaleRequest;
+import com.booksy.booking.service.SalesService;
+import com.booksy.platform.web.PageBounds;
 
 /**
  * Sales endpoints — a "sale" is a completed appointment or a manual walk-in

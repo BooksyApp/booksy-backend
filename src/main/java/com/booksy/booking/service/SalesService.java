@@ -1,16 +1,5 @@
 package com.booksy.booking.service;
 
-import com.booksy.booking.dto.SaleItemRequest;
-import com.booksy.booking.dto.SaleRequest;
-import com.booksy.platform.web.IdempotencyGuard;
-import com.booksy.platform.web.PageBounds;
-import com.booksy.util.MoneyUtils;
-import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -22,6 +11,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.dto.SaleItemRequest;
+import com.booksy.booking.dto.SaleRequest;
+import com.booksy.platform.web.IdempotencyGuard;
+import com.booksy.platform.web.PageBounds;
+import com.booksy.util.MoneyUtils;
 
 /**
  * Sales reads/writes over the {@code sales} / {@code sale_items} tables — extracted

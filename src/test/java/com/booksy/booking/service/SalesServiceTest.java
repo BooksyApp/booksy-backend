@@ -1,28 +1,28 @@
 package com.booksy.booking.service;
 
-import com.booksy.booking.dto.SaleItemRequest;
-import com.booksy.booking.dto.SaleRequest;
-import com.booksy.platform.web.IdempotencyGuard;
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.dto.SaleItemRequest;
+import com.booksy.booking.dto.SaleRequest;
+import com.booksy.platform.web.IdempotencyGuard;
 
 /** #72: SalesService — the logic lifted out of SalesController. */
 class SalesServiceTest {

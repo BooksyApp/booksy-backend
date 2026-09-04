@@ -1,11 +1,12 @@
 package com.booksy.booking.controller;
 
-import com.booksy.booking.service.AnalyticsService;
+import java.time.LocalDate;
+import java.util.Map;
+
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.util.Map;
+import com.booksy.booking.service.AnalyticsService;
 
 /**
  * Analytics endpoints derived from the appointments table.

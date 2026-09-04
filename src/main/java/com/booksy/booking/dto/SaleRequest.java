@@ -1,10 +1,10 @@
 package com.booksy.booking.dto;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
-
 import java.math.BigDecimal;
 import java.util.List;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 
 /**
  * #72: typed body for {@code POST /api/sales}, replacing the raw

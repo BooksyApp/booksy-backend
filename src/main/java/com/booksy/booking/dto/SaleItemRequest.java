@@ -1,8 +1,8 @@
 package com.booksy.booking.dto;
 
-import jakarta.validation.constraints.Size;
-
 import java.math.BigDecimal;
+
+import jakarta.validation.constraints.Size;
 
 /**
  * #72: one line item of a manual sale. Money/quantity values are still funnelled
