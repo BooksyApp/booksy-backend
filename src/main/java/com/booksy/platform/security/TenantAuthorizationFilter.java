@@ -2,6 +2,8 @@ package com.booksy.platform.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,6 +20,7 @@ import org.springframework.util.StreamUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -77,6 +80,18 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     private String exemptRaw;
 
     private final List<String[]> mappings = new ArrayList<>();
+
+    /**
+     * #113: business ownership almost never changes within a session, but the old
+     * `SELECT owner_id` ran on every tenant-scoped request. A short-lived cache
+     * (keyed on userId:businessId) removes the repeat round-trips; the 30s TTL
+     * bounds how long a just-changed ownership can be stale — and this codebase has
+     * no ownership-transfer path anyway.
+     */
+    private final Cache<String, Boolean> ownershipCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(30))
+            .maximumSize(10_000)
+            .build();
 
     public TenantAuthorizationFilter(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -206,11 +221,13 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     }
 
     private boolean ownsBusiness(long userId, long businessId) {
-        Long owner = jdbc.query(
-                "SELECT owner_id FROM businesses WHERE id = ?",
-                rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, businessId);
-        // #97: fail closed — an unknown or ownerless business is not owned by the caller.
-        return owner != null && owner.longValue() == userId;
+        return Boolean.TRUE.equals(ownershipCache.get(userId + ":" + businessId, k -> {
+            Long owner = jdbc.query(
+                    "SELECT owner_id FROM businesses WHERE id = ?",
+                    rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, businessId);
+            // #97: fail closed — an unknown or ownerless business is not owned by the caller.
+            return owner != null && owner.longValue() == userId;
+        }));
     }
 
     @Nullable

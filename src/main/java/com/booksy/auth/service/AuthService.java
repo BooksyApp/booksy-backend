@@ -338,8 +338,9 @@ public class AuthService {
     // -------------------------------------------------------------------------
 
     private AuthResponse buildAuthResponse(User user) {
-        // businessId is not yet stored on the User entity; pass null so JWT carries 0 until that field is added
-        String accessToken = jwtService.generateAccessToken(user.getEmail(), user.getRole(), user.getId(), null);
+        // #113: businessId is now stored on the user (their primary owned business).
+        String accessToken = jwtService.generateAccessToken(
+                user.getEmail(), user.getRole(), user.getId(), user.getBusinessId());
         String refreshTokenValue = issueRefreshToken(user.getId());
         String fullName = user.getFirstName() + " " + user.getLastName();
 
@@ -349,7 +350,8 @@ public class AuthService {
                 user.getId(),
                 fullName,
                 user.getEmail(),
-                user.getRole()
+                user.getRole(),
+                user.getBusinessId()
         );
     }
 

@@ -69,6 +69,17 @@ class TenantAuthorizationFilterTest {
     }
 
     @Test
+    @DisplayName("#113: the owner_id lookup is cached — a repeat request does not re-hit the DB")
+    void ownershipLookupIsCached() throws Exception {
+        assertThat(run("PUT", "/api/services/5", OWNER)).isEqualTo(200);
+        assertThat(run("PUT", "/api/services/5", OWNER)).isEqualTo(200);
+        assertThat(run("DELETE", "/api/services/5", OWNER)).isEqualTo(200);
+
+        org.mockito.Mockito.verify(jdbc, org.mockito.Mockito.times(1))
+                .query(contains("owner_id FROM businesses"), any(ResultSetExtractor.class), eq(BUSINESS));
+    }
+
+    @Test
     @DisplayName("#50/#51 PUT/DELETE /api/services/{id}: owner passes, non-owner 403")
     void servicesBareId() throws Exception {
         assertThat(run("PUT", "/api/services/5", OWNER)).isEqualTo(200);

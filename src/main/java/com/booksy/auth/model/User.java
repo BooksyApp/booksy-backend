@@ -41,6 +41,12 @@ public class User {
 
     private String phone;
 
+    // #113: the user's primary owned business, so login / the JWT carry a verified
+    // businessId instead of 0. An owner may have several businesses; this is the
+    // default one and TenantAuthorizationFilter still verifies ownership for others.
+    @Column(name = "business_id")
+    private Long businessId;
+
     @Column(nullable = false)
     @Builder.Default
     private String role = "BUSINESS_OWNER";
