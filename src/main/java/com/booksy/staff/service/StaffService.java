@@ -188,6 +188,20 @@ public class StaffService {
         }
     }
 
+    /** #293: assign a role tier (OWNER | MANAGER | STAFF) to a staff member. */
+    @Transactional
+    public StaffDto setRole(Long id, String role) {
+        String r = role == null ? "" : role.trim().toUpperCase();
+        if (!java.util.Set.of("OWNER", "MANAGER", "STAFF").contains(r)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role must be OWNER, MANAGER or STAFF");
+        }
+        Staff staff = staffRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff not found with id: " + id));
+        staff.setRole(r);
+        staffRepository.save(staff);
+        return toDto(staff, staffWorkingHoursRepository.findByStaffId(id));
+    }
+
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
@@ -277,6 +291,7 @@ public class StaffService {
         return new StaffDto(
                 staff.getId(),
                 staff.getBusinessId(),
+                staff.getRole(),
                 staff.getName(),
                 staff.getEmail(),
                 staff.getPhone(),

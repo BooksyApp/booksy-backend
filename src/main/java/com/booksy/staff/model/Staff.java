@@ -50,6 +50,11 @@ public class Staff {
     @Builder.Default
     private Boolean isActive = true;
 
+    // #293: OWNER | MANAGER | STAFF. Data model only for now — enforcement waits on staff login.
+    @Column(name = "role")
+    @Builder.Default
+    private String role = "STAFF";
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

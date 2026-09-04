@@ -2,6 +2,7 @@ package com.booksy.booking.service;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -11,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.business.api.BusinessBookingRulesApi;
 import com.booksy.catalog.api.ServiceCatalogApi;
 import com.booksy.hours.api.BusinessDayHours;
 import com.booksy.hours.api.BusinessHoursApi;
@@ -38,9 +40,21 @@ public class BookingScheduleValidator {
     private final StaffDirectoryApi staffDirectoryApi;
     private final TimeOffApi timeOffApi;
     private final ServiceCatalogApi serviceCatalogApi;
+    private final BusinessBookingRulesApi bookingRulesApi;
 
     public void validate(long businessId, long staffId, LocalDate date, LocalTime start, LocalTime end) {
         if (date == null || start == null || end == null) return; // caller already 400s on this
+
+        // #292: the business's booking-window policy (lead time + how far ahead).
+        BusinessBookingRulesApi.BookingRules rules = bookingRulesApi.rules(businessId);
+        LocalDateTime slot = LocalDateTime.of(date, start);
+        if (rules.minLeadTimeMinutes() > 0
+                && slot.isBefore(LocalDateTime.now().plusMinutes(rules.minLeadTimeMinutes()))) {
+            throw reject("Bookings must be made at least " + rules.minLeadTimeMinutes() + " minutes ahead");
+        }
+        if (date.isAfter(LocalDate.now().plusDays(rules.maxAdvanceDays()))) {
+            throw reject("Bookings cannot be made more than " + rules.maxAdvanceDays() + " days ahead");
+        }
 
         DayOfWeek dow = date.getDayOfWeek();
 

@@ -115,6 +115,17 @@ public class StaffController {
      * If businessId is provided in the request body, verify it matches what is stored
      * to prevent cross-business mutation.
      */
+    /**
+     * PUT /api/staff/{id}/role — assign a role tier (#293). Ownership is enforced by
+     * TenantAuthorizationFilter (the caller must own this staff's business); finer
+     * MANAGER/STAFF gating waits on staff login.
+     */
+    @PutMapping("/{id}/role")
+    public ResponseEntity<StaffDto> setRole(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+        log.info("PUT /api/staff/{}/role", id);
+        return ResponseEntity.ok(staffService.setRole(id, body.get("role")));
+    }
+
     @PutMapping("/{id}")
     public ResponseEntity<StaffDto> updateStaff(@PathVariable Long id,
                                                  @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {

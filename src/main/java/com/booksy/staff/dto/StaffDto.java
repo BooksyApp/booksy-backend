@@ -10,6 +10,7 @@ import java.util.Map;
 public record StaffDto(
         Long id,
         Long businessId,
+        String role,
         String name,
         String email,
         String phone,

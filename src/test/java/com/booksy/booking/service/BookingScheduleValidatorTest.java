@@ -50,7 +50,10 @@ class BookingScheduleValidatorTest {
         staff = mock(StaffDirectoryApi.class);
         timeOff = mock(TimeOffApi.class);
         catalog = mock(ServiceCatalogApi.class);
-        validator = new BookingScheduleValidator(hours, staff, timeOff, catalog);
+        var rules = mock(com.booksy.business.api.BusinessBookingRulesApi.class);
+        org.mockito.Mockito.lenient().when(rules.rules(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new com.booksy.business.api.BusinessBookingRulesApi.BookingRules(0, 365, true, false));
+        validator = new BookingScheduleValidator(hours, staff, timeOff, catalog, rules);
 
         // Business open Mon 09:00–17:00; staff 7 works Mon 10:00–16:00; no time-off.
         when(hours.hoursForDate(eq(1L), any())).thenReturn(new BusinessDayHours(
