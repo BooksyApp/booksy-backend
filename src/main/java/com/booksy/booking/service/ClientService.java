@@ -122,6 +122,59 @@ public class ClientService {
     }
 
     /**
+     * #296 (GDPR export): everything held about a client — profile, appointment
+     * history, sales, reviews, loyalty. Tenant-scoped by the /api/clients:clients
+     * tenant mapping (the caller must own the client's business).
+     */
+    public Map<String, Object> export(long id) {
+        List<Map<String, Object>> profile = jdbc.queryForList("SELECT * FROM clients WHERE id = ?", id);
+        if (profile.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
+
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("profile", profile.get(0));
+        out.put("appointments", jdbc.queryForList(
+                "SELECT id, business_id, staff_id, service_id, appointment_date, start_time, end_time, status, "
+                + "payment_status, price, notes, created_at FROM appointments WHERE client_id = ? "
+                + "ORDER BY appointment_date DESC", id));
+        out.put("sales", jdbc.queryForList(
+                "SELECT id, business_id, sale_date, sale_time, subtotal, total, payment_method, status, created_at "
+                + "FROM sales WHERE client_id = ? ORDER BY sale_date DESC", id));
+        out.put("reviews", safeList("SELECT id, business_id, staff_id, appointment_id, rating, comment, created_at "
+                + "FROM reviews WHERE user_id = ? ORDER BY created_at DESC", id));
+        out.put("loyalty", safeList("SELECT la.points_balance, l.delta, l.reason, l.created_at "
+                + "FROM loyalty_accounts la LEFT JOIN loyalty_ledger l ON l.account_id = la.id "
+                + "WHERE la.client_id = ? ORDER BY l.created_at DESC", id));
+        out.put("exportedAt", java.time.Instant.now().toString());
+        return out;
+    }
+
+    /**
+     * #296 (right to erasure): strip personal data but keep the row and any financial
+     * records (sales) for accounting. status -&gt; ERASED.
+     */
+    public void erasePersonalData(long id) {
+        int n = jdbc.update(
+                "UPDATE clients SET first_name = 'Erased', last_name = NULL, email = NULL, phone = NULL, "
+                + "birthday = NULL, gender = NULL, address = NULL, city = NULL, state = NULL, zip_code = NULL, "
+                + "country = NULL, notes = NULL, avatar_url = NULL, preferred_language = NULL, "
+                + "preferred_contact_method = NULL, allow_marketing_emails = FALSE, allow_sms_notifications = FALSE, "
+                + "status = 'ERASED', updated_at = NOW() WHERE id = ?", id);
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
+        // Also scrub the denormalised contact copy on this client's appointments.
+        jdbc.update("UPDATE appointments SET client_name = 'Erased', client_email = NULL, client_phone = NULL "
+                + "WHERE client_id = ?", id);
+    }
+
+    /** Tables from later migrations may not exist in an older DB — tolerate that. */
+    private List<Map<String, Object>> safeList(String sql, Object... args) {
+        try {
+            return jdbc.queryForList(sql, args);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /**
      * #233: the {@code clients}-table id for this (business, email|phone), creating a
      * lightweight row if there is none. Returns null only on a DB error. Meant for the
      * booking-create path to call so appointments carry a real {@code client_id}
