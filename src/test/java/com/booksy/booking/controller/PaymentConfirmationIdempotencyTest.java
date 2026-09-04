@@ -1,16 +1,5 @@
 package com.booksy.booking.controller;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import com.booksy.payment.api.CommissionApi;
-import org.springframework.jdbc.core.JdbcTemplate;
-
-import java.math.BigDecimal;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -19,6 +8,18 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import com.booksy.payment.api.CommissionApi;
 
 /** #61: a replayed POST /api/payment-confirmation with the same Idempotency-Key must not create a second sale. */
 class PaymentConfirmationIdempotencyTest {
@@ -29,7 +30,8 @@ class PaymentConfirmationIdempotencyTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        controller = new PaymentConfirmationController(jdbc, mock(CommissionApi.class));
+        controller = new PaymentConfirmationController(
+                new com.booksy.booking.service.PaymentConfirmationService(jdbc, mock(CommissionApi.class)));
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), any(), any()))
                 .thenReturn(new BigDecimal("20.00"));
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))

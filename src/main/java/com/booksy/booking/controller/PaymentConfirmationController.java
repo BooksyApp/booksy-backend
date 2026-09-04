@@ -1,236 +1,37 @@
 package com.booksy.booking.controller;
 
-import lombok.extern.slf4j.Slf4j;
+import java.util.Map;
+
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
-import java.sql.Timestamp;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.util.*;
-
-import com.booksy.util.MoneyUtils;
-import com.booksy.payment.api.CommissionApi;
+import com.booksy.booking.service.PaymentConfirmationService;
 
 /**
  * Payment confirmation endpoint — processes a payment and creates a sale record.
  *
  * POST /api/payment-confirmation
  *
- * This replaces the payment-service for the core "confirm payment" flow in the
- * admin dashboard (SalesPage). It creates a sale, and optionally updates the
- * related appointment's payment_status to PAID.
+ * Replaces the payment-service for the core "confirm payment" flow in the admin
+ * dashboard (SalesPage): it creates a sale and, when an {@code appointmentId} is
+ * given, marks that appointment PAID. #72: the logic lives in
+ * {@link PaymentConfirmationService}.
  */
 @RestController
-@Slf4j
 @RequestMapping("/api/payment-confirmation")
 public class PaymentConfirmationController {
 
-    private final JdbcTemplate jdbc;
-    private final CommissionApi commissionApi;
+    private final PaymentConfirmationService payments;
 
-    public PaymentConfirmationController(JdbcTemplate jdbc, CommissionApi commissionApi) {
-        this.jdbc = jdbc;
-        this.commissionApi = commissionApi;
+    public PaymentConfirmationController(PaymentConfirmationService payments) {
+        this.payments = payments;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @org.springframework.transaction.annotation.Transactional
     public Map<String, Object> confirmPayment(
             @RequestBody Map<String, Object> body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader) {
-        int businessId = toInt(body.get("businessId"));
-        if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
-
-        // #61: replay protection. First request for a key claims the row; a replay finds
-        // it already there and returns the same sale instead of recording a second one.
-        String idemKey = idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()
-                ? idempotencyKeyHeader.trim()
-                : Objects.toString(body.get("idempotencyKey"), null);
-        if (idemKey != null && !idemKey.isBlank()) {
-            int claimed = jdbc.update(
-                    "INSERT INTO payment_confirmations (idempotency_key, business_id) VALUES (?, ?) " +
-                    "ON CONFLICT (idempotency_key) DO NOTHING", idemKey, businessId);
-            if (claimed == 0) {
-                Map<String, Object> prior = jdbc.queryForMap(
-                        "SELECT sale_id, total_amount, business_id FROM payment_confirmations WHERE idempotency_key = ?",
-                        idemKey);
-                Map<String, Object> replay = new LinkedHashMap<>();
-                replay.put("saleId", prior.get("sale_id"));
-                replay.put("businessId", prior.get("business_id"));
-                replay.put("totalAmount", prior.get("total_amount"));
-                replay.put("commissions", List.of());
-                replay.put("appointmentUpdated", false);
-                replay.put("message", "Payment already processed (idempotent replay)");
-                return replay;
-            }
-        }
-
-        // #56: the sale total is computed server-side. For any line item that names a
-        // catalog service, its unit price is the authoritative `services.price` for
-        // this business — the client-supplied unitPrice is ignored (a caller could
-        // otherwise post unitPrice=0 and record a paid-for-nothing sale). Ad-hoc items
-        // with no serviceId keep the supplied price but are clamped to >= 0.
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) body.getOrDefault("items", List.of());
-
-        BigDecimal subtotal = BigDecimal.ZERO;
-        for (Map<String, Object> item : items) {
-            item.put("_resolvedUnitPrice", resolveUnitPrice(businessId, item));
-            int qty = Math.max(1, toInt(item.get("quantity")));
-            subtotal = subtotal.add(((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(qty)));
-        }
-        subtotal = subtotal.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-
-        // A discount cannot be negative or exceed the subtotal; a tip cannot be negative.
-        BigDecimal discountAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("discountAmount")));
-        if (discountAmount.compareTo(subtotal) > 0) discountAmount = subtotal;
-        BigDecimal tipAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("tipAmount")));
-        BigDecimal total = subtotal.subtract(discountAmount).add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-
-        LocalDateTime now = LocalDateTime.now();
-        java.sql.Date saleDate = java.sql.Date.valueOf(LocalDate.now());
-        java.sql.Time saleTime = java.sql.Time.valueOf(LocalTime.now());
-
-        // sales / sale_items are Flyway-managed (V1__baseline.sql).
-        Long saleId;
-        try {
-            saleId = jdbc.queryForObject(
-                    "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
-                    "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
-                    "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                    "status, notes, bill_number, bill_id, created_at, updated_at) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?) RETURNING id",
-                    Long.class,
-                    businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
-                    body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
-                    saleDate, saleTime, subtotal, discountAmount,
-                    MoneyUtils.toBigDecimal(body.get("discountPercent")), tipAmount,
-                    MoneyUtils.toBigDecimal(body.get("tipPercent")), total,
-                    body.getOrDefault("paymentMethod", "CASH").toString(),
-                    MoneyUtils.toBigDecimalOrNull(body.get("paymentAmount")), MoneyUtils.toBigDecimalOrNull(body.get("changeAmount")),
-                    MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
-                    body.get("notes"),
-                    "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
-                    Timestamp.valueOf(now), Timestamp.valueOf(now));
-        } catch (Exception e) {
-            log.error("Failed to record sale", e);
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
-        }
-
-        if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
-
-        // Insert line items (using the server-resolved unit price, not the client's).
-        for (Map<String, Object> item : items) {
-            BigDecimal unitPrice = (BigDecimal) item.get("_resolvedUnitPrice");
-            int qty = Math.max(1, toInt(item.get("quantity")));
-            BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-            // #206: a line-item write failure means the sale total won't match its
-            // items — fail the whole confirmation (the @Transactional rolls back the sale).
-            jdbc.update(
-                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
-                    saleId, toIntOrNull(item.get("serviceId")),
-                    item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
-                    qty, unitPrice, totalPrice,
-                    item.get("duration"), item.get("notes"));
-        }
-
-        // #59: apply commission_rules to the sold lines and record commissions rows.
-        Long apptIdForCommission = toIntOrNull(body.get("appointmentId")) == null ? null
-                : toIntOrNull(body.get("appointmentId")).longValue();
-        Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
-                : toIntOrNull(body.get("staffId")).longValue();
-        java.util.List<CommissionApi.SaleLine> commissionLines = new java.util.ArrayList<>();
-        for (Map<String, Object> item : items) {
-            Integer sid = toIntOrNull(item.get("serviceId"));
-            BigDecimal unit = (BigDecimal) item.get("_resolvedUnitPrice");
-            int q = Math.max(1, toInt(item.get("quantity")));
-            commissionLines.add(new CommissionApi.SaleLine(saleStaffId,
-                    sid == null ? null : sid.longValue(),
-                    Objects.toString(item.get("serviceType"), null),
-                    unit.multiply(BigDecimal.valueOf(q))));
-        }
-        int commissionsWritten = 0;
-        try { commissionsWritten = commissionApi.recordSaleCommissions(businessId, saleId, apptIdForCommission, commissionLines); }
-        catch (Exception e) { log.warn("Commission recording failed for sale {}: {}", saleId, e.toString()); }
-
-        // If appointmentId provided, update appointment payment_status to PAID
-        boolean appointmentUpdated = false;
-        Object aptIdRaw = body.get("appointmentId");
-        if (aptIdRaw != null) {
-            int appointmentId = toInt(aptIdRaw);
-            if (appointmentId > 0) {
-                try {
-                    // Scope to the confirmed (owned) business so an owner cannot flip
-                    // another tenant's appointment to PAID/COMPLETED via a foreign appointmentId.
-                    int rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', status = 'COMPLETED', updated_at = ? WHERE id = ? AND business_id = ?",
-                            Timestamp.valueOf(now), appointmentId, businessId);
-                    appointmentUpdated = rows > 0;
-                } catch (Exception ignored) { /* non-fatal */ }
-            }
-        }
-
-        // Build response matching PaymentConfirmationResponse interface
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("saleId", saleId);
-        response.put("businessId", businessId);
-        response.put("totalAmount", total);
-        response.put("commissions", Map.of("count", commissionsWritten));
-        response.put("appointmentUpdated", appointmentUpdated);
-        response.put("message", "Payment processed successfully");
-
-        // Record the result against the idempotency key so a replay returns this sale.
-        if (idemKey != null && !idemKey.isBlank()) {
-            jdbc.update("UPDATE payment_confirmations SET sale_id = ?, total_amount = ? WHERE idempotency_key = ?",
-                    saleId, total, idemKey);
-        }
-        return response;
+        return payments.confirmPayment(body, idempotencyKeyHeader);
     }
-
-
-    /** Authoritative unit price for a line item: the catalog price when it names a service. */
-    private BigDecimal resolveUnitPrice(int businessId, Map<String, Object> item) {
-        Integer serviceId = toIntOrNull(item.get("serviceId"));
-        if (serviceId != null) {
-            try {
-                BigDecimal catalogPrice = jdbc.queryForObject(
-                        "SELECT price FROM services WHERE id = ? AND business_id = ?",
-                        BigDecimal.class, serviceId, businessId);
-                if (catalogPrice != null) {
-                    return catalogPrice.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-                }
-            } catch (org.springframework.dao.EmptyResultDataAccessException notThisBusiness) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                        "Service " + serviceId + " does not belong to business " + businessId);
-            } catch (Exception e) {
-                log.warn("Could not resolve catalog price for service {} — falling back to supplied price", serviceId);
-            }
-        }
-        return clampNonNegative(MoneyUtils.toBigDecimal(item.get("unitPrice")));
-    }
-
-    private static BigDecimal clampNonNegative(BigDecimal v) {
-        return v == null || v.signum() < 0 ? BigDecimal.ZERO.setScale(MoneyUtils.SCALE) : v;
-    }
-
-    private int toInt(Object v) {
-        if (v == null) return 0;
-        if (v instanceof Number) return ((Number) v).intValue();
-        try { return Integer.parseInt(v.toString()); } catch (NumberFormatException e) { return 0; }
-    }
-
-    private Integer toIntOrNull(Object v) {
-        if (v == null) return null;
-        int i = toInt(v);
-        return i == 0 ? null : i;
-    }
-
-
 }
