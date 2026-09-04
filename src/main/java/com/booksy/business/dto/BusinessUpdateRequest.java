@@ -13,14 +13,27 @@ import jakarta.validation.constraints.Size;
  *
  * <p>#244/#308: {@code depositPercent} (0–100), {@code cancellationWindowHours} and
  * {@code lateCancellationFee} are the business's deposit + cancellation policy.
+ *
+ * <p>#6 (salon-hub): {@code city}, {@code country}, {@code latitude}, {@code longitude}
+ * mirror {@link BusinessCreateRequest} — the registration wizard provisions a business
+ * on signup (see {@code AuthService.register}) with just a name, then fills in the rest
+ * via this endpoint; without these fields that location data had nowhere to go.
+ * {@code city}/{@code country} fold into the single {@code address} column the same way
+ * {@code BusinessService.createBusiness} does, and only when {@code address} is also
+ * present in the same request — a bare {@code city} with no {@code address} is dropped
+ * rather than silently overwriting a previously-assembled address with just a city name.
  */
 public record BusinessUpdateRequest(
         @Size(max = 255) String name,
         @Size(max = 100) String category,
         @Size(max = 500) String address,
+        @Size(max = 100) String city,
+        @Size(max = 100) String country,
         @Size(max = 50) String phone,
         @Size(max = 255) String website,
         @Size(max = 2000) String description,
+        Double latitude,
+        Double longitude,
         @DecimalMin("0") @DecimalMax("100") BigDecimal depositPercent,
         @PositiveOrZero Integer cancellationWindowHours,
         @PositiveOrZero BigDecimal lateCancellationFee
