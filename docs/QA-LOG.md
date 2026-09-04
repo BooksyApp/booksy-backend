@@ -14,7 +14,7 @@ for frontend-only findings from the same passes.
 
 | Flow | Status | Notes |
 |---|---|---|
-| Registration (`/register`, 6-step wizard) | ⚠️ works, but see #6 (salon-hub) | Backend side is fine; the account+business get created, JWT issued. Duplicate-business bug is frontend-caused. |
+| Registration (`/register`, 6-step wizard) | ⚠️ fix pending, see salon-hub#6 | Backend side is fine; the account+business get created, JWT issued. Fix for the duplicate-business bug is up as PR #453 (backend) + salon-hub PR #8 (frontend), not yet merged. |
 | Login (`/login`) | ✅ verified 2026-09-04 | `POST /api/auth/login` → 200, `/api/auth/validate` → 200, 0 console errors. |
 | Logout | ✅ verified 2026-09-04 | `POST /api/auth/logout` → 204. |
 | Calendar data load (`GET /api/bookings/business/{id}`) | ✅ fixed (#450, #449) | Was 500/dead-realtime before PR #451 (merged, deployed). Not re-verified against live appointment data after the fix — only against an empty calendar. |
@@ -29,20 +29,21 @@ for frontend-only findings from the same passes.
 | [#449](https://github.com/BooksyApp/booksy-backend/issues/449) | high | `WebSocketConfig` allowed-origin list hardcoded/stale → every WS handshake 403'd in prod | Fixed, PR [#451](https://github.com/BooksyApp/booksy-backend/pull/451) merged 2026-09-04 |
 | [#450](https://github.com/BooksyApp/booksy-backend/issues/450) | high | `BusinessHoursService.getByBusiness` wrote inside a `readOnly=true` tx → 500 for any business with no hours rows | Fixed, PR [#451](https://github.com/BooksyApp/booksy-backend/pull/451) merged 2026-09-04 |
 
-## Open backend-side gap (found scoping salon-hub#6, not yet filed as its own issue)
+## salon-hub#6 (duplicate business per signup) — fix in review
 
-`BusinessUpdateRequest` (`PUT /api/businesses/{id}`) only accepts
-`name, category, address, phone, website, description, depositPercent,
-cancellationWindowHours, lateCancellationFee` — no `latitude`, `longitude`, `city`,
-`country`, `buildingNumber`, `apartmentNumber`. The registration wizard's Step 3
-(Location) collects exactly those fields. Fixing salon-hub#6 (stop double-creating a
-business on signup, use the auto-created one + PUT to fill in details) needs this DTO
-extended first, or location data collected during signup silently stops being saved.
-File as its own backend issue when someone picks up salon-hub#6.
+`BusinessUpdateRequest` (`PUT /api/businesses/{id}`) was missing `latitude`,
+`longitude`, `city`, `country` — only `POST /api/businesses` accepted them. That gap
+was what forced salon-hub's registration wizard into a redundant second `POST` instead
+of `PUT`-ing the business `/api/auth/register/business` already provisions. Fixed in
+PR [#453](https://github.com/BooksyApp/booksy-backend/pull/453) (extends
+`BusinessUpdateRequest` + `BusinessService.updateBusiness`, 4 new
+`BusinessServiceTest` cases, 282 tests green) — pairs with salon-hub PR
+[#8](https://github.com/BooksyApp/salon-hub/pull/8), which stops the double-create.
+Neither merged yet.
 
 ## Test/leftover data on the VPS
 
 `owner_id=1` (a QA test account, `qa-test-2026090401@booksy-test.dev`) owns two
 businesses, both named "QA Test Salon 04-09" (ids 1 and 2) — this **is** the live
 reproduction of salon-hub#6, left in place on purpose as evidence. Safe to delete once
-that issue is fixed and verified; not touched otherwise.
+#453/salon-hub#8 are merged and re-verified live; not touched otherwise.
