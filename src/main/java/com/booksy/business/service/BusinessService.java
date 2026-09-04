@@ -70,7 +70,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, created_at " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -84,7 +84,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, created_at " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         return rows.stream().map(this::toDto).toList();
     }
@@ -162,6 +162,7 @@ public class BusinessService {
         // camelCase aliases for frontend compatibility
         dto.put("ownerId", row.get("owner_id"));
         dto.put("createdAt", row.get("created_at"));
+        dto.put("taxRate", row.get("tax_rate"));   // #215
         return dto;
     }
 }
