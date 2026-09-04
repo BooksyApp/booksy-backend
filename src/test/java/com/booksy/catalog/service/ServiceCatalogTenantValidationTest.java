@@ -55,7 +55,7 @@ class ServiceCatalogTenantValidationTest {
 
     private ServiceCreateRequest req(Long businessId, Long categoryId) {
         return new ServiceCreateRequest(businessId, categoryId, "Cut", null, 60, new BigDecimal("20.00"),
-                "standard", null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0);
+                "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0);
     }
 
     @Test

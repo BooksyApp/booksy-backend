@@ -52,6 +52,9 @@ public class ServiceEntity {
     @Column(name = "color")
     private String color;
 
+    @Column(name = "image_url")   // #179
+    private String imageUrl;
+
     @Column(name = "price_type")
     @Builder.Default
     private String priceType = "FIXED";

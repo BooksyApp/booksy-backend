@@ -11,8 +11,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -57,9 +63,9 @@ public class ServiceCatalogService {
 
     @Transactional
     public ServiceDto createService(ServiceCreateRequest req) {
-        if (req.price() != null && req.price().compareTo(java.math.BigDecimal.ZERO) < 0) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Price cannot be negative");
+        if (req.price() != null && req.price().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Price cannot be negative");
         }
         // #201: a category must belong to the same business as the service.
         if (req.categoryId() != null) {
@@ -76,9 +82,10 @@ public class ServiceCatalogService {
         entity.setName(req.name());
         entity.setDescription(req.description());
         entity.setDuration(req.durationMinutes() != null ? req.durationMinutes() : 60);
-        entity.setPrice(req.price() != null ? req.price() : java.math.BigDecimal.ZERO);   // #120: price is NOT NULL
+        entity.setPrice(req.price() != null ? req.price() : BigDecimal.ZERO);   // #120: price is NOT NULL
         entity.setServiceType(req.serviceType() != null ? req.serviceType() : "standard");
         entity.setColor(req.color());
+        entity.setImageUrl(req.imageUrl());   // #179
         entity.setPriceType(req.priceType() != null ? req.priceType() : "FIXED");
         entity.setIsActive(true);
         entity.setIsVisible(req.isVisible() != null ? req.isVisible() : true);
@@ -100,10 +107,10 @@ public class ServiceCatalogService {
      * A null list means "leave assignments untouched" (so callers that don't
      * manage staff don't wipe them); an empty list clears all assignments.
      */
-    private void syncStaffAssignments(Long serviceId, java.util.List<Long> staffIds) {
+    private void syncStaffAssignments(Long serviceId, List<Long> staffIds) {
         if (staffIds == null) return;
-        java.util.Set<Long> desired = new java.util.HashSet<>(staffIds);
-        java.util.Set<Long> current = new java.util.HashSet<>();
+        Set<Long> desired = new HashSet<>(staffIds);
+        Set<Long> current = new HashSet<>();
         for (ServiceStaffAssignment a : assignmentRepository.findByServiceId(serviceId)) {
             current.add(a.getStaffId());
         }
@@ -126,13 +133,14 @@ public class ServiceCatalogService {
         if (req.name() != null) entity.setName(req.name());
         if (req.description() != null) entity.setDescription(req.description());
         if (req.durationMinutes() != null) entity.setDuration(req.durationMinutes());
-        if (req.price() != null && req.price().compareTo(java.math.BigDecimal.ZERO) < 0) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Price cannot be negative");
+        if (req.price() != null && req.price().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Price cannot be negative");
         }
         if (req.price() != null) entity.setPrice(req.price());
         if (req.categoryId() != null) entity.setCategoryId(req.categoryId());
         if (req.color() != null) entity.setColor(req.color());
+        if (req.imageUrl() != null) entity.setImageUrl(req.imageUrl());   // #179
         if (req.priceType() != null) entity.setPriceType(req.priceType());
         if (req.isVisible() != null) entity.setIsVisible(req.isVisible());
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());
@@ -186,7 +194,7 @@ public class ServiceCatalogService {
      * Used by the staff form to show which services a staff member can perform.
      */
     @Transactional(readOnly = true)
-    public java.util.List<Long> getServiceIdsForStaff(Long businessId, Long staffId) {
+    public List<Long> getServiceIdsForStaff(Long businessId, Long staffId) {
         // #130: one join query instead of loading the whole active catalog to filter in memory.
         return assignmentRepository.findServiceIdsForStaffInBusiness(businessId, staffId);
     }
@@ -198,18 +206,18 @@ public class ServiceCatalogService {
      * within the caller's own tenant. A null list leaves assignments untouched.
      */
     @Transactional
-    public void setStaffServices(Long businessId, Long staffId, java.util.List<Long> serviceIds) {
+    public void setStaffServices(Long businessId, Long staffId, List<Long> serviceIds) {
         if (serviceIds == null) return;
         // #130: validate the requested ids against the business with a bounded findAllById
         // (request-sized), and read the current links with the join query — no full-catalog load.
-        java.util.Set<Long> requested = serviceIds.stream()
-            .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
-        java.util.Set<Long> desired = requested.isEmpty() ? java.util.Set.of()
+        Set<Long> requested = serviceIds.stream()
+            .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> desired = requested.isEmpty() ? Set.of()
             : serviceRepository.findAllById(requested).stream()
                 .filter(s -> businessId.equals(s.getBusinessId()) && Boolean.TRUE.equals(s.getIsActive()))
                 .map(ServiceEntity::getId)
-                .collect(java.util.stream.Collectors.toSet());
-        java.util.Set<Long> current = new java.util.HashSet<>(
+                .collect(Collectors.toSet());
+        Set<Long> current = new HashSet<>(
             assignmentRepository.findServiceIdsForStaffInBusiness(businessId, staffId));
         for (Long serviceId : desired) {
             if (!current.contains(serviceId)) assignStaffToService(serviceId, staffId);
@@ -240,14 +248,14 @@ public class ServiceCatalogService {
     @Transactional
     public CategoryDto updateCategory(Long id, Long businessId, String name, String description) {
         Category category = categoryRepository.findById(id)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.NOT_FOUND, "Category not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Category not found"));
         // Tenant ownership: the category must belong to the business in the path.
         // The gateway/tenant filter verified the caller owns {businessId}; here we
         // ensure {id} is not another tenant's category (cross-tenant rename/delete).
         if (businessId != null && !businessId.equals(category.getBusinessId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN,
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
                     "Category does not belong to business " + businessId);
         }
         if (name != null) category.setName(name);
@@ -259,13 +267,13 @@ public class ServiceCatalogService {
     @Transactional
     public void deleteCategory(Long id, Long businessId) {
         Category category = categoryRepository.findById(id)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.NOT_FOUND, "Category not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Category not found"));
         // Tenant ownership: refuse to delete another tenant's category (which would
         // also unlink that tenant's services below).
         if (businessId != null && !businessId.equals(category.getBusinessId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN,
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
                     "Category does not belong to business " + businessId);
         }
         // Unlink every service in this category (#208: query by category, do not scan
@@ -405,7 +413,7 @@ public class ServiceCatalogService {
         String categoryName = s.getCategoryId() != null
             ? categoryRepository.findById(s.getCategoryId()).map(Category::getName).orElse(null)
             : null;
-        java.util.List<Long> staffIds = assignmentRepository.findByServiceId(s.getId())
+        List<Long> staffIds = assignmentRepository.findByServiceId(s.getId())
             .stream().map(ServiceStaffAssignment::getStaffId).toList();
         return toDto(s, categoryName, staffIds);
     }
@@ -418,17 +426,17 @@ public class ServiceCatalogService {
     private List<ServiceDto> toDtos(List<ServiceEntity> services) {
         if (services.isEmpty()) return List.of();
 
-        java.util.Set<Long> categoryIds = services.stream()
-            .map(ServiceEntity::getCategoryId).filter(java.util.Objects::nonNull)
-            .collect(java.util.stream.Collectors.toSet());
-        java.util.Map<Long, String> categoryNames = categoryIds.isEmpty() ? java.util.Map.of()
+        Set<Long> categoryIds = services.stream()
+            .map(ServiceEntity::getCategoryId).filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+        Map<Long, String> categoryNames = categoryIds.isEmpty() ? Map.of()
             : categoryRepository.findAllById(categoryIds).stream()
-                .collect(java.util.stream.Collectors.toMap(Category::getId, Category::getName));
+                .collect(Collectors.toMap(Category::getId, Category::getName));
 
-        java.util.List<Long> serviceIds = services.stream().map(ServiceEntity::getId).toList();
-        java.util.Map<Long, java.util.List<Long>> staffByService = new java.util.HashMap<>();
+        List<Long> serviceIds = services.stream().map(ServiceEntity::getId).toList();
+        Map<Long, List<Long>> staffByService = new HashMap<>();
         for (ServiceStaffAssignment a : assignmentRepository.findByServiceIdIn(serviceIds)) {
-            staffByService.computeIfAbsent(a.getServiceId(), k -> new java.util.ArrayList<>()).add(a.getStaffId());
+            staffByService.computeIfAbsent(a.getServiceId(), k -> new ArrayList<>()).add(a.getStaffId());
         }
 
         return services.stream()
@@ -438,12 +446,12 @@ public class ServiceCatalogService {
             .toList();
     }
 
-    private ServiceDto toDto(ServiceEntity s, String categoryName, java.util.List<Long> staffIds) {
+    private ServiceDto toDto(ServiceEntity s, String categoryName, List<Long> staffIds) {
         return new ServiceDto(
             s.getId(), s.getBusinessId(), s.getCategoryId(), categoryName,
             s.getName(), s.getDescription(), s.getDuration(), s.getPrice(), // maps entity.duration → dto.durationMinutes
             s.getServiceType(), s.getIsActive(), s.getIsVisible(),
-            s.getColor(), s.getPriceType(), staffIds,
+            s.getColor(), s.getImageUrl(), s.getPriceType(), staffIds,
             s.getMobileService(), s.getVirtualAppointment(),
             s.getBookingInterval(), s.getPaddingBefore(), s.getPaddingAfter(),
             s.getProcessingDuring(), s.getProcessingAfter()

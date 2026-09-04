@@ -1,5 +1,6 @@
 package com.booksy.catalog.dto;
 
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -16,7 +17,9 @@ public record ServiceCreateRequest(
     @Positive(message = "durationMinutes must be positive") Integer durationMinutes,
     @PositiveOrZero(message = "price cannot be negative") BigDecimal price,
     String serviceType,
-    String color,
+    // #179: a hex colour, and an optional http(s) image URL.
+    @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "color must be a #RRGGBB hex value") String color,
+    @Size(max = 2048) @Pattern(regexp = "^https?://\\S+$", message = "imageUrl must be an http(s) URL") String imageUrl,
     String priceType,
     List<Long> staffIds,
     Boolean isVisible,
