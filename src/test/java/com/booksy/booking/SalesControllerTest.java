@@ -1,6 +1,11 @@
 package com.booksy.booking;
 
-import com.booksy.booking.controller.SalesController;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,10 +17,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.util.List;
-import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import com.booksy.booking.controller.SalesController;
+import com.booksy.booking.dto.SaleItemRequest;
+import com.booksy.booking.dto.SaleRequest;
 
 /** #144: sale items are batch-inserted; #142: getSaleById reads them back without a swallow-and-retry. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK,
@@ -49,15 +53,17 @@ class SalesControllerTest {
     @Test
     @SuppressWarnings("unchecked")
     void createSalePersistsItemsAndGetReadsThemBack() {
-        Map<String, Object> body = Map.of(
-                "businessId", 1,
-                "clientName", "Casey",
-                "subtotal", "50.00",
-                "total", "50.00",
-                "paymentMethod", "CASH",
-                "items", List.of(
-                        Map.of("serviceName", "Cut", "unitPrice", "30.00", "quantity", 1),
-                        Map.of("serviceName", "Wash", "unitPrice", "20.00", "quantity", 1)));
+        SaleRequest body = new SaleRequest(
+                1, null, null, null,                       // businessId, staffId, clientId, appointmentId
+                "Casey", null, null,                       // clientName, clientPhone, clientEmail
+                null, null,                                // saleDate, saleTime
+                new BigDecimal("50.00"),                   // subtotal
+                null, null, null, null,                    // discountAmount, discountPercent, tipAmount, tipPercent
+                null, null, null, null,                    // paymentAmount, changeAmount, splitCash, splitCard
+                "CASH", null,                              // paymentMethod, notes
+                List.of(
+                        new SaleItemRequest(null, "Cut", null, 1, new BigDecimal("30.00"), null, null),
+                        new SaleItemRequest(null, "Wash", null, 1, new BigDecimal("20.00"), null, null)));
 
         Map<String, Object> created = sales.createSale(body, null);
         Long saleId = ((Number) created.get("id")).longValue();
