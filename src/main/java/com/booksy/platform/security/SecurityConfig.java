@@ -72,7 +72,14 @@ public class SecurityConfig {
                 .requestMatchers("/api/public/bookings", "/api/public/bookings/**").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/bookings").authenticated()
 
-                .requestMatchers("/api/public/**").permitAll()
+                // #111: the routes under /api/public/** are enumerated, not blanket-permitted,
+                // so a controller newly mapped there is authenticated by default. Mirrors
+                // PublicRoutes.isPublic().
+                .requestMatchers(HttpMethod.POST,
+                        "/api/public/auth/register",
+                        "/api/public/auth/register/customer",
+                        "/api/public/auth/login").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
 
                 // Stripe payment webhook: called server-to-server by Stripe with no JWT.
                 // Declared public in PublicRoutes.isPublic(); without a matching entry here
