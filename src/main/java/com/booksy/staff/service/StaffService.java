@@ -93,6 +93,7 @@ public class StaffService {
     @Transactional
     public StaffDto create(StaffCreateRequest request) {
         log.info("Creating staff member name='{}', businessId={}", request.name(), request.businessId());
+        requireUniqueContact(request.businessId(), request.email(), request.phone(), null);   // #271
         Staff staff = Staff.builder()
                 .businessId(request.businessId())
                 .name(request.name())
@@ -139,6 +140,7 @@ public class StaffService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Staff member does not belong to the specified business");
         }
+        requireUniqueContact(staff.getBusinessId(), request.email(), request.phone(), id);   // #271
 
         // Partial-update safe: name is NOT NULL, so a request that omits it (e.g.
         // saving only the schedule) must not wipe it — that raised a 500 and would
@@ -189,6 +191,29 @@ public class StaffService {
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    /** #271: reject a create/update whose email or phone already belongs to another active staff member of the business. */
+    private void requireUniqueContact(Long businessId, String email, String phone, Long excludeId) {
+        if (businessId == null) {
+            return;
+        }
+        if (email != null && !email.isBlank()) {
+            staffRepository.findFirstByBusinessIdAndEmailIgnoreCaseAndIsActiveTrue(businessId, email.trim())
+                    .filter(s -> !s.getId().equals(excludeId))
+                    .ifPresent(s -> {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "A staff member with this email already exists");
+                    });
+        }
+        if (phone != null && !phone.isBlank()) {
+            staffRepository.findFirstByBusinessIdAndPhoneAndIsActiveTrue(businessId, phone.trim())
+                    .filter(s -> !s.getId().equals(excludeId))
+                    .ifPresent(s -> {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "A staff member with this phone already exists");
+                    });
+        }
+    }
 
     List<StaffWorkingHours> saveWorkingHours(Long staffId, Map<String, String[]> schedule) {
         if (schedule == null || schedule.isEmpty()) {

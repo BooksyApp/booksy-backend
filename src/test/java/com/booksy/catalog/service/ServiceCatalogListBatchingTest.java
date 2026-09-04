@@ -37,7 +37,8 @@ class ServiceCatalogListBatchingTest {
         categories = mock(CategoryRepository.class);
         assignments = mock(ServiceStaffAssignmentRepository.class);
         svc = new ServiceCatalogService(services, categories, assignments,
-                mock(AddonRepository.class), mock(QuickSaleItemRepository.class));
+                mock(AddonRepository.class), mock(QuickSaleItemRepository.class),
+                mock(com.booksy.staff.api.StaffDirectoryApi.class));
     }
 
     private static ServiceEntity service(long id, Long categoryId) {

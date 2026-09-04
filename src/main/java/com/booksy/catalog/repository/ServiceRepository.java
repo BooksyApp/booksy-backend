@@ -15,4 +15,7 @@ public interface ServiceRepository extends JpaRepository<ServiceEntity, Long> {
     List<ServiceEntity> findByBusinessIdAndCategoryIdAndIsActiveTrue(Long businessId, Long categoryId);
     List<ServiceEntity> findByCategoryIdAndIsActiveTrue(Long categoryId);
     List<ServiceEntity> findByCategoryId(Long categoryId);
+
+    // #275: an active service with the same (case-insensitive) name already in this business.
+    Optional<ServiceEntity> findFirstByBusinessIdAndNameIgnoreCaseAndIsActiveTrue(Long businessId, String name);
 }
