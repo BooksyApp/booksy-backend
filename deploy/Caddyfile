@@ -1,0 +1,45 @@
+# Caddy — automatic HTTPS (Let's Encrypt) for the VPS hostname, reverse-proxy to the app.
+#
+# If ACME issuance fails for *.hstgr.cloud (CAA policy / rate limit), swap the site
+# address line for a local CA cert until a real domain is added:
+#     srv1946733.hstgr.cloud {
+#         tls internal
+#         ...
+# and re-run `docker compose -f docker-compose.prod.yml up -d caddy`.
+
+{
+	# Fail fast on a bad config; send ACME + admin noise to the container log.
+	admin off
+	email  ""
+}
+
+srv1946733.hstgr.cloud {
+	encode zstd gzip
+
+	# The app is a JSON API — a 10 MB body cap matches the in-app limits (#98).
+	request_body {
+		max_size 10MB
+	}
+
+	reverse_proxy app:8080 {
+		health_uri  /actuator/health
+		health_interval 15s
+		health_timeout  4s
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options    "nosniff"
+		Referrer-Policy           "no-referrer"
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# Caddy's defaults handle the rest: ACME HTTP-01 challenges on :80, an automatic
+# :80 -> :443 redirect for the host above, and a bare 404 for any other Host / the
+# raw IP. No extra :80 block (a catch-all one would shadow the ACME handler).

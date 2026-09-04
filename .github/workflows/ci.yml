@@ -1,8 +1,7 @@
 name: CI
 
+# PRs only — pushes to main are built, tested and deployed by deploy.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 concurrency:
@@ -14,7 +13,10 @@ jobs:
     name: build & test (JDK 21)
     runs-on: ubuntu-latest
     steps:
+      # Full history so Spotless's `ratchetFrom origin/main` can resolve the ref.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # Pinned to 21: Lombok 1.18.38's annotation processor produces nothing on
       # JDK 25, so the build fails cryptically there. pom.xml targets Java 17;

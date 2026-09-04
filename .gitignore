@@ -54,3 +54,5 @@ out/
 test-results/
 playwright-report/
 !.mvn/wrapper/maven-wrapper.properties
+
+deploy/.env

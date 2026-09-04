@@ -1,0 +1,111 @@
+# Production stack for the single VPS (srv1946733 — 2 vCPU / 8 GB).
+#   Caddy (TLS + reverse proxy)  →  app (Spring Boot)  →  postgres
+# Only Caddy publishes ports. app + postgres talk over the private `edge` network.
+#
+#   deploy:  docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+#   logs:    docker compose -f docker-compose.prod.yml logs -f app
+#   rollback: set IMAGE_TAG to a previous <sha> in .env, then `up -d`
+
+name: booksy
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks: [edge]
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+
+  app:
+    image: ghcr.io/booksyapp/booksy-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-booksy_platform}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-booksy}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      TZ: UTC
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [edge]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-booksy_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-booksy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "effective_cache_size=2GB"
+      - "-c"
+      - "maintenance_work_mem=128MB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "max_connections=30"
+      - "-c"
+      - "wal_compression=on"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # loopback only — never exposed off the box; the app reaches it over `edge`.
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks: [edge]
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-booksy} -d ${POSTGRES_DB:-booksy_platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+
+networks:
+  edge:
+    driver: bridge
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
