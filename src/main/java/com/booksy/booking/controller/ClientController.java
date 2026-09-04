@@ -7,15 +7,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.ClientCreateRequest;
+import com.booksy.booking.dto.ClientUpdateRequest;
 import com.booksy.booking.service.ClientService;
 
 /**
  * Thin HTTP layer for the lightweight client endpoints backed by the appointments
  * / clients tables. Logic lives in {@link ClientService} (#72).
  *
- * GET  /api/clients/business/{businessId}    list clients for a business
- * GET  /api/clients/{id}                     get a client by id
- * POST /api/clients/business/{businessId}    create a client record
+ * GET    /api/clients/business/{businessId}   list clients for a business
+ * GET    /api/clients/{id}                    get a client by id
+ * POST   /api/clients/business/{businessId}   create a client record
+ * PUT    /api/clients/{id}                    update a client (#298)
+ * DELETE /api/clients/{id}                    soft-delete a client (#298)
  */
 @RestController
 @RequestMapping("/api/clients")
@@ -47,5 +50,17 @@ public class ClientController {
             @jakarta.validation.Valid @RequestBody ClientCreateRequest body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
         return clients.create(businessId, body, idemKey);
+    }
+
+    @PutMapping("/{id}")
+    public Map<String, Object> updateClient(@PathVariable long id,
+            @jakarta.validation.Valid @RequestBody ClientUpdateRequest body) {
+        return clients.update(id, body);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteClient(@PathVariable long id) {
+        clients.deactivate(id);
     }
 }
