@@ -12,22 +12,23 @@ import java.util.Set;
  * "confirmed" again and a COMPLETED one cancelled.
  *
  * <pre>
- *   PENDING   -> CONFIRMED | COMPLETED | CANCELLED
- *   CONFIRMED -> COMPLETED | CANCELLED
+ *   PENDING   -> CONFIRMED | COMPLETED | CANCELLED | NO_SHOW
+ *   CONFIRMED -> COMPLETED | CANCELLED | NO_SHOW
  *   COMPLETED -> (terminal)
  *   CANCELLED -> (terminal)
+ *   NO_SHOW   -> (terminal)
  * </pre>
  *
- * NO_SHOW is not modelled here — the {@code chk_appointment_status} DB constraint does
- * not permit it yet (see #270).
+ * #270: NO_SHOW is now a real terminal state (see V22 / {@code chk_appointment_status}).
  */
 public final class BookingStateMachine {
 
     private static final Map<String, Set<String>> ALLOWED = Map.of(
-            "PENDING",   Set.of("CONFIRMED", "COMPLETED", "CANCELLED"),
-            "CONFIRMED", Set.of("COMPLETED", "CANCELLED"),
+            "PENDING",   Set.of("CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"),
+            "CONFIRMED", Set.of("COMPLETED", "CANCELLED", "NO_SHOW"),
             "COMPLETED", Set.of(),
-            "CANCELLED", Set.of());
+            "CANCELLED", Set.of(),
+            "NO_SHOW",   Set.of());
 
     private BookingStateMachine() {
     }
