@@ -149,10 +149,11 @@ public class BookingAppointmentService {
     }
 
     /** The catalog name + price for a service in a business, or {@code null}. */
+    /** #251/#273: a service only counts if it exists for this business AND is active. */
     public ServiceSnapshot serviceSnapshot(long businessId, long serviceId) {
         try {
             return jdbc.queryForObject(
-                    "SELECT name, price FROM services WHERE id = ? AND business_id = ?",
+                    "SELECT name, price FROM services WHERE id = ? AND business_id = ? AND is_active = true",
                     (rs, n) -> new ServiceSnapshot(rs.getString("name"), rs.getBigDecimal("price")),
                     serviceId, businessId);
         } catch (IncorrectResultSizeDataAccessException e) {
@@ -292,8 +293,9 @@ public class BookingAppointmentService {
                 status, Timestamp.valueOf(LocalDateTime.now()), bookingId);
     }
 
-    public void deleteById(long bookingId) {
-        jdbc.update("DELETE FROM appointments WHERE id = ?", bookingId);
+    /** #254: soft-delete — keep the row for the audit trail, just mark it CANCELLED. */
+    public void cancelById(long bookingId) {
+        jdbc.update("UPDATE appointments SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?", bookingId);
     }
 
     /**

@@ -51,6 +51,20 @@ public class PaymentConfirmationService {
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
+        // #262: if this is tied to an appointment that's already PAID, refuse — a second
+        // confirmPayment would record another sale and double-charge. Idempotency-key
+        // replays are handled separately below (#61); this catches a fresh call.
+        Integer apptId = toIntOrNull(body.get("appointmentId"));
+        if (apptId != null) {
+            String status = jdbc.query(
+                    "SELECT payment_status FROM appointments WHERE id = ? AND business_id = ?",
+                    rs -> rs.next() ? rs.getString(1) : null, apptId, businessId);
+            if ("PAID".equals(status)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Appointment " + apptId + " is already paid");
+            }
+        }
+
         // #61: replay protection. First request for a key claims the row; a replay finds
         // it already there and returns the same sale instead of recording a second one.
         String idemKey = idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()

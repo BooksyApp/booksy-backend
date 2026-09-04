@@ -44,9 +44,13 @@ public class PaymentWebhookService {
         Map<String, Object> booking;
         try {
             booking = jdbc.queryForMap(
-                "SELECT price, client_email, business_id FROM appointments WHERE id = ?", bookingId);
+                "SELECT price, client_email, business_id, payment_status FROM appointments WHERE id = ?", bookingId);
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
+        }
+        // #262: don't open a second checkout for a booking that's already been paid.
+        if ("PAID".equals(booking.get("payment_status"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is already paid");
         }
         BigDecimal price = (BigDecimal) booking.get("price");
         String email = (String) booking.get("client_email");

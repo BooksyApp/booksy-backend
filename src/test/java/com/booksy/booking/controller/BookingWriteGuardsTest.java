@@ -1,0 +1,89 @@
+package com.booksy.booking.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.model.Appointment;
+import com.booksy.booking.service.BookingAppointmentService;
+import com.booksy.booking.service.BookingAppointmentService.ServiceSnapshot;
+import com.booksy.booking.service.BookingScheduleValidator;
+import com.booksy.booking.service.BusinessClientDirectory;
+import com.booksy.notification.api.BookingNotificationApi;
+
+/** #251/#254/#256/#273: write-path guards on BookingController. */
+class BookingWriteGuardsTest {
+
+    private BookingAppointmentService appts;
+    private BookingController controller;
+
+    @BeforeEach
+    void setUp() {
+        appts = mock(BookingAppointmentService.class);
+        controller = new BookingController(mock(SimpMessagingTemplate.class), mock(BookingNotificationApi.class),
+                mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts);
+    }
+
+    private static BookingController.BookingRequest req(int businessId, int serviceId) {
+        return new BookingController.BookingRequest(businessId, 0, null, serviceId,
+                LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
+                "A", null, null, null, null, null, null);
+    }
+
+    private static Appointment appt(long id, long businessId, long serviceId) {
+        Appointment a = new Appointment();
+        a.setId(id);
+        a.setBusinessId(businessId);
+        a.setServiceId(serviceId);
+        a.setStatus("CONFIRMED");
+        a.setAppointmentDate(LocalDate.now().plusDays(2));
+        a.setStartTime(LocalTime.of(10, 0));
+        a.setEndTime(LocalTime.of(11, 0));
+        return a;
+    }
+
+    @Test
+    void createRejectsUnknownOrInactiveService() {
+        when(appts.serviceSnapshot(anyLong(), anyLong())).thenReturn(null); // #251/#273
+        assertThatThrownBy(() -> controller.createBooking(req(1, 999)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("422")
+                .hasMessageContaining("service 999");
+    }
+
+    @Test
+    void updateIgnoresBodyBusinessIdAndKeepsTheExistingTenant() {
+        when(appts.findById(7L)).thenReturn(appt(7, 1, 5));
+        when(appts.serviceSnapshot(anyLong(), anyLong())).thenReturn(new ServiceSnapshot("Cut", null));
+
+        controller.updateBooking(7L, req(999, 5)); // body says business 999
+
+        ArgumentCaptor<Appointment> saved = ArgumentCaptor.forClass(Appointment.class);
+        verify(appts).updateIfSlotFree(eqLong(7L), saved.capture(), any());
+        assertThat(saved.getValue().getBusinessId()).isEqualTo(1L); // #256: not 999
+    }
+
+    @Test
+    void deleteIsASoftCancelNotAHardDelete() {
+        when(appts.findById(7L)).thenReturn(appt(7, 1, 5));
+        controller.deleteBooking(7L);
+        verify(appts).cancelById(7L); // #254
+    }
+
+    private static long eqLong(long v) {
+        return org.mockito.ArgumentMatchers.eq(v);
+    }
+}

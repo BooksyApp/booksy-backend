@@ -96,4 +96,21 @@ class PaymentConfirmationSaleTotalTest {
 
         assertThat(total()).isEqualByComparingTo("90.00");
     }
+
+    @Test
+    @DisplayName("#262: confirming payment for an already-PAID appointment is a 409")
+    void alreadyPaidAppointmentIsRejected() {
+        when(jdbc.query(contains("SELECT payment_status FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any(), any()))
+                .thenReturn("PAID");
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("appointmentId", 99);
+        body.put("items", List.of(item(5, 1, 1)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.confirmPayment(body, null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("already paid");
+    }
 }
