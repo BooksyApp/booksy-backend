@@ -1,14 +1,15 @@
 package com.booksy.payment;
 
-import com.booksy.payment.dto.CommissionRuleRequest;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Map;
+import com.booksy.payment.dto.CommissionRuleRequest;
 
 /**
  * #72: the SQL + rule logic behind {@link CommissionController}.

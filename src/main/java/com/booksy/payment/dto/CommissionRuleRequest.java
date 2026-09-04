@@ -1,8 +1,8 @@
 package com.booksy.payment.dto;
 
-import jakarta.validation.constraints.Size;
-
 import java.math.BigDecimal;
+
+import jakarta.validation.constraints.Size;
 
 /**
  * #72: typed body for {@code POST /api/commission-rules}. Defaults

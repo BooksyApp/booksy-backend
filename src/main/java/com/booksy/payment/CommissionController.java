@@ -1,12 +1,14 @@
 package com.booksy.payment;
 
-import com.booksy.payment.dto.CommissionRuleRequest;
+import java.util.List;
+import java.util.Map;
+
 import jakarta.validation.Valid;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
+import com.booksy.payment.dto.CommissionRuleRequest;
 
 /**
  * Commission Rules — define what % or flat fee each staff member earns per category.
