@@ -1,6 +1,7 @@
 package com.booksy.booking;
 
 import com.booksy.booking.controller.AnalyticsController;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,6 +49,14 @@ class AnalyticsReturningClientsTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired AnalyticsController analytics;
+
+    // #127: appointments now has FKs to businesses/staff/services — seed what appt() references.
+    @BeforeEach
+    void seedReferencedRows() {
+        jdbc.update("INSERT INTO businesses (id, name, status) VALUES (1, 'Test Biz', 'ACTIVE') ON CONFLICT (id) DO NOTHING");
+        jdbc.update("INSERT INTO staff (id, business_id, name) VALUES (7, 1, 'Test Staff') ON CONFLICT (id) DO NOTHING");
+        jdbc.update("INSERT INTO services (id, business_id, name, price) VALUES (10, 1, 'Test Service', 0) ON CONFLICT (id) DO NOTHING");
+    }
 
     private void appt(String email, LocalDate date) {
         jdbc.update("INSERT INTO appointments (business_id, staff_id, service_id, appointment_date, start_time, end_time, status, client_email) " +

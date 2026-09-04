@@ -38,7 +38,7 @@ public class BusinessClientDirectory {
             "LIMIT ? OFFSET ?";   // #157
 
     /** Every distinct client seen in this business's appointment history, with visit stats. */
-    public List<Map<String, Object>> listForBusiness(int businessId, com.booksy.platform.web.PageBounds page) {
+    public List<Map<String, Object>> listForBusiness(long businessId, com.booksy.platform.web.PageBounds page) {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, page.limit(), page.offset())) {
             out.add(toDto(row, businessId));
@@ -47,7 +47,7 @@ public class BusinessClientDirectory {
     }
 
     /** Map one appointment-derived row to the camelCase client shape the dashboards expect. */
-    public Map<String, Object> toDto(Map<String, Object> row, int defaultBusinessId) {
+    public Map<String, Object> toDto(Map<String, Object> row, long defaultBusinessId) {
         Object rawName = row.get("client_name");
         String fullName = rawName != null ? rawName.toString().trim() : "";
         String[] parts = fullName.split("\\s+", 2);

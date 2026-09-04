@@ -1,5 +1,6 @@
 package com.booksy.booking;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,11 +49,20 @@ class AppointmentOverlapConstraintTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    // #127: appointments now has FKs to businesses/staff/services — seed the rows the
+    // inserts below reference. staff_id 0 ("unassigned") is written as a real NULL.
+    @BeforeEach
+    void seedReferencedRows() {
+        jdbc.update("INSERT INTO businesses (id, name, status) VALUES (1, 'Test Biz', 'ACTIVE') ON CONFLICT (id) DO NOTHING");
+        jdbc.update("INSERT INTO staff (id, business_id, name) VALUES (7, 1, 'Test Staff') ON CONFLICT (id) DO NOTHING");
+        jdbc.update("INSERT INTO services (id, business_id, name, price) VALUES (10, 1, 'Test Service', 0) ON CONFLICT (id) DO NOTHING");
+    }
+
     private void insert(int staffId, String start, String end) {
         jdbc.update("INSERT INTO appointments " +
                 "(business_id, staff_id, service_id, appointment_date, start_time, end_time, status) " +
                 "VALUES (1, ?, 10, ?, ?, ?, 'CONFIRMED')",
-                staffId,
+                staffId > 0 ? staffId : null,
                 java.time.LocalDate.of(2026, 10, 1),
                 java.time.LocalTime.parse(start),
                 java.time.LocalTime.parse(end));
