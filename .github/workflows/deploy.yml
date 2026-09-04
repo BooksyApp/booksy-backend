@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # Spotless ratchetFrom origin/main needs the ref
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -57,6 +59,10 @@ jobs:
     name: roll the VPS stack
     needs: image
     runs-on: ubuntu-latest
+    # Skipped until the VPS is bootstrapped and its secrets are set: create a repo
+    # variable DEPLOY_ENABLED=true (Settings → Secrets and variables → Actions →
+    # Variables). Until then `verify` + `image` still run and push to GHCR.
+    if: vars.DEPLOY_ENABLED == 'true'
     permissions:
       contents: read
       packages: read

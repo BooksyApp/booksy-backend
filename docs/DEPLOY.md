@@ -48,13 +48,21 @@ Check: `curl -s https://srv1946733.hstgr.cloud/actuator/health` → `{"status":"
 
 ---
 
-## 2. GitHub Actions secrets  (repo → Settings → Secrets and variables → Actions)
+## 2. GitHub Actions secrets & variables  (repo → Settings → Secrets and variables → Actions)
+
+**Secrets:**
 
 | Secret | Value |
 |---|---|
 | `VPS_HOST` | `179.198.199.40` |
 | `VPS_USER` | `deploy` |
 | `VPS_SSH_KEY` | the **private** key whose `.pub` went into `CI_DEPLOY_PUBKEY` above |
+
+**Variables:**
+
+| Variable | Value |
+|---|---|
+| `DEPLOY_ENABLED` | `true` — set this **after** step 1 is done. Until it exists, `deploy.yml` still runs `verify` + builds/pushes the image to GHCR, but skips the SSH deploy job (so a merge doesn't fail before the box is ready). |
 
 `deploy.yml` uses the built-in `GITHUB_TOKEN` for GHCR — no PAT needed for a package owned by this repo.
 
