@@ -143,25 +143,43 @@ public class StaffService {
         }
         requireUniqueContact(staff.getBusinessId(), request.email(), request.phone(), id);   // #271
 
-        // Partial-update safe: name is NOT NULL, so a request that omits it (e.g.
-        // saving only the schedule) must not wipe it — that raised a 500 and would
-        // erase the staff's name. Only overwrite when a non-blank name is provided;
-        // the nullable fields below stay clearable.
+        // Partial-update safe: every field here is only overwritten when the request
+        // actually provides it. This used to unconditionally overwrite email/phone/
+        // position with whatever the request carried (null if simply omitted) — a
+        // caller saving only the schedule (e.g. salon-hub#13: the staff detail page's
+        // "SAVE WORKING HOURS" button) silently wiped a staff member's contact info as
+        // a side effect. name already had this guard (a request that omits it must not
+        // erase it — that raised a 500 before); the rest now match it.
         if (request.name() != null && !request.name().isBlank()) {
             staff.setName(request.name());
         }
-        staff.setEmail(request.email());
-        staff.setPhone(request.phone());
-        staff.setPosition(request.position());
-        staff.setAvatarUrl(request.avatarUrl());
+        if (request.email() != null) {
+            staff.setEmail(request.email());
+        }
+        if (request.phone() != null) {
+            staff.setPhone(request.phone());
+        }
+        if (request.position() != null) {
+            staff.setPosition(request.position());
+        }
+        if (request.avatarUrl() != null) {
+            staff.setAvatarUrl(request.avatarUrl());
+        }
         if (request.businessId() != null) {
             staff.setBusinessId(request.businessId());
         }
         staff = staffRepository.save(staff);
 
-        // Replace working hours
-        staffWorkingHoursRepository.deleteByStaffId(id);
-        List<StaffWorkingHours> hours = saveWorkingHours(id, request.schedule());
+        // #13 (salon-hub): only replace working hours when the request actually
+        // carries a schedule — not on every update. This used to delete every existing
+        // row unconditionally, so any update that didn't happen to include a schedule
+        // (or sent it under the wrong field name, as salon-hub's StaffPage.tsx did)
+        // silently deleted the staff member's entire working-hours history.
+        List<StaffWorkingHours> hours = staffWorkingHoursRepository.findByStaffId(id);
+        if (request.schedule() != null) {
+            staffWorkingHoursRepository.deleteByStaffId(id);
+            hours = saveWorkingHours(id, request.schedule());
+        }
         log.info("Updated staff id={} with {} working hour entries", id, hours.size());
         return toDto(staff, hours);
     }
