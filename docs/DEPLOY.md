@@ -1,13 +1,17 @@
 # Deployment — VPS `srv1946733` (Hostinger KVM 2, 2 vCPU / 8 GB)
 
-The whole app runs on one box as three containers:
+The whole app runs on one box as three containers, plus the manager SPA served as
+static files by the same Caddy:
 
 ```
-Internet ──► caddy (80/443, TLS)  ──►  app (Spring Boot :8080)  ──►  postgres :5432 (loopback only)
+                      ┌─ /api/*, /actuator/*, /ws/* ──► app (Spring Boot :8080) ──► postgres :5432 (loopback only)
+Internet ──► caddy ───┤
+  (80/443, TLS)       └─ everything else ─────────────► static files at /srv/web (the salon-hub SPA)
 ```
 
-* **Reverse proxy / TLS:** Caddy, automatic Let's Encrypt for `srv1946733.hstgr.cloud`.
-* **App:** the fat jar from `Dockerfile`, `SPRING_PROFILES_ACTIVE=prod`, Serial GC, heap ≈ 60 % of a 1.5 GB container limit. Flyway (`V1..V21`) runs on startup.
+* **Reverse proxy / TLS:** Caddy, automatic Let's Encrypt for `srv1946733.hstgr.cloud`. One origin for both the API and the manager website — the frontend calls `/api/**` same-origin, no CORS/mixed-content proxy hack needed (the old Vercel deploy used a serverless function for exactly that; the VPS doesn't need it).
+* **App:** the fat jar from `Dockerfile`, `SPRING_PROFILES_ACTIVE=prod`, Serial GC, heap ≈ 60 % of a 1.5 GB container limit. Flyway runs on startup.
+* **Frontend:** [`BooksyApp/salon-hub`](https://github.com/BooksyApp/salon-hub) — a Vite/React SPA. Its own CI builds it and `rsync`s the static `dist/` into `/opt/booksy/web` on the box; Caddy just serves that directory (`file_server` + SPA fallback to `index.html`). No container, no Node runtime on the VPS — a static build costs ~0 RAM/CPU, which is the point on a 2 vCPU / 8 GB box.
 * **DB:** `postgres:16-alpine`, tuned for 8 GB, named volume `booksy_pgdata`, published only on `127.0.0.1:5432`.
 * **No Redis** — `application-prod.yml` excludes the autoconfig; Caffeine is the cache.
 * 2 GB swap, `ufw` limited to 22/80/443, docker json-file logs capped at 10 MB × 3.
@@ -126,3 +130,14 @@ docker compose -f docker-compose.prod.yml logs -f app
 docker stats --no-stream
 free -h ; df -h /
 ```
+
+## 9. Frontend (`BooksyApp/salon-hub`)
+
+Deployed independently, by its own repo's CI — nothing here needs to change when it
+deploys, and vice versa.
+
+* `bootstrap.sh` creates `/opt/booksy/web` (owned by `deploy`) and this repo's Caddyfile
+  already serves it — no action needed here for a fresh box.
+* Its `deploy.yml`: `npm ci && npm run build` → `rsync -a --delete dist/ deploy@<VPS>:/opt/booksy/web/`. Static files only; no container, no restart — Caddy reads the directory fresh on every request.
+* Reuses the **same SSH deploy key** pattern as this repo, but as *that* repo's own secrets (`VPS_HOST`, `VPS_USER=deploy`, `VPS_SSH_KEY`) — generate a separate key (or reuse this one's public half on the `deploy` user, which already accepts it) and set the three secrets on `BooksyApp/salon-hub`.
+* Rollback: `rsync` a previous build's `dist/` back up, or keep the last few builds as CI artifacts and re-sync one.

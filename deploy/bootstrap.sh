@@ -64,7 +64,8 @@ log "deploy user + ${APP_DIR}"
 id -u "$DEPLOY_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$DEPLOY_USER"
 usermod -aG docker "$DEPLOY_USER"
 DEPLOY_HOME=$(getent passwd "$DEPLOY_USER" | cut -d: -f6)
-mkdir -p "$APP_DIR" "$DEPLOY_HOME/.ssh"
+# web/ holds the salon-hub SPA's static build — its own CI rsyncs into it directly.
+mkdir -p "$APP_DIR" "$APP_DIR/web" "$DEPLOY_HOME/.ssh"
 touch "$DEPLOY_HOME/.ssh/authorized_keys"
 chmod 700 "$DEPLOY_HOME/.ssh"; chmod 600 "$DEPLOY_HOME/.ssh/authorized_keys"
 
