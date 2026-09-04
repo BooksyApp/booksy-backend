@@ -1,12 +1,13 @@
 package com.booksy.notification.service;
 
-import com.booksy.notification.api.BookingNotification;
-import com.booksy.notification.api.BookingNotificationApi;
-import com.booksy.notification.dto.BookingNotificationEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+
+import com.booksy.notification.api.BookingNotification;
+import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.notification.dto.BookingNotificationEvent;
 
 /**
  * In-process implementation of {@link BookingNotificationApi}. Delegates to
@@ -30,6 +31,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
     @Async
     public void bookingCancelled(BookingNotification n) {
         send(n, "BOOKING_CANCELLED");
+    }
+
+    @Override
+    @Async
+    public void bookingRescheduled(BookingNotification n) {
+        send(n, "BOOKING_RESCHEDULED");
     }
 
     private void send(BookingNotification n, String eventType) {

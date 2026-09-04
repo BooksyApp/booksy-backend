@@ -219,7 +219,7 @@ public class CustomerBookingService {
         }
         log.info("Customer booking created id={} for {}", saved.getId(), email);
         broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
-        notifyCustomer(saved, false); // email/notify the same way admin-created bookings do
+        notifyCustomer(saved, "CONFIRMED"); // email/notify the same way admin-created bookings do
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
@@ -250,7 +250,7 @@ public class CustomerBookingService {
         Appointment saved = appointmentRepository.save(appt);
         log.info("Customer booking id={} cancelled by {}", saved.getId(), email);
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
-        notifyCustomer(saved, true);
+        notifyCustomer(saved, "CANCELLED");
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
@@ -324,7 +324,7 @@ public class CustomerBookingService {
         }
         log.info("Customer booking id={} rescheduled by {}", saved.getId(), email);
         broadcast(saved);
-        notifyCustomer(saved, false); // re-confirm at the new time
+        notifyCustomer(saved, "RESCHEDULED"); // #266: a reschedule notice, not a fresh confirmation
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
@@ -356,20 +356,18 @@ public class CustomerBookingService {
      * failure never breaks the booking. staffName/businessName are left null and
      * resolved downstream, matching the admin path.
      */
-    private void notifyCustomer(Appointment appt, boolean cancelled) {
+    private void notifyCustomer(Appointment appt, String kind) {
         if (appt == null) {
             return;
         }
-        if (cancelled) {
-            bookingNotifications.bookingCancelled(new BookingNotification(
-                    appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
-                    appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice()));
-        } else {
-            bookingNotifications.bookingConfirmed(new BookingNotification(
-                    appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
-                    appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice()));
+        BookingNotification n = new BookingNotification(
+                appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
+                appt.getServiceName(), null, null,
+                appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice());
+        switch (kind) {
+            case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
+            case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
+            default -> bookingNotifications.bookingConfirmed(n);
         }
     }
 }

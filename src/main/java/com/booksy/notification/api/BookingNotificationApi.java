@@ -12,4 +12,7 @@ public interface BookingNotificationApi {
     void bookingConfirmed(BookingNotification notification);
 
     void bookingCancelled(BookingNotification notification);
+
+    /** #266: a booking moved to a new date/time — a distinct message, not a fresh confirmation. */
+    void bookingRescheduled(BookingNotification notification);
 }

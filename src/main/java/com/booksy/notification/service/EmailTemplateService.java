@@ -1,13 +1,22 @@
 package com.booksy.notification.service;
 
-import com.booksy.notification.dto.BookingNotificationEvent;
 import org.springframework.stereotype.Service;
+
+import com.booksy.notification.dto.BookingNotificationEvent;
 
 @Service
 public class EmailTemplateService {
 
-    @org.springframework.beans.factory.annotation.Value("${notification.currency-symbol:$}")
-    private String currencySymbol;
+    // #246: no hardcoded "$". Amounts render as "12.00 USD"; the code is configurable
+    // (a per-business currency would need a notification->business API and is a follow-up).
+    @org.springframework.beans.factory.annotation.Value("${notification.currency-code:USD}")
+    private String currencyCode = "USD";
+
+    private String money(BookingNotificationEvent e) {
+        java.math.BigDecimal amount = e.price() != null ? e.price() : java.math.BigDecimal.ZERO;
+        String code = currencyCode != null && !currencyCode.isBlank() ? currencyCode : "USD";
+        return "%.2f %s".formatted(amount, code);
+    }
 
     public String bookingConfirmedSubject(BookingNotificationEvent e) {
         return "Booking Confirmed - " + e.serviceName() + " on " + e.appointmentDate();
@@ -23,7 +32,7 @@ public class EmailTemplateService {
                 Staff: %s
                 Date: %s
                 Time: %s - %s
-                Price: %s%.2f
+                Price: %s
 
                 Thank you for choosing %s.
                 """.formatted(
@@ -33,8 +42,7 @@ public class EmailTemplateService {
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
-                currencySymbol,
-                e.price() != null ? e.price() : java.math.BigDecimal.ZERO,
+                money(e),
                 e.businessName() != null ? e.businessName() : "us");
     }
 
@@ -75,7 +83,7 @@ public class EmailTemplateService {
                 Staff: %s
                 Date: %s
                 Time: %s - %s
-                Price: %s%.2f
+                Price: %s
 
                 If this doesn't look right, please contact %s.
                 """.formatted(
@@ -85,8 +93,35 @@ public class EmailTemplateService {
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
-                currencySymbol,
-                e.price() != null ? e.price() : java.math.BigDecimal.ZERO,
+                money(e),
+                e.businessName() != null ? e.businessName() : "us");
+    }
+
+    public String bookingRescheduledSubject(BookingNotificationEvent e) {
+        return "Booking Rescheduled - " + e.serviceName() + " now on " + e.appointmentDate();
+    }
+
+    public String bookingRescheduledBody(BookingNotificationEvent e) {
+        return """
+                Hi %s,
+
+                Your appointment has been rescheduled to a new time:
+
+                Service: %s
+                Staff: %s
+                New date: %s
+                New time: %s - %s
+                Price: %s
+
+                See you then! If this new time doesn't work, please contact %s.
+                """.formatted(
+                e.clientName(),
+                e.serviceName(),
+                e.staffName() != null ? e.staffName() : "TBD",
+                e.appointmentDate(),
+                e.startTime(),
+                e.endTime(),
+                money(e),
                 e.businessName() != null ? e.businessName() : "us");
     }
 }
