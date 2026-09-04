@@ -228,6 +228,9 @@ public class BookingController {
         // not just past-date + overlap.
         scheduleValidator.validate(request.businessId(), request.staffId(),
                 request.appointmentDate(), request.startTime(), request.endTime());
+        // #150: also enforce the service's before/after buffer.
+        assertNoBufferConflict(request.staffId(), request.appointmentDate(),
+                request.startTime(), request.endTime(), request.serviceId(), null);
 
         // Idempotency: return existing booking if same key was already processed
         if (request.idempotencyKey() != null && !request.idempotencyKey().isBlank()) {
@@ -360,6 +363,9 @@ public class BookingController {
         // #47: same write-time scheduling-rule enforcement as createBooking.
         scheduleValidator.validate(request.businessId(), request.staffId(),
                 request.appointmentDate(), request.startTime(), request.endTime());
+        // #150: buffer check, excluding this appointment so it can move within its own window.
+        assertNoBufferConflict(request.staffId(), request.appointmentDate(),
+                request.startTime(), request.endTime(), request.serviceId(), bookingId);
 
         Appointment updated = toAppointment(bookingId, request);
         // Preserve the existing status unless explicitly provided in the request
@@ -526,6 +532,50 @@ public class BookingController {
                 appointmentRowMapper, bookingId
         );
         return matches.isEmpty() ? null : matches.get(0);
+    }
+
+    /**
+     * #150: reject a write whose padded window overlaps another of this staff member's
+     * bookings' padded windows — the same buffer rule the availability engine applies.
+     * The atomic INSERT/UPDATE and the no_overlap_booking constraint still guard the
+     * raw time overlap; this only adds the buffer. No-op when no padding is in play
+     * (so a business that doesn't use buffers sees no behaviour change) and for
+     * unassigned bookings.
+     */
+    private void assertNoBufferConflict(long staffId, LocalDate date, LocalTime start, LocalTime end,
+                                        long newServiceId, Long excludeId) {
+        if (staffId <= 0 || date == null || start == null || end == null) return;
+        int[] newPad = servicePadding(newServiceId);
+        StringBuilder sql = new StringBuilder(
+                "SELECT a.start_time, a.end_time, COALESCE(s.padding_before, 0) AS pb, COALESCE(s.padding_after, 0) AS pa " +
+                "FROM appointments a LEFT JOIN services s ON s.id = a.service_id " +
+                "WHERE a.staff_id = ? AND a.appointment_date = ? AND a.status <> 'CANCELLED'");
+        List<Object> args = new java.util.ArrayList<>(List.of(staffId, date));
+        if (excludeId != null) { sql.append(" AND a.id <> ?"); args.add(excludeId); }
+        for (Map<String, Object> r : jdbcTemplate.queryForList(sql.toString(), args.toArray())) {
+            int epb = ((Number) r.get("pb")).intValue();
+            int epa = ((Number) r.get("pa")).intValue();
+            if (newPad[0] == 0 && newPad[1] == 0 && epb == 0 && epa == 0) {
+                continue; // no buffer anywhere — the raw-overlap guards already cover this
+            }
+            LocalTime es = ((java.sql.Time) r.get("start_time")).toLocalTime();
+            LocalTime ee = ((java.sql.Time) r.get("end_time")).toLocalTime();
+            if (com.booksy.booking.service.BookingPadding.bufferOverlaps(
+                    start, end, newPad[0], newPad[1], es, ee, epb, epa)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This time is within another booking's buffer for the selected staff member");
+            }
+        }
+    }
+
+    private int[] servicePadding(long serviceId) {
+        try {
+            return jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(padding_before, 0) AS pb, COALESCE(padding_after, 0) AS pa FROM services WHERE id = ?",
+                    (rs, n) -> new int[]{rs.getInt("pb"), rs.getInt("pa")}, serviceId);
+        } catch (EmptyResultDataAccessException e) {
+            return new int[]{0, 0};
+        }
     }
 
     private ServiceSnapshot fetchServiceSnapshot(long businessId, long serviceId) {
