@@ -150,11 +150,15 @@ public class BookingController {
         }
 
         Appointment created = toAppointment(0L, request);
+        // #251/#273: the service must exist for this business and be active — a foreign or
+        // deactivated serviceId is a 422, never a silent fallback to the client's price.
         ServiceSnapshot snapshot = appointments.serviceSnapshot(created.getBusinessId(), created.getServiceId());
-        if (snapshot != null) {
-            created.setServiceName(snapshot.name());
-            created.setPrice(snapshot.price());
+        if (snapshot == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Unknown or inactive service " + request.serviceId() + " for this business");
         }
+        created.setServiceName(snapshot.name());
+        created.setPrice(snapshot.price());
         if (request.clientName() != null && !request.clientName().isBlank()) {
             created.setClientName(request.clientName().trim());
         }
@@ -190,12 +194,17 @@ public class BookingController {
 
         Appointment updated = toAppointment(bookingId, request);
         updated.setStatus(existing.getStatus()); // preserve status unless explicitly changed elsewhere
+        // #256: an update can never move an appointment to another tenant — the caller
+        // proved ownership of THIS row via the path; the body's businessId is ignored.
+        updated.setBusinessId(existing.getBusinessId());
         if (request.serviceId() != existing.getServiceId()) {
             ServiceSnapshot snapshot = appointments.serviceSnapshot(updated.getBusinessId(), updated.getServiceId());
-            if (snapshot != null) {
-                updated.setServiceName(snapshot.name());
-                updated.setPrice(snapshot.price());
+            if (snapshot == null) { // #251/#273
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Unknown or inactive service " + request.serviceId() + " for this business");
             }
+            updated.setServiceName(snapshot.name());
+            updated.setPrice(snapshot.price());
         } else {
             updated.setServiceName(existing.getServiceName());
             updated.setPrice(existing.getPrice());
@@ -255,7 +264,7 @@ public class BookingController {
     @Transactional
     public void deleteBooking(@PathVariable long bookingId) {
         Appointment removed = requireBooking(bookingId);
-        appointments.deleteById(bookingId);
+        appointments.cancelById(bookingId); // #254: soft-delete — the row stays for the audit trail
         removed.setStatus("CANCELLED"); // keep the websocket contract to remove it from realtime UIs
         publishAppointmentUpdate(removed);
     }
