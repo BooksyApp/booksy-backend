@@ -1,0 +1,54 @@
+package com.booksy.growth.controller;
+
+import java.util.List;
+import java.util.Map;
+
+import jakarta.validation.Valid;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import com.booksy.growth.dto.BuyPackageRequest;
+import com.booksy.growth.dto.ServicePackageRequest;
+import com.booksy.growth.service.PackageService;
+
+/**
+ * #301: prepaid session packages.
+ *
+ *   POST /api/packages/business/{bid}          define a package (owner)
+ *   GET  /api/packages/business/{bid}          list a business's packages
+ *   POST /api/packages/business/{bid}/buy      a client buys one {clientId, packageId}
+ *   GET  /api/packages/client/{clientId}       a client's packages + remaining sessions
+ */
+@RestController
+@RequestMapping("/api/packages")
+public class PackageController {
+
+    private final PackageService packages;
+
+    public PackageController(PackageService packages) {
+        this.packages = packages;
+    }
+
+    @PostMapping("/business/{businessId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> create(@PathVariable long businessId, @Valid @RequestBody ServicePackageRequest body) {
+        return packages.createPackage(businessId, body);
+    }
+
+    @GetMapping("/business/{businessId}")
+    public List<Map<String, Object>> list(@PathVariable long businessId) {
+        return packages.listPackages(businessId);
+    }
+
+    @PostMapping("/business/{businessId}/buy")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> buy(@PathVariable long businessId, @Valid @RequestBody BuyPackageRequest body) {
+        return packages.buy(body.clientId(), body.packageId());
+    }
+
+    @GetMapping("/client/{clientId}")
+    public List<Map<String, Object>> forClient(@PathVariable long clientId) {
+        return packages.listForClient(clientId);
+    }
+}
