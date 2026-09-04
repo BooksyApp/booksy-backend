@@ -31,23 +31,50 @@ public class CommissionService {
         this.jdbc = jdbc;
     }
 
+    // #17 (salon-hub): these controllers return raw JdbcTemplate Map<String,Object>
+    // rows straight to the client — unlike a typed record/DTO, Jackson never touches
+    // the keys, so a bare `SELECT *` shipped snake_case column names verbatim while
+    // every frontend TS interface (Commission, CommissionRule) declares camelCase.
+    // Confirmed live: the manager UI's Commissions tab crashed — `commission
+    // .saleAmount.toFixed(2)` threw because the real key was `sale_amount`, so
+    // `.saleAmount` was `undefined`. Column aliases make Postgres emit the camelCase
+    // key directly instead of relying on a naming-strategy conversion raw Maps don't
+    // go through.
+    // #180 (V19__commission_rules_drop_category_id.sql) already dropped category_id as
+    // dead weight — nothing ever resolved rules by it, only by staff_id/service_id/
+    // category — so it's correctly absent here too, not just missed.
+    private static final String RULE_COLUMNS =
+        "id, business_id AS \"businessId\", staff_id AS \"staffId\", service_id AS \"serviceId\", "
+        + "category, type, value, description, "
+        + "is_active AS \"isActive\", created_at AS \"createdAt\", updated_at AS \"updatedAt\"";
+
+    private static final String COMMISSION_COLUMNS =
+        "id, business_id AS \"businessId\", staff_id AS \"staffId\", appointment_id AS \"appointmentId\", "
+        + "service_id AS \"serviceId\", sale_id AS \"saleId\", category, sale_amount AS \"saleAmount\", "
+        + "commission_amount AS \"commissionAmount\", status, commission_date AS \"commissionDate\", "
+        + "payment_id AS \"paymentId\", notes, created_at AS \"createdAt\", updated_at AS \"updatedAt\"";
+
     // ── COMMISSION RULES ─────────────────────────────────────────────────────
 
     public List<Map<String, Object>> rulesByBusiness(Long businessId) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_rules WHERE business_id = ? AND is_active = true ORDER BY category, staff_id NULLS LAST",
+            "SELECT " + RULE_COLUMNS + " FROM commission_rules "
+            + "WHERE business_id = ? AND is_active = true ORDER BY category, staff_id NULLS LAST",
             businessId);
     }
 
     public List<Map<String, Object>> rulesByCategory(Long businessId, String category) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_rules WHERE business_id = ? AND category = ? AND is_active = true",
+            "SELECT " + RULE_COLUMNS + " FROM commission_rules "
+            + "WHERE business_id = ? AND category = ? AND is_active = true",
             businessId, category.toUpperCase());
     }
 
     public List<Map<String, Object>> rulesByStaff(Long businessId, Long staffId) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_rules WHERE business_id = ? AND (staff_id = ? OR staff_id IS NULL) AND is_active = true ORDER BY staff_id NULLS LAST",
+            "SELECT " + RULE_COLUMNS + " FROM commission_rules "
+            + "WHERE business_id = ? AND (staff_id = ? OR staff_id IS NULL) AND is_active = true "
+            + "ORDER BY staff_id NULLS LAST",
             businessId, staffId);
     }
 
@@ -117,7 +144,8 @@ public class CommissionService {
     }
 
     public Map<String, Object> getRuleById(Long id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM commission_rules WHERE id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT " + RULE_COLUMNS + " FROM commission_rules WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Commission rule not found");
         return rows.get(0);
     }
@@ -126,13 +154,15 @@ public class CommissionService {
 
     public List<Map<String, Object>> commissions(Long businessId, Long staffId) {
         return jdbc.queryForList(
-            "SELECT * FROM commissions WHERE business_id = ? AND staff_id = ? ORDER BY commission_date DESC, created_at DESC",
+            "SELECT " + COMMISSION_COLUMNS + " FROM commissions "
+            + "WHERE business_id = ? AND staff_id = ? ORDER BY commission_date DESC, created_at DESC",
             businessId, staffId);
     }
 
     public List<Map<String, Object>> pendingCommissions(Long businessId, Long staffId) {
         return jdbc.queryForList(
-            "SELECT * FROM commissions WHERE business_id = ? AND staff_id = ? AND status = 'PENDING' ORDER BY commission_date DESC",
+            "SELECT " + COMMISSION_COLUMNS + " FROM commissions "
+            + "WHERE business_id = ? AND staff_id = ? AND status = 'PENDING' ORDER BY commission_date DESC",
             businessId, staffId);
     }
 
@@ -148,7 +178,8 @@ public class CommissionService {
         int rows = jdbc.update(
             "UPDATE commissions SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?", id);
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Commission not found");
-        List<Map<String, Object>> result = jdbc.queryForList("SELECT * FROM commissions WHERE id = ?", id);
+        List<Map<String, Object>> result = jdbc.queryForList(
+            "SELECT " + COMMISSION_COLUMNS + " FROM commissions WHERE id = ?", id);
         return result.get(0);
     }
 

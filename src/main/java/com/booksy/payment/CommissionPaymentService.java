@@ -31,6 +31,14 @@ public class CommissionPaymentService {
         this.jdbc = jdbc;
     }
 
+    // #17: match CommissionService's fix — a bare SELECT * on a raw Map<String,Object>
+    // response ships snake_case column names verbatim; the frontend's Payment interface
+    // (and CreatePaymentRequest's mirror image) declare camelCase.
+    private static final String PAYMENT_COLUMNS =
+        "id, business_id AS \"businessId\", staff_id AS \"staffId\", amount, method, status, "
+        + "payment_date AS \"paymentDate\", period_start AS \"periodStart\", period_end AS \"periodEnd\", "
+        + "reference_number AS \"referenceNumber\", notes, created_at AS \"createdAt\", updated_at AS \"updatedAt\"";
+
     @Transactional
     public Map<String, Object> createPayment(CommissionPaymentRequest req) {
         LocalDate paymentDate = req.paymentDate() != null ? req.paymentDate() : LocalDate.now();
@@ -60,22 +68,24 @@ public class CommissionPaymentService {
 
     public List<Map<String, Object>> paymentsByStaff(Long businessId, Long staffId) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_payments WHERE business_id = ? AND staff_id = ? " +
-            "ORDER BY payment_date DESC, created_at DESC",
+            "SELECT " + PAYMENT_COLUMNS + " FROM commission_payments "
+            + "WHERE business_id = ? AND staff_id = ? ORDER BY payment_date DESC, created_at DESC",
             businessId, staffId);
     }
 
     public List<Map<String, Object>> paymentsByDateRange(Long businessId, Long staffId,
             LocalDate startDate, LocalDate endDate) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_payments WHERE business_id = ? AND staff_id = ? " +
-            "AND payment_date BETWEEN ? AND ? ORDER BY payment_date DESC, created_at DESC",
+            "SELECT " + PAYMENT_COLUMNS + " FROM commission_payments "
+            + "WHERE business_id = ? AND staff_id = ? AND payment_date BETWEEN ? AND ? "
+            + "ORDER BY payment_date DESC, created_at DESC",
             businessId, staffId, startDate, endDate);
     }
 
     public List<Map<String, Object>> paymentsByBusiness(Long businessId) {
         return jdbc.queryForList(
-            "SELECT * FROM commission_payments WHERE business_id = ? ORDER BY payment_date DESC, created_at DESC",
+            "SELECT " + PAYMENT_COLUMNS + " FROM commission_payments "
+            + "WHERE business_id = ? ORDER BY payment_date DESC, created_at DESC",
             businessId);
     }
 
@@ -103,7 +113,8 @@ public class CommissionPaymentService {
     }
 
     private Map<String, Object> getById(Long id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM commission_payments WHERE id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT " + PAYMENT_COLUMNS + " FROM commission_payments WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found");
         return rows.get(0);
     }
