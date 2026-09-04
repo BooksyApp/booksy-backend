@@ -63,4 +63,17 @@ public class ClientController {
     public void deleteClient(@PathVariable long id) {
         clients.deactivate(id);
     }
+
+    /** GET /api/clients/{id}/export — GDPR data export (#296). */
+    @GetMapping("/{id}/export")
+    public Map<String, Object> exportClient(@PathVariable long id) {
+        return clients.export(id);
+    }
+
+    /** DELETE /api/clients/{id}/personal-data — GDPR erasure: anonymise, keep financial rows (#296). */
+    @DeleteMapping("/{id}/personal-data")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void eraseClient(@PathVariable long id) {
+        clients.erasePersonalData(id);
+    }
 }
