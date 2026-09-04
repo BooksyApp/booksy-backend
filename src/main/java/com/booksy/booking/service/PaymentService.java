@@ -40,19 +40,23 @@ public class PaymentService {
         return amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     }
 
-    public String createCheckoutSession(long bookingId, BigDecimal amount, String currency,
+    public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail) {
         if (!stripeEnabled || stripeSecretKey.isBlank()) {
             log.info("Stripe disabled - returning mock session for booking {}", bookingId);
             return "mock-session-" + bookingId;
         }
         try {
-            SessionCreateParams params = SessionCreateParams.builder()
+            SessionCreateParams.Builder builder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .setCustomerEmail(customerEmail)
                 .setSuccessUrl(successUrl + "?session_id={CHECKOUT_SESSION_ID}")
                 .setCancelUrl(cancelUrl)
-                .putMetadata("bookingId", String.valueOf(bookingId))
+                .putMetadata("bookingId", String.valueOf(bookingId));
+            if (businessId != null) {
+                builder.putMetadata("businessId", String.valueOf(businessId));   // #163
+            }
+            SessionCreateParams params = builder
                 .addLineItem(SessionCreateParams.LineItem.builder()
                     .setQuantity(1L)
                     .setPriceData(SessionCreateParams.LineItem.PriceData.builder()

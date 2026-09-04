@@ -26,6 +26,9 @@ public class PaymentController {
     private final JdbcTemplate jdbcTemplate;
     private final RedirectUrlValidator redirectUrls;
 
+    // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     @PostMapping("/checkout/{bookingId}")
     public Map<String, String> createCheckout(
             @PathVariable long bookingId,
@@ -44,6 +47,7 @@ public class PaymentController {
         // #215: use the business's own currency, not a hardcoded "usd".
         String currency = "usd";
         Object bizId = booking.get("business_id");
+        Long businessId = bizId instanceof Number n ? n.longValue() : null;
         if (bizId != null) {
             try {
                 String c = jdbcTemplate.queryForObject(
@@ -57,7 +61,9 @@ public class PaymentController {
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
         String safeSuccess = redirectUrls.sanitize(successUrl);
         String safeCancel = redirectUrls.sanitize(cancelUrl);
-        String url = paymentService.createCheckoutSession(bookingId, price, currency, safeSuccess, safeCancel, email);
+        // #163: carry the owning business into the session metadata so the webhook can
+        // scope its payment_status update to that tenant.
+        String url = paymentService.createCheckoutSession(bookingId, businessId, price, currency, safeSuccess, safeCancel, email);
         return Map.of("checkoutUrl", url);
     }
 
@@ -70,7 +76,10 @@ public class PaymentController {
             return ResponseEntity.status(400).body("Invalid signature");
         }
         try {
-            JsonNode root = new ObjectMapper().readTree(payload);
+            // `payload` is the exact byte string Stripe signed and verifyWebhookEvent()
+            // just validated — parsing it here is reading verified data, not trusting an
+            // unauthenticated caller. (#174: reuse a shared mapper, not a fresh one.)
+            JsonNode root = MAPPER.readTree(payload);
             String eventId = root.path("id").asText("");
             String eventType = root.path("type").asText("");
 
@@ -87,18 +96,36 @@ public class PaymentController {
             }
 
             if ("checkout.session.completed".equals(eventType)) {
-                String bookingIdStr = root.path("data").path("object").path("metadata").path("bookingId").asText(null);
+                JsonNode object = root.path("data").path("object");
+                JsonNode metadata = object.path("metadata");
+                String bookingIdStr = metadata.path("bookingId").asText(null);
                 if (bookingIdStr == null) {
-                    bookingIdStr = root.path("data").path("object").path("client_reference_id").asText(null);
+                    bookingIdStr = object.path("client_reference_id").asText(null);
                 }
+                String businessIdStr = metadata.path("businessId").asText(null);
                 if (bookingIdStr != null && !bookingIdStr.isEmpty()) {
                     long bookingId = Long.parseLong(bookingIdStr);
-                    int rows = jdbcTemplate.update(
-                        "UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ?",
-                        bookingId);
+                    // #163: scope the update to the business named in the session metadata
+                    // (which we set when creating the session). A valid Stripe event can
+                    // still only be trusted as far as its own metadata; matching both keys
+                    // keeps a session that names booking X from flipping a different
+                    // tenant's row if the ids were ever reused. Sessions created before
+                    // #163 have no businessId — fall back to id-only for those.
+                    int rows;
+                    if (businessIdStr != null && !businessIdStr.isEmpty()) {
+                        rows = jdbcTemplate.update(
+                            "UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ? AND business_id = ?",
+                            bookingId, Long.parseLong(businessIdStr));
+                    } else {
+                        rows = jdbcTemplate.update(
+                            "UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ?",
+                            bookingId);
+                    }
                     if (rows == 0) {
-                        // Unknown booking — nothing we can do; don't make Stripe retry forever.
-                        log.warn("Stripe webhook {} references unknown booking {}", eventId, bookingId);
+                        // Unknown booking (or business mismatch) — nothing we can do; don't
+                        // make Stripe retry forever.
+                        log.warn("Stripe webhook {} references unknown booking {} (business {})",
+                                eventId, bookingId, businessIdStr);
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
                     }
@@ -118,7 +145,7 @@ public class PaymentController {
 
     private static String safeEventId(String payload) {
         try {
-            return new ObjectMapper().readTree(payload).path("id").asText("");
+            return MAPPER.readTree(payload).path("id").asText("");
         } catch (Exception e) {
             return "?";
         }
