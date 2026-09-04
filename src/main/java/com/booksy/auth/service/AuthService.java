@@ -31,6 +31,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
     private final com.booksy.platform.security.AccessTokenDenylist accessTokenDenylist;   // #75/#77
+    private final com.booksy.business.api.BusinessProvisioningApi businessProvisioning;   // #230
 
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
@@ -101,6 +102,13 @@ public class AuthService {
 
         user = userRepository.save(user);
         log.info("New user created with id [{}]", user.getId());
+
+        // #230: a business owner gets a business straight away, so the dashboard has
+        // something to configure and the JWT carries a real businessId from step one.
+        if ("BUSINESS_OWNER".equals(role)) {
+            long businessId = businessProvisioning.provisionForOwner(user.getId(), request.businessName());
+            user.setBusinessId(businessId);
+        }
 
         return buildAuthResponse(user);
     }

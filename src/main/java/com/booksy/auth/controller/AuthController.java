@@ -51,7 +51,8 @@ public class AuthController {
                 request.email(),
                 request.password(),
                 request.phone(),
-                "CUSTOMER"
+                "CUSTOMER",
+                null
         );
         AuthResponse response = authService.register(customerRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -111,7 +112,8 @@ public class AuthController {
                 request.email(),
                 request.password(),
                 request.phone(),
-                "BUSINESS_OWNER"
+                "BUSINESS_OWNER",
+                request.businessName()
         );
         AuthResponse response = authService.register(ownerRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
