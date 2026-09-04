@@ -1,6 +1,7 @@
 package com.booksy.catalog.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public record ServiceDto(
@@ -25,5 +26,7 @@ public record ServiceDto(
     Integer paddingBefore,
     Integer paddingAfter,
     Integer processingDuring,
-    Integer processingAfter
+    Integer processingAfter,
+    LocalDate availableFrom,
+    LocalDate availableTo
 ) {}

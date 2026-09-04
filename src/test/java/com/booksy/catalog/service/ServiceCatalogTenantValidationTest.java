@@ -1,23 +1,5 @@
 package com.booksy.catalog.service;
 
-import com.booksy.catalog.dto.AddonRequest;
-import com.booksy.catalog.dto.ServiceCreateRequest;
-import com.booksy.catalog.model.Category;
-import com.booksy.catalog.model.ServiceEntity;
-import com.booksy.catalog.repository.AddonRepository;
-import com.booksy.catalog.repository.CategoryRepository;
-import com.booksy.catalog.repository.ServiceRepository;
-import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
-import com.booksy.catalog.repository.QuickSaleItemRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +8,25 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.catalog.dto.AddonRequest;
+import com.booksy.catalog.dto.ServiceCreateRequest;
+import com.booksy.catalog.model.Category;
+import com.booksy.catalog.model.ServiceEntity;
+import com.booksy.catalog.repository.AddonRepository;
+import com.booksy.catalog.repository.CategoryRepository;
+import com.booksy.catalog.repository.QuickSaleItemRepository;
+import com.booksy.catalog.repository.ServiceRepository;
+import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
 
 /** #200 / #201: catalog writes must stay within the caller's tenant. */
 class ServiceCatalogTenantValidationTest {
@@ -56,7 +57,25 @@ class ServiceCatalogTenantValidationTest {
 
     private ServiceCreateRequest req(Long businessId, Long categoryId) {
         return new ServiceCreateRequest(businessId, categoryId, "Cut", null, 60, new BigDecimal("20.00"),
-                "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0);
+                "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0, null, null);
+    }
+
+    @Test
+    void publicListHidesServicesOutsideTheirDateWindow() {
+        ServiceEntity live = new ServiceEntity();
+        live.setId(1L); live.setBusinessId(1L); live.setName("Always"); live.setDuration(30);
+        live.setPrice(new BigDecimal("10")); live.setIsActive(true); live.setIsVisible(true);
+        ServiceEntity seasonalPast = new ServiceEntity();
+        seasonalPast.setId(2L); seasonalPast.setBusinessId(1L); seasonalPast.setName("Summer only"); seasonalPast.setDuration(30);
+        seasonalPast.setPrice(new BigDecimal("10")); seasonalPast.setIsActive(true); seasonalPast.setIsVisible(true);
+        seasonalPast.setAvailableFrom(java.time.LocalDate.now().minusMonths(6));
+        seasonalPast.setAvailableTo(java.time.LocalDate.now().minusMonths(3));
+        when(services.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(1L))
+                .thenReturn(List.of(live, seasonalPast));
+
+        var result = svc.getPublicServicesByBusiness(1L);
+
+        org.assertj.core.api.Assertions.assertThat(result).extracting("name").containsExactly("Always");
     }
 
     @Test

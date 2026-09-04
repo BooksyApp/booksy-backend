@@ -1,12 +1,13 @@
 package com.booksy.catalog.dto;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
-
-import java.math.BigDecimal;
-import java.util.List;
 
 /** #147: request-shape validation for service create/update. */
 public record ServiceCreateRequest(
@@ -29,5 +30,7 @@ public record ServiceCreateRequest(
     @PositiveOrZero Integer paddingBefore,
     @PositiveOrZero Integer paddingAfter,
     @PositiveOrZero Integer processingDuring,
-    @PositiveOrZero Integer processingAfter
+    @PositiveOrZero Integer processingAfter,
+    LocalDate availableFrom,   // #277: nullable = always available
+    LocalDate availableTo
 ) {}
