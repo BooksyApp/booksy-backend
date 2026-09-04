@@ -1,15 +1,5 @@
 package com.booksy.invitation;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -20,7 +10,22 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** #81: invitation acceptance is authorized by invitee identity, not business ownership. */
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * #81: invitation acceptance is authorized by invitee identity, not business ownership.
+ * #72: logic now lives in InvitationService; the controller just delegates, so these
+ * exercise the controller → service path against a mocked JdbcTemplate.
+ */
 class InvitationControllerTest {
 
     private JdbcTemplate jdbc;
@@ -29,7 +34,9 @@ class InvitationControllerTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        controller = new InvitationController(jdbc, org.mockito.Mockito.mock(com.booksy.platform.web.IdempotencyGuard.class));
+        InvitationService service = new InvitationService(
+                jdbc, mock(com.booksy.platform.web.IdempotencyGuard.class));
+        controller = new InvitationController(service);
     }
 
     private void invitationExists(String clientEmail) {
@@ -102,10 +109,8 @@ class InvitationControllerTest {
 
     @Test
     void createDerivesInvitedByFromHeaderNotBody() {
-        Map<String, Object> body = new HashMap<>();
-        body.put("businessId", "1");
-        body.put("clientEmail", "new@x.test");
-        body.put("invitedBy", "999");   // spoof attempt
+        InvitationCreateRequest body = new InvitationCreateRequest(
+                1L, "new@x.test", null, null, null, null, 999L /* spoof attempt */);
         when(jdbc.queryForObject(contains("INSERT INTO invitations"), eq(Long.class),
                 any(), any(), any(), any(), any(), any(), any())).thenReturn(5L);
         when(jdbc.queryForList(contains("FROM invitations WHERE id = ?"), eq(5L)))
@@ -116,5 +121,38 @@ class InvitationControllerTest {
         // invited_by is the 5th value param (after business_id, client_email, client_name, referral_code)
         verify(jdbc).queryForObject(contains("INSERT INTO invitations"), eq(Long.class),
                 any(), any(), any(), any(), eq(42L), any(), any());
+    }
+
+    // ── #72: getByCode ownership enforcement (was authorizeBusinessAccess) ──────
+
+    private void invitationByCode(long businessId) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("id", 7L);
+        row.put("business_id", businessId);
+        row.put("client_email", "c@x.test");
+        when(jdbc.queryForList(contains("WHERE referral_code = ?"), eq("ABC123")))
+                .thenReturn(List.of(row));
+    }
+
+    @Test
+    void getByCodeForbiddenForNonOwner() {
+        invitationByCode(42L);
+        when(jdbc.query(contains("owner_id FROM businesses"), any(ResultSetExtractor.class), eq(42L)))
+                .thenReturn(100L);   // owned by user 100
+
+        assertThatThrownBy(() -> controller.getByCode("ABC123", "200", null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("403");
+    }
+
+    @Test
+    void getByCodeAllowedForOwnerAndAdminAndInternal() {
+        invitationByCode(42L);
+        when(jdbc.query(contains("owner_id FROM businesses"), any(ResultSetExtractor.class), eq(42L)))
+                .thenReturn(100L);
+
+        assertThat(controller.getByCode("ABC123", "100", null)).containsEntry("id", 7L);   // owner
+        assertThat(controller.getByCode("ABC123", "999", "ADMIN")).containsEntry("id", 7L); // admin bypass
+        assertThat(controller.getByCode("ABC123", null, null)).containsEntry("id", 7L);     // internal (no identity)
     }
 }
