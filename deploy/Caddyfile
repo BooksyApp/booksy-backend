@@ -1,4 +1,7 @@
-# Caddy — automatic HTTPS (Let's Encrypt) for the VPS hostname, reverse-proxy to the app.
+# Caddy — automatic HTTPS (Let's Encrypt) for the VPS hostname. Reverse-proxies API
+# traffic to the Spring Boot app, and serves the salon-hub manager SPA as static
+# files for everything else (same origin — no CORS/mixed-content proxy hack needed
+# on the frontend, unlike the old Vercel deployment).
 #
 # If ACME issuance fails for *.hstgr.cloud (CAA policy / rate limit), swap the site
 # address line for a local CA cert until a real domain is added:
@@ -21,17 +24,35 @@ srv1946733.hstgr.cloud {
 		max_size 10MB
 	}
 
-	reverse_proxy app:8080 {
-		health_uri  /actuator/health
-		health_interval 15s
-		health_timeout  4s
-	}
-
 	header {
 		-Server
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options    "nosniff"
 		Referrer-Policy           "no-referrer"
+	}
+
+	# Backend: the REST API, actuator, websocket and API docs. Everything else
+	# below falls through to the static SPA.
+	@backend path /api/* /actuator/* /ws/* /ws /swagger-ui* /v3/api-docs*
+	handle @backend {
+		reverse_proxy app:8080 {
+			health_uri  /actuator/health
+			health_interval 15s
+			health_timeout  4s
+		}
+	}
+
+	# salon-hub manager SPA — static files synced by its own CI into /srv/web
+	# (bind-mounted from ./web on the host). Client-side routing: an unknown path
+	# falls back to index.html instead of 404ing.
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+		# Hashed asset filenames (Vite) are safe to cache hard; index.html must
+		# always be revalidated so a new deploy is picked up immediately.
+		header /index.html Cache-Control "no-cache"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
 	}
 
 	log {
