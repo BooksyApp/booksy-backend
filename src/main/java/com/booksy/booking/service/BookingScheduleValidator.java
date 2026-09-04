@@ -1,20 +1,23 @@
 package com.booksy.booking.service;
 
-import com.booksy.hours.api.BusinessDayHours;
-import com.booksy.hours.api.BusinessHoursApi;
-import com.booksy.staff.api.StaffDirectoryApi;
-import com.booksy.staff.api.StaffInfo;
-import com.booksy.timeoff.api.TimeOffApi;
-import com.booksy.timeoff.api.TimeOffPeriod;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.LocalTime;
+import com.booksy.catalog.api.ServiceCatalogApi;
+import com.booksy.hours.api.BusinessDayHours;
+import com.booksy.hours.api.BusinessHoursApi;
+import com.booksy.staff.api.StaffDirectoryApi;
+import com.booksy.staff.api.StaffInfo;
+import com.booksy.timeoff.api.TimeOffApi;
+import com.booksy.timeoff.api.TimeOffPeriod;
 
 /**
  * Enforces the same scheduling rules the availability engine computes — at write time (#47).
@@ -34,6 +37,7 @@ public class BookingScheduleValidator {
     private final BusinessHoursApi businessHoursApi;
     private final StaffDirectoryApi staffDirectoryApi;
     private final TimeOffApi timeOffApi;
+    private final ServiceCatalogApi serviceCatalogApi;
 
     public void validate(long businessId, long staffId, LocalDate date, LocalTime start, LocalTime end) {
         if (date == null || start == null || end == null) return; // caller already 400s on this
@@ -72,6 +76,21 @@ public class BookingScheduleValidator {
             if (off.blocksSlot(date, start, end)) {
                 throw reject("The selected staff member has time off during the requested slot");
             }
+        }
+    }
+
+    /**
+     * #248: a staff member must be able to perform the service they're being booked for.
+     * Only enforced when the service has an explicit assignment list — a service with no
+     * assignments is performable by anyone. Unassigned bookings (staffId &lt;= 0) skip.
+     */
+    public void assertStaffPerformsService(long serviceId, long staffId) {
+        if (staffId <= 0) {
+            return;
+        }
+        List<Long> assigned = serviceCatalogApi.assignedStaffIds(serviceId);
+        if (!assigned.isEmpty() && !assigned.contains(staffId)) {
+            throw reject("The selected staff member is not assigned to this service");
         }
     }
 

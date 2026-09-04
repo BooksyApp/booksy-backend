@@ -37,4 +37,14 @@ class BookingStateMachineTest {
         assertThatThrownBy(() -> BookingStateMachine.assertCanTransition("CANCELLED", "COMPLETED"))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
     }
+
+    @Test
+    void noShowIsReachableFromPendingAndConfirmedAndIsTerminal() {
+        assertThatCode(() -> BookingStateMachine.assertCanTransition("PENDING", "NO_SHOW")).doesNotThrowAnyException();
+        assertThatCode(() -> BookingStateMachine.assertCanTransition("CONFIRMED", "NO_SHOW")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> BookingStateMachine.assertCanTransition("NO_SHOW", "CONFIRMED"))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> BookingStateMachine.assertCanTransition("COMPLETED", "NO_SHOW"))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+    }
 }

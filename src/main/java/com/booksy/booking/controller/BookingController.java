@@ -139,6 +139,8 @@ public class BookingController {
         // #47: enforce business hours / staff working hours / time-off at write time.
         scheduleValidator.validate(request.businessId(), request.staffId(),
                 request.appointmentDate(), request.startTime(), request.endTime());
+        // #248: the staff member must be assigned to perform this service.
+        scheduleValidator.assertStaffPerformsService(request.serviceId(), request.staffId());
         // #150: also enforce the service's before/after buffer.
         appointments.assertNoBufferConflict(request.staffId(), request.appointmentDate(),
                 request.startTime(), request.endTime(), request.serviceId(), null);
@@ -188,6 +190,8 @@ public class BookingController {
         // #47: same write-time scheduling-rule enforcement as createBooking.
         scheduleValidator.validate(request.businessId(), request.staffId(),
                 request.appointmentDate(), request.startTime(), request.endTime());
+        // #248: the staff member must be assigned to perform this service.
+        scheduleValidator.assertStaffPerformsService(request.serviceId(), request.staffId());
         // #150: buffer check, excluding this appointment so it can move within its own window.
         appointments.assertNoBufferConflict(request.staffId(), request.appointmentDate(),
                 request.startTime(), request.endTime(), request.serviceId(), bookingId);
@@ -228,6 +232,18 @@ public class BookingController {
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CONFIRMED"); // #187
         appointments.markStatus(bookingId, "CONFIRMED");
         existing.setStatus("CONFIRMED");
+        publishAppointmentUpdate(existing);
+        return existing;
+    }
+
+    /** #270: mark a PENDING/CONFIRMED booking as NO_SHOW (client didn't turn up). Terminal. */
+    @PutMapping("/{bookingId}/no-show")
+    @Transactional
+    public Appointment markNoShow(@PathVariable long bookingId) {
+        Appointment existing = requireBooking(bookingId);
+        BookingStateMachine.assertCanTransition(existing.getStatus(), "NO_SHOW");
+        appointments.markStatus(bookingId, "NO_SHOW");
+        existing.setStatus("NO_SHOW");
         publishAppointmentUpdate(existing);
         return existing;
     }

@@ -1,21 +1,23 @@
 package com.booksy.booking.service;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.catalog.api.ServiceCatalogApi;
 import com.booksy.hours.api.BusinessDayHours;
 import com.booksy.hours.api.BusinessHoursApi;
 import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,6 +33,7 @@ class BookingScheduleValidatorTest {
     private BusinessHoursApi hours;
     private StaffDirectoryApi staff;
     private TimeOffApi timeOff;
+    private ServiceCatalogApi catalog;
     private BookingScheduleValidator validator;
 
     private final LocalDate monday = nextMonday();
@@ -46,7 +49,8 @@ class BookingScheduleValidatorTest {
         hours = mock(BusinessHoursApi.class);
         staff = mock(StaffDirectoryApi.class);
         timeOff = mock(TimeOffApi.class);
-        validator = new BookingScheduleValidator(hours, staff, timeOff);
+        catalog = mock(ServiceCatalogApi.class);
+        validator = new BookingScheduleValidator(hours, staff, timeOff, catalog);
 
         // Business open Mon 09:00–17:00; staff 7 works Mon 10:00–16:00; no time-off.
         when(hours.hoursForDate(eq(1L), any())).thenReturn(new BusinessDayHours(
@@ -105,5 +109,23 @@ class BookingScheduleValidatorTest {
         when(staff.findStaff(99L)).thenReturn(java.util.Optional.empty());
         assertThatCode(() -> validator.validate(1L, 99L, monday, LocalTime.of(11, 0), LocalTime.of(12, 0)))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("#248: a staff member not assigned to the service is rejected (422)")
+    void staffNotAssignedToServiceRejected() {
+        when(catalog.assignedStaffIds(5L)).thenReturn(List.of(3L, 9L));
+        assertThatThrownBy(() -> validator.assertStaffPerformsService(5L, 7L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("422");
+    }
+
+    @Test
+    @DisplayName("#248: an assigned staff member, an unassigned booking, and a service with no assignments all pass")
+    void staffPerformsServicePasses() {
+        when(catalog.assignedStaffIds(5L)).thenReturn(List.of(7L, 9L));
+        assertThatCode(() -> validator.assertStaffPerformsService(5L, 7L)).doesNotThrowAnyException();
+        assertThatCode(() -> validator.assertStaffPerformsService(5L, 0L)).doesNotThrowAnyException(); // unassigned
+        when(catalog.assignedStaffIds(6L)).thenReturn(List.of());
+        assertThatCode(() -> validator.assertStaffPerformsService(6L, 7L)).doesNotThrowAnyException(); // open service
     }
 }
