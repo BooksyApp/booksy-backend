@@ -24,5 +24,8 @@ public record RegisterRequest(
 
         // #94: "BUSINESS_OWNER" or "CUSTOMER" — defaults to "BUSINESS_OWNER" if null.
         @Pattern(regexp = "CUSTOMER|BUSINESS_OWNER", message = "role must be CUSTOMER or BUSINESS_OWNER")
-        String role
+        String role,
+
+        // #230: optional — names the business created for a BUSINESS_OWNER on sign-up.
+        @Size(max = 255) String businessName
 ) {}

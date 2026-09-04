@@ -35,6 +35,7 @@ class AuthServiceTest {
     private JwtService jwt;
     private PasswordEncoder encoder;
     private AccessTokenDenylist denylist;
+    private com.booksy.business.api.BusinessProvisioningApi provisioning;
     private AuthService svc;
 
     @BeforeEach
@@ -44,7 +45,9 @@ class AuthServiceTest {
         jwt = mock(JwtService.class);
         encoder = mock(PasswordEncoder.class);
         denylist = mock(AccessTokenDenylist.class);
-        svc = new AuthService(users, refreshTokens, jwt, encoder, denylist);
+        provisioning = mock(com.booksy.business.api.BusinessProvisioningApi.class);
+        svc = new AuthService(users, refreshTokens, jwt, encoder, denylist, provisioning);
+        lenient().when(provisioning.provisionForOwner(org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(7L);
 
         lenient().when(encoder.matches(any(), any())).thenReturn(true);
         lenient().when(jwt.generateAccessToken(any(), any(), any(), any())).thenReturn("access");
