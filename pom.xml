@@ -25,6 +25,7 @@
         <lombok.version>1.18.46</lombok.version>
         <archunit.version>1.5.0</archunit.version>
         <bucket4j.version>8.10.1</bucket4j.version>
+        <spotless.version>2.44.5</spotless.version>
         <!-- Override Spring Boot 3.1.5's managed 1.19.1: the bundled docker-java is too
              old for Docker Engine 29+ (daemon rejects the negotiated API with HTTP 400). -->
         <testcontainers.version>1.20.4</testcontainers.version>
@@ -118,6 +119,47 @@
                         <exclude><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId></exclude>
                     </excludes>
                 </configuration>
+            </plugin>
+            <!-- #192: formatting is now enforced. `ratchetFrom` scopes the check to files
+                 that differ from origin/main, so this does NOT reformat the existing tree
+                 in one go — new and touched code is held to the rules, the rest is left
+                 for incidental cleanup. `mvn spotless:apply` fixes violations locally;
+                 `spotless:check` runs in the `verify` phase (and in CI once it exists). -->
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless.version}</version>
+                <configuration>
+                    <ratchetFrom>origin/main</ratchetFrom>
+                    <java>
+                        <removeUnusedImports/>
+                        <importOrder>
+                            <order>java,javax,jakarta,,com.booksy</order>
+                        </importOrder>
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                        <formatAnnotations/>
+                    </java>
+                    <formats>
+                        <format>
+                            <includes>
+                                <include>*.md</include>
+                                <include>.gitignore</include>
+                                <include>src/**/*.sql</include>
+                                <include>src/**/*.yml</include>
+                            </includes>
+                            <trimTrailingWhitespace/>
+                            <endWithNewline/>
+                        </format>
+                    </formats>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>spotless-check</id>
+                        <phase>verify</phase>
+                        <goals><goal>check</goal></goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
