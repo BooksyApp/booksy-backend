@@ -297,10 +297,36 @@ public class AnalyticsService {
         return result;
     }
 
-    // ── stub / lightweight endpoints ───────────────────────────────────────
+    // ── real metrics (#291: replaced the hardcoded stubs) ──────────────────
 
     public Map<String, Object> getPerformance(int businessId, LocalDate startDate, LocalDate endDate) {
-        return Map.of("staffDetails", List.of(), "message", "Staff performance data computed from appointments");
+        LocalDate start = resolveStart(startDate);
+        LocalDate end = resolveEnd(endDate);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT a.staff_id AS \"staffId\", s.name AS \"staffName\", "
+                + "COUNT(*) FILTER (WHERE a.status <> 'CANCELLED') AS bookings, "
+                + "COUNT(*) FILTER (WHERE a.status = 'COMPLETED') AS completed, "
+                + "COUNT(*) FILTER (WHERE a.status = 'NO_SHOW') AS \"noShow\", "
+                + "COALESCE(SUM(a.price) FILTER (WHERE a.status <> 'CANCELLED'), 0) AS revenue "
+                + "FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
+                + "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.staff_id IS NOT NULL "
+                + "GROUP BY a.staff_id, s.name ORDER BY revenue DESC",
+                businessId, start, end);
+        double totalRevenue = 0;
+        long totalBookings = 0;
+        for (Map<String, Object> r : rows) {
+            long b = toLong(r.get("bookings"));
+            long done = toLong(r.get("completed"));
+            r.put("completionRate", b == 0 ? 0.0 : Math.round(done * 1000.0 / b) / 10.0);
+            totalRevenue += toDouble(r.get("revenue"));
+            totalBookings += b;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("staffDetails", rows);
+        result.put("totalStaffRevenue", totalRevenue);
+        result.put("totalStaffBookings", totalBookings);
+        result.put("averageRevenuePerStaff", rows.isEmpty() ? 0.0 : Math.round(totalRevenue * 100.0 / rows.size()) / 100.0);
+        return result;
     }
 
     public Map<String, Object> getCancellations(int businessId, LocalDate startDate, LocalDate endDate) {
@@ -326,7 +352,24 @@ public class AnalyticsService {
     }
 
     public Map<String, Object> getCustomerRetention(int businessId, LocalDate startDate, LocalDate endDate) {
-        return Map.of("retentionRate", 0, "message", "Retention data available with client accounts");
+        LocalDate start = resolveStart(startDate);
+        LocalDate end = resolveEnd(endDate);
+        // A "returning" client has ≥ 2 non-cancelled appointments in the window,
+        // keyed on email → phone → name (walk-ins have no client row).
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE cnt >= 2) AS returning FROM ("
+                + "  SELECT COALESCE(NULLIF(lower(client_email), ''), NULLIF(client_phone, ''), client_name) AS k, COUNT(*) AS cnt "
+                + "  FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "  AND status <> 'CANCELLED' AND COALESCE(client_email, client_phone, client_name) IS NOT NULL "
+                + "  GROUP BY k) t",
+                businessId, start, end);
+        long total = toLong(row.get("total"));
+        long returning = toLong(row.get("returning"));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalClients", total);
+        result.put("returningClients", returning);
+        result.put("retentionRate", total == 0 ? 0.0 : Math.round(returning * 1000.0 / total) / 10.0);
+        return result;
     }
 
     public Map<String, Object> getProfitability(int businessId, LocalDate startDate, LocalDate endDate) {
@@ -339,8 +382,25 @@ public class AnalyticsService {
     }
 
     public Map<String, Object> getPaymentMethods(int businessId, LocalDate startDate, LocalDate endDate) {
-        return Map.of("paymentMethods", List.of(), "message", "Payment method breakdown requires payment records");
+        LocalDate start = resolveStart(startDate);
+        LocalDate end = resolveEnd(endDate);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT COALESCE(payment_method, 'UNKNOWN') AS method, COUNT(*) AS transactions, "
+                + "COALESCE(SUM(total), 0) AS revenue "
+                + "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status <> 'CANCELLED' "
+                + "GROUP BY payment_method ORDER BY revenue DESC",
+                businessId, start, end);
+        double totalRevenue = rows.stream().mapToDouble(r -> toDouble(r.get("revenue"))).sum();
+        for (Map<String, Object> r : rows) {
+            r.put("percentage", totalRevenue == 0 ? 0.0
+                    : Math.round(toDouble(r.get("revenue")) * 1000.0 / totalRevenue) / 10.0);
+        }
+        return Map.of("paymentMethods", rows, "totalRevenue", totalRevenue);
     }
+
+    // #291: the endpoints below still return an empty shape — each needs data the
+    // app doesn't capture yet (check-in times for wait-time, acquisition channel,
+    // a cost model for profit, a forecasting model). Left as documented stubs.
 
     public Map<String, Object> getSeasonal(int businessId, LocalDate startDate, LocalDate endDate) {
         return Map.of("seasonal", List.of());
@@ -355,7 +415,21 @@ public class AnalyticsService {
     }
 
     public Map<String, Object> getBookingLeadTime(int businessId, LocalDate startDate, LocalDate endDate) {
-        return Map.of("averageLeadTimeDays", 0);
+        LocalDate start = resolveStart(startDate);
+        LocalDate end = resolveEnd(endDate);
+        // Days between when a booking was made (created_at) and the appointment date.
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT COALESCE(ROUND(AVG(appointment_date - created_at::date), 1), 0) AS avg_lead, "
+                + "COALESCE(MIN(appointment_date - created_at::date), 0) AS min_lead, "
+                + "COALESCE(MAX(appointment_date - created_at::date), 0) AS max_lead "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "AND status <> 'CANCELLED' AND created_at IS NOT NULL",
+                businessId, start, end);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("averageLeadTimeDays", row.get("avg_lead"));
+        result.put("minLeadTimeDays", row.get("min_lead"));
+        result.put("maxLeadTimeDays", row.get("max_lead"));
+        return result;
     }
 
     public Map<String, Object> getRevenuePerHour(int businessId, LocalDate startDate, LocalDate endDate) {
