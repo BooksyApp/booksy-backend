@@ -1,23 +1,5 @@
 package com.booksy.catalog.service;
 
-import com.booksy.catalog.dto.AddonRequest;
-import com.booksy.catalog.dto.ServiceCreateRequest;
-import com.booksy.catalog.model.Category;
-import com.booksy.catalog.model.ServiceEntity;
-import com.booksy.catalog.repository.AddonRepository;
-import com.booksy.catalog.repository.CategoryRepository;
-import com.booksy.catalog.repository.ServiceRepository;
-import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
-import com.booksy.catalog.repository.QuickSaleItemRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +8,25 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.catalog.dto.AddonRequest;
+import com.booksy.catalog.dto.ServiceCreateRequest;
+import com.booksy.catalog.model.Category;
+import com.booksy.catalog.model.ServiceEntity;
+import com.booksy.catalog.repository.AddonRepository;
+import com.booksy.catalog.repository.CategoryRepository;
+import com.booksy.catalog.repository.QuickSaleItemRepository;
+import com.booksy.catalog.repository.ServiceRepository;
+import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
 
 /** #200 / #201: catalog writes must stay within the caller's tenant. */
 class ServiceCatalogTenantValidationTest {
