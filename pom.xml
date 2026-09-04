@@ -22,7 +22,7 @@
         <resilience4j.version>2.1.0</resilience4j.version>
         <jjwt.version>0.12.3</jjwt.version>
         <postgres-socket-factory.version>1.13.1</postgres-socket-factory.version>
-        <lombok.version>1.18.38</lombok.version>
+        <lombok.version>1.18.46</lombok.version>
         <archunit.version>1.2.1</archunit.version>
         <bucket4j.version>8.7.0</bucket4j.version>
         <!-- Override Spring Boot 3.1.5's managed 1.19.1: the bundled docker-java is too
