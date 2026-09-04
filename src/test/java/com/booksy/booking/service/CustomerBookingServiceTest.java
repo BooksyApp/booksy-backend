@@ -194,6 +194,9 @@ class CustomerBookingServiceTest {
         assertThat(saved.getValue().getStartTime()).isEqualTo(LocalTime.of(14, 0));
         assertThat(saved.getValue().getEndTime()).isEqualTo(LocalTime.of(15, 0));
         assertThat(saved.getValue().getStatus()).isEqualTo("CONFIRMED");
+        // #266: a reschedule sends a reschedule notice, not a fresh confirmation.
+        verify(notifications).bookingRescheduled(any());
+        verify(notifications, org.mockito.Mockito.never()).bookingConfirmed(any());
     }
 
     @Test

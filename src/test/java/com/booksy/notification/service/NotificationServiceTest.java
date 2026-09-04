@@ -1,20 +1,21 @@
 package com.booksy.notification.service;
 
-import com.booksy.notification.dto.BookingNotificationEvent;
-import com.booksy.notification.model.NotificationLog;
-import com.booksy.notification.repository.NotificationLogRepository;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.math.BigDecimal;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import com.booksy.notification.dto.BookingNotificationEvent;
+import com.booksy.notification.model.NotificationLog;
+import com.booksy.notification.repository.NotificationLogRepository;
 
 /** #57: BOOKING_UPDATED must not send a "Booking Confirmed" email. */
 class NotificationServiceTest {
@@ -65,6 +66,22 @@ class NotificationServiceTest {
     void knownTypesUnchanged() {
         assertThat(sendAndCapture("BOOKING_CONFIRMED").getSubject()).startsWith("Booking Confirmed");
         assertThat(sendAndCapture("BOOKING_CANCELLED").getSubject()).startsWith("Booking Cancelled");
+    }
+
+    @Test
+    @DisplayName("#266: BOOKING_RESCHEDULED uses its own template, not 'Confirmed'")
+    void rescheduledUsesRescheduledTemplate() {
+        NotificationLog log = sendAndCapture("BOOKING_RESCHEDULED");
+        assertThat(log.getSubject()).startsWith("Booking Rescheduled");
+        assertThat(log.getBody()).contains("has been rescheduled");
+        assertThat(log.getBody()).doesNotContain("has been confirmed!");
+    }
+
+    @Test
+    @DisplayName("#246: amounts render as a currency code, not a hardcoded $")
+    void amountUsesCurrencyCodeNotDollar() {
+        NotificationLog log = sendAndCapture("BOOKING_CONFIRMED");
+        assertThat(log.getBody()).contains("30.00 USD").doesNotContain("$30.00");
     }
 
     @Test

@@ -1,13 +1,14 @@
 package com.booksy.notification.service;
 
-import com.booksy.notification.dto.BookingNotificationEvent;
-import com.booksy.notification.dto.NotificationResult;
-import com.booksy.notification.model.NotificationLog;
-import com.booksy.notification.repository.NotificationLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import com.booksy.notification.dto.BookingNotificationEvent;
+import com.booksy.notification.dto.NotificationResult;
+import com.booksy.notification.model.NotificationLog;
+import com.booksy.notification.repository.NotificationLogRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -65,6 +66,10 @@ public class NotificationService {
             case "BOOKING_UPDATED" -> {
                 subject = templateService.bookingUpdatedSubject(event);
                 body = templateService.bookingUpdatedBody(event);
+            }
+            case "BOOKING_RESCHEDULED" -> {
+                subject = templateService.bookingRescheduledSubject(event);
+                body = templateService.bookingRescheduledBody(event);
             }
             case "BOOKING_CONFIRMED" -> {
                 subject = templateService.bookingConfirmedSubject(event);
