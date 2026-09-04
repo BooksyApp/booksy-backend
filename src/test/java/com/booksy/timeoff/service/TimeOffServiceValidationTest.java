@@ -61,6 +61,25 @@ class TimeOffServiceValidationTest {
     }
 
     @Test
+    void updateWithoutFlagsKeepsIsFullDayAndIsRecurring() {
+        TimeOff existing = new TimeOff();
+        existing.setStaffId(7L);
+        existing.setStartDate(LocalDate.of(2026, 10, 10));
+        existing.setEndDate(LocalDate.of(2026, 10, 12));
+        existing.setFullDay(true);
+        existing.setRecurring(true);
+        when(repo.findById(3L)).thenReturn(Optional.of(existing));
+
+        // #255: a partial edit that only changes the reason must not flip the flags to false
+        var body = new CreateTimeOffRequest(1L, 7L, null, null, null, null, null, "updated reason", null, null, null);
+        svc.update(3L, body);
+
+        org.assertj.core.api.Assertions.assertThat(existing.isFullDay()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(existing.isRecurring()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(existing.getReason()).isEqualTo("updated reason");
+    }
+
+    @Test
     void updateRevalidatesTheResultingWindow() {
         TimeOff existing = new TimeOff();
         existing.setStaffId(7L);

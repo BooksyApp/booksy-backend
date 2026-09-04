@@ -55,12 +55,16 @@ public class TimeOffService {
 
     @Transactional
     public TimeOffItemDto create(CreateTimeOffRequest req) {
+        // #255: an absent isFullDay defaults to true (a time-off block is a full day
+        // unless a start/end is given); an absent isRecurring defaults to false.
+        boolean fullDay = req.isFullDay() == null || req.isFullDay();
+        boolean recurring = Boolean.TRUE.equals(req.isRecurring());
         // #191: validate the window itself before anything else.
-        validateWindow(req.startDate(), req.endDate(), req.startTime(), req.endTime(), req.isFullDay());
+        validateWindow(req.startDate(), req.endDate(), req.startTime(), req.endTime(), fullDay);
         // Check for existing confirmed appointments that conflict with this time-off block.
         // Both services share the same booksy_platform database, so a direct JDBC query is safe.
         checkForAppointmentConflicts(req.staffId(), req.startDate(), req.endDate(),
-                req.startTime(), req.endTime(), req.isFullDay());
+                req.startTime(), req.endTime(), fullDay);
 
         TimeOff t = new TimeOff();
         t.setBusinessId(req.businessId());
@@ -69,9 +73,9 @@ public class TimeOffService {
         t.setEndDate(req.endDate());
         t.setStartTime(req.startTime());
         t.setEndTime(req.endTime());
-        t.setFullDay(req.isFullDay());
+        t.setFullDay(fullDay);
         t.setReason(req.reason());
-        t.setRecurring(req.isRecurring());
+        t.setRecurring(recurring);
         t.setRecurrencePattern(req.recurrencePattern());
         t.setRecurrenceEndDate(req.recurrenceEndDate());
         t.setApproved(true);
@@ -147,8 +151,10 @@ public class TimeOffService {
         if (req.endDate() != null) t.setEndDate(req.endDate());
         if (req.startTime() != null) t.setStartTime(req.startTime());
         if (req.endTime() != null) t.setEndTime(req.endTime());
-        t.setFullDay(req.isFullDay());
-        t.setRecurring(req.isRecurring());
+        // #255: only touch these when the caller actually sent them — a partial edit
+        // that omits isFullDay/isRecurring must not silently flip them to false.
+        if (req.isFullDay() != null) t.setFullDay(req.isFullDay());
+        if (req.isRecurring() != null) t.setRecurring(req.isRecurring());
         if (req.reason() != null) t.setReason(req.reason());
         if (req.recurrencePattern() != null) t.setRecurrencePattern(req.recurrencePattern());
         if (req.recurrenceEndDate() != null) t.setRecurrenceEndDate(req.recurrenceEndDate());
