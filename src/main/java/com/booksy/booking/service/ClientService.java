@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.dto.ClientCreateRequest;
+import com.booksy.booking.dto.ClientUpdateRequest;
 import com.booksy.platform.web.IdempotencyGuard;
 import com.booksy.platform.web.PageBounds;
 
@@ -99,6 +100,56 @@ public class ClientService {
             // breaking every later reference to that id.
             log.error("Failed to create client for business {}", businessId, e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
+        }
+    }
+
+    /** #298: partial update of a {@code clients}-table row. Null fields are left as-is. */
+    public Map<String, Object> update(long id, ClientUpdateRequest req) {
+        int n = jdbc.update(
+                "UPDATE clients SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), "
+                + "email = COALESCE(?, email), phone = COALESCE(?, phone), notes = COALESCE(?, notes), "
+                + "updated_at = NOW() WHERE id = ? AND status <> 'DELETED'",
+                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), id);
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
+        return getById(id);
+    }
+
+    /** #298: soft-delete — the row is kept (appointments reference it) but hidden. */
+    public void deactivate(long id) {
+        int n = jdbc.update("UPDATE clients SET status = 'DELETED', updated_at = NOW() "
+                + "WHERE id = ? AND status <> 'DELETED'", id);
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
+    }
+
+    /**
+     * #233: the {@code clients}-table id for this (business, email|phone), creating a
+     * lightweight row if there is none. Returns null only on a DB error. Meant for the
+     * booking-create path to call so appointments carry a real {@code client_id}
+     * (wiring that in touches BookingController — a follow-up).
+     */
+    public Long resolveOrCreate(long businessId, String name, String email, String phone) {
+        String e = email == null ? "" : email.trim();
+        String p = phone == null ? "" : phone.trim();
+        if (e.isEmpty() && p.isEmpty()) return null;
+        Long existing = jdbc.query(
+                "SELECT id FROM clients WHERE business_id = ? AND status <> 'DELETED' AND "
+                + "((? <> '' AND LOWER(email) = LOWER(?)) OR (? <> '' AND phone = ?)) ORDER BY id LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId, e, e, p, p);
+        if (existing != null) return existing;
+        String[] parts = (name == null || name.isBlank() ? "Client" : name.trim()).split("\\s+", 2);
+        try {
+            return jdbc.queryForObject(
+                    "INSERT INTO clients (business_id, first_name, last_name, email, phone, status) "
+                    + "VALUES (?, ?, ?, ?, ?, 'ACTIVE') RETURNING id",
+                    Long.class, businessId, parts[0], parts.length > 1 ? parts[1] : null,
+                    e.isEmpty() ? null : e, p.isEmpty() ? null : p);
+        } catch (org.springframework.dao.DuplicateKeyException race) {
+            return jdbc.query(
+                    "SELECT id FROM clients WHERE business_id = ? AND LOWER(email) = LOWER(?) AND status <> 'DELETED' LIMIT 1",
+                    rs -> rs.next() ? rs.getLong(1) : null, businessId, e);
+        } catch (Exception other) {
+            log.warn("resolveOrCreate client failed for business {}: {}", businessId, other.toString());
+            return null;
         }
     }
 
