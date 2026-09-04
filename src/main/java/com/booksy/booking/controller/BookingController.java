@@ -421,6 +421,7 @@ public class BookingController {
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
+        com.booksy.booking.service.BookingStateMachine.assertCanTransition(existing.getStatus(), "CONFIRMED");   // #187
         jdbcTemplate.update(
                 "UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?",
                 "CONFIRMED",
@@ -446,6 +447,8 @@ public class BookingController {
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
+        com.booksy.booking.service.BookingStateMachine.assertCanTransition(existing.getStatus(), "CANCELLED");   // #187
+
         // Fetch contact details before updating status
         String[] contactDetails = fetchContactDetails(bookingId);
         String clientEmail = contactDetails[0];
