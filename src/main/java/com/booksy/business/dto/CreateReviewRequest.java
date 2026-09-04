@@ -1,0 +1,16 @@
+package com.booksy.business.dto;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+/** #299: a client's review of a completed visit. */
+public record CreateReviewRequest(
+        @NotNull @Positive Long businessId,
+        @NotNull @Positive Long appointmentId,
+        @Positive Long staffId,
+        @NotNull @Min(1) @Max(5) Integer rating,
+        @Size(max = 4000) String comment
+) {}

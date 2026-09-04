@@ -1,12 +1,13 @@
 package com.booksy.business.model;
 
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
@@ -30,6 +31,12 @@ public class Review {
     @Column(name = "user_id")
     private Long userId;
 
+    @Column(name = "staff_id")   // #299
+    private Long staffId;
+
+    @Column(name = "appointment_id")   // #299 — the visit being reviewed (one review per visit)
+    private Long appointmentId;
+
     @Column(nullable = false)
     private Integer rating;
 
@@ -39,11 +46,20 @@ public class Review {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {
             createdAt = LocalDateTime.now();
         }
+        updatedAt = createdAt;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
     }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is

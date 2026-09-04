@@ -81,6 +81,10 @@ public class SecurityConfig {
                         "/api/public/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
 
+                // #299: reviews + rating summaries are public salon info; submitting a
+                // review needs a (client) JWT and is authorised in ReviewService.
+                .requestMatchers(HttpMethod.GET, "/api/reviews/**").permitAll()
+
                 // Stripe payment webhook: called server-to-server by Stripe with no JWT.
                 // Declared public in PublicRoutes.isPublic(); without a matching entry here
                 // the request falls through to .anyRequest().authenticated() and Spring

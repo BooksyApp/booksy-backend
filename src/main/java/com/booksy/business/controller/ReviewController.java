@@ -1,0 +1,74 @@
+package com.booksy.business.controller;
+
+import java.util.List;
+import java.util.Map;
+
+import jakarta.validation.Valid;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.business.dto.CreateReviewRequest;
+import com.booksy.business.dto.ReviewDto;
+import com.booksy.business.service.ReviewService;
+import com.booksy.business.service.ReviewService.RatingSummary;
+
+/**
+ * #299: business / staff reviews.
+ *
+ *   POST /api/reviews                          submit a review for a completed visit (client JWT)
+ *   GET  /api/reviews/business/{id}            list a business's reviews (public)
+ *   GET  /api/reviews/staff/{id}               list a staff member's reviews (public)
+ *   GET  /api/reviews/business/{id}/summary    {count, average} (public)
+ *   GET  /api/reviews/staff/{id}/summary       {count, average} (public)
+ */
+@RestController
+@RequestMapping("/api/reviews")
+public class ReviewController {
+
+    private final ReviewService reviews;
+
+    public ReviewController(ReviewService reviews) {
+        this.reviews = reviews;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReviewDto submit(@Valid @RequestBody CreateReviewRequest body, Authentication auth) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return reviews.submitReview(body.businessId(), body.appointmentId(), body.staffId(),
+                body.rating(), body.comment(), auth.getName());
+    }
+
+    @GetMapping("/business/{businessId}")
+    public List<ReviewDto> byBusiness(@PathVariable Long businessId) {
+        return reviews.getReviewsByBusinessId(businessId);
+    }
+
+    @GetMapping("/staff/{staffId}")
+    public List<ReviewDto> byStaff(@PathVariable Long staffId) {
+        return reviews.getReviewsByStaffId(staffId);
+    }
+
+    @GetMapping("/business/{businessId}/summary")
+    public Map<String, Object> businessSummary(@PathVariable Long businessId) {
+        return toMap(reviews.businessSummary(businessId));
+    }
+
+    @GetMapping("/staff/{staffId}/summary")
+    public Map<String, Object> staffSummary(@PathVariable Long staffId) {
+        return toMap(reviews.staffSummary(staffId));
+    }
+
+    private static Map<String, Object> toMap(RatingSummary s) {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("count", s.count());
+        m.put("average", s.average() == null ? null
+                : Math.round(s.average() * 10.0) / 10.0);
+        return m;
+    }
+}
