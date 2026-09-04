@@ -6,8 +6,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.sql.Date;
-import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -17,6 +15,17 @@ import java.util.*;
  * Routes:
  *   /api/commission-rules/**  → commission rule CRUD
  *   /api/commissions/**       → calculated commissions per staff
+ *
+ * Rule targeting (#180). A rule is scoped by any combination of {@code staff_id},
+ * {@code service_id} and {@code category}; NULL means "matches any". When several
+ * active rules match a sold line, the most specific wins, scored by
+ * {@code CommissionApiImpl.specificity()}:
+ *   staff_id match = 4, service_id match = 2, category match = 1
+ * so staff+service &gt; staff+category &gt; staff &gt; service &gt; category &gt; the
+ * business default (all three NULL / 'DEFAULT').
+ *
+ * A PERCENTAGE rule's {@code value} is a percent and must be 0–100; a FIXED rule's
+ * {@code value} is a currency amount and must be ≥ 0.
  */
 @RestController
 public class CommissionController {
@@ -56,15 +65,18 @@ public class CommissionController {
     @PostMapping("/api/commission-rules")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> createRule(@RequestBody Map<String, Object> body) {
+        String type = str(body.getOrDefault("type", "PERCENTAGE"));
+        BigDecimal value = toDecimal(body.getOrDefault("value", 0));
+        validateRuleValue(type, value);   // #180
         Long id = jdbc.queryForObject(
-            "INSERT INTO commission_rules (business_id, staff_id, service_id, category_id, category, type, value, description, is_active) " +
-            "VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
+            "INSERT INTO commission_rules (business_id, staff_id, service_id, category, type, value, description, is_active) " +
+            "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
             Long.class,
             toLong(body.get("businessId")), toLong(body.get("staffId")),
-            toLong(body.get("serviceId")), toLong(body.get("categoryId")),
+            toLong(body.get("serviceId")),
             str(body.getOrDefault("category", "DEFAULT")),
-            str(body.getOrDefault("type", "PERCENTAGE")),
-            toDecimal(body.getOrDefault("value", 0)),
+            type,
+            value,
             body.get("description"),
             body.getOrDefault("isActive", true)
         );
@@ -73,6 +85,14 @@ public class CommissionController {
 
     @PutMapping("/api/commission-rules/{id}")
     public Map<String, Object> updateRule(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        // #180: if the value is being changed, validate it against the effective type
+        // (the one in the request, or the rule's current type when not being changed).
+        if (body.get("value") != null) {
+            String effectiveType = body.get("type") != null ? str(body.get("type")) : jdbc.query(
+                "SELECT type FROM commission_rules WHERE id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, id);
+            validateRuleValue(effectiveType, toDecimal(body.get("value")));
+        }
         // #176: for staff_id / service_id, "key present with null value" must clear the
         // column (turn a staff- or service-specific rule into a global/default one).
         // COALESCE can't express that, so gate each with a "was the key sent?" boolean.
@@ -169,6 +189,21 @@ public class CommissionController {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * #180: a PERCENTAGE rule's value is a percent (0–100); a FIXED rule's value is a
+     * currency amount (≥ 0). Anything else is a 400 rather than a silently absurd rule.
+     */
+    private static void validateRuleValue(String type, BigDecimal value) {
+        if (value == null) return;
+        if (value.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "commission value must not be negative");
+        }
+        if ("PERCENTAGE".equalsIgnoreCase(type) && value.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "PERCENTAGE commission value must be between 0 and 100");
+        }
+    }
 
     private Long toLong(Object v) {
         if (v == null) return null;
