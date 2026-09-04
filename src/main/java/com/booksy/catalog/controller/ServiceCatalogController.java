@@ -57,7 +57,7 @@ public class ServiceCatalogController {
         ServiceCreateRequest withBiz = request.businessId() != null ? request
                 : new ServiceCreateRequest(businessId, request.categoryId(), request.name(),
                         request.description(), request.durationMinutes(), request.price(), request.serviceType(),
-                        request.color(), request.priceType(), request.staffIds(),
+                        request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
                         request.isVisible(), request.mobileService(), request.virtualAppointment(),
                         request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
                         request.processingDuring(), request.processingAfter());
@@ -78,7 +78,7 @@ public class ServiceCatalogController {
         ServiceCreateRequest withBiz = new ServiceCreateRequest(
                 businessId, request.categoryId(), request.name(),
                 request.description(), request.durationMinutes(), request.price(), request.serviceType(),
-                request.color(), request.priceType(), request.staffIds(),
+                request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
                 request.isVisible(), request.mobileService(), request.virtualAppointment(),
                 request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
                 request.processingDuring(), request.processingAfter());
@@ -138,42 +138,34 @@ public class ServiceCatalogController {
 
     @PostMapping("/api/categories")
     @ResponseStatus(HttpStatus.CREATED)
-    public CategoryDto createCategory(@RequestBody Map<String, Object> body) {
-        if (body.get("businessId") == null)
+    public CategoryDto createCategory(@jakarta.validation.Valid @RequestBody CategoryRequest body) {
+        if (body.businessId() == null) {
             throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "businessId is required");
-        long businessId;
-        try {
-            businessId = Long.parseLong(body.get("businessId").toString().trim());
-        } catch (NumberFormatException e) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "businessId must be a positive integer");
+                HttpStatus.BAD_REQUEST, "businessId is required");
         }
-        if (businessId <= 0)
-            throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "businessId must be a positive integer");
-        String name = (String) body.get("name");
-        String description = (String) body.getOrDefault("description", null);
-        return catalogService.createCategory(businessId, name, description);
+        return catalogService.createCategory(body.businessId(), requireName(body), body.description());
     }
 
     /** POST /api/categories/business/{businessId} — dashboard pattern */
     @PostMapping("/api/categories/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public CategoryDto createCategoryForBusiness(@PathVariable Long businessId,
-                                                  @RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        String description = (String) body.getOrDefault("description", null);
-        return catalogService.createCategory(businessId, name, description);
+                                                  @jakarta.validation.Valid @RequestBody CategoryRequest body) {
+        return catalogService.createCategory(businessId, requireName(body), body.description());
+    }
+
+    private static String requireName(CategoryRequest body) {
+        if (body.name() == null || body.name().isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required");
+        }
+        return body.name().trim();
     }
 
     /** PUT /api/categories/{id}/business/{businessId} — dashboard pattern */
     @PutMapping("/api/categories/{id}/business/{businessId}")
     public CategoryDto updateCategory(@PathVariable Long id, @PathVariable Long businessId,
-                                       @RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        String description = (String) body.getOrDefault("description", null);
-        return catalogService.updateCategory(id, businessId, name, description);
+                                       @jakarta.validation.Valid @RequestBody CategoryRequest body) {
+        return catalogService.updateCategory(id, businessId, body.name(), body.description());
     }
 
     /** DELETE /api/categories/{id}/business/{businessId} — dashboard pattern */

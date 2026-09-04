@@ -1,5 +1,6 @@
 package com.booksy.catalog.dto;
 
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
@@ -16,7 +17,7 @@ public record AddonRequest(
         String description,
         @PositiveOrZero(message = "Addon price cannot be negative") BigDecimal price,
         String priceType,
-        String color,
+        @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "color must be a #RRGGBB hex value") String color,
         Boolean isActive,
         Boolean isVisible
 ) {}

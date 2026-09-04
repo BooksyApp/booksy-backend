@@ -16,6 +16,7 @@ public record ServiceDto(
     Boolean isActive,
     Boolean isVisible,
     String color,
+    String imageUrl,
     String priceType,
     List<Long> staffIds,
     Boolean mobileService,
