@@ -61,6 +61,14 @@ public class BusinessService {
 
         log.info("Created business id={} name='{}' ownerId={}", businessId, name, ownerId);
 
+        // #113: keep users.business_id pointing at the owner's first business so the
+        // login response / JWT carry a real businessId. Only fill it if unset — an
+        // owner's "primary" business stays their first one.
+        if (ownerId != null) {
+            jdbc.update("UPDATE users SET business_id = ? WHERE id = ? AND business_id IS NULL",
+                    businessId, ownerId);
+        }
+
         return getBusinessById(businessId);
     }
 

@@ -6,5 +6,6 @@ public record AuthResponse(
         Long userId,
         String fullName,
         String email,
-        String role
+        String role,
+        Long businessId   // #113: the caller's primary business, or null if they own none yet
 ) {}
