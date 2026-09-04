@@ -1,0 +1,93 @@
+package com.booksy.business.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+/** #72: unit cover for the SQL/assembly moved out of PublicStudioController. */
+class PublicStudioServiceTest {
+
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final ReviewService reviews = mock(ReviewService.class);
+    private final PublicStudioService service = new PublicStudioService(jdbc, reviews);
+
+    @Test
+    void emptyBusinessListShortCircuitsWithNoFurtherQueries() {
+        when(jdbc.query(startsWith("SELECT id, name, address"), any(RowMapper.class), (Object[]) any()))
+                .thenReturn(List.of());
+
+        assertThat(service.listStudios("", null, null, null, null, null)).isEmpty();
+        verify(jdbc, org.mockito.Mockito.never()).queryForList(anyString());
+    }
+
+    @Test
+    void aSearchQueryAddsTheLikeClauseAndBindsBothParams() {
+        when(jdbc.query(anyString(), any(RowMapper.class), (Object[]) any())).thenReturn(List.of());
+
+        service.listStudios("  Nails ", null, null, null, null, null);
+
+        org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<Object[]> args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), args.capture());
+        assertThat(sql.getValue()).contains("LOWER(name) LIKE ?", "LIMIT ?");
+        // like, like, limit
+        assertThat(args.getValue()).containsExactly("%nails%", "%nails%", 100);
+    }
+
+    @Test
+    void limitIsClampedToTheAllowedRange() {
+        when(jdbc.query(anyString(), any(RowMapper.class), (Object[]) any())).thenReturn(List.of());
+
+        service.listStudios("", null, null, null, null, 5000);
+
+        org.mockito.ArgumentCaptor<Object[]> args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(anyString(), any(RowMapper.class), args.capture());
+        assertThat(args.getValue()[args.getValue().length - 1]).isEqualTo(100); // out of range -> default
+    }
+
+    @Test
+    void detailReturnsEmptyWhenTheBusinessRowIsMissing() {
+        when(jdbc.query(startsWith("SELECT id, name, address"), any(RowMapper.class), (Object[]) any()))
+                .thenReturn(List.of());
+
+        assertThat(service.findStudio(42L)).isEqualTo(Optional.empty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listEnrichesEachStudioWithMinPriceTeamAndReviews() throws Exception {
+        java.sql.ResultSet rs = mock(java.sql.ResultSet.class);
+        when(rs.getLong("id")).thenReturn(7L);
+        when(rs.getString("name")).thenReturn("S7");
+        when(rs.getString("address")).thenReturn("A");
+        when(rs.getDouble(anyString())).thenReturn(1.0);
+
+        when(jdbc.query(startsWith("SELECT id, name, address"), any(RowMapper.class), (Object[]) any()))
+                .thenAnswer(inv -> List.of(((RowMapper<Object>) inv.getArgument(1)).mapRow(rs, 0)));
+        when(jdbc.queryForList(contains("FROM services s")))
+                .thenReturn(List.of(Map.of("business_id", 7L, "price", 30d), Map.of("business_id", 7L, "price", 0d)));
+        when(jdbc.queryForList(contains("FROM staff")))
+                .thenReturn(List.of(Map.of("business_id", 7L)));
+        when(reviews.hasReviews(7L)).thenReturn(true);
+
+        var out = service.listStudios("", null, null, null, null, null);
+
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).minPrice()).isEqualTo(30d);   // 0-priced service ignored
+        assertThat(out.get(0).hasTeam()).isTrue();
+        assertThat(out.get(0).hasReviews()).isTrue();
+    }
+}
