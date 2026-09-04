@@ -2,6 +2,7 @@ package com.booksy.auth.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record RegisterRequest(
@@ -21,6 +22,7 @@ public record RegisterRequest(
 
         String phone,
 
-        // "BUSINESS_OWNER" or "CUSTOMER" — defaults to "BUSINESS_OWNER" if null
+        // #94: "BUSINESS_OWNER" or "CUSTOMER" — defaults to "BUSINESS_OWNER" if null.
+        @Pattern(regexp = "CUSTOMER|BUSINESS_OWNER", message = "role must be CUSTOMER or BUSINESS_OWNER")
         String role
 ) {}
