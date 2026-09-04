@@ -35,19 +35,29 @@ public class PaymentController {
         Map<String, Object> booking;
         try {
             booking = jdbcTemplate.queryForMap(
-                "SELECT price, client_email FROM appointments WHERE id = ?", bookingId);
+                "SELECT price, client_email, business_id FROM appointments WHERE id = ?", bookingId);
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
         BigDecimal price = (BigDecimal) booking.get("price");
         String email = (String) booking.get("client_email");
+        // #215: use the business's own currency, not a hardcoded "usd".
+        String currency = "usd";
+        Object bizId = booking.get("business_id");
+        if (bizId != null) {
+            try {
+                String c = jdbcTemplate.queryForObject(
+                    "SELECT currency FROM businesses WHERE id = ?", String.class, bizId);
+                if (c != null && !c.isBlank()) currency = c.toLowerCase();   // Stripe wants lowercase ISO
+            } catch (Exception ignored) { /* unknown business — fall back to usd */ }
+        }
         if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
             return Map.of("checkoutUrl", "no-payment-required", "paymentRequired", "false");  // #136: keep the legacy key, add a flag
         }
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
         String safeSuccess = redirectUrls.sanitize(successUrl);
         String safeCancel = redirectUrls.sanitize(cancelUrl);
-        String url = paymentService.createCheckoutSession(bookingId, price, "usd", safeSuccess, safeCancel, email);
+        String url = paymentService.createCheckoutSession(bookingId, price, currency, safeSuccess, safeCancel, email);
         return Map.of("checkoutUrl", url);
     }
 
