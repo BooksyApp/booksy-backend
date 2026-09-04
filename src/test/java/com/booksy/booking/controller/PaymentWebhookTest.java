@@ -31,6 +31,11 @@ class PaymentWebhookTest {
             {"id":"evt_1","type":"checkout.session.completed",
              "data":{"object":{"metadata":{"bookingId":"55"}}}}""";
 
+    /** #163: a session that also carries the owning business in its metadata. */
+    private static final String EVENT_WITH_BUSINESS = """
+            {"id":"evt_2","type":"checkout.session.completed",
+             "data":{"object":{"metadata":{"bookingId":"55","businessId":"9"}}}}""";
+
     @BeforeEach
     void setUp() {
         payments = mock(PaymentService.class);
@@ -49,6 +54,18 @@ class PaymentWebhookTest {
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
         verify(jdbc).update(contains("UPDATE appointments SET payment_status"), eq(55L));
+    }
+
+    @Test
+    @DisplayName("#163: businessId in metadata scopes the update to that tenant")
+    void businessScopedUpdate() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_2"), anyString())).thenReturn(1);
+        when(jdbc.update(contains("business_id = ?"), eq(55L), eq(9L))).thenReturn(1);
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT_WITH_BUSINESS, "sig");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        verify(jdbc).update(contains("business_id = ?"), eq(55L), eq(9L));
     }
 
     @Test
