@@ -1,5 +1,9 @@
 package com.booksy.business.service;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -8,9 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import com.booksy.business.dto.BranchCreateRequest;
+import com.booksy.business.dto.BusinessCreateRequest;
+import com.booksy.business.dto.BusinessUpdateRequest;
 
 @Slf4j
 @Service
@@ -24,9 +28,8 @@ public class BusinessService {
      * Defaults owner_id to the authenticated user if not provided.
      */
     @Transactional
-    public Map<String, Object> createBusiness(Map<String, Object> body, String callerId) {
-        Long ownerId = body.get("ownerId") != null
-                ? Long.parseLong(body.get("ownerId").toString()) : null;
+    public Map<String, Object> createBusiness(BusinessCreateRequest req, String callerId) {
+        Long ownerId = req.ownerId();
 
         // Never persist an ownerless business: the tenant filter treats owner_id IS NULL
         // as world-owned, so any authenticated user could then read/mutate it. Default
@@ -37,27 +40,18 @@ public class BusinessService {
             } catch (NumberFormatException ignored) {}
         }
 
-        String name = (String) body.getOrDefault("name", "My Business");
-        String category = (String) body.getOrDefault("category", null);
-        String address = (String) body.getOrDefault("address", null);
-        String city = (String) body.getOrDefault("city", null);
-        String country = (String) body.getOrDefault("country", null);
-        String phone = (String) body.getOrDefault("phone", null);
-        Double latitude = body.get("latitude") != null
-                ? Double.parseDouble(body.get("latitude").toString()) : null;
-        Double longitude = body.get("longitude") != null
-                ? Double.parseDouble(body.get("longitude").toString()) : null;
+        String name = req.name() != null ? req.name() : "My Business";
 
-        String fullAddress = address != null && city != null
-                ? address + ", " + city + (country != null ? ", " + country : "")
-                : address;
+        String fullAddress = req.address() != null && req.city() != null
+                ? req.address() + ", " + req.city() + (req.country() != null ? ", " + req.country() : "")
+                : req.address();
 
         // Use RETURNING id — PostgreSQL native, avoids KeyHolder issues
         Long businessId = jdbc.queryForObject(
                 "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE') RETURNING id",
                 Long.class,
-                name, ownerId, category, fullAddress, latitude, longitude, phone);
+                name, ownerId, req.category(), fullAddress, req.latitude(), req.longitude(), req.phone());
 
         log.info("Created business id={} name='{}' ownerId={}", businessId, name, ownerId);
 
@@ -101,13 +95,13 @@ public class BusinessService {
      * Updates a business with the provided details.
      */
     @Transactional
-    public Map<String, Object> updateBusiness(Long id, Map<String, Object> body) {
+    public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
         jdbc.update(
                 "UPDATE businesses SET name=COALESCE(?,name), category=COALESCE(?,category), " +
                         "address=COALESCE(?,address), phone=COALESCE(?,phone), website=COALESCE(?,website), " +
                         "description=COALESCE(?,description) WHERE id=?",
-                body.get("name"), body.get("category"), body.get("address"),
-                body.get("phone"), body.get("website"), body.get("description"), id);
+                req.name(), req.category(), req.address(),
+                req.phone(), req.website(), req.description(), id);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);
@@ -117,14 +111,8 @@ public class BusinessService {
      * Creates a branch (child business) for a given parent business.
      */
     @Transactional
-    public Map<String, Object> createBranch(Long businessId, Map<String, Object> body) {
-        String name = (String) body.getOrDefault("name", "Branch");
-        String address = (String) body.getOrDefault("address", null);
-        String city = (String) body.getOrDefault("city", null);
-        String country = (String) body.getOrDefault("country", null);
-        String phone = (String) body.getOrDefault("phone", null);
-        Double latitude = body.get("latitude") != null ? Double.parseDouble(body.get("latitude").toString()) : null;
-        Double longitude = body.get("longitude") != null ? Double.parseDouble(body.get("longitude").toString()) : null;
+    public Map<String, Object> createBranch(Long businessId, BranchCreateRequest req) {
+        String name = req.name() != null ? req.name() : "Branch";
 
         // Branches are stored as businesses with a parent_business_id reference.
         // The businesses table doesn't yet have a parent_business_id column, so we
@@ -133,7 +121,7 @@ public class BusinessService {
                 "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
                         "SELECT ?, owner_id, 'BRANCH', ?, ?, ?, ?, 'ACTIVE' FROM businesses WHERE id = ? RETURNING id",
                 Long.class,
-                name, address, latitude, longitude, phone, businessId);
+                name, req.address(), req.latitude(), req.longitude(), req.phone(), businessId);
 
         if (branchId == null) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create branch");

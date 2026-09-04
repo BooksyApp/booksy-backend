@@ -1,0 +1,22 @@
+package com.booksy.business.dto;
+
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+/**
+ * #72: typed body for {@code POST /api/businesses}. Defaults ({@code name ->
+ * "My Business"}, the {@code address, city, country} assembly into a single
+ * {@code address} column) are applied in {@link com.booksy.business.service.BusinessService}.
+ * The owner falls back to the {@code X-User-Id} header when {@code ownerId} is absent.
+ */
+public record BusinessCreateRequest(
+        @Positive Long ownerId,
+        @Size(max = 255) String name,
+        @Size(max = 100) String category,
+        @Size(max = 500) String address,
+        @Size(max = 100) String city,
+        @Size(max = 100) String country,
+        @Size(max = 50) String phone,
+        Double latitude,
+        Double longitude
+) {}

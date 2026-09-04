@@ -1,14 +1,5 @@
 package com.booksy.booking.controller;
 
-import com.booksy.booking.service.PaymentService;
-import com.booksy.platform.web.RedirectUrlValidator;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.server.ResponseStatusException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -19,6 +10,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.service.PaymentService;
+import com.booksy.platform.web.RedirectUrlValidator;
 
 /** #60 (5xx on failure) + #61 (event-id dedupe) for the Stripe webhook. */
 class PaymentWebhookTest {
@@ -40,7 +41,9 @@ class PaymentWebhookTest {
     void setUp() {
         payments = mock(PaymentService.class);
         jdbc = mock(JdbcTemplate.class);
-        controller = new PaymentController(payments, jdbc, mock(RedirectUrlValidator.class));
+        controller = new PaymentController(payments,
+                new com.booksy.booking.service.PaymentWebhookService(jdbc, payments),
+                mock(RedirectUrlValidator.class));
         when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);
     }
 
