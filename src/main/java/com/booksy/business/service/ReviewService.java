@@ -1,14 +1,20 @@
 package com.booksy.business.service;
 
+import java.util.List;
+import java.util.Map;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
 import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.model.Review;
 import com.booksy.business.repository.ReviewRepository;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 @Slf4j
 @Service
@@ -16,56 +22,111 @@ import java.util.List;
 public class ReviewService {
 
     private final ReviewRepository reviewRepository;
+    private final JdbcTemplate jdbc;
 
-    /**
-     * Fetches all reviews for a given business, ordered by creation date (newest first).
-     */
+    /** Aggregate rating for a business or a staff member. */
+    public record RatingSummary(long count, Double average) {}
+
     @Transactional(readOnly = true)
     public List<ReviewDto> getReviewsByBusinessId(Long businessId) {
-        log.debug("Fetching reviews for business [{}]", businessId);
-        List<Review> reviews = reviewRepository.findByBusinessId(businessId);
-        log.debug("Found {} reviews for business [{}]", reviews.size(), businessId);
-        return reviews.stream()
-                .map(this::toDto)
-                .toList();
+        return reviewRepository.findByBusinessId(businessId).stream().map(this::toDto).toList();
     }
 
-    /**
-     * Returns true if a business has at least one review.
-     */
+    @Transactional(readOnly = true)
+    public List<ReviewDto> getReviewsByStaffId(Long staffId) {
+        return reviewRepository.findByStaffId(staffId).stream().map(this::toDto).toList();
+    }
+
     @Transactional(readOnly = true)
     public boolean hasReviews(Long businessId) {
-        long count = reviewRepository.countByBusinessId(businessId);
-        return count > 0;
+        return reviewRepository.countByBusinessId(businessId) > 0;
+    }
+
+    @Transactional(readOnly = true)
+    public RatingSummary businessSummary(Long businessId) {
+        return toSummary(reviewRepository.aggregateByBusinessId(businessId));
+    }
+
+    @Transactional(readOnly = true)
+    public RatingSummary staffSummary(Long staffId) {
+        return toSummary(reviewRepository.aggregateByStaffId(staffId));
     }
 
     /**
-     * Creates a new review for a business.
+     * Internal/admin create — no appointment guard. Kept for existing callers.
      */
     @Transactional
     public ReviewDto createReview(Long businessId, Long userId, Integer rating, String comment) {
-        log.info("Creating review for business [{}] by user [{}] with rating [{}]", businessId, userId, rating);
+        Review review = Review.builder()
+                .businessId(businessId).userId(userId).rating(rating).comment(comment)
+                .build();
+        return toDto(reviewRepository.save(review));
+    }
+
+    /**
+     * #299: a client submits a review for a visit. The caller (by JWT email) must be
+     * the client of a COMPLETED appointment at {@code businessId}, and a visit can be
+     * reviewed only once. When {@code staffId} is not given it defaults to the
+     * appointment's assigned staff.
+     */
+    @Transactional
+    public ReviewDto submitReview(Long businessId, long appointmentId, Long staffId,
+                                  Integer rating, String comment, String callerEmail) {
+        Map<String, Object> appt;
+        try {
+            appt = jdbc.queryForMap(
+                    "SELECT business_id, staff_id, status, client_email FROM appointments WHERE id = ?",
+                    appointmentId);
+        } catch (EmptyResultDataAccessException e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found: " + appointmentId);
+        }
+        long apptBusiness = ((Number) appt.get("business_id")).longValue();
+        if (apptBusiness != businessId) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Appointment " + appointmentId + " does not belong to business " + businessId);
+        }
+        if (!"COMPLETED".equalsIgnoreCase(String.valueOf(appt.get("status")))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Only a completed appointment can be reviewed");
+        }
+        Object apptEmail = appt.get("client_email");
+        if (callerEmail == null || apptEmail == null
+                || !callerEmail.equalsIgnoreCase(apptEmail.toString())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only review your own visit");
+        }
+        if (reviewRepository.existsByAppointmentId(appointmentId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This visit has already been reviewed");
+        }
+
+        Long resolvedStaff = staffId;
+        if (resolvedStaff == null && appt.get("staff_id") != null) {
+            long s = ((Number) appt.get("staff_id")).longValue();
+            if (s > 0) resolvedStaff = s;
+        }
 
         Review review = Review.builder()
                 .businessId(businessId)
-                .userId(userId)
+                .appointmentId(appointmentId)
+                .staffId(resolvedStaff)
                 .rating(rating)
                 .comment(comment)
                 .build();
-
         review = reviewRepository.save(review);
-        log.info("Review created with id [{}] for business [{}]", review.getId(), businessId);
+        log.info("Review {} submitted for appointment {} (business {}, staff {})",
+                review.getId(), appointmentId, businessId, resolvedStaff);
         return toDto(review);
     }
 
-    private ReviewDto toDto(Review review) {
-        return new ReviewDto(
-                review.getId(),
-                review.getBusinessId(),
-                review.getUserId(),
-                review.getRating(),
-                review.getComment(),
-                review.getCreatedAt()
-        );
+    private RatingSummary toSummary(Object[] agg) {
+        // aggregate query returns a single row [count, avg]; some providers wrap it once more.
+        Object[] row = (agg != null && agg.length == 1 && agg[0] instanceof Object[] inner) ? inner : agg;
+        long count = row != null && row[0] != null ? ((Number) row[0]).longValue() : 0L;
+        Double avg = row != null && row[1] != null ? ((Number) row[1]).doubleValue() : null;
+        return new RatingSummary(count, avg);
+    }
+
+    private ReviewDto toDto(Review r) {
+        return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
+                r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt());
     }
 }

@@ -1,8 +1,5 @@
 package com.booksy.business.service;
 
-import com.booksy.business.dto.ReviewDto;
-import com.booksy.business.model.Review;
-import com.booksy.business.repository.ReviewRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,6 +7,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import com.booksy.business.dto.ReviewDto;
+import com.booksy.business.model.Review;
+import com.booksy.business.repository.ReviewRepository;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,6 +24,9 @@ class ReviewServiceTest {
 
     @Mock
     private ReviewRepository reviewRepository;
+
+    @Mock
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @InjectMocks
     private ReviewService reviewService;
@@ -122,5 +126,66 @@ class ReviewServiceTest {
         assertThat(result.rating()).isEqualTo(5);
         assertThat(result.comment()).isEqualTo("Excellent!");
         verify(reviewRepository).save(org.mockito.ArgumentMatchers.any(Review.class));
+    }
+
+    // ── #299: submitReview guards ────────────────────────────────────────────
+
+    private java.util.Map<String, Object> appt(String status, String email) {
+        return java.util.Map.of("business_id", 1L, "staff_id", 7L, "status", status,
+                "client_email", email == null ? "" : email);
+    }
+
+    @Test
+    @DisplayName("submitReview: rejects a non-completed appointment (422)")
+    void submitRejectsNonCompleted() {
+        when(jdbc.queryForMap(org.mockito.ArgumentMatchers.contains("FROM appointments"), org.mockito.ArgumentMatchers.eq(9L)))
+                .thenReturn(appt("CONFIRMED", "me@x.test"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> reviewService.submitReview(1L, 9L, null, 5, "great", "me@x.test"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("completed");
+    }
+
+    @Test
+    @DisplayName("submitReview: rejects a caller who is not the client (403)")
+    void submitRejectsForeignCaller() {
+        when(jdbc.queryForMap(org.mockito.ArgumentMatchers.contains("FROM appointments"), org.mockito.ArgumentMatchers.eq(9L)))
+                .thenReturn(appt("COMPLETED", "owner@x.test"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> reviewService.submitReview(1L, 9L, null, 5, "great", "someone@else.test"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("your own visit");
+    }
+
+    @Test
+    @DisplayName("submitReview: rejects a second review for the same visit (409)")
+    void submitRejectsDuplicate() {
+        when(jdbc.queryForMap(org.mockito.ArgumentMatchers.contains("FROM appointments"), org.mockito.ArgumentMatchers.eq(9L)))
+                .thenReturn(appt("COMPLETED", "me@x.test"));
+        when(reviewRepository.existsByAppointmentId(9L)).thenReturn(true);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> reviewService.submitReview(1L, 9L, null, 5, "great", "me@x.test"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("already been reviewed");
+    }
+
+    @Test
+    @DisplayName("submitReview: happy path defaults staff from the appointment")
+    void submitHappyPath() {
+        when(jdbc.queryForMap(org.mockito.ArgumentMatchers.contains("FROM appointments"), org.mockito.ArgumentMatchers.eq(9L)))
+                .thenReturn(appt("COMPLETED", "me@x.test"));
+        when(reviewRepository.existsByAppointmentId(9L)).thenReturn(false);
+        when(reviewRepository.save(org.mockito.ArgumentMatchers.any(Review.class)))
+                .thenAnswer(i -> { Review r = i.getArgument(0); r.setId(5L); return r; });
+
+        ReviewDto out = reviewService.submitReview(1L, 9L, null, 4, "solid", "ME@x.test");
+
+        assertThat(out.id()).isEqualTo(5L);
+        assertThat(out.staffId()).isEqualTo(7L);
+        assertThat(out.appointmentId()).isEqualTo(9L);
+        assertThat(out.rating()).isEqualTo(4);
     }
 }

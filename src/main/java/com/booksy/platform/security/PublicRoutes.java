@@ -29,7 +29,9 @@ public final class PublicRoutes {
              || ("GET".equalsIgnoreCase(method) && (
                         path.equals("/api/public/studios")
                      || path.startsWith("/api/public/studios/")
-                     || path.startsWith("/api/public/salons/")));
+                     || path.startsWith("/api/public/salons/")
+                     // #299: reading reviews / rating summaries is public salon info.
+                     || path.startsWith("/api/reviews/")));
 
         boolean alwaysPublic = path.startsWith("/api/auth/")
                 || publicApi
