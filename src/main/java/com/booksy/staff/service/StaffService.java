@@ -1,11 +1,11 @@
 package com.booksy.staff.service;
 
-import com.booksy.staff.dto.StaffCreateRequest;
-import com.booksy.staff.dto.StaffDto;
-import com.booksy.staff.model.Staff;
-import com.booksy.staff.model.StaffWorkingHours;
-import com.booksy.staff.repository.StaffRepository;
-import com.booksy.staff.repository.StaffWorkingHoursRepository;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import java.util.stream.Collectors;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -13,11 +13,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.DayOfWeek;
-import java.time.LocalTime;
-import java.time.format.DateTimeParseException;
-import java.util.*;
-import java.util.stream.Collectors;
+import com.booksy.staff.dto.StaffCreateRequest;
+import com.booksy.staff.dto.StaffDto;
+import com.booksy.staff.model.Staff;
+import com.booksy.staff.model.StaffWorkingHours;
+import com.booksy.staff.repository.StaffRepository;
+import com.booksy.staff.repository.StaffWorkingHoursRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -188,6 +189,20 @@ public class StaffService {
         }
     }
 
+    /** #293: assign a role tier (OWNER | MANAGER | STAFF) to a staff member. */
+    @Transactional
+    public StaffDto setRole(Long id, String role) {
+        String r = role == null ? "" : role.trim().toUpperCase();
+        if (!java.util.Set.of("OWNER", "MANAGER", "STAFF").contains(r)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role must be OWNER, MANAGER or STAFF");
+        }
+        Staff staff = staffRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff not found with id: " + id));
+        staff.setRole(r);
+        staffRepository.save(staff);
+        return toDto(staff, staffWorkingHoursRepository.findByStaffId(id));
+    }
+
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
@@ -277,6 +292,7 @@ public class StaffService {
         return new StaffDto(
                 staff.getId(),
                 staff.getBusinessId(),
+                staff.getRole(),
                 staff.getName(),
                 staff.getEmail(),
                 staff.getPhone(),

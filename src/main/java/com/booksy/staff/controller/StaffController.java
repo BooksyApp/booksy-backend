@@ -1,8 +1,7 @@
 package com.booksy.staff.controller;
 
-import com.booksy.staff.dto.StaffCreateRequest;
-import com.booksy.staff.dto.StaffDto;
-import com.booksy.staff.service.StaffService;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -10,7 +9,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
+import com.booksy.staff.dto.StaffCreateRequest;
+import com.booksy.staff.dto.StaffDto;
+import com.booksy.staff.service.StaffService;
 
 @RestController
 @RequestMapping("/api/staff")
@@ -115,6 +116,17 @@ public class StaffController {
      * If businessId is provided in the request body, verify it matches what is stored
      * to prevent cross-business mutation.
      */
+    /**
+     * PUT /api/staff/{id}/role — assign a role tier (#293). Ownership is enforced by
+     * TenantAuthorizationFilter (the caller must own this staff's business); finer
+     * MANAGER/STAFF gating waits on staff login.
+     */
+    @PutMapping("/{id}/role")
+    public ResponseEntity<StaffDto> setRole(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+        log.info("PUT /api/staff/{}/role", id);
+        return ResponseEntity.ok(staffService.setRole(id, body.get("role")));
+    }
+
     @PutMapping("/{id}")
     public ResponseEntity<StaffDto> updateStaff(@PathVariable Long id,
                                                  @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {

@@ -1,12 +1,13 @@
 package com.booksy.staff.model;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "staff")
@@ -49,6 +50,11 @@ public class Staff {
     @Column(name = "is_active")
     @Builder.Default
     private Boolean isActive = true;
+
+    // #293: OWNER | MANAGER | STAFF. Data model only for now — enforcement waits on staff login.
+    @Column(name = "role")
+    @Builder.Default
+    private String role = "STAFF";
 
     @CreatedDate
     @Column(name = "created_at", updatable = false)

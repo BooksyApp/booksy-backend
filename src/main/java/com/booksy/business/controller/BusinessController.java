@@ -12,8 +12,11 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.business.dto.BranchCreateRequest;
 import com.booksy.business.dto.BusinessCreateRequest;
+import com.booksy.business.dto.BusinessSettingsDto;
+import com.booksy.business.dto.BusinessSettingsUpdateRequest;
 import com.booksy.business.dto.BusinessUpdateRequest;
 import com.booksy.business.service.BusinessService;
+import com.booksy.business.service.BusinessSettingsService;
 
 @Slf4j
 @RestController
@@ -21,9 +24,24 @@ import com.booksy.business.service.BusinessService;
 public class BusinessController {
 
     private final BusinessService businessService;
+    private final BusinessSettingsService settingsService;
 
-    public BusinessController(BusinessService businessService) {
+    public BusinessController(BusinessService businessService, BusinessSettingsService settingsService) {
         this.businessService = businessService;
+        this.settingsService = settingsService;
+    }
+
+    /** GET /api/businesses/{id}/settings — branding + booking rules (#292). */
+    @GetMapping("/{id}/settings")
+    public BusinessSettingsDto getSettings(@PathVariable long id) {
+        return settingsService.get(id);
+    }
+
+    /** PUT /api/businesses/{id}/settings — partial update (#292). */
+    @PutMapping("/{id}/settings")
+    public BusinessSettingsDto updateSettings(@PathVariable long id,
+            @Valid @RequestBody BusinessSettingsUpdateRequest body) {
+        return settingsService.update(id, body);
     }
 
     /** POST /api/businesses — create a new business */

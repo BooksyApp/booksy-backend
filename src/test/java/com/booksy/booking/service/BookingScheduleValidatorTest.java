@@ -1,5 +1,13 @@
 package com.booksy.booking.service;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -18,14 +26,6 @@ import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
-
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /** #47: booking create/update must reject slots outside business/staff hours or on time-off. */
 class BookingScheduleValidatorTest {
@@ -50,7 +50,10 @@ class BookingScheduleValidatorTest {
         staff = mock(StaffDirectoryApi.class);
         timeOff = mock(TimeOffApi.class);
         catalog = mock(ServiceCatalogApi.class);
-        validator = new BookingScheduleValidator(hours, staff, timeOff, catalog);
+        var rules = mock(com.booksy.business.api.BusinessBookingRulesApi.class);
+        org.mockito.Mockito.lenient().when(rules.rules(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new com.booksy.business.api.BusinessBookingRulesApi.BookingRules(0, 365, true, false));
+        validator = new BookingScheduleValidator(hours, staff, timeOff, catalog, rules);
 
         // Business open Mon 09:00–17:00; staff 7 works Mon 10:00–16:00; no time-off.
         when(hours.hoursForDate(eq(1L), any())).thenReturn(new BusinessDayHours(
