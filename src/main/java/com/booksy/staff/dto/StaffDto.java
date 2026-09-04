@@ -1,10 +1,10 @@
 package com.booksy.staff.dto;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record StaffDto(

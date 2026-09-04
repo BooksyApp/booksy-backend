@@ -1,8 +1,7 @@
 package com.booksy.staff.controller;
 
-import com.booksy.staff.dto.StaffCreateRequest;
-import com.booksy.staff.dto.StaffDto;
-import com.booksy.staff.service.StaffService;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -10,7 +9,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
+import com.booksy.staff.dto.StaffCreateRequest;
+import com.booksy.staff.dto.StaffDto;
+import com.booksy.staff.service.StaffService;
 
 @RestController
 @RequestMapping("/api/staff")
