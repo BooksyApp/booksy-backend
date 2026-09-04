@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.SaleRequest;
+import com.booksy.booking.service.InvoiceService;
 import com.booksy.booking.service.SalesService;
 import com.booksy.platform.web.PageBounds;
 
@@ -31,9 +32,11 @@ import com.booksy.platform.web.PageBounds;
 public class SalesController {
 
     private final SalesService sales;
+    private final InvoiceService invoices;
 
-    public SalesController(SalesService sales) {
+    public SalesController(SalesService sales, InvoiceService invoices) {
         this.sales = sales;
+        this.invoices = invoices;
     }
 
     @GetMapping("/business/{businessId}")
@@ -63,5 +66,20 @@ public class SalesController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelSale(@PathVariable long id) {
         sales.cancel(id);
+    }
+
+    /** #294: structured invoice for a single sale. */
+    @GetMapping("/{id}/invoice")
+    public Map<String, Object> invoice(@PathVariable long id) {
+        return invoices.forSale(id);
+    }
+
+    /** #294: every invoice for a business, newest first, optionally bounded by sale date. */
+    @GetMapping("/business/{businessId}/invoices")
+    public List<Map<String, Object>> invoices(
+            @PathVariable long businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return invoices.forBusiness(businessId, from, to);
     }
 }
