@@ -29,17 +29,21 @@ public class Appointment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // #116 / #127: BIGINT keys with real FKs (V18), consistent with every other module.
+    // staff_id / service_id are nullable at the DB level (unassigned booking / removed
+    // service); the primitive getters return 0 for a SQL NULL, which is the same
+    // "unassigned" sentinel the code has always used on the read path.
     @Column(name = "business_id")
-    private int businessId;
+    private long businessId;
 
     @Column(name = "staff_id")
-    private int staffId;
+    private long staffId;
 
     @Column(name = "client_id")
-    private Integer clientId;
+    private Long clientId;
 
     @Column(name = "service_id")
-    private int serviceId;
+    private long serviceId;
 
     @Column(name = "appointment_date", nullable = false)   // #129
     private LocalDate appointmentDate;
@@ -74,7 +78,7 @@ public class Appointment {
 
     private BigDecimal price;
 
-    public Appointment(Long id, int businessId, int staffId, Integer clientId, int serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
+    public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
         this.staffId = staffId;
@@ -88,10 +92,10 @@ public class Appointment {
 
     // Explicit methods for environments where Lombok annotation processing is disabled.
     public void setId(Long id) { this.id = id; }
-    public void setBusinessId(int businessId) { this.businessId = businessId; }
-    public void setStaffId(int staffId) { this.staffId = staffId; }
-    public void setClientId(Integer clientId) { this.clientId = clientId; }
-    public void setServiceId(int serviceId) { this.serviceId = serviceId; }
+    public void setBusinessId(long businessId) { this.businessId = businessId; }
+    public void setStaffId(long staffId) { this.staffId = staffId; }
+    public void setClientId(Long clientId) { this.clientId = clientId; }
+    public void setServiceId(long serviceId) { this.serviceId = serviceId; }
     public void setAppointmentDate(LocalDate appointmentDate) { this.appointmentDate = appointmentDate; }
     public void setStartTime(LocalTime startTime) { this.startTime = startTime; }
     public void setEndTime(LocalTime endTime) { this.endTime = endTime; }
@@ -106,12 +110,12 @@ public class Appointment {
     public void setPrice(BigDecimal price) { this.price = price; }
 
     public Long getId() { return id; }
-    public int getBusinessId() { return businessId; }
-    public int getStaffId() {
+    public long getBusinessId() { return businessId; }
+    public long getStaffId() {
         return staffId;
     }
-    public Integer getClientId() { return clientId; }
-    public int getServiceId() { return serviceId; }
+    public Long getClientId() { return clientId; }
+    public long getServiceId() { return serviceId; }
 
     public LocalDate getAppointmentDate() {
         return appointmentDate;

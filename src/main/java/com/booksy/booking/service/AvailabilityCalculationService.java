@@ -116,8 +116,8 @@ public class AvailabilityCalculationService {
         int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter());
 
         // Each existing appointment reserves buffer per ITS OWN service's padding.
-        Map<Integer, int[]> padByService = new HashMap<>();
-        padByService.put(serviceId, new int[]{padBefore, padAfter});
+        Map<Long, int[]> padByService = new HashMap<>();
+        padByService.put((long) serviceId, new int[]{padBefore, padAfter});
         for (Appointment a : appointments) {
             if (a.getStatus() != null && !"CANCELLED".equalsIgnoreCase(a.getStatus())) {
                 padByService.computeIfAbsent(a.getServiceId(), sid ->
@@ -140,7 +140,7 @@ public class AvailabilityCalculationService {
     private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
             List<Appointment> appointments, int duration, int visitTotal, int interval, int padBefore, int padAfter,
-            Map<Integer, int[]> padByService) {
+            Map<Long, int[]> padByService) {
 
         StaffResponse sd = getStaffDetailsSync(staff.getId());
         if (sd == null) return;

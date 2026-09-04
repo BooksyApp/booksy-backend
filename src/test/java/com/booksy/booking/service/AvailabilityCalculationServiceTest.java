@@ -24,7 +24,6 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -73,7 +72,7 @@ class AvailabilityCalculationServiceTest {
                 5L, LocalTime.of(9, 0), LocalTime.of(17, 0),
                 java.util.Set.of(DayOfWeek.MONDAY)));
         when(timeOff.timeOffFor(anyLong(), any(), any())).thenReturn(List.of());
-        when(appointments.findByBusinessIdAndAppointmentDate(anyInt(), any())).thenReturn(List.of());
+        when(appointments.findByBusinessIdAndAppointmentDate(anyLong(), any())).thenReturn(List.of());
     }
 
     @Test
@@ -90,7 +89,7 @@ class AvailabilityCalculationServiceTest {
     void bookedAppointmentBlocksItsSlot() {
         Appointment booked = new Appointment(1L, 5, 7, null, 1, day,
                 LocalTime.of(10, 0), LocalTime.of(11, 0), "CONFIRMED");
-        when(appointments.findByBusinessIdAndAppointmentDate(eq(5), eq(day))).thenReturn(List.of(booked));
+        when(appointments.findByBusinessIdAndAppointmentDate(eq(5L), eq(day))).thenReturn(List.of(booked));
 
         DailySlots slots = svc.calculateDailySlots(5, 1, day, null);
 

@@ -62,10 +62,10 @@ public class BookingController {
         public Appointment mapRow(ResultSet rs, int rowNum) throws SQLException {
             Appointment appointment = new Appointment();
             appointment.setId(rs.getLong("id"));
-            appointment.setBusinessId(rs.getInt("business_id"));
-            appointment.setStaffId(rs.getInt("staff_id"));
-            appointment.setClientId(rs.getObject("client_id", Integer.class)); // #126: nullable-safe
-            appointment.setServiceId(rs.getInt("service_id"));
+            appointment.setBusinessId(rs.getLong("business_id"));
+            appointment.setStaffId(rs.getLong("staff_id"));   // SQL NULL -> 0 == "unassigned"
+            appointment.setClientId(rs.getObject("client_id", Long.class)); // #126: nullable-safe
+            appointment.setServiceId(rs.getLong("service_id"));
             appointment.setAppointmentDate(rs.getDate("appointment_date").toLocalDate());
             appointment.setStartTime(rs.getTime("start_time").toLocalTime());
             appointment.setEndTime(rs.getTime("end_time").toLocalTime());
@@ -95,7 +95,7 @@ public class BookingController {
 
     @GetMapping("/business/{businessId}")
     public List<Appointment> getBookingsByBusiness(
-            @PathVariable int businessId,
+            @PathVariable long businessId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
@@ -118,7 +118,7 @@ public class BookingController {
 
     @GetMapping("/staff/{staffId}")
     public List<Appointment> getBookingsByStaff(
-            @PathVariable int staffId,
+            @PathVariable long staffId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
@@ -254,6 +254,9 @@ public class BookingController {
             created.setClientName(request.clientName().trim());
         }
         LocalDateTime now = LocalDateTime.now();
+        // #127: staff_id / client_id carry a real NULL when unassigned so the FKs hold
+        // (the primitive getters return 0 for that NULL — see Appointment).
+        Long staffIdParam = created.getStaffId() > 0 ? created.getStaffId() : null;
         Number generatedId;
         try {
             generatedId = jdbcTemplate.queryForObject(
@@ -261,14 +264,14 @@ public class BookingController {
                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " +
                 "WHERE NOT EXISTS (" +
                 "  SELECT 1 FROM appointments " +
-                // #156: staff_id = 0 means "unassigned" — such bookings are not a
-                // real resource and must not conflict with each other.
-                "  WHERE staff_id = ? AND staff_id <> 0 AND appointment_date = ? AND status != 'CANCELLED' " +
+                // #156: an unassigned booking (staff_id IS NULL) is not a real
+                // resource and must not conflict with anything.
+                "  WHERE staff_id = ? AND staff_id IS NOT NULL AND appointment_date = ? AND status != 'CANCELLED' " +
                 "  AND start_time < ? AND end_time > ?" +
                 ") RETURNING id",
                 Number.class,
                 created.getBusinessId(),
-                created.getStaffId(),
+                staffIdParam,
                 request.clientId(),
                 created.getServiceId(),
                 created.getAppointmentDate(),
@@ -287,7 +290,7 @@ public class BookingController {
                 request.notes(),
                 request.idempotencyKey(),
                 // WHERE NOT EXISTS parameters (conflict check)
-                request.staffId(),
+                staffIdParam,
                 request.appointmentDate(),
                 request.endTime(),
                 request.startTime()
@@ -379,15 +382,17 @@ public class BookingController {
         // Atomic conflict check: the UPDATE only applies if no OTHER non-cancelled
         // appointment for this staff overlaps the new window (#48 — replaces the old
         // non-atomic SELECT COUNT then UPDATE, which had a TOCTOU double-book race).
+        // #127: NULL (not 0) for an unassigned staff so fk_appointments_staff holds.
+        Long staffIdParam = updated.getStaffId() > 0 ? updated.getStaffId() : null;
         int rows;
         try {
             rows = jdbcTemplate.update(
                 "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = ?, service_id = ?, appointment_date = ?, start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, client_name = ?, client_phone = ?, client_email = ?, price = ?, color = ?, notes = ? " +
                 "WHERE id = ? AND NOT EXISTS (" +
-                "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.appointment_date = ? " +
+                "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.staff_id IS NOT NULL AND c.appointment_date = ? " +
                 "  AND c.status != 'CANCELLED' AND c.id != ? AND c.start_time < ? AND c.end_time > ?)",
                 updated.getBusinessId(),
-                updated.getStaffId(),
+                staffIdParam,
                 request.clientId(),
                 updated.getServiceId(),
                 updated.getAppointmentDate(),
@@ -403,7 +408,7 @@ public class BookingController {
                 request.color(),
                 request.notes(),
                 bookingId,
-                request.staffId(), request.appointmentDate(), bookingId,
+                staffIdParam, request.appointmentDate(), bookingId,
                 Time.valueOf(request.endTime()), Time.valueOf(request.startTime())
             );
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
@@ -446,7 +451,7 @@ public class BookingController {
 
     /** #153: shared with GET /api/clients/business/{id} — see BusinessClientDirectory. */
     @GetMapping("/business/{businessId}/clients")
-    public List<Map<String, Object>> getClientsByBusiness(@PathVariable int businessId,
+    public List<Map<String, Object>> getClientsByBusiness(@PathVariable long businessId,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) Integer offset) {
         return businessClients.listForBusiness(businessId, com.booksy.platform.web.PageBounds.of(limit, offset));  // #157
@@ -523,7 +528,7 @@ public class BookingController {
         return matches.isEmpty() ? null : matches.get(0);
     }
 
-    private ServiceSnapshot fetchServiceSnapshot(int businessId, int serviceId) {
+    private ServiceSnapshot fetchServiceSnapshot(long businessId, long serviceId) {
         try {
             return jdbcTemplate.queryForObject(
                     "SELECT name, price FROM services WHERE id = ? AND business_id = ?",
@@ -571,7 +576,7 @@ public class BookingController {
         appointment.setId(id);
         appointment.setBusinessId(request.businessId());
         appointment.setStaffId(request.staffId());
-        appointment.setClientId(request.clientId() != null ? request.clientId() : 0);
+        appointment.setClientId(request.clientId() != null ? request.clientId().longValue() : null);
         appointment.setServiceId(request.serviceId());
         appointment.setAppointmentDate(safeDate);
         appointment.setStartTime(safeStart);

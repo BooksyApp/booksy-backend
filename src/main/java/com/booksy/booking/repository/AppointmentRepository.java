@@ -12,13 +12,13 @@ import java.util.List;
 @Repository
 public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
 
-    List<Appointment> findByBusinessIdAndAppointmentDate(int businessId, LocalDate date);
+    List<Appointment> findByBusinessIdAndAppointmentDate(long businessId, LocalDate date);
 
     @Query("SELECT a FROM Appointment a WHERE a.businessId = :businessId AND a.appointmentDate = :date AND a.status <> 'CANCELLED'")
-    List<Appointment> findActiveByBusinessIdAndDate(@Param("businessId") int businessId, @Param("date") LocalDate date);
+    List<Appointment> findActiveByBusinessIdAndDate(@Param("businessId") long businessId, @Param("date") LocalDate date);
 
     @Query("SELECT a FROM Appointment a WHERE a.staffId = :staffId AND a.appointmentDate = :date AND a.status <> 'CANCELLED'")
-    List<Appointment> findActiveByStaffIdAndDate(@Param("staffId") int staffId, @Param("date") LocalDate date);
+    List<Appointment> findActiveByStaffIdAndDate(@Param("staffId") long staffId, @Param("date") LocalDate date);
 
     List<Appointment> findByClientEmailOrderByAppointmentDateDescStartTimeDesc(String clientEmail);
 }
