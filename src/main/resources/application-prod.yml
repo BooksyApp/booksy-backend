@@ -2,6 +2,12 @@
 # All secrets/credentials MUST come from the environment; the guards fail startup
 # on the built-in defaults.
 spring:
+  # Redis is not used by any code path (Caffeine is the cache) — only the starter
+  # dependency is on the classpath. Don't stand up a Lettuce pool / expect a host.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
   jpa:
     show-sql: false
   flyway:
