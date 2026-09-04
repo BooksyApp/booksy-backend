@@ -1,8 +1,11 @@
 package com.booksy.staff.service;
 
-import com.booksy.staff.dto.ShiftCreateRequest;
-import com.booksy.staff.dto.ShiftUpdateRequest;
-import com.booksy.util.TimeParsing;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -10,11 +13,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.Date;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
-import java.util.Map;
+import com.booksy.staff.dto.ShiftCreateRequest;
+import com.booksy.staff.dto.ShiftUpdateRequest;
+import com.booksy.util.TimeParsing;
 
 /**
  * #72: SQL + validation for {@code /api/shifts/**}, moved out of {@code ShiftController}.

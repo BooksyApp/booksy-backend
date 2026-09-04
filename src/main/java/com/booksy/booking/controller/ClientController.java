@@ -1,12 +1,13 @@
 package com.booksy.booking.controller;
 
-import com.booksy.booking.dto.ClientCreateRequest;
-import com.booksy.booking.service.ClientService;
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
+import com.booksy.booking.dto.ClientCreateRequest;
+import com.booksy.booking.service.ClientService;
 
 /**
  * Thin HTTP layer for the lightweight client endpoints backed by the appointments

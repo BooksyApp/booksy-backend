@@ -1,19 +1,20 @@
 package com.booksy.booking.service;
 
-import com.booksy.booking.dto.ClientCreateRequest;
-import com.booksy.platform.web.IdempotencyGuard;
-import com.booksy.platform.web.PageBounds;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import com.booksy.booking.dto.ClientCreateRequest;
+import com.booksy.platform.web.IdempotencyGuard;
+import com.booksy.platform.web.PageBounds;
 
 /**
  * #72: SQL for the lightweight {@code /api/clients/**} endpoints, moved out of

@@ -1,16 +1,17 @@
 package com.booksy.invitation;
 
-import com.booksy.platform.web.IdempotencyGuard;
-import com.booksy.platform.web.PageBounds;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.Timestamp;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import com.booksy.platform.web.IdempotencyGuard;
+import com.booksy.platform.web.PageBounds;
 
 /**
  * #72: SQL + authorization logic for {@code /api/invitations/**}, moved out of
