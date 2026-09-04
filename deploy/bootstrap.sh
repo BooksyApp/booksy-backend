@@ -77,11 +77,23 @@ else
   log "      ${DEPLOY_HOME}/.ssh/authorized_keys by hand."
 fi
 
-log "fetch compose + Caddyfile + backup script into ${APP_DIR}"
-for f in deploy/docker-compose.prod.yml deploy/Caddyfile deploy/backup.sh deploy/.env.example; do
-  curl -fsSL "$REPO_RAW/$f" -o "$APP_DIR/$(basename "$f")"
+log "place compose + Caddyfile + backup script in ${APP_DIR}"
+# raw.githubusercontent.com 404s for a PRIVATE repo — in that case scp the files up
+# first (from a repo checkout):  scp deploy/{docker-compose.prod.yml,Caddyfile,backup.sh,.env.example} root@HOST:/opt/booksy/
+MISSING=0
+for f in docker-compose.prod.yml Caddyfile backup.sh .env.example; do
+  dest="$APP_DIR/$f"
+  if [ -s "$dest" ]; then
+    log "  $f — already present, keeping it"
+  elif curl -fsSL "$REPO_RAW/deploy/$f" -o "$dest" 2>/dev/null; then
+    log "  $f — fetched"
+  else
+    log "  $f — NOT fetched (private repo?). scp it:  scp deploy/$f root@$(hostname -I | awk '{print $1}'):$APP_DIR/"
+    rm -f "$dest"
+    MISSING=1
+  fi
 done
-chmod +x "$APP_DIR/backup.sh"
+[ -f "$APP_DIR/backup.sh" ] && chmod +x "$APP_DIR/backup.sh"
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
 
 log "nightly pg backup (03:30, keep 7)"
@@ -114,7 +126,7 @@ systemctl enable booksy.service
 cat <<DONE
 
 ────────────────────────────────────────────────────────────────────────
-Bootstrap done. Next (as the deploy user):
+$([ "$MISSING" = 1 ] && printf 'FIRST: scp the missing files from a repo checkout, then re-run this script:\n  scp deploy/docker-compose.prod.yml deploy/Caddyfile deploy/backup.sh deploy/.env.example root@<HOST>:%s/\n\n' "$APP_DIR")Bootstrap done. Next (as the deploy user):
 
   sudo -iu $DEPLOY_USER
   cd $APP_DIR
