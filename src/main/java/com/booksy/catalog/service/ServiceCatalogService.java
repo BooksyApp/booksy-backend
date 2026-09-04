@@ -52,7 +52,12 @@ public class ServiceCatalogService {
      */
     @Transactional(readOnly = true)
     public List<ServiceDto> getPublicServicesByBusiness(Long businessId) {
-        return toDtos(serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId));
+        java.time.LocalDate today = java.time.LocalDate.now();
+        return toDtos(serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId).stream()
+            // #277: hide a service that is outside its seasonal date window.
+            .filter(s -> (s.getAvailableFrom() == null || !today.isBefore(s.getAvailableFrom()))
+                      && (s.getAvailableTo() == null || !today.isAfter(s.getAvailableTo())))
+            .toList());
     }
 
     @Transactional(readOnly = true)
@@ -99,6 +104,8 @@ public class ServiceCatalogService {
         entity.setPaddingAfter(req.paddingAfter() != null ? req.paddingAfter() : 0);
         entity.setProcessingDuring(req.processingDuring() != null ? req.processingDuring() : 0);
         entity.setProcessingAfter(req.processingAfter() != null ? req.processingAfter() : 0);
+        entity.setAvailableFrom(req.availableFrom());   // #277
+        entity.setAvailableTo(req.availableTo());
         // #93: createdAt/updatedAt are set by @CreatedDate/@LastModifiedDate (AuditingEntityListener).
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
@@ -156,6 +163,8 @@ public class ServiceCatalogService {
         if (req.paddingAfter() != null) entity.setPaddingAfter(req.paddingAfter());
         if (req.processingDuring() != null) entity.setProcessingDuring(req.processingDuring());
         if (req.processingAfter() != null) entity.setProcessingAfter(req.processingAfter());
+        if (req.availableFrom() != null) entity.setAvailableFrom(req.availableFrom());   // #277
+        if (req.availableTo() != null) entity.setAvailableTo(req.availableTo());
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
         return toDto(saved);
@@ -392,8 +401,16 @@ public class ServiceCatalogService {
 
     @Transactional(readOnly = true)
     public List<QuickSaleItemDto> getQuickSaleItems(Long businessId) {
-        return quickSaleItemRepository.findByBusinessIdOrderByDisplayOrderAsc(businessId)
-            .stream().map(this::toQuickSaleItemDto).toList();
+        List<QuickSaleItem> items = quickSaleItemRepository.findByBusinessIdOrderByDisplayOrderAsc(businessId);
+        // #274: the item stores a price/duration snapshot from when it was added, which
+        // drifts as the underlying service is repriced. Recompute from the live service.
+        java.util.Set<Long> serviceIds = items.stream()
+            .map(QuickSaleItem::getServiceId).filter(java.util.Objects::nonNull)
+            .collect(java.util.stream.Collectors.toSet());
+        java.util.Map<Long, ServiceEntity> live = serviceIds.isEmpty() ? java.util.Map.of()
+            : serviceRepository.findAllById(serviceIds).stream()
+                .collect(java.util.stream.Collectors.toMap(ServiceEntity::getId, java.util.function.Function.identity()));
+        return items.stream().map(q -> toQuickSaleItemDto(q, live.get(q.getServiceId()))).toList();
     }
 
     @Transactional
@@ -428,9 +445,18 @@ public class ServiceCatalogService {
     }
 
     private QuickSaleItemDto toQuickSaleItemDto(QuickSaleItem q) {
+        return toQuickSaleItemDto(q, null);
+    }
+
+    /** #274: {@code live} (when present) supplies the current price/duration/name. */
+    private QuickSaleItemDto toQuickSaleItemDto(QuickSaleItem q, ServiceEntity live) {
         return new QuickSaleItemDto(
-            q.getId(), q.getBusinessId(), q.getServiceId(), q.getServiceName(),
-            q.getServiceType(), q.getDurationMinutes(), q.getPrice(), q.getPriceType(),
+            q.getId(), q.getBusinessId(), q.getServiceId(),
+            live != null ? live.getName() : q.getServiceName(),
+            q.getServiceType(),
+            live != null ? live.getDuration() : q.getDurationMinutes(),
+            live != null ? live.getPrice() : q.getPrice(),
+            q.getPriceType(),
             q.getColor(), q.getDisplayOrder()
         );
     }
@@ -480,7 +506,8 @@ public class ServiceCatalogService {
             s.getColor(), s.getImageUrl(), s.getPriceType(), staffIds,
             s.getMobileService(), s.getVirtualAppointment(),
             s.getBookingInterval(), s.getPaddingBefore(), s.getPaddingAfter(),
-            s.getProcessingDuring(), s.getProcessingAfter()
+            s.getProcessingDuring(), s.getProcessingAfter(),
+            s.getAvailableFrom(), s.getAvailableTo()
         );
     }
 }

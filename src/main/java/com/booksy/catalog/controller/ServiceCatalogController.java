@@ -60,7 +60,8 @@ public class ServiceCatalogController {
                         request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
                         request.isVisible(), request.mobileService(), request.virtualAppointment(),
                         request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
-                        request.processingDuring(), request.processingAfter());
+                        request.processingDuring(), request.processingAfter(),
+                        request.availableFrom(), request.availableTo());
         return catalogService.createService(withBiz);
     }
 
@@ -81,7 +82,8 @@ public class ServiceCatalogController {
                 request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
                 request.isVisible(), request.mobileService(), request.virtualAppointment(),
                 request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
-                request.processingDuring(), request.processingAfter());
+                request.processingDuring(), request.processingAfter(),
+                        request.availableFrom(), request.availableTo());
         return catalogService.updateService(id, withBiz);
     }
 

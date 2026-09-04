@@ -56,7 +56,25 @@ class ServiceCatalogTenantValidationTest {
 
     private ServiceCreateRequest req(Long businessId, Long categoryId) {
         return new ServiceCreateRequest(businessId, categoryId, "Cut", null, 60, new BigDecimal("20.00"),
-                "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0);
+                "standard", null, null, "FIXED", null, true, false, false, 0, 0, 0, 0, 0, null, null);
+    }
+
+    @Test
+    void publicListHidesServicesOutsideTheirDateWindow() {
+        ServiceEntity live = new ServiceEntity();
+        live.setId(1L); live.setBusinessId(1L); live.setName("Always"); live.setDuration(30);
+        live.setPrice(new BigDecimal("10")); live.setIsActive(true); live.setIsVisible(true);
+        ServiceEntity seasonalPast = new ServiceEntity();
+        seasonalPast.setId(2L); seasonalPast.setBusinessId(1L); seasonalPast.setName("Summer only"); seasonalPast.setDuration(30);
+        seasonalPast.setPrice(new BigDecimal("10")); seasonalPast.setIsActive(true); seasonalPast.setIsVisible(true);
+        seasonalPast.setAvailableFrom(java.time.LocalDate.now().minusMonths(6));
+        seasonalPast.setAvailableTo(java.time.LocalDate.now().minusMonths(3));
+        when(services.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(1L))
+                .thenReturn(List.of(live, seasonalPast));
+
+        var result = svc.getPublicServicesByBusiness(1L);
+
+        org.assertj.core.api.Assertions.assertThat(result).extracting("name").containsExactly("Always");
     }
 
     @Test

@@ -153,7 +153,10 @@ public class BookingAppointmentService {
     public ServiceSnapshot serviceSnapshot(long businessId, long serviceId) {
         try {
             return jdbc.queryForObject(
-                    "SELECT name, price FROM services WHERE id = ? AND business_id = ? AND is_active = true",
+                    "SELECT name, price FROM services WHERE id = ? AND business_id = ? AND is_active = true "
+                    // #277: a service outside its seasonal date window is not bookable.
+                    + "AND (available_from IS NULL OR available_from <= CURRENT_DATE) "
+                    + "AND (available_to IS NULL OR available_to >= CURRENT_DATE)",
                     (rs, n) -> new ServiceSnapshot(rs.getString("name"), rs.getBigDecimal("price")),
                     serviceId, businessId);
         } catch (IncorrectResultSizeDataAccessException e) {
