@@ -29,7 +29,7 @@ class InvitationControllerTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        controller = new InvitationController(jdbc);
+        controller = new InvitationController(jdbc, org.mockito.Mockito.mock(com.booksy.platform.web.IdempotencyGuard.class));
     }
 
     private void invitationExists(String clientEmail) {
@@ -111,7 +111,7 @@ class InvitationControllerTest {
         when(jdbc.queryForList(contains("FROM invitations WHERE id = ?"), eq(5L)))
                 .thenReturn(List.of(Map.of("id", 5L)));
 
-        controller.create(body, "42");
+        controller.create(body, "42", null);
 
         // invited_by is the 5th value param (after business_id, client_email, client_name, referral_code)
         verify(jdbc).queryForObject(contains("INSERT INTO invitations"), eq(Long.class),

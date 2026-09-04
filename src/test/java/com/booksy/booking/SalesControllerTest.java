@@ -59,7 +59,7 @@ class SalesControllerTest {
                         Map.of("serviceName", "Cut", "unitPrice", "30.00", "quantity", 1),
                         Map.of("serviceName", "Wash", "unitPrice", "20.00", "quantity", 1)));
 
-        Map<String, Object> created = sales.createSale(body);
+        Map<String, Object> created = sales.createSale(body, null);
         Long saleId = ((Number) created.get("id")).longValue();
 
         Integer itemCount = jdbc.queryForObject(

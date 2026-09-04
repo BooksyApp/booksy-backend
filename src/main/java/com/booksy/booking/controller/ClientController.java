@@ -27,10 +27,13 @@ public class ClientController {
 
     private final JdbcTemplate jdbc;
     private final com.booksy.booking.service.BusinessClientDirectory businessClients;  // #153
+    private final com.booksy.platform.web.IdempotencyGuard idempotency;               // #160
 
-    public ClientController(JdbcTemplate jdbc, com.booksy.booking.service.BusinessClientDirectory businessClients) {
+    public ClientController(JdbcTemplate jdbc, com.booksy.booking.service.BusinessClientDirectory businessClients,
+                            com.booksy.platform.web.IdempotencyGuard idempotency) {
         this.jdbc = jdbc;
         this.businessClients = businessClients;
+        this.idempotency = idempotency;
     }
 
     // ── GET /api/clients/business/{businessId} ────────────────────────────
@@ -70,7 +73,12 @@ public class ClientController {
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> createClient(
             @PathVariable int businessId,
-            @RequestBody Map<String, Object> body) {
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
+
+        // #160: replay a create with the same Idempotency-Key.
+        var replay = idempotency.lookup("client", idemKey);
+        if (replay.isPresent()) return getClientById(replay.get());
 
         String firstName = (String) body.getOrDefault("firstName", "");
         String lastName = (String) body.get("lastName");
@@ -90,6 +98,7 @@ public class ClientController {
                     email, phone,
                     Timestamp.valueOf(LocalDateTime.now()), Timestamp.valueOf(LocalDateTime.now()));
             if (clientId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
+            idempotency.record("client", idemKey, clientId);   // #160
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM clients WHERE id = ?", clientId);
             return rows.isEmpty() ? buildMinimalClient(clientId, businessId, firstName, lastName, email, phone) : toClientDtoFromTable(rows.get(0));
         } catch (ResponseStatusException ex) {
