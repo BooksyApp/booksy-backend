@@ -1,13 +1,19 @@
 package com.booksy.business.controller;
 
-import com.booksy.business.service.BusinessService;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.validation.Valid;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
+import com.booksy.business.dto.BranchCreateRequest;
+import com.booksy.business.dto.BusinessCreateRequest;
+import com.booksy.business.dto.BusinessUpdateRequest;
+import com.booksy.business.service.BusinessService;
 
 @Slf4j
 @RestController
@@ -23,7 +29,7 @@ public class BusinessController {
     /** POST /api/businesses — create a new business */
     @PostMapping
     public ResponseEntity<Map<String, Object>> createBusiness(
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody BusinessCreateRequest body,
             @RequestHeader(value = "X-User-Id", required = false) String callerId) {
         Map<String, Object> result = businessService.createBusiness(body, callerId);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -46,7 +52,7 @@ public class BusinessController {
     /** PUT /api/businesses/{id} — update business */
     @PutMapping("/{id}")
     public ResponseEntity<Map<String, Object>> updateBusiness(
-            @PathVariable Long id, @RequestBody Map<String, Object> body) {
+            @PathVariable Long id, @Valid @RequestBody BusinessUpdateRequest body) {
         Map<String, Object> result = businessService.updateBusiness(id, body);
         return ResponseEntity.ok(result);
     }
@@ -54,7 +60,7 @@ public class BusinessController {
     /** POST /api/businesses/{businessId}/branches — create a branch */
     @PostMapping("/{businessId}/branches")
     public ResponseEntity<Map<String, Object>> createBranch(
-            @PathVariable Long businessId, @RequestBody Map<String, Object> body) {
+            @PathVariable Long businessId, @Valid @RequestBody BranchCreateRequest body) {
         Map<String, Object> result = businessService.createBranch(businessId, body);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
