@@ -30,7 +30,8 @@ class PaymentConfirmationSaleTotalTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         commissionApi = mock(com.booksy.payment.api.CommissionApi.class);
-        controller = new PaymentConfirmationController(jdbc, commissionApi);
+        controller = new PaymentConfirmationController(
+                new com.booksy.booking.service.PaymentConfirmationService(jdbc, commissionApi));
 
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("30.00"));

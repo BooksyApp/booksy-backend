@@ -1,0 +1,26 @@
+package com.booksy.payment.dto;
+
+import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
+
+/**
+ * #72: typed body for {@code POST /api/commission-rules}. Defaults
+ * ({@code type=PERCENTAGE}, {@code category=DEFAULT}, {@code value=0},
+ * {@code isActive=true}) and the PERCENTAGE 0–100 / non-negative check (#180) are
+ * applied in {@link com.booksy.payment.CommissionService}.
+ *
+ * <p>{@code PUT /api/commission-rules/{id}} stays on a raw {@code Map} — it needs to
+ * tell "key sent with null" from "key absent" to clear {@code staff_id}/{@code service_id}
+ * (#176), which a record cannot express.
+ */
+public record CommissionRuleRequest(
+        Long businessId,
+        Long staffId,
+        Long serviceId,
+        @Size(max = 50) String category,
+        @Size(max = 20) String type,
+        BigDecimal value,
+        @Size(max = 255) String description,
+        Boolean isActive
+) {}
