@@ -17,8 +17,22 @@ public final class PublicRoutes {
         if (path.equals("/api/public/bookings") || path.startsWith("/api/public/bookings/")) {
             return false;
         }
+        // #111: enumerate exactly what is reachable under /api/public/** instead of a
+        // blanket startsWith — a controller newly mapped there is authenticated by
+        // default rather than silently anonymous. Keep this in lock-step with
+        // SecurityConfig's /api/public/** matchers.
+        boolean publicApi =
+                ("POST".equalsIgnoreCase(method) && (
+                        path.equals("/api/public/auth/register")
+                     || path.equals("/api/public/auth/register/customer")
+                     || path.equals("/api/public/auth/login")))
+             || ("GET".equalsIgnoreCase(method) && (
+                        path.equals("/api/public/studios")
+                     || path.startsWith("/api/public/studios/")
+                     || path.startsWith("/api/public/salons/")));
+
         boolean alwaysPublic = path.startsWith("/api/auth/")
-                || path.startsWith("/api/public/")
+                || publicApi
                 || path.equals("/ws") || path.startsWith("/ws/")
                 // Only the health probe is public (used by the container healthcheck);
                 // other actuator endpoints (metrics/prometheus/mappings) stay closed.
