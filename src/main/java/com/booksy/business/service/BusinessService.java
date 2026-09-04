@@ -96,16 +96,28 @@ public class BusinessService {
      */
     @Transactional
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
+        // #6 (salon-hub): fold city/country into the single address column, same as
+        // createBusiness() — only when an address is actually present in this request,
+        // so a bare city/country with no address can't clobber a previously-set address
+        // with just ", City, Country".
+        String fullAddress = req.address();
+        if (fullAddress != null && req.city() != null) {
+            fullAddress = fullAddress + ", " + req.city()
+                    + (req.country() != null ? ", " + req.country() : "");
+        }
+
         jdbc.update(
                 "UPDATE businesses SET name=COALESCE(?,name), category=COALESCE(?,category), " +
                         "address=COALESCE(?,address), phone=COALESCE(?,phone), website=COALESCE(?,website), " +
                         "description=COALESCE(?,description), " +
+                        "latitude=COALESCE(?,latitude), longitude=COALESCE(?,longitude), " +
                         // #244/#308: deposit + cancellation policy
                         "deposit_percent=COALESCE(?,deposit_percent), " +
                         "cancellation_window_hours=COALESCE(?,cancellation_window_hours), " +
                         "late_cancellation_fee=COALESCE(?,late_cancellation_fee) WHERE id=?",
-                req.name(), req.category(), req.address(),
+                req.name(), req.category(), fullAddress,
                 req.phone(), req.website(), req.description(),
+                req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(), id);
 
         log.info("Updated business id={}", id);
