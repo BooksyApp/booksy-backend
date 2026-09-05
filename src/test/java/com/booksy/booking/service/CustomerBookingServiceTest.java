@@ -384,6 +384,43 @@ class CustomerBookingServiceTest {
     }
 
     @Test
+    void createSucceedsWhenTheRequiredResourceHasCapacity() {
+        // #282: the service requires resource type 55 (quantity 1); 0 already reserved.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Massage", "price", new BigDecimal("20.00"), "duration", 30,
+                        "resource_type_id", 55L));
+        when(jdbc.queryForObject(contains("staff_id = ?"), eq(Integer.class), any(Object[].class))).thenReturn(0);
+        when(jdbc.queryForObject(contains("SELECT quantity FROM resource_types"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(1);
+        when(jdbc.queryForObject(contains("resource_type_id = ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("status", "CONFIRMED");
+    }
+
+    @Test
+    void createFailsWhenTheRequiredResourceIsFullyBooked() {
+        // #282: quantity 1, and 1 already reserved for an overlapping window — blocked,
+        // unlike #286's walk-in staff-conflict (which only warns): a physical resource
+        // being double-booked is a harder constraint.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Massage", "price", new BigDecimal("20.00"), "duration", 30,
+                        "resource_type_id", 55L));
+        when(jdbc.queryForObject(contains("staff_id = ?"), eq(Integer.class), any(Object[].class))).thenReturn(0);
+        when(jdbc.queryForObject(contains("SELECT quantity FROM resource_types"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(1);
+        when(jdbc.queryForObject(contains("resource_type_id = ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(1);
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("fully booked");
+    }
+
+    @Test
     void cancelSomeoneElsesBookingIs403() {
         Appointment other = owned("CONFIRMED");
         other.setClientEmail("someone@else.test");

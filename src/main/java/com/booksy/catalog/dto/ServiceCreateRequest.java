@@ -32,5 +32,6 @@ public record ServiceCreateRequest(
     @PositiveOrZero Integer processingDuring,
     @PositiveOrZero Integer processingAfter,
     LocalDate availableFrom,   // #277: nullable = always available
-    LocalDate availableTo
+    LocalDate availableTo,
+    Long resourceTypeId   // #282: optional — a shared physical resource this service requires
 ) {}

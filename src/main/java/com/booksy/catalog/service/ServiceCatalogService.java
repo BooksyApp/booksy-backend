@@ -106,6 +106,7 @@ public class ServiceCatalogService {
         entity.setProcessingAfter(req.processingAfter() != null ? req.processingAfter() : 0);
         entity.setAvailableFrom(req.availableFrom());   // #277
         entity.setAvailableTo(req.availableTo());
+        entity.setResourceTypeId(req.resourceTypeId());   // #282
         // #93: createdAt/updatedAt are set by @CreatedDate/@LastModifiedDate (AuditingEntityListener).
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
@@ -165,6 +166,7 @@ public class ServiceCatalogService {
         if (req.processingAfter() != null) entity.setProcessingAfter(req.processingAfter());
         if (req.availableFrom() != null) entity.setAvailableFrom(req.availableFrom());   // #277
         if (req.availableTo() != null) entity.setAvailableTo(req.availableTo());
+        if (req.resourceTypeId() != null) entity.setResourceTypeId(req.resourceTypeId());   // #282
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
         return toDto(saved);
@@ -511,7 +513,7 @@ public class ServiceCatalogService {
             s.getMobileService(), s.getVirtualAppointment(),
             s.getBookingInterval(), s.getPaddingBefore(), s.getPaddingAfter(),
             s.getProcessingDuring(), s.getProcessingAfter(),
-            s.getAvailableFrom(), s.getAvailableTo()
+            s.getAvailableFrom(), s.getAvailableTo(), s.getResourceTypeId()
         );
     }
 }
