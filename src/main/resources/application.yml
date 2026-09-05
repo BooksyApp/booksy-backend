@@ -141,10 +141,14 @@ notification:
   email:
     from: ${NOTIFICATION_FROM_EMAIL:noreply@booksy.com}
     enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
+  push:
+    # #305: mirrors email's honest-disabled pattern — off by default, PushNotificationSender
+    # logs "would send" instead of silently failing when no FCM server key is configured.
+    enabled: ${NOTIFICATION_PUSH_ENABLED:false}
+    fcm-server-key: ${NOTIFICATION_PUSH_FCM_SERVER_KEY:}
 
-# #214: SMS and push are not implemented — the old sms:/push: (Twilio/FCM) config
-# blocks were vestigial, nothing read them. Reinstate them alongside a real channel
-# implementation, not before.
+# #214: SMS is not implemented — the old sms: (Twilio) config block was vestigial,
+# nothing read it. Reinstate it alongside a real channel implementation, not before.
 
 management:
   endpoints:
