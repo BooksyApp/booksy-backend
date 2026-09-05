@@ -54,10 +54,11 @@ public class ClientService {
         } catch (Exception ignored) { /* clients table may not exist */ }
 
         // Fall back: look up by client_id in appointments
+        // #36: spent/visits count only COMPLETED appointments (money actually collected).
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT client_id AS id, client_name, client_phone, client_email, business_id, " +
                 "COUNT(*) AS total_visits, SUM(price) AS total_spent, MAX(appointment_date) AS last_visit_date " +
-                "FROM appointments WHERE client_id = ? GROUP BY client_id, client_name, client_phone, client_email, business_id LIMIT 1",
+                "FROM appointments WHERE client_id = ? AND status = 'COMPLETED' GROUP BY client_id, client_name, client_phone, client_email, business_id LIMIT 1",
                 id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
         return businessClients.toDto(rows.get(0), 0);   // #153: shared mapping
