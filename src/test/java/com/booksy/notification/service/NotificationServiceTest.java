@@ -25,6 +25,8 @@ class NotificationServiceTest {
     private NotificationSender sender;
     private DeviceTokenRepository deviceTokenRepo;
     private PushNotificationSender pushSender;
+    private SmsNotificationSender smsSender;
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private NotificationService svc;
 
     @BeforeEach
@@ -33,6 +35,8 @@ class NotificationServiceTest {
         sender = mock(NotificationSender.class);
         deviceTokenRepo = mock(DeviceTokenRepository.class);
         pushSender = mock(PushNotificationSender.class);
+        smsSender = mock(SmsNotificationSender.class);
+        jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
         when(deviceTokenRepo.findByOwnerEmailAndActiveTrue(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.List.of());
@@ -40,7 +44,7 @@ class NotificationServiceTest {
         messageSource.setBasename("messages");
         messageSource.setDefaultEncoding("UTF-8");
         svc = new NotificationService(new EmailTemplateService(messageSource), logRepo, sender, deviceTokenRepo,
-                pushSender, messageSource);
+                pushSender, messageSource, smsSender, jdbc);
         ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
     }
 
@@ -129,5 +133,30 @@ class NotificationServiceTest {
         svc.retryFailedDeliveries();
 
         verify(sender).deliver(9L);
+    }
+
+    @Test
+    @DisplayName("#287: SMS fires for a booking event when the client has a phone and no opt-out")
+    void smsFiresWhenNoOptOutIsRecorded() {
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("allow_sms_notifications"),
+                org.mockito.ArgumentMatchers.eq(Boolean.class), org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(null); // no client record / no stored preference — defaults to allowed
+
+        svc.sendBookingNotification(event("BOOKING_CONFIRMED"));
+
+        verify(smsSender).send(org.mockito.ArgumentMatchers.eq("555"), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    @DisplayName("#287: SMS is suppressed when the client has explicitly opted out")
+    void smsSuppressedOnOptOut() {
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("allow_sms_notifications"),
+                org.mockito.ArgumentMatchers.eq(Boolean.class), org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(false);
+
+        svc.sendBookingNotification(event("BOOKING_CONFIRMED"));
+
+        verify(smsSender, org.mockito.Mockito.never()).send(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
     }
 }
