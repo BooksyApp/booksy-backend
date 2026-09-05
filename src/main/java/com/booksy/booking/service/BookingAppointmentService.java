@@ -40,7 +40,11 @@ public class BookingAppointmentService {
     private static final String APPOINTMENT_SELECT =
         "SELECT id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, "
         + "appointment_date, start_time, end_time, status, payment_status, "
-        + "service_name, client_name, client_email, client_phone, price, color, notes";
+        + "service_name, client_name, client_email, client_phone, price, color, notes, "
+        // #35: the deposit columns have existed since V41/V71 — without them every
+        // read path returned depositAmount=0 / depositPaid=false, so the manager app
+        // could never see a requested deposit and admin/customer views disagreed.
+        + "deposit_amount, deposit_paid, deposit_requested_at";
 
     private final JdbcTemplate jdbc;
 
@@ -71,6 +75,11 @@ public class BookingAppointmentService {
             a.setPrice(rs.getBigDecimal("price"));
             a.setColor(rs.getString("color"));
             a.setNotes(rs.getString("notes"));
+            // #35: deposit columns (NOT NULL DEFAULT 0/false since V41; requested-at nullable since V71)
+            a.setDepositAmount(rs.getBigDecimal("deposit_amount"));
+            a.setDepositPaid(rs.getBoolean("deposit_paid"));
+            java.sql.Timestamp requestedAt = rs.getTimestamp("deposit_requested_at");
+            a.setDepositRequestedAt(requestedAt != null ? requestedAt.toLocalDateTime() : null);
             return a;
         }
     };
