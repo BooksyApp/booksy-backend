@@ -82,6 +82,15 @@ public class Appointment {
     @Column(name = "cancellation_fee")   // #308
     private BigDecimal cancellationFee;
 
+    // #244: these columns have existed since V41 (deposit_amount DECIMAL NOT NULL
+    // DEFAULT 0, deposit_paid BOOLEAN NOT NULL DEFAULT false) — the entity never had
+    // Java fields for them, so nothing could ever read or write either one.
+    @Column(name = "deposit_amount")
+    private BigDecimal depositAmount = BigDecimal.ZERO;
+
+    @Column(name = "deposit_paid")
+    private boolean depositPaid = false;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -113,6 +122,8 @@ public class Appointment {
     public void setNotes(String notes) { this.notes = notes; }
     public void setPrice(BigDecimal price) { this.price = price; }
     public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
+    public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
+    public void setDepositPaid(boolean depositPaid) { this.depositPaid = depositPaid; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -140,6 +151,8 @@ public class Appointment {
     public String getNotes() { return notes; }
     public BigDecimal getPrice() { return price; }
     public BigDecimal getCancellationFee() { return cancellationFee; }
+    public BigDecimal getDepositAmount() { return depositAmount; }
+    public boolean isDepositPaid() { return depositPaid; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable
