@@ -54,6 +54,8 @@ public class CustomerBookingService {
     private final BookingNotificationApi bookingNotifications;
     private final BusinessPolicyApi businessPolicyApi;   // #308
     private final WaitlistService waitlistService;   // #279
+    private final PaymentService paymentService;   // #302
+    private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
@@ -75,6 +77,11 @@ public class CustomerBookingService {
             row.put("endTime", a.getEndTime() != null ? a.getEndTime().toString() : "");
             row.put("status", a.getStatus());
             row.put("price", a.getPrice() != null ? a.getPrice() : 0);
+            // #302: surface the deposit/payment state so the customer app can show "deposit
+            // due — pay now" (and the enforcement-cancel explanation) without another round-trip.
+            row.put("depositAmount", a.getDepositAmount() != null ? a.getDepositAmount() : BigDecimal.ZERO);
+            row.put("depositPaid", a.isDepositPaid());
+            row.put("paymentStatus", a.getPaymentStatus() != null ? a.getPaymentStatus() : "PENDING");
             row.put("clientName", a.getClientName() != null ? a.getClientName() : "");
             row.put("clientEmail", a.getClientEmail() != null ? a.getClientEmail() : email);
             result.add(row);
@@ -106,7 +113,8 @@ public class CustomerBookingService {
             LocalDate occurrenceDate = firstDate.plusDays((long) stepDays * i);
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
-                    occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale());
+                    occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
+                    null, null);
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -185,7 +193,7 @@ public class CustomerBookingService {
             CartBookingItemRequest item = req.items().get(i);
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
-                    req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale());
+                    req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(), null, null);
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -313,10 +321,10 @@ public class CustomerBookingService {
         // deposit (service override, else business default, else 0) since it was written
         // — nothing ever called it. Compute and record the required deposit here so it's
         // visible on the appointment and in this response; deposit_amount/deposit_paid
-        // have existed as columns since V41 with nothing ever populating them. This does
-        // NOT collect the deposit (no partial-Stripe-charge flow exists yet) or block the
-        // booking on payment — it makes the previously-invisible policy visible and
-        // recorded, the same increment #308 made for cancellation fees.
+        // have existed as columns since V41 with nothing ever populating them. If the
+        // deposit is positive, #302 then creates a real Stripe Checkout session for just
+        // that amount below (createDepositCheckout) — deposit_amount is the single source
+        // of truth both for the checkout amount and the later enforcement auto-cancel.
         if (appt.getPrice() != null) {
             BigDecimal depositPct = businessPolicyApi.depositPercent(appt.getBusinessId(), appt.getServiceId());
             if (depositPct != null && depositPct.signum() > 0) {
@@ -468,6 +476,16 @@ public class CustomerBookingService {
         broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
         notifyCustomer(saved, "CONFIRMED"); // email/notify the same way admin-created bookings do
 
+        // #302: the slot itself is still held (auto-confirmed) — the real no-show
+        // protection is holding the slot at all, not gating the booking response on a
+        // Stripe round-trip. A required deposit instead gets a real checkout session
+        // created right away; DepositEnforcementService auto-cancels this booking if
+        // the deposit is never paid within the configured window, freeing the slot.
+        String depositCheckoutUrl = null;
+        if (saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0) {
+            depositCheckoutUrl = createDepositCheckout(saved, req.depositSuccessUrl(), req.depositCancelUrl(), email);
+        }
+
         // #272: record which addons were selected, with a price/duration SNAPSHOT — an
         // addon's price changing later must never retroactively change what this
         // appointment was charged.
@@ -488,6 +506,9 @@ public class CustomerBookingService {
         resp.put("price", saved.getPrice());   // #272: reflects addon prices now folded in
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
         resp.put("depositPaid", saved.isDepositPaid());
+        if (depositCheckoutUrl != null) {
+            resp.put("depositCheckoutUrl", depositCheckoutUrl); // #302
+        }
         if (saved.getSeriesId() != null) {
             resp.put("seriesId", saved.getSeriesId().toString()); // #278
         }
@@ -630,6 +651,53 @@ public class CustomerBookingService {
      * overlapping window. No-op when the service requires no resource
      * (resourceTypeId == null) — the vast majority of bookings.
      */
+    /**
+     * #302: create a Stripe Checkout session for JUST the deposit amount (never the
+     * full price) and flip the appointment to PENDING_DEPOSIT so
+     * {@link DepositEnforcementService} knows to watch it. A failure here must never
+     * un-confirm the booking — the slot stays held either way; the caller just won't
+     * get a checkout link and can retry via a future "pay my deposit" endpoint.
+     *
+     * <p>The flip to PENDING_DEPOSIT only happens when a real session URL came back.
+     * With Stripe disabled (or a blank URL) the booking simply stays CONFIRMED with
+     * the deposit recorded (#244) — no provider means no collectable deposit, so
+     * nothing may auto-cancel the booking for non-payment either.
+     */
+    private String createDepositCheckout(Appointment saved, String successUrl, String cancelUrl, String email) {
+        if (!paymentService.isStripeEnabled()) {
+            log.info("Stripe disabled — deposit for booking {} is recorded but not enforced", saved.getId());
+            return null;
+        }
+        try {
+            String currency = "usd";
+            try {
+                String c = jdbcTemplate.queryForObject(
+                        "SELECT currency FROM businesses WHERE id = ?", String.class, saved.getBusinessId());
+                if (c != null && !c.isBlank()) currency = c.toLowerCase();
+            } catch (Exception ignored) { /* unknown business — fall back to usd */ }
+
+            String safeSuccess = redirectUrlValidator.sanitize(successUrl, "http://localhost:5173/calendar");
+            String safeCancel = redirectUrlValidator.sanitize(cancelUrl, "http://localhost:5173/calendar");
+
+            String url = paymentService.createCheckoutSession(saved.getId(), saved.getBusinessId(),
+                    saved.getDepositAmount(), currency, safeSuccess, safeCancel, email, "deposit");
+
+            if (url == null || url.isBlank()) {
+                log.warn("Deposit checkout for booking {} returned no URL — deposit recorded, not enforced",
+                        saved.getId());
+                return null;
+            }
+
+            saved.setPaymentStatus("PENDING_DEPOSIT");
+            saved.setDepositRequestedAt(LocalDateTime.now());
+            appointmentRepository.save(saved);
+            return url;
+        } catch (Exception ex) {
+            log.error("Failed to create deposit checkout for appointment {}: {}", saved.getId(), ex.getMessage());
+            return null;
+        }
+    }
+
     private void assertResourceCapacityAvailable(
             Long resourceTypeId, long staffId, long serviceId, LocalDate date, LocalTime start, LocalTime end,
             Long excludeAppointmentId) {

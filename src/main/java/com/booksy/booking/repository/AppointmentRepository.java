@@ -1,6 +1,7 @@
 package com.booksy.booking.repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -45,4 +46,17 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
             @Param("seriesId") java.util.UUID seriesId,
             @Param("clientEmail") String clientEmail,
             @Param("onOrAfter") LocalDate onOrAfter);
+
+    /**
+     * #302: appointments still holding a slot under a required-but-unpaid deposit, whose
+     * enforcement window expired {@code deposit_requested_at} ago. A NULL
+     * {@code deposit_requested_at} counts as immediately expired — a stuck
+     * PENDING_DEPOSIT row should never linger forever, and the two columns are always
+     * written together by {@code CustomerBookingService.createDepositCheckout}. Already
+     * cancelled rows are excluded so a cancelled booking is never re-picked.
+     */
+    @Query("SELECT a FROM Appointment a WHERE a.paymentStatus = 'PENDING_DEPOSIT' "
+            + "AND (a.depositRequestedAt IS NULL OR a.depositRequestedAt < :before) "
+            + "AND a.status <> 'CANCELLED'")
+    List<Appointment> findUnpaidDepositsExpiredBefore(@Param("before") LocalDateTime before);
 }

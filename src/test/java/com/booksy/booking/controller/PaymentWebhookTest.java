@@ -43,6 +43,11 @@ class PaymentWebhookTest {
             {"id":"evt_3","type":"checkout.session.completed",
              "data":{"object":{"payment_intent":"pi_123","metadata":{"bookingId":"55"}}}}""";
 
+    /** #302: a deposit checkout only charges part of the price — it must never mark the booking PAID. */
+    private static final String EVENT_WITH_DEPOSIT = """
+            {"id":"evt_4","type":"checkout.session.completed",
+             "data":{"object":{"metadata":{"bookingId":"55","businessId":"9","paymentType":"deposit"}}}}""";
+
     @BeforeEach
     void setUp() {
         payments = mock(PaymentService.class);
@@ -88,6 +93,22 @@ class PaymentWebhookTest {
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
         verify(jdbc).update(contains("stripe_payment_intent"), eq("pi_123"), eq(55L));
+    }
+
+    @Test
+    @DisplayName("#302: a deposit session marks deposit_paid — never the full booking PAID, never a sale")
+    void depositSessionMarksDepositPaidNotFullPayment() {
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_4"), anyString())).thenReturn(1);
+        when(jdbc.update(contains("deposit_paid"), eq(55L), eq(9L))).thenReturn(1);
+
+        ResponseEntity<String> res = controller.handleWebhook(EVENT_WITH_DEPOSIT, "sig");
+
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        // deposit branch → deposit_paid=true + payment_status=PENDING (full payment still pending)
+        verify(jdbc).update(contains("deposit_paid"), eq(55L), eq(9L));
+        // ...and NOT the full-payment side-effects: no stripe_payment_intent write, no sale row.
+        verify(jdbc, never()).update(contains("stripe_payment_intent"), any(Object[].class));
+        verify(jdbc, never()).update(contains("INSERT INTO sales"), any(Object[].class));
     }
 
     @Test
