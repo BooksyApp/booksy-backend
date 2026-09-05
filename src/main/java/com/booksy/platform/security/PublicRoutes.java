@@ -51,6 +51,9 @@ public final class PublicRoutes {
         // must be reachable without auth. It is protected by Stripe signature
         // verification (PaymentService.verifyWebhookEvent, which fails closed).
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/payments/webhook")) return true;
+        // #295: Stripe Billing webhook — same reasoning, protected by
+        // SubscriptionWebhookService.verifyWebhookEvent (a distinct billing secret).
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/subscriptions/webhook")) return true;
         // #284: a calendar-subscription URL — calendar apps can't send an Authorization
         // header when polling. Protected by the long random token in the path itself
         // (CalendarFeedService.feedForToken), not by JWT.
