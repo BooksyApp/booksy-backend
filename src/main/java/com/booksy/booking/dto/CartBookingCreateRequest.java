@@ -1,0 +1,24 @@
+package com.booksy.booking.dto;
+
+import java.util.List;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+/**
+ * #281: body for {@code POST /api/customer/bookings/cart} — several services in one
+ * visit, scheduled back-to-back (item 2 starts when item 1 ends, etc). Product
+ * decision (v1 scope): all-or-nothing — if any item can't be scheduled, the whole
+ * visit is rolled back and the request fails, naming which item and why. No partial
+ * visit, no whole-visit cancel/reschedule yet.
+ */
+public record CartBookingCreateRequest(
+        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
+        @Size(max = 255) String clientName,
+        String appointmentDate,
+        String startTime,   // the FIRST item's start; later items chain from each other's endTime
+        String locale,
+        @NotEmpty(message = "at least one item is required") @Valid List<CartBookingItemRequest> items) {}
