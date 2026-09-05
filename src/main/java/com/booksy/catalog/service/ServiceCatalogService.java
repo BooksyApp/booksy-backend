@@ -361,6 +361,9 @@ public class ServiceCatalogService {
         if (req.priceType() != null) {
             addon.setPriceType(req.priceType());
         }
+        if (req.duration() != null) {   // #272
+            addon.setDuration(req.duration());
+        }
         addon.setColor(req.color());
         addon.setIsActive(true);
         addon.setIsVisible(true);
@@ -377,6 +380,7 @@ public class ServiceCatalogService {
         if (req.description() != null) addon.setDescription(req.description());
         if (req.price() != null) addon.setPrice(req.price());
         if (req.priceType() != null) addon.setPriceType(req.priceType());
+        if (req.duration() != null) addon.setDuration(req.duration());   // #272
         if (req.color() != null) addon.setColor(req.color());
         if (req.isActive() != null) addon.setIsActive(req.isActive());
         if (req.isVisible() != null) addon.setIsVisible(req.isVisible());
@@ -440,7 +444,7 @@ public class ServiceCatalogService {
     private AddonDto toAddonDto(Addon a) {
         return new AddonDto(
             a.getId(), a.getBusinessId(), a.getName(), a.getDescription(),
-            a.getPrice(), a.getPriceType(), a.getColor(), a.getIsActive(), a.getIsVisible()
+            a.getPrice(), a.getPriceType(), a.getDuration(), a.getColor(), a.getIsActive(), a.getIsVisible()
         );
     }
 

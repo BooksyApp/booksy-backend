@@ -126,6 +126,35 @@ public class CustomerBookingService {
                     HttpStatus.BAD_REQUEST, "Unknown service " + appt.getServiceId() + " for this business");
         }
 
+        // #272: an Addon's price/duration were never consulted anywhere in booking —
+        // the CRUD API worked, but selecting an addon changed nothing about what a
+        // customer was charged or how long the slot was blocked. Resolve the selected
+        // addons one at a time (the list is always small — a handful at most) scoped
+        // to this business, so a caller can't reference another tenant's addon; add
+        // their combined price to the appointment total and fold their combined
+        // duration into the derived end time below.
+        List<Map<String, Object>> resolvedAddons = new ArrayList<>();
+        int addonDurationMinutes = 0;
+        if (req.addonIds() != null && !req.addonIds().isEmpty()) {
+            for (Long addonId : req.addonIds()) {
+                try {
+                    Map<String, Object> addon = jdbcTemplate.queryForMap(
+                            "SELECT id, name, price, duration FROM addons WHERE id = ? AND business_id = ? AND is_active = true",
+                            addonId, appt.getBusinessId());
+                    resolvedAddons.add(addon);
+                    Object dur = addon.get("duration");
+                    if (dur instanceof Number n) addonDurationMinutes += n.intValue();
+                    Object addonPrice = addon.get("price");
+                    if (addonPrice instanceof BigDecimal bd) {
+                        appt.setPrice((appt.getPrice() != null ? appt.getPrice() : BigDecimal.ZERO).add(bd));
+                    }
+                } catch (EmptyResultDataAccessException e) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Unknown addon " + addonId + " for this business");
+                }
+            }
+        }
+
         // #244: BusinessPolicyApi.depositPercent() has correctly resolved the effective
         // deposit (service override, else business default, else 0) since it was written
         // — nothing ever called it. Compute and record the required deposit here so it's
@@ -145,7 +174,7 @@ public class CustomerBookingService {
 
         if (appt.getEndTime() == null) {
             int mins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
-            appt.setEndTime(appt.getStartTime().plusMinutes(mins));
+            appt.setEndTime(appt.getStartTime().plusMinutes(mins + addonDurationMinutes));   // #272
         }
         if (!appt.getStartTime().isBefore(appt.getEndTime())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
@@ -241,6 +270,15 @@ public class CustomerBookingService {
         broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
         notifyCustomer(saved, "CONFIRMED"); // email/notify the same way admin-created bookings do
 
+        // #272: record which addons were selected, with a price/duration SNAPSHOT — an
+        // addon's price changing later must never retroactively change what this
+        // appointment was charged.
+        for (Map<String, Object> addon : resolvedAddons) {
+            jdbcTemplate.update(
+                    "INSERT INTO appointment_addons (appointment_id, addon_id, addon_name, price, duration) VALUES (?,?,?,?,?)",
+                    saved.getId(), addon.get("id"), addon.get("name"), addon.get("price"), addon.get("duration"));
+        }
+
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
         resp.put("businessId", saved.getBusinessId());
@@ -249,6 +287,7 @@ public class CustomerBookingService {
         resp.put("startTime", saved.getStartTime() != null ? saved.getStartTime().toString() : "");
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
         resp.put("status", saved.getStatus());
+        resp.put("price", saved.getPrice());   // #272: reflects addon prices now folded in
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
         resp.put("depositPaid", saved.isDepositPaid());
         return resp;

@@ -64,7 +64,7 @@ class CustomerBookingServiceTest {
     }
 
     private CustomerBookingCreateRequest create(Integer staffId, String date, String start) {
-        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null);
+        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null, null);
     }
 
     /** The `services` lookup finds a 30-min service. */
@@ -97,6 +97,41 @@ class CustomerBookingServiceTest {
         verify(repo).save(any(Appointment.class));
         verify(messaging, org.mockito.Mockito.atLeastOnce()).convertAndSend(contains("/topic/appointments/"), any(Object.class));
         verify(notifications).bookingConfirmed(any());
+    }
+
+    @Test
+    void createFoldsSelectedAddonsIntoPriceAndDuration() {
+        // #272: an addon's price/duration were never consulted anywhere in booking —
+        // this is the whole increment: they must now extend the total price and the
+        // derived end time, and be recorded (snapshotted) against the appointment.
+        stubServiceFound();   // price 20.00, duration 30
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        when(jdbc.queryForMap(contains("FROM addons WHERE id = ? AND business_id = ?"), eq(99L), eq(1L)))
+                .thenReturn(Map.of("id", 99L, "name", "Hot Towel", "price", new BigDecimal("5.00"), "duration", 10));
+
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L));
+
+        Map<String, Object> resp = svc.create(EMAIL, req);
+
+        assertThat(resp).containsEntry("price", new BigDecimal("25.00"));   // 20.00 + 5.00
+        assertThat(resp).containsEntry("endTime", "10:40");   // 30 + 10 minutes
+        verify(jdbc).update(contains("INSERT INTO appointment_addons"), any(), eq(99L), eq("Hot Towel"),
+                eq(new BigDecimal("5.00")), eq(10));
+    }
+
+    @Test
+    void createRejectsAnAddonFromAnotherBusiness() {
+        stubServiceFound();
+        when(jdbc.queryForMap(contains("FROM addons WHERE id = ? AND business_id = ?"), eq(99L), eq(1L)))
+                .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
+
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L));
+
+        assertThatThrownBy(() -> svc.create(EMAIL, req))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
     }
 
     @Test

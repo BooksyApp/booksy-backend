@@ -1,5 +1,7 @@
 package com.booksy.booking.dto;
 
+import java.util.List;
+
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -11,6 +13,10 @@ import jakarta.validation.constraints.Size;
  * {@link com.booksy.booking.service.CustomerBookingService} auto-assigns a staff
  * member. Date / time strings are parsed in the service via
  * {@link com.booksy.util.TimeParsing} (#140), so a bad value is still a 400.
+ *
+ * <p>#272: {@code addonIds} — optional extras selected alongside the service. Each
+ * one's price is added to the appointment total and its duration extends the booked
+ * slot (an addon CRUD API existed but nothing in booking ever consulted it before).
  */
 public record CustomerBookingCreateRequest(
         @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
@@ -19,4 +25,5 @@ public record CustomerBookingCreateRequest(
         @Size(max = 255) String clientName,
         String appointmentDate,
         String startTime,
-        String endTime) {}
+        String endTime,
+        List<Long> addonIds) {}
