@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -93,6 +94,58 @@ class SalesServiceTest {
         assertThat(out).containsEntry("id", 42L);
         verify(idem).record("sale", "key-1", 42L);
         verify(jdbc).batchUpdate(contains("INSERT INTO sale_items"), any(List.class));
+    }
+
+    @Test
+    void walkInSaleWithNoAppointmentIdCreatesALinkedAppointment() {
+        // #458: a walk-in Quick Sale (no appointmentId from the client) must get a
+        // lightweight linked `appointments` row so analytics — which reads
+        // `appointments` exclusively — sees this revenue.
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForObject(contains("INSERT INTO appointments"), eq(Long.class), any(Object[].class)))
+                .thenReturn(99L);
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(42L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(42L)))
+                .thenReturn(List.of(Map.of("id", 42L, "total", new BigDecimal("30.00"))));
+
+        SaleRequest r = sale(new BigDecimal("30.00"), null, "CASH", null, null,
+                List.of(item("Cut", "30.00", 1)));
+        svc.create(r, "key-2");
+
+        // The appointment id returned by the appointments INSERT must flow into the
+        // sales INSERT's appointment_id column, not stay null.
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(eq("INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
+                "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
+                "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
+                "status, notes, bill_number, bill_id, appointment_id, created_at, updated_at) " +
+                "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id"),
+                eq(Long.class), args.capture());
+        assertThat(args.getValue()[args.getValue().length - 3]).isEqualTo(99L);
+    }
+
+    @Test
+    void appointmentInsertFailureFallsBackWithoutBlockingTheSale() {
+        // Never let the appointments-linkage nicety 500 a real checkout — e.g. the
+        // no_overlap_booking exclusion rejecting the same staff at the same second.
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForObject(contains("INSERT INTO appointments"), eq(Long.class), any(Object[].class)))
+                .thenThrow(new RuntimeException("exclusion violation"));
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(43L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(43L)))
+                .thenReturn(List.of(Map.of("id", 43L, "total", new BigDecimal("30.00"))));
+
+        SaleRequest r = sale(new BigDecimal("30.00"), null, "CASH", null, null,
+                List.of(item("Cut", "30.00", 1)));
+
+        Map<String, Object> out = svc.create(r, "key-3");
+
+        assertThat(out).containsEntry("id", 43L);
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(contains("INSERT INTO sales"), eq(Long.class), args.capture());
+        assertThat(args.getValue()[args.getValue().length - 3]).isNull();
     }
 
     @Test
