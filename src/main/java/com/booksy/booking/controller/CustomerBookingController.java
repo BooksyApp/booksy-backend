@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
+import com.booksy.booking.dto.RecurringBookingCreateRequest;
 import com.booksy.booking.service.CustomerBookingService;
 
 /**
@@ -46,6 +47,34 @@ public class CustomerBookingController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.create(auth.getName(), body));
+    }
+
+    /**
+     * #278: POST /api/customer/bookings/recurring — book a WEEKLY/BIWEEKLY series
+     * (12 occurrences, v1 scope). An occurrence whose slot is unavailable is skipped
+     * (reported in the response), not a request-wide failure.
+     */
+    @PostMapping("/bookings/recurring")
+    public ResponseEntity<Map<String, Object>> createMyRecurringBooking(
+            Authentication auth, @Valid @RequestBody RecurringBookingCreateRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createRecurring(auth.getName(), body));
+    }
+
+    /**
+     * #278: POST /api/customer/bookings/series/{seriesId}/cancel — cancel every
+     * not-yet-happened, not-yet-cancelled occurrence of a recurring series belonging
+     * to the caller. Already-happened occurrences are left alone.
+     */
+    @PostMapping("/bookings/series/{seriesId}/cancel")
+    public ResponseEntity<Map<String, Object>> cancelMySeries(
+            Authentication auth, @PathVariable java.util.UUID seriesId) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(customerBookings.cancelSeries(auth.getName(), seriesId));
     }
 
     /** POST /api/customer/bookings/{id}/cancel — cancel the caller's own booking. */

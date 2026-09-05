@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
+import com.booksy.booking.dto.RecurringBookingCreateRequest;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
 import com.booksy.business.api.BusinessPolicyApi;
@@ -81,7 +82,87 @@ public class CustomerBookingService {
 
     /** Create a booking for the authenticated customer; clientEmail comes from the JWT. */
     public Map<String, Object> create(String email, CustomerBookingCreateRequest req) {
+        return createOccurrence(email, req, null);
+    }
+
+    private static final int RECURRING_OCCURRENCE_COUNT = 12; // #278: fixed per-series count (v1 scope)
+
+    /**
+     * #278: book the first occurrence plus 11 more, stepping by 7 (WEEKLY) or 14
+     * (BIWEEKLY) days, all sharing one series_id. Product decision: skip-and-continue
+     * — an occurrence whose slot is unavailable is skipped (reported back), it never
+     * fails the whole request; the request fails only if EVERY occurrence was skipped.
+     */
+    public Map<String, Object> createRecurring(String email, RecurringBookingCreateRequest req) {
+        int stepDays = "BIWEEKLY".equalsIgnoreCase(req.recurrence()) ? 14 : 7;
+        LocalDate firstDate = TimeParsing.parseDate(req.appointmentDate(), "appointmentDate");
+        java.util.UUID seriesId = java.util.UUID.randomUUID();
+
+        List<Map<String, Object>> created = new ArrayList<>();
+        List<Map<String, Object>> skipped = new ArrayList<>();
+        for (int i = 0; i < RECURRING_OCCURRENCE_COUNT; i++) {
+            LocalDate occurrenceDate = firstDate.plusDays((long) stepDays * i);
+            CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
+                    req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
+                    occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale());
+            try {
+                created.add(createOccurrence(email, occurrenceReq, seriesId));
+            } catch (ResponseStatusException e) {
+                Map<String, Object> skip = new HashMap<>();
+                skip.put("date", occurrenceDate.toString());
+                skip.put("reason", e.getReason());
+                skipped.add(skip);
+                log.info("Recurring booking series {}: skipped {} ({})", seriesId, occurrenceDate, e.getReason());
+            }
+        }
+        if (created.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "No occurrences could be booked for the requested recurrence");
+        }
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("seriesId", seriesId.toString());
+        resp.put("created", created);
+        resp.put("skippedDates", skipped);
+        return resp;
+    }
+
+    /**
+     * #278: cancel every not-yet-cancelled, not-yet-happened occurrence of a series
+     * belonging to this customer. Past occurrences (already happened) are left alone.
+     * Reuses {@link #cancel(String, Long)} per occurrence so the late-cancellation-fee
+     * and waitlist-notify side effects are identical to cancelling one by one; one
+     * occurrence's failure (e.g. already cancelled) never blocks the rest.
+     */
+    public Map<String, Object> cancelSeries(String email, java.util.UUID seriesId) {
+        List<Appointment> remaining =
+                appointmentRepository.findRemainingInSeries(seriesId, email, LocalDate.now());
+        if (remaining.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "No cancellable occurrences found for this series");
+        }
+        List<Long> cancelledIds = new ArrayList<>();
+        List<Long> failedIds = new ArrayList<>();
+        for (Appointment occurrence : remaining) {
+            try {
+                cancel(email, occurrence.getId());
+                cancelledIds.add(occurrence.getId());
+            } catch (ResponseStatusException e) {
+                failedIds.add(occurrence.getId());
+                log.warn("Series {} cancel: occurrence {} failed: {}", seriesId, occurrence.getId(), e.getReason());
+            }
+        }
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("seriesId", seriesId.toString());
+        resp.put("cancelledIds", cancelledIds);
+        resp.put("failedIds", failedIds);
+        return resp;
+    }
+
+    private Map<String, Object> createOccurrence(
+            String email, CustomerBookingCreateRequest req, java.util.UUID seriesId) {
         Appointment appt = new Appointment();
+        appt.setSeriesId(seriesId);   // #278: null for a normal, non-recurring booking
         // #131: businessId/serviceId must be present and > 0 — defaulting to 0 produced
         // orphaned appointment rows that referenced no business or service.
         appt.setBusinessId(req.businessId());
@@ -292,6 +373,9 @@ public class CustomerBookingService {
         resp.put("price", saved.getPrice());   // #272: reflects addon prices now folded in
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
         resp.put("depositPaid", saved.isDepositPaid());
+        if (saved.getSeriesId() != null) {
+            resp.put("seriesId", saved.getSeriesId().toString()); // #278
+        }
         return resp;
     }
 

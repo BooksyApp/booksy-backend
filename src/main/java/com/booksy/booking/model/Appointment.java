@@ -97,6 +97,9 @@ public class Appointment {
     @Column(name = "preferred_locale")   // #306
     private String preferredLocale = "en";
 
+    @Column(name = "series_id")   // #278: shared across every occurrence of a recurring booking, else null
+    private java.util.UUID seriesId;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -132,6 +135,7 @@ public class Appointment {
     public void setDepositPaid(boolean depositPaid) { this.depositPaid = depositPaid; }
     public void setReminderSent(boolean reminderSent) { this.reminderSent = reminderSent; }
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
+    public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -163,6 +167,7 @@ public class Appointment {
     public boolean isDepositPaid() { return depositPaid; }
     public boolean isReminderSent() { return reminderSent; }
     public String getPreferredLocale() { return preferredLocale; }
+    public java.util.UUID getSeriesId() { return seriesId; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable

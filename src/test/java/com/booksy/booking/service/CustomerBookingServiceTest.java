@@ -137,6 +137,94 @@ class CustomerBookingServiceTest {
     }
 
     @Test
+    void createRecurringBooksTwelveWeeklyOccurrencesSharingOneSeriesId() {
+        // #278: every occurrence must share one series_id and none should be skipped
+        // when every slot is free.
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+
+        var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+
+        Map<String, Object> resp = svc.createRecurring(EMAIL, req);
+
+        @SuppressWarnings("unchecked")
+        var created = (java.util.List<Map<String, Object>>) resp.get("created");
+        @SuppressWarnings("unchecked")
+        var skipped = (java.util.List<Map<String, Object>>) resp.get("skippedDates");
+        assertThat(created).hasSize(12);
+        assertThat(skipped).isEmpty();
+        assertThat(created).extracting(m -> m.get("seriesId")).doesNotContainNull();
+        assertThat(created.stream().map(m -> m.get("seriesId")).distinct()).hasSize(1);
+        verify(repo, org.mockito.Mockito.times(12)).save(any(Appointment.class));
+    }
+
+    @Test
+    void createRecurringSkipsAConflictingOccurrenceButBooksTheRest() {
+        // #278: product decision — skip-and-continue, not fail-the-whole-request.
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0); // the 3rd occurrence conflicts
+
+        var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+
+        Map<String, Object> resp = svc.createRecurring(EMAIL, req);
+
+        @SuppressWarnings("unchecked")
+        var created = (java.util.List<Map<String, Object>>) resp.get("created");
+        @SuppressWarnings("unchecked")
+        var skipped = (java.util.List<Map<String, Object>>) resp.get("skippedDates");
+        assertThat(created).hasSize(11);
+        assertThat(skipped).hasSize(1);
+    }
+
+    @Test
+    void createRecurringFailsOutrightWhenEveryOccurrenceConflicts() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(1); // every occurrence conflicts
+
+        var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+
+        assertThatThrownBy(() -> svc.createRecurring(EMAIL, req))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+    }
+
+    @Test
+    void cancelSeriesCancelsEveryRemainingOccurrence() {
+        // #278: "cancel remaining series" reuses cancel() per occurrence.
+        java.util.UUID seriesId = java.util.UUID.randomUUID();
+        Appointment a1 = owned("CONFIRMED");
+        a1.setId(5L);
+        a1.setBusinessId(1);
+        Appointment a2 = owned("CONFIRMED");
+        a2.setId(6L);
+        a2.setBusinessId(1);
+        when(repo.findRemainingInSeries(eq(seriesId), eq(EMAIL), any(LocalDate.class)))
+                .thenReturn(java.util.List.of(a1, a2));
+        when(repo.findById(5L)).thenReturn(Optional.of(a1));
+        when(repo.findById(6L)).thenReturn(Optional.of(a2));
+
+        Map<String, Object> resp = svc.cancelSeries(EMAIL, seriesId);
+
+        @SuppressWarnings("unchecked")
+        var cancelledIds = (java.util.List<Long>) resp.get("cancelledIds");
+        assertThat(cancelledIds).containsExactlyInAnyOrder(5L, 6L);
+        verify(repo, org.mockito.Mockito.times(2)).save(any(Appointment.class));
+    }
+
+    @Test
+    void cancelSeriesWithNoRemainingOccurrencesIs404() {
+        when(repo.findRemainingInSeries(any(), eq(EMAIL), any(LocalDate.class))).thenReturn(java.util.List.of());
+
+        assertThatThrownBy(() -> svc.cancelSeries(EMAIL, java.util.UUID.randomUUID()))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+    }
+
+    @Test
     void createComputesAndRecordsTheRequiredDeposit() {
         // #244: BusinessPolicyApi.depositPercent() must actually be consulted, and a
         // positive result recorded on the appointment + surfaced in the response — this
