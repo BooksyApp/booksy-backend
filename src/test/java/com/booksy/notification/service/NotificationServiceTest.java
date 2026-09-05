@@ -15,6 +15,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.booksy.notification.dto.BookingNotificationEvent;
 import com.booksy.notification.model.NotificationLog;
+import com.booksy.notification.repository.DeviceTokenRepository;
 import com.booksy.notification.repository.NotificationLogRepository;
 
 /** #57: BOOKING_UPDATED must not send a "Booking Confirmed" email. */
@@ -22,14 +23,20 @@ class NotificationServiceTest {
 
     private NotificationLogRepository logRepo;
     private NotificationSender sender;
+    private DeviceTokenRepository deviceTokenRepo;
+    private PushNotificationSender pushSender;
     private NotificationService svc;
 
     @BeforeEach
     void setUp() {
         logRepo = mock(NotificationLogRepository.class);
         sender = mock(NotificationSender.class);
+        deviceTokenRepo = mock(DeviceTokenRepository.class);
+        pushSender = mock(PushNotificationSender.class);
         when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
-        svc = new NotificationService(new EmailTemplateService(), logRepo, sender);
+        when(deviceTokenRepo.findByOwnerEmailAndActiveTrue(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.List.of());
+        svc = new NotificationService(new EmailTemplateService(), logRepo, sender, deviceTokenRepo, pushSender);
         ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
     }
 

@@ -25,6 +25,8 @@ public class NotificationService {
     private final EmailTemplateService templateService;
     private final NotificationLogRepository logRepository;
     private final NotificationSender sender;   // #210: does the blocking SMTP send, @Async
+    private final com.booksy.notification.repository.DeviceTokenRepository deviceTokenRepository;
+    private final PushNotificationSender pushSender;   // #305: the push channel, @Async
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -88,6 +90,10 @@ public class NotificationService {
             }
         }
 
+        // #305: push is a separate channel from email — fire it regardless of whether
+        // email is enabled/skipped, to any devices the recipient has registered.
+        pushToDevices(event.clientEmail(), subject, body);
+
         NotificationLog logEntry = new NotificationLog();
         logEntry.setBookingId(event.bookingId());
         logEntry.setRecipientEmail(event.clientEmail());
@@ -129,6 +135,8 @@ public class NotificationService {
                 n.clientName(), n.serviceName(), n.preferredDate(),
                 n.businessName() != null ? n.businessName() : "us");
 
+        pushToDevices(n.clientEmail(), subject, body);
+
         NotificationLog logEntry = new NotificationLog();
         logEntry.setRecipientEmail(n.clientEmail());
         logEntry.setType("WAITLIST_AVAILABLE");
@@ -146,6 +154,15 @@ public class NotificationService {
         logRepository.save(logEntry);
         sender.deliver(logEntry.getId());
         return new NotificationResult(true, "Notification queued");
+    }
+
+    /** #305: fan out to every active device the recipient has registered. Never throws —
+     * a missing/absent registration (the common case today) is simply a no-op. */
+    private void pushToDevices(String recipientEmail, String title, String body) {
+        if (recipientEmail == null || recipientEmail.isBlank()) return;
+        for (var device : deviceTokenRepository.findByOwnerEmailAndActiveTrue(recipientEmail)) {
+            pushSender.send(device.getToken(), title, body);
+        }
     }
 
     /** #212: re-send notifications that failed transiently, up to a per-row attempt cap. */
