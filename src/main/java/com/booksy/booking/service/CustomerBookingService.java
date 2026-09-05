@@ -90,6 +90,7 @@ public class CustomerBookingService {
         appt.setClientEmail(email);
         appt.setClientName(req.clientName() != null ? req.clientName() : email);
         appt.setStatus("CONFIRMED");
+        appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
         if (req.appointmentDate() != null) {
             appt.setAppointmentDate(TimeParsing.parseDate(req.appointmentDate(), "appointmentDate"));
         }
@@ -444,7 +445,8 @@ public class CustomerBookingService {
         BookingNotification n = new BookingNotification(
                 appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
                 appt.getServiceName(), null, null,
-                appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice());
+                appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
+                appt.getPreferredLocale());
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266

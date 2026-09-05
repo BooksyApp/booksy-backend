@@ -9,5 +9,6 @@ public record WaitlistNotification(
         String clientName,
         String serviceName,
         String businessName,
-        LocalDate preferredDate
+        LocalDate preferredDate,
+        String locale   // #306: e.g. "en", "es" — null/blank means "en"
 ) {}

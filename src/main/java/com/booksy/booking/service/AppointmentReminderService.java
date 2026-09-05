@@ -73,7 +73,8 @@ public class AppointmentReminderService {
             BookingNotification n = new BookingNotification(
                     appt.getId(), appt.getClientEmail(), appt.getClientName(), appt.getClientPhone(),
                     appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice());
+                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
+                    appt.getPreferredLocale());
             bookingNotifications.bookingReminder(n);
             appt.setReminderSent(true);
             appointmentRepository.save(appt);

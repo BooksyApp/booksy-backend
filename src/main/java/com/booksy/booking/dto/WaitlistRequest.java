@@ -11,5 +11,6 @@ public record WaitlistRequest(
         @NotNull Long serviceId,
         @Size(max = 255) String clientName,
         String clientPhone,
-        @NotNull LocalDate preferredDate
+        @NotNull LocalDate preferredDate,
+        String locale   // #306: optional; null/unsupported normalizes to "en"
 ) {}

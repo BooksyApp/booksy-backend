@@ -27,6 +27,7 @@ public class NotificationService {
     private final NotificationSender sender;   // #210: does the blocking SMTP send, @Async
     private final com.booksy.notification.repository.DeviceTokenRepository deviceTokenRepository;
     private final PushNotificationSender pushSender;   // #305: the push channel, @Async
+    private final org.springframework.context.MessageSource messageSource;   // #306
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -124,16 +125,15 @@ public class NotificationService {
         if (n.clientEmail() == null || n.clientEmail().isBlank()) {
             return new NotificationResult(false, "No recipient email");
         }
-        String subject = "A slot opened up for " + n.serviceName();
-        String body = """
-                Hi %s,
-
-                A slot just opened up for %s on %s at %s.
-
-                Book now before it's taken again!
-                """.formatted(
-                n.clientName(), n.serviceName(), n.preferredDate(),
-                n.businessName() != null ? n.businessName() : "us");
+        java.util.Locale locale = java.util.Locale.forLanguageTag(
+                com.booksy.util.LocaleSupport.normalize(n.locale()));
+        String subject = messageSource.getMessage("waitlist.available.subject",
+                new Object[] {n.serviceName()}, locale);
+        String body = messageSource.getMessage("waitlist.available.body",
+                new Object[] {n.clientName(), n.serviceName(), n.preferredDate(),
+                        n.businessName() != null ? n.businessName()
+                                : messageSource.getMessage("common.us", null, locale)},
+                locale);
 
         pushToDevices(n.clientEmail(), subject, body);
 

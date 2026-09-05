@@ -17,6 +17,11 @@ import jakarta.validation.constraints.Size;
  * <p>#272: {@code addonIds} — optional extras selected alongside the service. Each
  * one's price is added to the appointment total and its duration extends the booked
  * slot (an addon CRUD API existed but nothing in booking ever consulted it before).
+ *
+ * <p>#306: {@code locale} — the client's preferred language for notifications about
+ * this booking (e.g. "en", "es"). Optional; null/unsupported normalizes to "en" via
+ * {@link com.booksy.util.LocaleSupport}. Stored on the appointment so later
+ * async events (a reminder, a cancellation) still render in the right language.
  */
 public record CustomerBookingCreateRequest(
         @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
@@ -26,4 +31,5 @@ public record CustomerBookingCreateRequest(
         String appointmentDate,
         String startTime,
         String endTime,
-        List<Long> addonIds) {}
+        List<Long> addonIds,
+        String locale) {}

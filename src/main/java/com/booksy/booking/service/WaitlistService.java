@@ -46,6 +46,7 @@ public class WaitlistService {
         entry.setClientPhone(req.clientPhone());
         entry.setPreferredDate(req.preferredDate());
         entry.setStatus("WAITING");
+        entry.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
         return repository.save(entry);
     }
 
@@ -90,7 +91,7 @@ public class WaitlistService {
             for (WaitlistEntry entry : waiting) {
                 bookingNotifications.waitlistSlotOpened(new WaitlistNotification(
                         entry.getId(), entry.getClientEmail(), entry.getClientName(),
-                        serviceName, businessName, entry.getPreferredDate()));
+                        serviceName, businessName, entry.getPreferredDate(), entry.getPreferredLocale()));
                 entry.setStatus("NOTIFIED");
                 repository.save(entry);
             }

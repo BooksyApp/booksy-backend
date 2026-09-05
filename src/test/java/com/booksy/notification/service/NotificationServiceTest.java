@@ -36,13 +36,17 @@ class NotificationServiceTest {
         when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
         when(deviceTokenRepo.findByOwnerEmailAndActiveTrue(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.List.of());
-        svc = new NotificationService(new EmailTemplateService(), logRepo, sender, deviceTokenRepo, pushSender);
+        var messageSource = new org.springframework.context.support.ResourceBundleMessageSource();
+        messageSource.setBasename("messages");
+        messageSource.setDefaultEncoding("UTF-8");
+        svc = new NotificationService(new EmailTemplateService(messageSource), logRepo, sender, deviceTokenRepo,
+                pushSender, messageSource);
         ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
     }
 
     private BookingNotificationEvent event(String type) {
         return new BookingNotificationEvent(1L, type, "c@x.test", "Casey", "555",
-                "Haircut", "Alex", "Salon", "2026-01-15", "10:00", "11:00", new BigDecimal("30.00"));
+                "Haircut", "Alex", "Salon", "2026-01-15", "10:00", "11:00", new BigDecimal("30.00"), "en");
     }
 
     private NotificationLog sendAndCapture(String type) {

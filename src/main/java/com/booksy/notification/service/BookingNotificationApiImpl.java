@@ -69,7 +69,8 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
                     n.appointmentDate() != null ? n.appointmentDate().toString() : null,
                     n.startTime() != null ? n.startTime().toString() : null,
                     n.endTime() != null ? n.endTime().toString() : null,
-                    n.price()));
+                    n.price(),
+                    n.locale()));
         } catch (Exception ex) {
             log.warn("Booking notification ({}) for booking {} failed: {}", eventType, n.bookingId(), ex.toString());
         }

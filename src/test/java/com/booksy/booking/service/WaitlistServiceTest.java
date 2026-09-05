@@ -39,7 +39,7 @@ class WaitlistServiceTest {
         when(repo.save(any(WaitlistEntry.class))).thenAnswer(i -> i.getArgument(0));
 
         WaitlistEntry saved = svc.join("cust@x.test",
-                new WaitlistRequest(1L, null, 5L, "Cust", null, LocalDate.of(2026, 9, 21)));
+                new WaitlistRequest(1L, null, 5L, "Cust", null, LocalDate.of(2026, 9, 21), null));
 
         assertThat(saved.getStatus()).isEqualTo("WAITING");
         assertThat(saved.getClientEmail()).isEqualTo("cust@x.test");
