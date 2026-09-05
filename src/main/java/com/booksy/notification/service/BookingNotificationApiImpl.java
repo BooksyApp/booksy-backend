@@ -39,6 +39,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
         send(n, "BOOKING_RESCHEDULED");
     }
 
+    @Override
+    @Async
+    public void bookingReminder(BookingNotification n) {
+        send(n, "BOOKING_REMINDER");
+    }
+
     private void send(BookingNotification n, String eventType) {
         try {
             notificationService.sendBookingNotification(new BookingNotificationEvent(

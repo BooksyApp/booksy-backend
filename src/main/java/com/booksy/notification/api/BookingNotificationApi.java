@@ -15,4 +15,7 @@ public interface BookingNotificationApi {
 
     /** #266: a booking moved to a new date/time — a distinct message, not a fresh confirmation. */
     void bookingRescheduled(BookingNotification notification);
+
+    /** #241: a pre-appointment reminder, fired by a scheduled job — not tied to any booking-state change. */
+    void bookingReminder(BookingNotification notification);
 }
