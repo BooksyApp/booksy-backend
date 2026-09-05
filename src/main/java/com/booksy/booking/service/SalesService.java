@@ -154,6 +154,26 @@ public class SalesService {
             }
         }
 
+        // #286: a walk-in (no appointmentId) reports a service happening right now for
+        // a specific staff member — if the calendar already has that staff in a
+        // different confirmed appointment at this exact moment, that's worth surfacing
+        // to the cashier. PM call (2026-09-05): NEVER block the sale over it — a walk-in
+        // is real revenue already happening; refusing to record it because the calendar
+        // disagrees is worse than a stale calendar. Just flag it in the response.
+        Integer conflictingAppointmentId = null;
+        Integer walkInStaffId = toIntOrNull(req.staffId());
+        if (req.appointmentId() == null && walkInStaffId != null) {
+            try {
+                List<Integer> conflicts = jdbc.queryForList(
+                        "SELECT id FROM appointments WHERE staff_id = ? AND business_id = ? AND status <> 'CANCELLED' "
+                        + "AND appointment_date = ?::date AND start_time <= ?::time AND end_time > ?::time LIMIT 1",
+                        Integer.class, walkInStaffId, businessId, saleDate, saleTime, saleTime);
+                if (!conflicts.isEmpty()) conflictingAppointmentId = conflicts.get(0);
+            } catch (Exception e) {
+                // Never let the conflict check itself block a real checkout.
+            }
+        }
+
         // #458: give every walk-in (no appointmentId from the client) a lightweight,
         // already-COMPLETED appointment row so `appointments` — the table analytics
         // reads exclusively — stays the single source of truth it expects. Runs in
@@ -222,7 +242,10 @@ public class SalesService {
             } catch (Exception ignored) { /* Non-fatal — appointment may not exist or be linked */ }
         }
 
-        return getById(saleId);
+        Map<String, Object> response = getById(saleId);
+        response.put("staffConflict", conflictingAppointmentId != null);   // #286
+        response.put("conflictingAppointmentId", conflictingAppointmentId);
+        return response;
     }
 
     // ── cancel ───────────────────────────────────────────────────────────

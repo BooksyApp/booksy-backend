@@ -156,6 +156,51 @@ class SalesServiceTest {
     }
 
     @Test
+    void walkInFlagsAStaffConflictButStillCompletesTheSale() {
+        // #286: a walk-in for a staff member already in a confirmed appointment right
+        // now must still succeed (never block real revenue) but flag the conflict.
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForList(contains("FROM appointments WHERE staff_id = ? AND business_id = ?"),
+                eq(Integer.class), any(Object[].class))).thenReturn(List.of(77));
+        when(appointmentLinker.tryCreateLinkedAppointment(eq(1), any(), any(), any(), any(), any()))
+                .thenReturn(null);
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(42L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(42L)))
+                .thenReturn(List.of(Map.of("id", 42L, "total", new BigDecimal("30.00"))));
+
+        SaleRequest r = new SaleRequest(1, 5, null, null, "C", null, null, null, null,
+                new BigDecimal("30.00"), null, null, null, null, null, null, null, null, "CASH", null,
+                List.of(item("Cut", "30.00", 1)));
+
+        Map<String, Object> out = svc.create(r, "key-conflict");
+
+        assertThat(out).containsEntry("staffConflict", true).containsEntry("conflictingAppointmentId", 77);
+    }
+
+    @Test
+    void walkInWithNoConflictReportsNone() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForList(contains("FROM appointments WHERE staff_id = ? AND business_id = ?"),
+                eq(Integer.class), any(Object[].class))).thenReturn(List.of());
+        when(appointmentLinker.tryCreateLinkedAppointment(eq(1), any(), any(), any(), any(), any()))
+                .thenReturn(null);
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(43L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(43L)))
+                .thenReturn(List.of(Map.of("id", 43L, "total", new BigDecimal("30.00"))));
+
+        SaleRequest r = new SaleRequest(1, 5, null, null, "C", null, null, null, null,
+                new BigDecimal("30.00"), null, null, null, null, null, null, null, null, "CASH", null,
+                List.of(item("Cut", "30.00", 1)));
+
+        Map<String, Object> out = svc.create(r, "key-noconflict");
+
+        assertThat(out).containsEntry("staffConflict", false);
+        assertThat(out.get("conflictingAppointmentId")).isNull();
+    }
+
+    @Test
     void idempotentReplayReturnsExistingSaleWithoutInserting() {
         when(idem.lookup("sale", "dup")).thenReturn(Optional.of(7L));
         when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(7L)))
