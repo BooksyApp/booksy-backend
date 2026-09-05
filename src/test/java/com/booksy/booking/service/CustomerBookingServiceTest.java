@@ -298,6 +298,20 @@ class CustomerBookingServiceTest {
     }
 
     @Test
+    void createOfAnOvernightServiceIs422WithAClearMessage() {
+        // #263: a 90-minute service starting at 23:00 would derive an endTime of 00:30 —
+        // this domain (LocalDate + LocalTime) cannot represent that, so it must be a
+        // clear, honest 422, not the old generic "startTime must be before endTime" 400.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Late Massage", "price", new BigDecimal("50.00"), "duration", 90));
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "23:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("422")
+                .hasMessageContaining("Overnight bookings");
+    }
+
+    @Test
     void createInThePastIs400() {
         stubServiceFound();
         assertThatThrownBy(() -> svc.create(EMAIL, create(7, LocalDate.now().minusDays(1).toString(), "10:00")))

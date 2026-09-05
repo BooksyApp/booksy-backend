@@ -260,7 +260,15 @@ public class CustomerBookingService {
             appt.setEndTime(appt.getStartTime().plusMinutes(mins + addonDurationMinutes));   // #272
         }
         if (!appt.getStartTime().isBefore(appt.getEndTime())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
+            // #263: the model (LocalDate + LocalTime start/end) has no way to represent a
+            // booking that crosses midnight — a service whose duration pushes the derived
+            // endTime past 23:59 wraps around to a time before startTime, and an
+            // explicitly-given endTime <= startTime means the same thing. Either way this
+            // is always "would span two calendar days" in this domain, never a genuine
+            // input mistake, so say that plainly instead of a generic validation error.
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Overnight bookings that cross midnight are not supported yet — "
+                            + "this service must start early enough to end before midnight");
         }
 
         // Reject bookings in the past. now() is the salon wall-clock (container
