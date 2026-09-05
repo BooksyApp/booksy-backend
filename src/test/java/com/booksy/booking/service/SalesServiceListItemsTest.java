@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +22,7 @@ import com.booksy.platform.web.IdempotencyGuard;
 import com.booksy.platform.web.PageBounds;
 import com.booksy.staff.api.StaffDirectoryApi;
 
-/** 
+/**
  * #39: GET /api/sales (list) returned items:[] on every row because the list query
  * selected only sales columns and never joined sale_items. After the fix the list
  * JOINs sale_items the same way getById does, so each sale carries its line items.
