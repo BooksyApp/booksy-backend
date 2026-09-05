@@ -1,0 +1,112 @@
+package com.booksy.booking.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import com.booksy.payment.api.CommissionApi;
+
+/**
+ * #34: commissions were recorded on the gross (pre-discount) line amounts — a 100
+ * sale with a 20 discount wrote a commission on 100. The commissionable base must
+ * be the net amount the client actually paid, shared pro-rata across lines.
+ */
+class PaymentConfirmationCommissionBaseTest {
+
+    private JdbcTemplate jdbc;
+    private CommissionApi commissionApi;
+    private PaymentConfirmationController controller;
+
+    @BeforeEach
+    void setUp() {
+        jdbc = mock(JdbcTemplate.class);
+        commissionApi = mock(CommissionApi.class);
+        controller = new PaymentConfirmationController(
+                new com.booksy.booking.service.PaymentConfirmationService(jdbc, commissionApi));
+
+        // catalog price for service 5 in business 1
+        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
+                .thenReturn(new BigDecimal("100.00"));
+
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(42L);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<CommissionApi.SaleLine> recordedLines() {
+        ArgumentCaptor<List<CommissionApi.SaleLine>> captor = ArgumentCaptor.forClass(List.class);
+        verify(commissionApi).recordSaleCommissions(eq(1L), eq(42L), isNull(), captor.capture());
+        return captor.getValue();
+    }
+
+    private static Map<String, Object> item(int serviceId, int qty, Object unitPrice) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("serviceId", serviceId);
+        m.put("quantity", qty);
+        m.put("unitPrice", unitPrice);
+        return m;
+    }
+
+    @Test
+    @DisplayName("#34: a 20 discount on a 100 sale records the commission base as 80, not 100")
+    void commissionBaseIsNetOfDiscount() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("staffId", 7);
+        body.put("discountAmount", 20);
+        body.put("items", List.of(item(5, 1, 100)));
+        controller.confirmPayment(body, null);
+
+        List<CommissionApi.SaleLine> lines = recordedLines();
+        assertThat(lines).hasSize(1);
+        assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("80.00");
+    }
+
+    @Test
+    @DisplayName("#34: without a discount the commission base is the full line amount")
+    void noDiscountKeepsFullBase() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("staffId", 7);
+        body.put("items", List.of(item(5, 1, 1)));
+        controller.confirmPayment(body, null);
+
+        List<CommissionApi.SaleLine> lines = recordedLines();
+        assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("#34: a discount across two lines is split pro-rata, residue on the last line")
+    void multiLineProRata() {
+        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(6), eq(1)))
+                .thenReturn(new BigDecimal("50.00"));
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("staffId", 7);
+        body.put("discountAmount", 30);
+        body.put("items", List.of(item(5, 1, 100), item(6, 1, 50)));
+        controller.confirmPayment(body, null);
+
+        List<CommissionApi.SaleLine> lines = recordedLines();
+        assertThat(lines).hasSize(2);
+        // 100/150 and 50/150 shares of the 120 net total
+        assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("80.00");
+        assertThat(lines.get(1).saleAmount()).isEqualByComparingTo("40.00");
+    }
+}

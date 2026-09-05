@@ -164,15 +164,40 @@ public class PaymentConfirmationService {
                 : toIntOrNull(body.get("appointmentId")).longValue();
         Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
                 : toIntOrNull(body.get("staffId")).longValue();
+        // #34: commissions are owed on what the client actually paid, not the gross line
+        // amount. When a discount is present, share it across lines pro-rata by gross
+        // amount so each line's commissionable base is its net (post-discount) total.
+        // Rounding residue (a cent or two from the pro-rata split) goes on the last
+        // nonzero line so the line bases sum to exactly `total`.
         List<CommissionApi.SaleLine> commissionLines = new ArrayList<>();
-        for (Map<String, Object> item : items) {
-            Integer sid = toIntOrNull(item.get("serviceId"));
-            BigDecimal unit = (BigDecimal) item.get("_resolvedUnitPrice");
-            int q = Math.max(1, toInt(item.get("quantity")));
-            commissionLines.add(new CommissionApi.SaleLine(saleStaffId,
-                    sid == null ? null : sid.longValue(),
-                    Objects.toString(item.get("serviceType"), null),
-                    unit.multiply(BigDecimal.valueOf(q))));
+        if (total.signum() > 0 && subtotal.signum() > 0) {
+            BigDecimal allocated = BigDecimal.ZERO;
+            int lastNonZeroIdx = -1;
+            for (int i = 0; i < items.size(); i++) {
+                Map<String, Object> item = items.get(i);
+                int q = Math.max(1, toInt(item.get("quantity")));
+                BigDecimal gross = ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q));
+                if (gross.signum() > 0) lastNonZeroIdx = i;
+            }
+            for (int i = 0; i < items.size(); i++) {
+                Map<String, Object> item = items.get(i);
+                Integer sid = toIntOrNull(item.get("serviceId"));
+                BigDecimal unit = (BigDecimal) item.get("_resolvedUnitPrice");
+                int q = Math.max(1, toInt(item.get("quantity")));
+                BigDecimal gross = unit.multiply(BigDecimal.valueOf(q));
+                BigDecimal net = gross;
+                if (discountAmount.signum() > 0 && gross.signum() > 0) {
+                    net = gross.multiply(total).divide(subtotal, MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+                    if (i == lastNonZeroIdx) {
+                        net = total.subtract(allocated);   // absorb rounding residue
+                    }
+                    allocated = allocated.add(net);
+                }
+                commissionLines.add(new CommissionApi.SaleLine(saleStaffId,
+                        sid == null ? null : sid.longValue(),
+                        Objects.toString(item.get("serviceType"), null),
+                        net));
+            }
         }
         int commissionsWritten = 0;
         try { commissionsWritten = commissionApi.recordSaleCommissions(businessId, saleId, apptIdForCommission, commissionLines); }
