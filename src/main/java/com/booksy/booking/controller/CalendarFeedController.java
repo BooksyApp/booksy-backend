@@ -1,0 +1,61 @@
+package com.booksy.booking.controller;
+
+import java.util.Map;
+
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import com.booksy.booking.service.CalendarFeedService;
+
+/** #284: calendar sync — staff subscription feeds and single-appointment .ics downloads. */
+@RestController
+@RequestMapping("/api")
+public class CalendarFeedController {
+
+    private static final MediaType ICS = MediaType.parseMediaType("text/calendar;charset=UTF-8");
+
+    private final CalendarFeedService calendarFeedService;
+
+    public CalendarFeedController(CalendarFeedService calendarFeedService) {
+        this.calendarFeedService = calendarFeedService;
+    }
+
+    /** GET /api/calendar/staff/{staffId}/token — the subscribable feed URL (auth required to view it). */
+    @GetMapping("/calendar/staff/{staffId}/token")
+    public Map<String, String> getFeedUrl(Authentication auth, @PathVariable long staffId) {
+        if (auth == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        String token = calendarFeedService.getOrCreateToken(staffId);
+        return Map.of("token", token, "feedPath", "/api/calendar/feed/" + token + ".ics");
+    }
+
+    /**
+     * GET /api/calendar/feed/{token}.ics — the actual subscription URL a calendar app
+     * (Google/Apple/Outlook "subscribe by URL") polls. Deliberately unauthenticated —
+     * calendar apps can't send an Authorization header when polling a subscription;
+     * the long random token IS the credential, same as Google Calendar's own
+     * "secret address in iCal format".
+     */
+    @GetMapping(value = "/calendar/feed/{token}.ics", produces = "text/calendar;charset=UTF-8")
+    public ResponseEntity<String> feed(@PathVariable String token) {
+        String ics = calendarFeedService.feedForToken(token);
+        return ResponseEntity.ok().contentType(ICS).body(ics);
+    }
+
+    /** GET /api/customer/bookings/{id}/ics — "add to my calendar" for the customer's own booking. */
+    @GetMapping(value = "/customer/bookings/{id}/ics", produces = "text/calendar;charset=UTF-8")
+    public ResponseEntity<String> customerBookingIcs(Authentication auth, @PathVariable long id) {
+        if (auth == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        String ics = calendarFeedService.icsForCustomerAppointment(id, auth.getName());
+        return ResponseEntity.ok()
+                .contentType(ICS)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"appointment-" + id + ".ics\"")
+                .body(ics);
+    }
+}
