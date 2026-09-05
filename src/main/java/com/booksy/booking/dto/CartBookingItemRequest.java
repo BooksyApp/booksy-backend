@@ -1,0 +1,14 @@
+package com.booksy.booking.dto;
+
+import java.util.List;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
+/** #281: one service within a {@link CartBookingCreateRequest} — staff is selectable
+ * per item (a real visit often uses different specialists), null/&lt;=0 means
+ * "no preference" (auto-assign), same convention as a single booking. */
+public record CartBookingItemRequest(
+        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") Long serviceId,
+        Integer staffId,
+        List<Long> addonIds) {}

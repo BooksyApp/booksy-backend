@@ -20,6 +20,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.booking.dto.CartBookingCreateRequest;
+import com.booksy.booking.dto.CartBookingItemRequest;
 import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
 import com.booksy.booking.dto.RecurringBookingCreateRequest;
@@ -82,7 +84,7 @@ public class CustomerBookingService {
 
     /** Create a booking for the authenticated customer; clientEmail comes from the JWT. */
     public Map<String, Object> create(String email, CustomerBookingCreateRequest req) {
-        return createOccurrence(email, req, null);
+        return createOccurrence(email, req, null, null);
     }
 
     private static final int RECURRING_OCCURRENCE_COUNT = 12; // #278: fixed per-series count (v1 scope)
@@ -106,7 +108,7 @@ public class CustomerBookingService {
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale());
             try {
-                created.add(createOccurrence(email, occurrenceReq, seriesId));
+                created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
                 Map<String, Object> skip = new HashMap<>();
                 skip.put("date", occurrenceDate.toString());
@@ -159,10 +161,60 @@ public class CustomerBookingService {
         return resp;
     }
 
+    /**
+     * #281: book several DIFFERENT services back-to-back in one visit (item 2 starts
+     * when item 1's — including its addons' — duration ends, etc), each with its own
+     * selectable staff member. Product decision: all-or-nothing — unlike #278's
+     * recurring series (independent occurrences), a visit's services are usually
+     * causally linked, so if any item can't be scheduled the whole visit is undone
+     * rather than silently booking a partial visit.
+     *
+     * <p>Note: undoing means deleting the appointment rows already created for this
+     * visit; it cannot un-send an async confirmation notification that may already be
+     * in flight for an earlier item (see {@link #notifyCustomer}) — a rare, harmless
+     * edge case (an extra email for a booking that's since been removed), not a
+     * correctness issue with the booking data itself.
+     */
+    public Map<String, Object> createCart(String email, CartBookingCreateRequest req) {
+        java.util.UUID visitId = java.util.UUID.randomUUID();
+        LocalTime nextStart = TimeParsing.parseTime(req.startTime(), "startTime");
+
+        List<Map<String, Object>> createdItems = new ArrayList<>();
+        List<Long> createdIds = new ArrayList<>();
+        for (int i = 0; i < req.items().size(); i++) {
+            CartBookingItemRequest item = req.items().get(i);
+            CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
+                    req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
+                    req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale());
+            Map<String, Object> result;
+            try {
+                result = createOccurrence(email, occurrenceReq, null, visitId);
+            } catch (ResponseStatusException e) {
+                for (Long id : createdIds) {
+                    appointmentRepository.deleteById(id);
+                }
+                log.info("Visit {} rolled back: item {} of {} (service {}) failed: {}",
+                        visitId, i + 1, req.items().size(), item.serviceId(), e.getReason());
+                throw new ResponseStatusException(e.getStatusCode(),
+                        "Service " + (i + 1) + " of " + req.items().size() + " could not be scheduled: "
+                                + e.getReason());
+            }
+            createdIds.add(((Number) result.get("id")).longValue());
+            createdItems.add(result);
+            nextStart = TimeParsing.parseTime((String) result.get("endTime"), "endTime");
+        }
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("visitId", visitId.toString());
+        resp.put("items", createdItems);
+        return resp;
+    }
+
     private Map<String, Object> createOccurrence(
-            String email, CustomerBookingCreateRequest req, java.util.UUID seriesId) {
+            String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId) {
         Appointment appt = new Appointment();
         appt.setSeriesId(seriesId);   // #278: null for a normal, non-recurring booking
+        appt.setVisitId(visitId);   // #281: null unless this is one item of a multi-service visit
         // #131: businessId/serviceId must be present and > 0 — defaulting to 0 produced
         // orphaned appointment rows that referenced no business or service.
         appt.setBusinessId(req.businessId());
@@ -383,6 +435,9 @@ public class CustomerBookingService {
         resp.put("depositPaid", saved.isDepositPaid());
         if (saved.getSeriesId() != null) {
             resp.put("seriesId", saved.getSeriesId().toString()); // #278
+        }
+        if (saved.getVisitId() != null) {
+            resp.put("visitId", saved.getVisitId().toString()); // #281
         }
         return resp;
     }

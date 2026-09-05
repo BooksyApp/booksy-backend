@@ -137,6 +137,57 @@ class CustomerBookingServiceTest {
     }
 
     @Test
+    void createCartBooksServicesBackToBackSharingOneVisitId() {
+        // #281: item 2 must start exactly when item 1's (30-min) service ends, and
+        // both rows must share one visit_id.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(10L), eq(1L)))
+                .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(11L), eq(1L)))
+                .thenReturn(Map.of("name", "Color", "price", new BigDecimal("40.00"), "duration", 60));
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+
+        var req = new com.booksy.booking.dto.CartBookingCreateRequest(
+                1L, "Casey", futureDate, "10:00", null,
+                java.util.List.of(
+                        new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)));
+
+        Map<String, Object> resp = svc.createCart(EMAIL, req);
+
+        @SuppressWarnings("unchecked")
+        var items = (java.util.List<Map<String, Object>>) resp.get("items");
+        assertThat(items).hasSize(2);
+        assertThat(items.get(0)).containsEntry("startTime", "10:00").containsEntry("endTime", "10:30");
+        assertThat(items.get(1)).containsEntry("startTime", "10:30").containsEntry("endTime", "11:30");
+        assertThat(items.stream().map(m -> m.get("visitId")).distinct()).hasSize(1);
+        verify(repo, org.mockito.Mockito.times(2)).save(any(Appointment.class));
+    }
+
+    @Test
+    void createCartRollsBackEverythingWhenAnItemCannotBeScheduled() {
+        // #281: all-or-nothing — the 2nd item conflicts, so the 1st must be undone too.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(10L), eq(1L)))
+                .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(11L), eq(1L)))
+                .thenReturn(Map.of("name", "Color", "price", new BigDecimal("40.00"), "duration", 60));
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0, 1); // 1st item free, 2nd conflicts
+
+        var req = new com.booksy.booking.dto.CartBookingCreateRequest(
+                1L, "Casey", futureDate, "10:00", null,
+                java.util.List.of(
+                        new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)));
+
+        assertThatThrownBy(() -> svc.createCart(EMAIL, req))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("Service 2 of 2");
+        verify(repo).deleteById(99L); // the 1st item's saved id, rolled back
+    }
+
+    @Test
     void createRecurringBooksTwelveWeeklyOccurrencesSharingOneSeriesId() {
         // #278: every occurrence must share one series_id and none should be skipped
         // when every slot is free.

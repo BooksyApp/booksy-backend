@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.booking.dto.CartBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
 import com.booksy.booking.dto.RecurringBookingCreateRequest;
@@ -47,6 +48,20 @@ public class CustomerBookingController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.create(auth.getName(), body));
+    }
+
+    /**
+     * #281: POST /api/customer/bookings/cart — book several DIFFERENT services
+     * back-to-back in one visit. All-or-nothing: if any item can't be scheduled, the
+     * whole visit is rolled back and the response names which item and why.
+     */
+    @PostMapping("/bookings/cart")
+    public ResponseEntity<Map<String, Object>> createMyCartBooking(
+            Authentication auth, @Valid @RequestBody CartBookingCreateRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createCart(auth.getName(), body));
     }
 
     /**
