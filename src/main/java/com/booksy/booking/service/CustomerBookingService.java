@@ -125,6 +125,24 @@ public class CustomerBookingService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Unknown service " + appt.getServiceId() + " for this business");
         }
+
+        // #244: BusinessPolicyApi.depositPercent() has correctly resolved the effective
+        // deposit (service override, else business default, else 0) since it was written
+        // — nothing ever called it. Compute and record the required deposit here so it's
+        // visible on the appointment and in this response; deposit_amount/deposit_paid
+        // have existed as columns since V41 with nothing ever populating them. This does
+        // NOT collect the deposit (no partial-Stripe-charge flow exists yet) or block the
+        // booking on payment — it makes the previously-invisible policy visible and
+        // recorded, the same increment #308 made for cancellation fees.
+        if (appt.getPrice() != null) {
+            BigDecimal depositPct = businessPolicyApi.depositPercent(appt.getBusinessId(), appt.getServiceId());
+            if (depositPct != null && depositPct.signum() > 0) {
+                appt.setDepositAmount(appt.getPrice()
+                        .multiply(depositPct)
+                        .divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP));
+            }
+        }
+
         if (appt.getEndTime() == null) {
             int mins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
             appt.setEndTime(appt.getStartTime().plusMinutes(mins));
@@ -231,6 +249,8 @@ public class CustomerBookingService {
         resp.put("startTime", saved.getStartTime() != null ? saved.getStartTime().toString() : "");
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
         resp.put("status", saved.getStatus());
+        resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
+        resp.put("depositPaid", saved.isDepositPaid());
         return resp;
     }
 

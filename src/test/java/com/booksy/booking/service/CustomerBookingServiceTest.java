@@ -51,6 +51,8 @@ class CustomerBookingServiceTest {
         businessPolicy = mock(BusinessPolicyApi.class);
         when(businessPolicy.cancellationFee(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(BigDecimal.ZERO);
+        when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(BigDecimal.ZERO);
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
@@ -95,6 +97,41 @@ class CustomerBookingServiceTest {
         verify(repo).save(any(Appointment.class));
         verify(messaging, org.mockito.Mockito.atLeastOnce()).convertAndSend(contains("/topic/appointments/"), any(Object.class));
         verify(notifications).bookingConfirmed(any());
+    }
+
+    @Test
+    void createComputesAndRecordsTheRequiredDeposit() {
+        // #244: BusinessPolicyApi.depositPercent() must actually be consulted, and a
+        // positive result recorded on the appointment + surfaced in the response — this
+        // is the increment: making a previously-invisible policy visible, not collecting
+        // payment (no partial-Stripe-charge flow exists for that yet).
+        stubServiceFound();   // price = 20.00
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(new BigDecimal("25"));   // 25% of 20.00 = 5.00
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("depositAmount", new BigDecimal("5.00")).containsEntry("depositPaid", false);
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getDepositAmount()).isEqualByComparingTo("5.00");
+    }
+
+    @Test
+    void createWithNoDepositPolicyRecordsZero() {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        // businessPolicy.depositPercent already stubbed to ZERO by default in setUp()
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("depositAmount", BigDecimal.ZERO);
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getDepositAmount()).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
     @Test
