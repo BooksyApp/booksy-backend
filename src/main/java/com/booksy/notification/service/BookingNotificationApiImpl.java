@@ -45,6 +45,16 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
         send(n, "BOOKING_REMINDER");
     }
 
+    @Override
+    @Async
+    public void waitlistSlotOpened(com.booksy.notification.api.WaitlistNotification n) {
+        try {
+            notificationService.sendWaitlistNotification(n);
+        } catch (Exception ex) {
+            log.warn("Waitlist notification for entry {} failed: {}", n.waitlistEntryId(), ex.toString());
+        }
+    }
+
     private void send(BookingNotification n, String eventType) {
         try {
             notificationService.sendBookingNotification(new BookingNotificationEvent(

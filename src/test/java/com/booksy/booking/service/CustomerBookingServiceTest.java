@@ -37,6 +37,7 @@ class CustomerBookingServiceTest {
     private SimpMessagingTemplate messaging;
     private BookingNotificationApi notifications;
     private BusinessPolicyApi businessPolicy;
+    private WaitlistService waitlistService;
     private CustomerBookingService svc;
 
     private static final String EMAIL = "cust@x.test";
@@ -49,11 +50,12 @@ class CustomerBookingServiceTest {
         messaging = mock(SimpMessagingTemplate.class);
         notifications = mock(BookingNotificationApi.class);
         businessPolicy = mock(BusinessPolicyApi.class);
+        waitlistService = mock(WaitlistService.class);
         when(businessPolicy.cancellationFee(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(BigDecimal.ZERO);
         when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
                 .thenReturn(BigDecimal.ZERO);
-        svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy);
+        svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -212,6 +214,19 @@ class CustomerBookingServiceTest {
 
         assertThat(resp).containsEntry("status", "CANCELLED");
         verify(notifications).bookingCancelled(any());
+    }
+
+    @Test
+    void cancellingABookingTellsTheWaitlistASlotOpened() {
+        // #279: a cancellation is exactly the signal a waitlisted client is waiting for.
+        Appointment appt = owned("CONFIRMED");
+        appt.setBusinessId(3);
+        appt.setServiceId(10);
+        when(repo.findById(5L)).thenReturn(Optional.of(appt));
+
+        svc.cancel(EMAIL, 5L);
+
+        verify(waitlistService).notifyWaitingClients(3L, 10L, appt.getAppointmentDate());
     }
 
     @Test

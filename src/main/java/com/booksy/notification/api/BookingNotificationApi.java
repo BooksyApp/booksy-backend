@@ -18,4 +18,7 @@ public interface BookingNotificationApi {
 
     /** #241: a pre-appointment reminder, fired by a scheduled job — not tied to any booking-state change. */
     void bookingReminder(BookingNotification notification);
+
+    /** #279: tells a waitlisted client a slot may have opened up for what they wanted. */
+    void waitlistSlotOpened(WaitlistNotification notification);
 }
