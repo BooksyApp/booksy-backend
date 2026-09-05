@@ -95,6 +95,12 @@ public class SecurityConfig {
                 // (PaymentService.verifyWebhookEvent, which fails closed).
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
 
+                // #284: a calendar-subscription URL (Google/Apple/Outlook "subscribe by
+                // URL") can't send an Authorization header — the long random token in the
+                // path IS the credential, verified in CalendarFeedService. Declared public
+                // in PublicRoutes.java; must be mirrored here.
+                .requestMatchers(HttpMethod.GET, "/api/calendar/feed/*.ics").permitAll()
+
                 // Customer endpoints authorize on the caller's own identity in the
                 // controller; they still require a valid CUSTOMER JWT.
                 .requestMatchers("/api/customer/**").authenticated()
