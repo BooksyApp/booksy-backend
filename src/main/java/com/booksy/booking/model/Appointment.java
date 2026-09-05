@@ -2,6 +2,7 @@ package com.booksy.booking.model;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import jakarta.persistence.Column;
@@ -91,6 +92,11 @@ public class Appointment {
     @Column(name = "deposit_paid")
     private boolean depositPaid = false;
 
+    // #302: when the deposit checkout session was created — the enforcement job's
+    // expiry window is measured from here.
+    @Column(name = "deposit_requested_at")
+    private LocalDateTime depositRequestedAt;
+
     @Column(name = "reminder_sent")   // #241
     private boolean reminderSent = false;
 
@@ -145,6 +151,7 @@ public class Appointment {
     public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
     public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
     public void setDepositPaid(boolean depositPaid) { this.depositPaid = depositPaid; }
+    public void setDepositRequestedAt(LocalDateTime depositRequestedAt) { this.depositRequestedAt = depositRequestedAt; }
     public void setReminderSent(boolean reminderSent) { this.reminderSent = reminderSent; }
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
@@ -180,6 +187,7 @@ public class Appointment {
     public BigDecimal getCancellationFee() { return cancellationFee; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public boolean isDepositPaid() { return depositPaid; }
+    public LocalDateTime getDepositRequestedAt() { return depositRequestedAt; }
     public boolean isReminderSent() { return reminderSent; }
     public String getPreferredLocale() { return preferredLocale; }
     public java.util.UUID getSeriesId() { return seriesId; }

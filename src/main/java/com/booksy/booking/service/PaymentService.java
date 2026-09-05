@@ -1,5 +1,10 @@
 package com.booksy.booking.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+import jakarta.annotation.PostConstruct;
+
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Refund;
@@ -7,15 +12,11 @@ import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
-import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 @Service
 @Slf4j
@@ -27,9 +28,19 @@ public class PaymentService {
     @Value("${stripe.enabled:false}")
     private boolean stripeEnabled;
 
+    /**
+     * #302: whether a real payment provider is configured. The booking flow uses this to
+     * decide whether a required deposit can actually be collected up front — with Stripe
+     * disabled the deposit is still computed and recorded (#244), but the booking is not
+     * flipped to PENDING_DEPOSIT and nothing is auto-cancelled for non-payment.
+     */
+    public boolean isStripeEnabled() {
+        return stripeEnabled && !stripeSecretKey.isBlank();
+    }
+
     @PostConstruct
     public void init() {
-        if (stripeEnabled && !stripeSecretKey.isBlank()) {
+        if (isStripeEnabled()) {
             Stripe.apiKey = stripeSecretKey;
             log.info("Stripe initialized");
         } else {
@@ -44,6 +55,17 @@ public class PaymentService {
 
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail) {
+        return createCheckoutSession(bookingId, businessId, amount, currency, successUrl, cancelUrl, customerEmail, null);
+    }
+
+    /**
+     * #302: {@code paymentType} distinguishes a deposit checkout (charging only part
+     * of the appointment price) from the default full-payment one — the webhook reads
+     * it back from the session metadata to decide whether to mark the appointment
+     * fully PAID or just flip deposit_paid.
+     */
+    public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
+            String successUrl, String cancelUrl, String customerEmail, String paymentType) {
         if (!stripeEnabled || stripeSecretKey.isBlank()) {
             log.info("Stripe disabled - returning mock session for booking {}", bookingId);
             return "mock-session-" + bookingId;
@@ -57,6 +79,9 @@ public class PaymentService {
                 .putMetadata("bookingId", String.valueOf(bookingId));
             if (businessId != null) {
                 builder.putMetadata("businessId", String.valueOf(businessId));   // #163
+            }
+            if (paymentType != null && !paymentType.isBlank()) {
+                builder.putMetadata("paymentType", paymentType);   // #302
             }
             SessionCreateParams params = builder
                 .addLineItem(SessionCreateParams.LineItem.builder()

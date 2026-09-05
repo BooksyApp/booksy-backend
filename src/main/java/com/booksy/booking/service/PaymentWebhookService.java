@@ -121,35 +121,45 @@ public class PaymentWebhookService {
                     bookingIdStr = object.path("client_reference_id").asText(null);
                 }
                 String businessIdStr = metadata.path("businessId").asText(null);
+                // #302: a deposit session only ever collects PART of the price — it must
+                // never flip payment_status to the full-payment 'PAID', and must never
+                // trigger the #240 sale/commission recording below (that's for the full
+                // sale, which hasn't happened yet).
+                boolean isDeposit = "deposit".equals(metadata.path("paymentType").asText(null));
                 // #238: keep the PaymentIntent so a later refund can target it.
                 String paymentIntent = object.path("payment_intent").asText(null);
                 if (bookingIdStr != null && !bookingIdStr.isEmpty()) {
                     long bookingId = Long.parseLong(bookingIdStr);
+                    Long businessId = (businessIdStr != null && !businessIdStr.isEmpty())
+                            ? Long.parseLong(businessIdStr) : null;
                     // #163: scope the update to the business named in the session metadata
                     // (which we set when creating the session). A valid Stripe event can
                     // still only be trusted as far as its own metadata; matching both keys
                     // keeps a session that names booking X from flipping a different
                     // tenant's row if the ids were ever reused. Sessions created before
                     // #163 have no businessId — fall back to id-only for those.
-                    int rows;
-                    if (businessIdStr != null && !businessIdStr.isEmpty()) {
-                        rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', "
-                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), updated_at = NOW() "
-                            + "WHERE id = ? AND business_id = ?",
-                            paymentIntent, bookingId, Long.parseLong(businessIdStr));
-                    } else {
-                        rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', "
-                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), updated_at = NOW() "
-                            + "WHERE id = ?",
-                            paymentIntent, bookingId);
-                    }
+                    int rows = isDeposit
+                            ? (businessId != null
+                                    ? jdbc.update("UPDATE appointments SET deposit_paid = true, "
+                                            + "payment_status = 'PENDING', updated_at = NOW() "
+                                            + "WHERE id = ? AND business_id = ?", bookingId, businessId)
+                                    : jdbc.update("UPDATE appointments SET deposit_paid = true, "
+                                            + "payment_status = 'PENDING', updated_at = NOW() WHERE id = ?", bookingId))
+                            : (businessId != null
+                                    ? jdbc.update("UPDATE appointments SET payment_status = 'PAID', "
+                                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), "
+                                            + "updated_at = NOW() WHERE id = ? AND business_id = ?",
+                                            paymentIntent, bookingId, businessId)
+                                    : jdbc.update("UPDATE appointments SET payment_status = 'PAID', "
+                                            + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), "
+                                            + "updated_at = NOW() WHERE id = ?", paymentIntent, bookingId));
                     if (rows == 0) {
                         // Unknown booking (or business mismatch) — nothing we can do; don't
                         // make Stripe retry forever.
                         log.warn("Stripe webhook {} references unknown booking {} (business {})",
                                 eventId, bookingId, businessIdStr);
+                    } else if (isDeposit) {
+                        log.info("Marked booking {} deposit as PAID via Stripe webhook {}", bookingId, eventId);
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
                         // #240: marking payment_status=PAID here used to be the ONLY effect —

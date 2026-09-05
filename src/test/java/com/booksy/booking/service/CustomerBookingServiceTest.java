@@ -3,6 +3,7 @@ package com.booksy.booking.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -12,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,6 +40,8 @@ class CustomerBookingServiceTest {
     private BookingNotificationApi notifications;
     private BusinessPolicyApi businessPolicy;
     private WaitlistService waitlistService;
+    private PaymentService paymentService;
+    private com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;
     private CustomerBookingService svc;
 
     private static final String EMAIL = "cust@x.test";
@@ -51,11 +55,16 @@ class CustomerBookingServiceTest {
         notifications = mock(BookingNotificationApi.class);
         businessPolicy = mock(BusinessPolicyApi.class);
         waitlistService = mock(WaitlistService.class);
+        paymentService = mock(PaymentService.class);
+        redirectUrlValidator = mock(com.booksy.platform.web.RedirectUrlValidator.class);
+        when(redirectUrlValidator.sanitize(any(), any())).thenAnswer(i -> i.getArgument(0) != null
+                ? i.getArgument(0) : i.getArgument(1));
         when(businessPolicy.cancellationFee(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(BigDecimal.ZERO);
         when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
                 .thenReturn(BigDecimal.ZERO);
-        svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService);
+        svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
+                paymentService, redirectUrlValidator);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -66,7 +75,7 @@ class CustomerBookingServiceTest {
     }
 
     private CustomerBookingCreateRequest create(Integer staffId, String date, String start) {
-        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null, null, null);
+        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null, null, null, null, null);
     }
 
     /** The `services` lookup finds a 30-min service. */
@@ -85,6 +94,33 @@ class CustomerBookingServiceTest {
         a.setStartTime(LocalTime.of(10, 0));
         a.setEndTime(LocalTime.of(11, 0));
         return a;
+    }
+
+    @Test
+    void listForCustomerExposesDepositAndPaymentState() {
+        // #302: the customer app must be able to render "deposit due — pay now" (and spot
+        // an enforcement-cancelled booking's deposit state) straight from the list endpoint.
+        Appointment a = new Appointment();
+        a.setId(5L);
+        a.setBusinessId(1);
+        a.setServiceId(10);
+        a.setStaffId(7);
+        a.setServiceName("Cut");
+        a.setAppointmentDate(LocalDate.now().plusDays(7));
+        a.setStartTime(LocalTime.of(10, 0));
+        a.setEndTime(LocalTime.of(10, 30));
+        a.setStatus("CONFIRMED");
+        a.setClientEmail(EMAIL);
+        a.setPaymentStatus("PENDING_DEPOSIT");
+        a.setDepositAmount(new BigDecimal("5.00"));
+        when(repo.findByClientEmailOrderByAppointmentDateDescStartTimeDesc(EMAIL)).thenReturn(List.of(a));
+
+        List<Map<String, Object>> rows = svc.listForCustomer(EMAIL);
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0)).containsEntry("depositAmount", new BigDecimal("5.00"))
+                .containsEntry("depositPaid", false)
+                .containsEntry("paymentStatus", "PENDING_DEPOSIT");
     }
 
     @Test
@@ -113,7 +149,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(Map.of("id", 99L, "name", "Hot Towel", "price", new BigDecimal("5.00"), "duration", 10));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null);
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null);
 
         Map<String, Object> resp = svc.create(EMAIL, req);
 
@@ -130,7 +166,7 @@ class CustomerBookingServiceTest {
                 .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null);
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null);
 
         assertThatThrownBy(() -> svc.create(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
@@ -278,9 +314,10 @@ class CustomerBookingServiceTest {
     @Test
     void createComputesAndRecordsTheRequiredDeposit() {
         // #244: BusinessPolicyApi.depositPercent() must actually be consulted, and a
-        // positive result recorded on the appointment + surfaced in the response — this
-        // is the increment: making a previously-invisible policy visible, not collecting
-        // payment (no partial-Stripe-charge flow exists for that yet).
+        // positive result recorded on the appointment + surfaced in the response. With no
+        // payment provider configured the booking stays CONFIRMED and the deposit is simply
+        // recorded — enforcement (checkout + auto-cancel) is covered by
+        // createWithRequiredDepositAndStripeCreatesDepositCheckout below.
         stubServiceFound();   // price = 20.00
         when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
                 .thenReturn(0);
@@ -293,6 +330,54 @@ class CustomerBookingServiceTest {
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(repo).save(saved.capture());
         assertThat(saved.getValue().getDepositAmount()).isEqualByComparingTo("5.00");
+        // Stripe is disabled in this test (not stubbed) — recorded, never enforced.
+        assertThat(saved.getValue().getPaymentStatus()).isNull();
+        verify(paymentService, org.mockito.Mockito.never()).createCheckoutSession(anyLong(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void createWithRequiredDepositAndStripeCreatesDepositCheckoutAndMarksPendingDeposit() {
+        // #302: the booking is auto-confirmed (slot held), but a deposit checkout must be
+        // created up front and the appointment flipped to PENDING_DEPOSIT so
+        // DepositEnforcementService can auto-cancel it if the client never pays.
+        stubServiceFound();   // price = 20.00
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(new BigDecimal("25"));   // 5.00 deposit
+        when(paymentService.isStripeEnabled()).thenReturn(true);
+        when(paymentService.createCheckoutSession(anyLong(), any(), any(), any(), any(), any(), any(), eq("deposit")))
+                .thenReturn("https://checkout.stripe.com/cs_test_deposit");
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("depositAmount", new BigDecimal("5.00"))
+                .containsEntry("depositCheckoutUrl", "https://checkout.stripe.com/cs_test_deposit");
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo, org.mockito.Mockito.times(2)).save(saved.capture());   // booking + deposit flip
+        Appointment finalState = saved.getAllValues().get(saved.getAllValues().size() - 1);
+        assertThat(finalState.getPaymentStatus()).isEqualTo("PENDING_DEPOSIT");
+        assertThat(finalState.getDepositRequestedAt()).isNotNull();
+    }
+
+    @Test
+    void createWithRequiredDepositButStripeDisabledSkipsEnforcement() {
+        // #302 graceful degradation: no provider → no checkout URL, no PENDING_DEPOSIT,
+        // no auto-cancel risk. The slot stays CONFIRMED (deposit recorded, #244).
+        stubServiceFound();   // price = 20.00
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(new BigDecimal("25"));
+        when(paymentService.isStripeEnabled()).thenReturn(false);
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("depositAmount", new BigDecimal("5.00")).doesNotContainKey("depositCheckoutUrl");
+        verify(paymentService, org.mockito.Mockito.never()).createCheckoutSession(anyLong(), any(), any(), any(), any(), any(), any(), any());
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo, org.mockito.Mockito.times(1)).save(saved.capture());
+        assertThat(saved.getValue().getPaymentStatus()).isNull();
     }
 
     @Test

@@ -22,6 +22,10 @@ import jakarta.validation.constraints.Size;
  * this booking (e.g. "en", "es"). Optional; null/unsupported normalizes to "en" via
  * {@link com.booksy.util.LocaleSupport}. Stored on the appointment so later
  * async events (a reminder, a cancellation) still render in the right language.
+ *
+ * <p>#302: {@code depositSuccessUrl}/{@code depositCancelUrl} — redirect targets for
+ * the Stripe Checkout session created when this service requires a deposit; ignored
+ * when it doesn't. Sanitised the same way as the existing payment checkout (#39).
  */
 public record CustomerBookingCreateRequest(
         @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
@@ -32,4 +36,6 @@ public record CustomerBookingCreateRequest(
         String startTime,
         String endTime,
         List<Long> addonIds,
-        String locale) {}
+        String locale,
+        String depositSuccessUrl,
+        String depositCancelUrl) {}
