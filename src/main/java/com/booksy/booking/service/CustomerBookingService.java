@@ -243,9 +243,12 @@ public class CustomerBookingService {
                     HttpStatus.BAD_REQUEST, "appointmentDate and startTime are required");
         }
         Integer serviceDuration = null;
+        boolean isClassService = false;   // #280
+        Integer maxParticipants = null;
         try {
             Map<String, Object> svc = jdbcTemplate.queryForMap(
-                    "SELECT name, price, duration, resource_type_id FROM services WHERE id = ? AND business_id = ?",
+                    "SELECT name, price, duration, resource_type_id, is_class, max_participants "
+                            + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
             appt.setServiceName((String) svc.get("name"));
             Object price = svc.get("price");
@@ -260,9 +263,21 @@ public class CustomerBookingService {
             if (resourceTypeId instanceof Number n) {
                 appt.setResourceTypeId(n.longValue());
             }
+            isClassService = Boolean.TRUE.equals(svc.get("is_class"));   // #280
+            Object mp = svc.get("max_participants");
+            if (mp instanceof Number n) {
+                maxParticipants = n.intValue();
+            }
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Unknown service " + appt.getServiceId() + " for this business");
+        }
+        appt.setIsClass(isClassService);   // #280: snapshot for the no_overlap_booking exemption (V68)
+        // #280: a class is a specific advertised staff+date+time session a client joins,
+        // not a generic slot the system should auto-assign staff for — "least busy" has
+        // no meaning here, so require the caller to name which session (staff) to join.
+        if (isClassService && appt.getStaffId() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "staffId is required to join a class");
         }
 
         // #272: an Addon's price/duration were never consulted anywhere in booking —
@@ -390,15 +405,43 @@ public class CustomerBookingService {
                 && appt.getAppointmentDate() != null
                 && appt.getStartTime() != null
                 && appt.getEndTime() != null) {
-            Integer conflicts = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' AND start_time < ? AND end_time > ?",
-                    Integer.class,
-                    appt.getStaffId(),
-                    appt.getAppointmentDate(),
-                    appt.getEndTime(),
-                    appt.getStartTime());
-            if (conflicts != null && conflicts > 0) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+            if (isClassService) {
+                // #280: multiple clients may share this EXACT session (same service,
+                // staff, date, start, end) up to capacity — that must not count as a
+                // conflict with itself. The staff member having some OTHER, genuinely
+                // overlapping appointment is still a real conflict, so exclude only
+                // sibling rows of this same session from the overlap count.
+                Integer otherConflicts = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? "
+                                + "AND status != 'CANCELLED' AND start_time < ? AND end_time > ? "
+                                + "AND NOT (service_id = ? AND start_time = ? AND end_time = ?)",
+                        Integer.class,
+                        appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime(),
+                        appt.getServiceId(), appt.getStartTime(), appt.getEndTime());
+                if (otherConflicts != null && otherConflicts > 0) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                }
+                int capacity = maxParticipants != null && maxParticipants > 0 ? maxParticipants : 1;
+                Integer enrolled = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? "
+                                + "AND service_id = ? AND start_time = ? AND end_time = ? AND status != 'CANCELLED'",
+                        Integer.class,
+                        appt.getStaffId(), appt.getAppointmentDate(), appt.getServiceId(), appt.getStartTime(),
+                        appt.getEndTime());
+                if (enrolled != null && enrolled >= capacity) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "This class is full");
+                }
+            } else {
+                Integer conflicts = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' AND start_time < ? AND end_time > ?",
+                        Integer.class,
+                        appt.getStaffId(),
+                        appt.getAppointmentDate(),
+                        appt.getEndTime(),
+                        appt.getStartTime());
+                if (conflicts != null && conflicts > 0) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                }
             }
         }
 
@@ -407,8 +450,8 @@ public class CustomerBookingService {
         // reserved for an overlapping window. A resource being double-booked is a harder
         // physical constraint than a staff scheduling ambiguity (contrast #286's walk-in
         // staff-conflict, which only warns), so this fails the booking outright.
-        assertResourceCapacityAvailable(appt.getResourceTypeId(), appt.getAppointmentDate(),
-                appt.getStartTime(), appt.getEndTime(), null);
+        assertResourceCapacityAvailable(appt.getResourceTypeId(), appt.getStaffId(), appt.getServiceId(),
+                appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), null);
 
         // (service name/price/duration were resolved up front — see #173 block above)
 
@@ -552,7 +595,8 @@ public class CustomerBookingService {
         // #282: same resource-capacity guard as create(), excluding this appointment's
         // own current reservation so moving within its own window is fine.
         if (appt.getResourceTypeId() != null && newDate != null && newStart != null && newEnd != null) {
-            assertResourceCapacityAvailable(appt.getResourceTypeId(), newDate, newStart, newEnd, id);
+            assertResourceCapacityAvailable(
+                    appt.getResourceTypeId(), appt.getStaffId(), appt.getServiceId(), newDate, newStart, newEnd, id);
         }
 
         // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
@@ -587,7 +631,8 @@ public class CustomerBookingService {
      * (resourceTypeId == null) — the vast majority of bookings.
      */
     private void assertResourceCapacityAvailable(
-            Long resourceTypeId, LocalDate date, LocalTime start, LocalTime end, Long excludeAppointmentId) {
+            Long resourceTypeId, long staffId, long serviceId, LocalDate date, LocalTime start, LocalTime end,
+            Long excludeAppointmentId) {
         if (resourceTypeId == null || date == null || start == null || end == null) {
             return;
         }
@@ -603,11 +648,21 @@ public class CustomerBookingService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The required resource is not available for this business");
         }
+        // #280/#282 interaction: count DISTINCT OTHER SESSIONS (staff + service + exact
+        // time window), not raw rows — a class of N participants joining the SAME
+        // session shares ONE room reservation, not N, so this session's own rows are
+        // excluded: joining an existing class must never look like it's consuming a
+        // fresh unit of the resource. A brand-new session (or a normal, non-class
+        // booking, which can never share a session with anything else because the
+        // staff-conflict check already forbids two rows with an identical window) is
+        // unaffected — there's nothing of its own to exclude.
         Integer reserved = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE resource_type_id = ? AND appointment_date = ? "
-                        + "AND status != 'CANCELLED' AND id <> ? AND start_time < ? AND end_time > ?",
+                "SELECT COUNT(DISTINCT (staff_id, service_id, start_time, end_time)) FROM appointments "
+                        + "WHERE resource_type_id = ? AND appointment_date = ? "
+                        + "AND status != 'CANCELLED' AND id <> ? AND start_time < ? AND end_time > ? "
+                        + "AND NOT (staff_id = ? AND service_id = ? AND start_time = ? AND end_time = ?)",
                 Integer.class, resourceTypeId, date, excludeAppointmentId != null ? excludeAppointmentId : -1L, end,
-                start);
+                start, staffId, serviceId, start, end);
         if (reserved != null && reserved >= quantity) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The required resource is fully booked for this time");
