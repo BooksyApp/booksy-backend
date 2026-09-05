@@ -35,11 +35,14 @@ public class SalesService {
     private final JdbcTemplate jdbc;
     private final IdempotencyGuard idempotency;   // #160
     private final RefundService refundService;    // #242
+    private final WalkInAppointmentLinker appointmentLinker;   // #458
 
-    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService) {
+    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
+            WalkInAppointmentLinker appointmentLinker) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
+        this.appointmentLinker = appointmentLinker;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -151,15 +154,20 @@ public class SalesService {
             }
         }
 
-        // #458: AnalyticsService reads revenue/booking counts exclusively from
-        // `appointments` — a walk-in Quick Sale (no appointmentId from the client)
-        // used to leave `sales.appointment_id` NULL forever, making that revenue
-        // invisible to every analytics view except the one that queries `sales`
-        // directly. Give every walk-in a lightweight, already-COMPLETED appointment
-        // row so `appointments` stays the single source of truth analytics expects.
+        // #458: give every walk-in (no appointmentId from the client) a lightweight,
+        // already-COMPLETED appointment row so `appointments` — the table analytics
+        // reads exclusively — stays the single source of truth it expects. Runs in
+        // its own REQUIRES_NEW transaction (see WalkInAppointmentLinker's javadoc for
+        // why) — catch broadly here: never let this analytics-linkage nicety block a
+        // real checkout, whatever goes wrong creating it.
         Long finalAppointmentIdForSale = req.appointmentId();
         if (finalAppointmentIdForSale == null) {
-            finalAppointmentIdForSale = tryCreateLinkedAppointment(businessId, req, items, saleDate, saleTime, total);
+            try {
+                finalAppointmentIdForSale = appointmentLinker.tryCreateLinkedAppointment(
+                        businessId, req, items, saleDate, saleTime, total);
+            } catch (Exception e) {
+                finalAppointmentIdForSale = null;
+            }
         }
 
         Long saleId = jdbc.queryForObject(
