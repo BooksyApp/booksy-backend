@@ -31,7 +31,8 @@ class SalesServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final IdempotencyGuard idem = mock(IdempotencyGuard.class);
     private final RefundService refunds = mock(RefundService.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds);
+    private final WalkInAppointmentLinker appointmentLinker = mock(WalkInAppointmentLinker.class);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker);
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
@@ -100,9 +101,11 @@ class SalesServiceTest {
     void walkInSaleWithNoAppointmentIdCreatesALinkedAppointment() {
         // #458: a walk-in Quick Sale (no appointmentId from the client) must get a
         // lightweight linked `appointments` row so analytics — which reads
-        // `appointments` exclusively — sees this revenue.
+        // `appointments` exclusively — sees this revenue. Delegated to
+        // WalkInAppointmentLinker's own REQUIRES_NEW transaction (see its javadoc) —
+        // SalesService just needs to thread the returned id through.
         when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
-        when(jdbc.queryForObject(contains("INSERT INTO appointments"), eq(Long.class), any(Object[].class)))
+        when(appointmentLinker.tryCreateLinkedAppointment(eq(1), any(), any(), any(), any(), any()))
                 .thenReturn(99L);
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
                 .thenReturn(42L);
@@ -113,8 +116,8 @@ class SalesServiceTest {
                 List.of(item("Cut", "30.00", 1)));
         svc.create(r, "key-2");
 
-        // The appointment id returned by the appointments INSERT must flow into the
-        // sales INSERT's appointment_id column, not stay null.
+        // The appointment id returned by the linker must flow into the sales
+        // INSERT's appointment_id column, not stay null.
         ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForObject(eq("INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                 "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
@@ -126,11 +129,15 @@ class SalesServiceTest {
     }
 
     @Test
-    void appointmentInsertFailureFallsBackWithoutBlockingTheSale() {
-        // Never let the appointments-linkage nicety 500 a real checkout — e.g. the
-        // no_overlap_booking exclusion rejecting the same staff at the same second.
+    void appointmentLinkageFailureFallsBackWithoutBlockingTheSale() {
+        // Never let the appointments-linkage nicety block a real checkout — e.g. the
+        // no_overlap_booking exclusion rejecting the same staff at the same second,
+        // or (the real CI failure this guards against) a stale business_id tripping
+        // a foreign-key violation. Whatever the linker throws must be swallowed here
+        // — see WalkInAppointmentLinker's javadoc for why it must NOT be swallowed
+        // inside the linker itself.
         when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
-        when(jdbc.queryForObject(contains("INSERT INTO appointments"), eq(Long.class), any(Object[].class)))
+        when(appointmentLinker.tryCreateLinkedAppointment(eq(1), any(), any(), any(), any(), any()))
                 .thenThrow(new RuntimeException("exclusion violation"));
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
                 .thenReturn(43L);
