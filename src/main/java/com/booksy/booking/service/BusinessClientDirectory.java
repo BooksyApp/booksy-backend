@@ -26,8 +26,11 @@ public class BusinessClientDirectory {
     private static final String LIST_SQL =
             "SELECT DISTINCT ON (LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, '')) " +
             "COALESCE(client_id, 0) AS client_id, client_name, client_phone, client_email, business_id, " +
-            "COUNT(*) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_visits, " +
-            "SUM(price) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_spent, " +
+            // #36: total_spent/total_visits are revenue metrics — count only money actually
+            // collected (COMPLETED), not no-shows or cancelled bookings that never happened.
+            // The per-status counters below still count every row in the window.
+            "COUNT(*) FILTER (WHERE status = 'COMPLETED') OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_visits, " +
+            "SUM(price) FILTER (WHERE status = 'COMPLETED') OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_spent, " +
             "MAX(appointment_date) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS last_visit_date, " +
             "SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS pending_appointments, " +
             "SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS confirmed_appointments, " +
