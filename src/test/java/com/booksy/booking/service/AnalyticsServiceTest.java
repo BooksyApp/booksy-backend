@@ -60,10 +60,42 @@ class AnalyticsServiceTest {
     }
 
     @Test
-    void stubEndpointsReturnTheirStaticShape() {
-        assertThat(svc.getSeasonal(1, null, null)).containsEntry("seasonal", List.of());
-        assertThat(svc.getWaitTimes(1, null, null)).containsEntry("averageWaitTime", 0);
-        assertThat(svc.getGrowthForecast(1, null, null)).containsKey("forecast");
+    void seasonalReturnsAggregatedMonthlyRows() {
+        when(jdbc.queryForList(contains("TO_CHAR(appointment_date, 'YYYY-MM')"), any(Object[].class)))
+                .thenReturn(List.of(row("period", "2026-06", "bookings", 40L, "revenue", 2000.0, "no_shows", 2L, "cancellations", 1L)));
+        Map<String, Object> out = svc.getSeasonal(1, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+        assertThat(out).containsKey("seasonal");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("seasonal");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).get("period")).isEqualTo("2026-06");
+        assertThat(rows.get(0).get("revenue")).isEqualTo(2000.0);
+    }
+
+    @Test
+    void waitTimesReturnsHourlyBreakdown() {
+        when(jdbc.queryForList(contains("EXTRACT(HOUR FROM start_time)"), any(Object[].class)))
+                .thenReturn(List.of(row("hour", 10, "bookings", 12L, "revenue", 480.0, "avg_ticket", 40.0),
+                        row("hour", 14, "bookings", 8L, "revenue", 320.0, "avg_ticket", 40.0)));
+        Map<String, Object> out = svc.getWaitTimes(1, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+        assertThat(out).containsKey("peakHours");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) out.get("peakHours");
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).get("hour")).isEqualTo(10);
+    }
+
+    @Test
+    void growthForecastProjects30Days() {
+        when(jdbc.queryForList(contains("GROUP BY appointment_date"), any(Object[].class)))
+                .thenReturn(List.of(row("date", "2026-04-01", "revenue", 1000.0),
+                        row("date", "2026-04-02", "revenue", 1200.0)));
+        Map<String, Object> out = svc.getGrowthForecast(1, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 2));
+        assertThat(out).containsKey("forecast");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> forecast = (List<Map<String, Object>>) out.get("forecast");
+        assertThat(forecast).hasSize(30);
+        assertThat((Double) forecast.get(0).get("forecastedRevenue")).isEqualTo(1100.0);
     }
 
     @Test
