@@ -35,11 +35,14 @@ public class SalesService {
     private final JdbcTemplate jdbc;
     private final IdempotencyGuard idempotency;   // #160
     private final RefundService refundService;    // #242
+    private final WalkInAppointmentLinker appointmentLinker;   // #458
 
-    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService) {
+    public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
+            WalkInAppointmentLinker appointmentLinker) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
+        this.appointmentLinker = appointmentLinker;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -151,7 +154,21 @@ public class SalesService {
             }
         }
 
-        final Long finalAppointmentIdForSale = req.appointmentId();
+        // #458: give every walk-in (no appointmentId from the client) a lightweight,
+        // already-COMPLETED appointment row so `appointments` — the table analytics
+        // reads exclusively — stays the single source of truth it expects. Runs in
+        // its own REQUIRES_NEW transaction (see WalkInAppointmentLinker's javadoc for
+        // why) — catch broadly here: never let this analytics-linkage nicety block a
+        // real checkout, whatever goes wrong creating it.
+        Long finalAppointmentIdForSale = req.appointmentId();
+        if (finalAppointmentIdForSale == null) {
+            try {
+                finalAppointmentIdForSale = appointmentLinker.tryCreateLinkedAppointment(
+                        businessId, req, items, saleDate, saleTime, total);
+            } catch (Exception e) {
+                finalAppointmentIdForSale = null;
+            }
+        }
 
         Long saleId = jdbc.queryForObject(
                 "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
@@ -331,6 +348,51 @@ public class SalesService {
         item.put("duration", null);
         r.put("items", List.of(item));
         return r;
+    }
+
+    // ── #458: walk-in Quick Sale → linked appointment ───────────────────────
+
+    /**
+     * Creates a lightweight, already-COMPLETED/PAID {@code appointments} row for a
+     * walk-in sale with no {@code appointmentId}, so analytics (which reads
+     * {@code appointments} exclusively) sees this revenue. Never blocks the sale
+     * itself: the {@code no_overlap_booking} exclusion constraint could plausibly
+     * reject this if the same staff member is "double-booked" at the exact same
+     * second by a second concurrent walk-in — on ANY failure here we fall back to
+     * the pre-#458 behavior (appointment_id stays NULL) rather than 500ing a real
+     * checkout over an analytics-linkage nicety.
+     */
+    private Long tryCreateLinkedAppointment(int businessId, SaleRequest req, List<SaleItemRequest> items,
+            String saleDate, String saleTime, BigDecimal total) {
+        try {
+            SaleItemRequest first = items.isEmpty() ? null : items.get(0);
+            int durationMinutes = items.stream().mapToInt(i -> parseDurationMinutes(i.duration())).sum();
+            if (durationMinutes <= 0) durationMinutes = 30;   // no known duration — a sensible walk-in default
+
+            LocalTime start = LocalTime.parse(saleTime);
+            LocalTime end = start.plusMinutes(durationMinutes);
+            if (!end.isAfter(start)) end = LocalTime.of(23, 59);   // wrapped past midnight — clamp, don't violate chk_time_order
+
+            return jdbc.queryForObject(
+                    "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, " +
+                    "start_time, end_time, status, payment_status, service_name, client_name, client_phone, " +
+                    "client_email, price, notes, created_at, updated_at) " +
+                    "VALUES (?,?,?,?,?::date,?,?,'COMPLETED','PAID',?,?,?,?,?,?,NOW(),NOW()) RETURNING id",
+                    Long.class,
+                    businessId, toIntOrNull(req.staffId()), toIntOrNull(req.clientId()),
+                    first != null ? toIntOrNull(first.serviceId()) : null,
+                    saleDate, java.sql.Time.valueOf(start), java.sql.Time.valueOf(end),
+                    first != null ? first.serviceName() : "Walk-in sale",
+                    req.clientName(), req.clientPhone(), req.clientEmail(),
+                    total, "Auto-created for walk-in Quick Sale (#458)");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private int parseDurationMinutes(String duration) {
+        if (duration == null) return 0;
+        try { return Integer.parseInt(duration.replaceAll("[^0-9]", "")); } catch (NumberFormatException e) { return 0; }
     }
 
     // ── primitives ───────────────────────────────────────────────────────
