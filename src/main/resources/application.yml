@@ -136,6 +136,14 @@ tenant:
 stripe:
   secret-key: ${STRIPE_SECRET_KEY:}
   enabled: ${STRIPE_ENABLED:false}
+  billing:
+    # #295: platform subscription/billing scaffold — off by default, honest-disabled
+    # like every other unconfigured integration in this file. `plans` maps a plan key
+    # to a Stripe Price ID; empty until a real price point is decided (business
+    # decision, not a code change) — e.g. via env: STRIPE_BILLING_PLANS_STARTER=price_xxx.
+    enabled: ${STRIPE_BILLING_ENABLED:false}
+    webhook-secret: ${STRIPE_BILLING_WEBHOOK_SECRET:}
+    plans: {}
 
 notification:
   email:

@@ -95,6 +95,11 @@ public class SecurityConfig {
                 // (PaymentService.verifyWebhookEvent, which fails closed).
                 .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
 
+                // #295: Stripe Billing webhook — same reasoning as the payment webhook
+                // above, mirrored here or Spring Security 403s it before
+                // SubscriptionWebhookService.verifyWebhookEvent (fails closed) ever runs.
+                .requestMatchers(HttpMethod.POST, "/api/subscriptions/webhook").permitAll()
+
                 // #284: a calendar-subscription URL (Google/Apple/Outlook "subscribe by
                 // URL") can't send an Authorization header — the long random token in the
                 // path IS the credential, verified in CalendarFeedService. Declared public
