@@ -245,7 +245,7 @@ public class CustomerBookingService {
         Integer serviceDuration = null;
         try {
             Map<String, Object> svc = jdbcTemplate.queryForMap(
-                    "SELECT name, price, duration FROM services WHERE id = ? AND business_id = ?",
+                    "SELECT name, price, duration, resource_type_id FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
             appt.setServiceName((String) svc.get("name"));
             Object price = svc.get("price");
@@ -255,6 +255,10 @@ public class CustomerBookingService {
             Object d = svc.get("duration");
             if (d instanceof Number) {
                 serviceDuration = ((Number) d).intValue();
+            }
+            Object resourceTypeId = svc.get("resource_type_id");   // #282
+            if (resourceTypeId instanceof Number n) {
+                appt.setResourceTypeId(n.longValue());
             }
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(
@@ -398,6 +402,14 @@ public class CustomerBookingService {
             }
         }
 
+        // #282: the service requires a shared physical resource (a room, equipment) —
+        // block (like a staff conflict) if every unit of that resource type is already
+        // reserved for an overlapping window. A resource being double-booked is a harder
+        // physical constraint than a staff scheduling ambiguity (contrast #286's walk-in
+        // staff-conflict, which only warns), so this fails the booking outright.
+        assertResourceCapacityAvailable(appt.getResourceTypeId(), appt.getAppointmentDate(),
+                appt.getStartTime(), appt.getEndTime(), null);
+
         // (service name/price/duration were resolved up front — see #173 block above)
 
         // The COUNT check above is a fast-path only (TOCTOU under concurrency). The
@@ -537,6 +549,11 @@ public class CustomerBookingService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
             }
         }
+        // #282: same resource-capacity guard as create(), excluding this appointment's
+        // own current reservation so moving within its own window is fine.
+        if (appt.getResourceTypeId() != null && newDate != null && newStart != null && newEnd != null) {
+            assertResourceCapacityAvailable(appt.getResourceTypeId(), newDate, newStart, newEnd, id);
+        }
 
         // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
         BookingStateMachine.assertCanTransition(appt.getStatus(), "CONFIRMED");
@@ -562,6 +579,39 @@ public class CustomerBookingService {
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
         resp.put("status", saved.getStatus());
         return resp;
+    }
+
+    /**
+     * #282: block if every unit of {@code resourceTypeId} is already reserved for an
+     * overlapping window. No-op when the service requires no resource
+     * (resourceTypeId == null) — the vast majority of bookings.
+     */
+    private void assertResourceCapacityAvailable(
+            Long resourceTypeId, LocalDate date, LocalTime start, LocalTime end, Long excludeAppointmentId) {
+        if (resourceTypeId == null || date == null || start == null || end == null) {
+            return;
+        }
+        Integer quantity;
+        try {
+            quantity = jdbcTemplate.queryForObject(
+                    "SELECT quantity FROM resource_types WHERE id = ? AND is_active = true",
+                    Integer.class, resourceTypeId);
+        } catch (EmptyResultDataAccessException e) {
+            quantity = null;
+        }
+        if (quantity == null || quantity <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "The required resource is not available for this business");
+        }
+        Integer reserved = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM appointments WHERE resource_type_id = ? AND appointment_date = ? "
+                        + "AND status != 'CANCELLED' AND id <> ? AND start_time < ? AND end_time > ?",
+                Integer.class, resourceTypeId, date, excludeAppointmentId != null ? excludeAppointmentId : -1L, end,
+                start);
+        if (reserved != null && reserved >= quantity) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "The required resource is fully booked for this time");
+        }
     }
 
     /**

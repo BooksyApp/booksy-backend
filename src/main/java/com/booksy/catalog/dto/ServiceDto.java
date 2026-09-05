@@ -28,5 +28,6 @@ public record ServiceDto(
     Integer processingDuring,
     Integer processingAfter,
     LocalDate availableFrom,
-    LocalDate availableTo
+    LocalDate availableTo,
+    Long resourceTypeId   // #282
 ) {}

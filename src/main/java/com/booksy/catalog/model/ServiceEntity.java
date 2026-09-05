@@ -63,6 +63,9 @@ public class ServiceEntity {
     @Column(name = "available_to")
     private LocalDate availableTo;
 
+    @Column(name = "resource_type_id")   // #282: optional shared physical resource this service requires
+    private Long resourceTypeId;
+
     @Column(name = "price_type")
     @Builder.Default
     private String priceType = "FIXED";

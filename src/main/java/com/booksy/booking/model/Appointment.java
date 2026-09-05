@@ -103,6 +103,9 @@ public class Appointment {
     @Column(name = "visit_id")   // #281: shared across every service booked in one multi-service visit, else null
     private java.util.UUID visitId;
 
+    @Column(name = "resource_type_id")   // #282: which shared physical resource this appointment reserved, if any
+    private Long resourceTypeId;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -140,6 +143,7 @@ public class Appointment {
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
     public void setVisitId(java.util.UUID visitId) { this.visitId = visitId; }
+    public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -173,6 +177,7 @@ public class Appointment {
     public String getPreferredLocale() { return preferredLocale; }
     public java.util.UUID getSeriesId() { return seriesId; }
     public java.util.UUID getVisitId() { return visitId; }
+    public Long getResourceTypeId() { return resourceTypeId; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable
