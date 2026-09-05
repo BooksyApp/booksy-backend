@@ -1,7 +1,13 @@
 package com.booksy.booking.service;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,6 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.payment.api.CommissionApi;
 
 /**
  * #72: the DB side of the Stripe payment flow that used to sit inline in
@@ -25,13 +33,15 @@ public class PaymentWebhookService {
 
     private final JdbcTemplate jdbc;
     private final PaymentService paymentService;
+    private final CommissionApi commissionApi;   // #240
 
     // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService) {
+    public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi) {
         this.jdbc = jdbc;
         this.paymentService = paymentService;
+        this.commissionApi = commissionApi;
     }
 
     /**
@@ -142,6 +152,23 @@ public class PaymentWebhookService {
                                 eventId, bookingId, businessIdStr);
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
+                        // #240: marking payment_status=PAID here used to be the ONLY effect —
+                        // POS/manual confirmation (PaymentConfirmationService) always creates a
+                        // `sales` row (+ commissions), but this webhook never did, so a Stripe-
+                        // paid appointment's revenue was invisible in the Sales dashboard and
+                        // undercounted in Analytics (which reads `sales`), and no commission was
+                        // ever recorded for it. Record the same sale a POS confirmation would —
+                        // but never let a failure here roll back the payment_status update above:
+                        // Stripe already collected the money, so losing that confirmation because
+                        // a downstream reporting/commission side-effect failed would be worse
+                        // than the original bug.
+                        try {
+                            recordSaleForStripePayment(bookingId);
+                        } catch (Exception e) {
+                            log.error("Failed to record sale for Stripe-paid booking {} (payment_status "
+                                    + "is still correctly PAID) — Sales/Analytics/commissions will miss it "
+                                    + "until reconciled", bookingId, e);
+                        }
                     }
                 }
             }
@@ -155,6 +182,72 @@ public class PaymentWebhookService {
             log.error("Error processing Stripe webhook {} — will 500 for redelivery", safeEventId(payload), ex);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Webhook processing failed");
         }
+    }
+
+    /**
+     * #240: mirrors what {@code PaymentConfirmationService.confirmPayment} does for a
+     * POS/manual sale — inserts a {@code sales} row (+ one {@code sale_items} line) for
+     * the appointment and records its commission — so a Stripe-paid appointment shows
+     * up in Sales/Analytics/commissions the same way a POS-confirmed one does.
+     *
+     * <p>Idempotent on {@code appointment_id}: Stripe delivers at-least-once, and while
+     * {@code stripe_events}' dedupe already skips a truly duplicate event, this is a
+     * second, cheap guard against ever double-recording the same appointment's sale.
+     */
+    void recordSaleForStripePayment(long appointmentId) {
+        boolean alreadyRecorded = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM sales WHERE appointment_id = ?)", Boolean.class, appointmentId));
+        if (alreadyRecorded) {
+            log.info("Stripe-paid booking {} already has a sale recorded — skipping", appointmentId);
+            return;
+        }
+
+        Map<String, Object> appt;
+        try {
+            appt = jdbc.queryForMap(
+                    "SELECT business_id, staff_id, service_id, service_name, price, "
+                    + "client_id, client_name, client_phone, client_email "
+                    + "FROM appointments WHERE id = ?", appointmentId);
+        } catch (Exception e) {
+            log.warn("Stripe-paid booking {} vanished before its sale could be recorded", appointmentId);
+            return;
+        }
+
+        BigDecimal price = appt.get("price") instanceof BigDecimal bd ? bd : BigDecimal.ZERO;
+        Long businessId = toLong(appt.get("business_id"));
+        Long staffId = toLong(appt.get("staff_id"));
+        if (businessId == null) return;
+
+        LocalDateTime now = LocalDateTime.now();
+        Long saleId = jdbc.queryForObject(
+                "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, "
+                + "sale_date, sale_time, subtotal, total, payment_method, status, notes, bill_number, bill_id, "
+                + "appointment_id, created_at, updated_at) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,'CARD','COMPLETED',?,?,?,?,?,?) RETURNING id",
+                Long.class,
+                businessId, staffId, toLong(appt.get("client_id")),
+                appt.get("client_name"), appt.get("client_phone"), appt.get("client_email"),
+                java.sql.Date.valueOf(LocalDate.now()), java.sql.Time.valueOf(LocalTime.now()),
+                price, price, "Stripe checkout payment", "BILL-" + System.currentTimeMillis(),
+                UUID.randomUUID().toString(), appointmentId, Timestamp.valueOf(now), Timestamp.valueOf(now));
+
+        jdbc.update(
+                "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price) "
+                + "VALUES (?,?,?,'SERVICE',1,?,?)",
+                saleId, toLong(appt.get("service_id")), appt.get("service_name"), price, price);
+
+        try {
+            commissionApi.recordSaleCommissions(businessId, saleId, appointmentId,
+                    List.of(new CommissionApi.SaleLine(staffId, toLong(appt.get("service_id")), null, price)));
+        } catch (Exception e) {
+            log.warn("Commission recording failed for Stripe-paid sale {}: {}", saleId, e.toString());
+        }
+    }
+
+    private static Long toLong(Object v) {
+        if (v == null) return null;
+        if (v instanceof Number n) return n.longValue();
+        try { return Long.parseLong(v.toString()); } catch (NumberFormatException e) { return null; }
     }
 
     private static String safeEventId(String payload) {
