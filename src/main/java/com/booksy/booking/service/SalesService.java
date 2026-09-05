@@ -23,6 +23,8 @@ import com.booksy.booking.dto.SaleRequest;
 import com.booksy.catalog.api.ProductApi;
 import com.booksy.platform.web.IdempotencyGuard;
 import com.booksy.platform.web.PageBounds;
+import com.booksy.staff.api.StaffDirectoryApi;
+import com.booksy.staff.api.StaffInfo;
 import com.booksy.util.MoneyUtils;
 
 /**
@@ -38,14 +40,17 @@ public class SalesService {
     private final RefundService refundService;    // #242
     private final WalkInAppointmentLinker appointmentLinker;   // #458
     private final ProductApi productApi;   // #290
+    private final StaffDirectoryApi staffDirectory;   // #289: staffName on sales responses
 
     public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
-            WalkInAppointmentLinker appointmentLinker, ProductApi productApi) {
+            WalkInAppointmentLinker appointmentLinker, ProductApi productApi,
+            StaffDirectoryApi staffDirectory) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
         this.appointmentLinker = appointmentLinker;
         this.productApi = productApi;
+        this.staffDirectory = staffDirectory;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -54,6 +59,7 @@ public class SalesService {
             LocalDate startDate, LocalDate endDate, PageBounds page) {
         // #142: the sales table has existed since V1 — read it directly. A real DB
         // error must surface, not be swallowed by a second query against appointments.
+        // #39: LEFT JOIN sale_items the same way getById does, so each sale carries its line items.
         LocalDate rangeStart = date != null ? date : startDate;
         LocalDate rangeEnd = date != null ? date : endDate;
 
@@ -62,8 +68,10 @@ public class SalesService {
                 "s.discount_amount, s.discount_percent, s.tip_amount, s.tip_percent, s.total, " +
                 "s.payment_method, s.payment_amount, s.change_amount, " +
                 "s.split_cash_amount, s.split_card_amount, s.status, s.notes, " +
-                "s.bill_number, s.bill_id, s.created_at " +
-                "FROM sales s WHERE s.business_id = ?";
+                "s.bill_number, s.bill_id, s.created_at, " +
+                "si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
+                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
+                "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.business_id = ?";
 
         List<Object> params = new ArrayList<>();
         params.add(businessId);
@@ -82,9 +90,16 @@ public class SalesService {
         params.add(page.offset());
 
         List<Map<String, Object>> sales = jdbc.queryForList(sql, params.toArray());
-        List<Map<String, Object>> result = new ArrayList<>();
+        // #39: the LEFT JOIN produces one row per sale_item; group by sale id so
+        // buildSaleResponse (which already merges multiple rows into one sale) works.
+        Map<Long, List<Map<String, Object>>> grouped = new LinkedHashMap<>();
         for (Map<String, Object> s : sales) {
-            result.add(buildSaleResponse(List.of(s)));
+            Long saleId = s.get("id") instanceof Number ? ((Number) s.get("id")).longValue() : Long.parseLong(s.get("id").toString());
+            grouped.computeIfAbsent(saleId, k -> new ArrayList<>()).add(s);
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (List<Map<String, Object>> rows : grouped.values()) {
+            result.add(buildSaleResponse(rows));
         }
         return result;
     }
@@ -295,6 +310,7 @@ public class SalesService {
         r.put("id", row.get("id"));
         r.put("businessId", row.get("business_id"));
         r.put("staffId", row.get("staff_id"));
+        r.put("staffName", resolveStaffName(row));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
@@ -346,6 +362,7 @@ public class SalesService {
         r.put("id", row.get("id"));
         r.put("businessId", row.get("business_id"));
         r.put("staffId", row.get("staff_id"));
+        r.put("staffName", resolveStaffName(row));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
@@ -444,5 +461,15 @@ public class SalesService {
         if (v == null) return null;
         int i = toInt(v);
         return i == 0 ? null : i;
+    }
+
+    /** Look up the staff member's display name for a sale row, if a staff_id is present. */
+    private String resolveStaffName(Map<String, Object> row) {
+        Object sid = row.get("staff_id");
+        if (sid == null) return null;
+        long id = sid instanceof Number ? ((Number) sid).longValue() : Long.parseLong(sid.toString());
+        return staffDirectory.findStaff(id)
+                .map(StaffInfo::name)
+                .orElse(null);
     }
 }
