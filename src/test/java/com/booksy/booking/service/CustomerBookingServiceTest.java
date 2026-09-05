@@ -26,6 +26,7 @@ import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
+import com.booksy.business.api.BusinessPolicyApi;
 import com.booksy.notification.api.BookingNotificationApi;
 
 /** #72: the logic moved out of CustomerBookingController. */
@@ -35,6 +36,7 @@ class CustomerBookingServiceTest {
     private JdbcTemplate jdbc;
     private SimpMessagingTemplate messaging;
     private BookingNotificationApi notifications;
+    private BusinessPolicyApi businessPolicy;
     private CustomerBookingService svc;
 
     private static final String EMAIL = "cust@x.test";
@@ -46,7 +48,10 @@ class CustomerBookingServiceTest {
         jdbc = mock(JdbcTemplate.class);
         messaging = mock(SimpMessagingTemplate.class);
         notifications = mock(BookingNotificationApi.class);
-        svc = new CustomerBookingService(repo, jdbc, messaging, notifications);
+        businessPolicy = mock(BusinessPolicyApi.class);
+        when(businessPolicy.cancellationFee(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(BigDecimal.ZERO);
+        svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -179,6 +184,36 @@ class CustomerBookingServiceTest {
         assertThatThrownBy(() -> svc.cancel(EMAIL, 5L))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("409");
+    }
+
+    @Test
+    void lateCancellationRecordsTheFeeButStillAllowsIt() {
+        // #308: BusinessPolicyApi.cancellationFee() computes the fee — cancellation
+        // itself is never blocked, but the fee it returns must land on the appointment
+        // and in the response so the business can see/collect it.
+        when(repo.findById(5L)).thenReturn(Optional.of(owned("CONFIRMED")));
+        when(businessPolicy.cancellationFee(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(new BigDecimal("25.00"));
+
+        Map<String, Object> resp = svc.cancel(EMAIL, 5L);
+
+        assertThat(resp).containsEntry("status", "CANCELLED").containsEntry("cancellationFee", new BigDecimal("25.00"));
+        org.mockito.ArgumentCaptor<Appointment> captor = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(captor.capture());
+        assertThat(captor.getValue().getCancellationFee()).isEqualByComparingTo("25.00");
+    }
+
+    @Test
+    void onTimeCancellationRecordsNoFee() {
+        when(repo.findById(5L)).thenReturn(Optional.of(owned("CONFIRMED")));
+        // businessPolicy already stubbed to return ZERO by default in setUp()
+
+        Map<String, Object> resp = svc.cancel(EMAIL, 5L);
+
+        assertThat(resp).containsEntry("cancellationFee", BigDecimal.ZERO);
+        org.mockito.ArgumentCaptor<Appointment> captor = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(captor.capture());
+        assertThat(captor.getValue().getCancellationFee()).isNull();
     }
 
     @Test
