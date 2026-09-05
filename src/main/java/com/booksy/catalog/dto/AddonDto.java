@@ -9,6 +9,7 @@ public record AddonDto(
     String description,
     BigDecimal price,
     String priceType,
+    int duration,
     String color,
     Boolean isActive,
     Boolean isVisible

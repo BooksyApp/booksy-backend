@@ -1,13 +1,14 @@
 package com.booksy.catalog.model;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "addons")
@@ -41,6 +42,9 @@ public class Addon {
     @Column(name = "price_type")
     @Builder.Default
     private String priceType = "FIXED";
+
+    @Column(name = "duration")   // #272: minutes this addon adds to the booked slot
+    private int duration;
 
     @Column(name = "color")
     private String color;

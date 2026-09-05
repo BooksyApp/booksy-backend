@@ -119,7 +119,7 @@ class ServiceCatalogTenantValidationTest {
     @DisplayName("#143: createAddon rejects a blank name with 400")
     void createAddonRejectsBlankName() {
         assertThatThrownBy(() -> svc.createAddon(1L,
-                new AddonRequest("  ", null, new BigDecimal("5.00"), null, null, null, null)))
+                new AddonRequest("  ", null, new BigDecimal("5.00"), null, null, null, null, null)))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400");
         verify(addons, never()).save(any());
@@ -129,7 +129,7 @@ class ServiceCatalogTenantValidationTest {
     @DisplayName("#143: createAddon rejects a negative price with 400")
     void createAddonRejectsNegativePrice() {
         assertThatThrownBy(() -> svc.createAddon(1L,
-                new AddonRequest("Wax", null, new BigDecimal("-1.00"), null, null, null, null)))
+                new AddonRequest("Wax", null, new BigDecimal("-1.00"), null, null, null, null, null)))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400");
         verify(addons, never()).save(any());
@@ -139,7 +139,7 @@ class ServiceCatalogTenantValidationTest {
     @DisplayName("#143: createAddon persists a valid request and forces active/visible")
     void createAddonPersistsValid() {
         svc.createAddon(1L, new AddonRequest("Scalp massage", "10 min", new BigDecimal("12.50"),
-                "FIXED", "#abc", null, null));
+                "FIXED", null, "#abc", null, null));
 
         org.mockito.ArgumentCaptor<com.booksy.catalog.model.Addon> saved =
                 org.mockito.ArgumentCaptor.forClass(com.booksy.catalog.model.Addon.class);
