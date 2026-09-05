@@ -154,9 +154,13 @@ notification:
     # logs "would send" instead of silently failing when no FCM server key is configured.
     enabled: ${NOTIFICATION_PUSH_ENABLED:false}
     fcm-server-key: ${NOTIFICATION_PUSH_FCM_SERVER_KEY:}
-
-# #214: SMS is not implemented — the old sms: (Twilio) config block was vestigial,
-# nothing read it. Reinstate it alongside a real channel implementation, not before.
+  sms:
+    # #287: same honest-disabled pattern — off by default, SmsNotificationSender logs
+    # "would send" instead of failing when Twilio credentials aren't configured.
+    enabled: ${NOTIFICATION_SMS_ENABLED:false}
+    twilio-account-sid: ${TWILIO_ACCOUNT_SID:}
+    twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
+    twilio-from-number: ${TWILIO_FROM_NUMBER:}
 
 management:
   endpoints:

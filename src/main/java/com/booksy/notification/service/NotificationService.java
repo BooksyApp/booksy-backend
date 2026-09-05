@@ -28,6 +28,8 @@ public class NotificationService {
     private final com.booksy.notification.repository.DeviceTokenRepository deviceTokenRepository;
     private final PushNotificationSender pushSender;   // #305: the push channel, @Async
     private final org.springframework.context.MessageSource messageSource;   // #306
+    private final SmsNotificationSender smsSender;   // #287: the SMS channel, @Async
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // #287: allow_sms_notifications lookup
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -91,15 +93,17 @@ public class NotificationService {
             }
         }
 
-        // #305: push is a separate channel from email — fire it regardless of whether
-        // email is enabled/skipped, to any devices the recipient has registered.
+        // #305/#287: push and SMS are separate channels from email — fire them
+        // regardless of whether email is enabled/skipped.
         pushToDevices(event.clientEmail(), subject, body);
+        sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body);
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setBookingId(event.bookingId());
         logEntry.setRecipientEmail(event.clientEmail());
-        // #214: delivery is email-only. Don't persist the client's phone — there is no
-        // SMS/push channel and it's just unused PII (the #202 purge exists to minimise it).
+        // #214/#287: the DB row still doesn't persist the phone (the #202 purge exists
+        // to minimise stored PII) — the SMS send above uses event.clientPhone()
+        // directly, never anything read back out of notification_log.
         logEntry.setType(event.eventType());
         logEntry.setSubject(subject);
         logEntry.setBody(body);
@@ -163,6 +167,32 @@ public class NotificationService {
         for (var device : deviceTokenRepository.findByOwnerEmailAndActiveTrue(recipientEmail)) {
             pushSender.send(device.getToken(), title, body);
         }
+    }
+
+    /**
+     * #287: SMS respects the client's {@code allow_sms_notifications} preference —
+     * the one channel with a real per-message cost and a real opt-out expectation
+     * (unlike email/push, which have no such toggle today). Looked up by email across
+     * all businesses (a client's SMS preference is personal, not business-specific);
+     * defaults to allowed when the client has no stored preference or no client
+     * record exists at all (e.g. a first-time customer-app booking).
+     */
+    private void sendSmsIfAllowed(String recipientEmail, String phone, String body) {
+        if (phone == null || phone.isBlank()) return;
+        Boolean allowed;
+        try {
+            allowed = jdbc.queryForObject(
+                    "SELECT allow_sms_notifications FROM clients WHERE email = ? "
+                            + "ORDER BY updated_at DESC LIMIT 1",
+                    Boolean.class, recipientEmail);
+        } catch (Exception ex) {
+            allowed = null; // no client record — default to allowed
+        }
+        if (Boolean.FALSE.equals(allowed)) {
+            log.info("SMS suppressed for {}: opted out via allow_sms_notifications", recipientEmail);
+            return;
+        }
+        smsSender.send(phone, body);
     }
 
     /** #212: re-send notifications that failed transiently, up to a per-row attempt cap. */
