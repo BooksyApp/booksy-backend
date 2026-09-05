@@ -113,6 +113,41 @@ public class NotificationService {
         return new NotificationResult(true, "Notification queued");
     }
 
+    /** #279: a distinct, appointment-less notification — the waitlisted client has no booking yet. */
+    public NotificationResult sendWaitlistNotification(com.booksy.notification.api.WaitlistNotification n) {
+        if (n.clientEmail() == null || n.clientEmail().isBlank()) {
+            return new NotificationResult(false, "No recipient email");
+        }
+        String subject = "A slot opened up for " + n.serviceName();
+        String body = """
+                Hi %s,
+
+                A slot just opened up for %s on %s at %s.
+
+                Book now before it's taken again!
+                """.formatted(
+                n.clientName(), n.serviceName(), n.preferredDate(),
+                n.businessName() != null ? n.businessName() : "us");
+
+        NotificationLog logEntry = new NotificationLog();
+        logEntry.setRecipientEmail(n.clientEmail());
+        logEntry.setType("WAITLIST_AVAILABLE");
+        logEntry.setSubject(subject);
+        logEntry.setBody(body);
+
+        if (!emailEnabled) {
+            log.info("Email disabled. Would send '{}' to {}", subject, n.clientEmail());
+            logEntry.setStatus("SKIPPED");
+            logRepository.save(logEntry);
+            return new NotificationResult(true, "Email disabled, logged only");
+        }
+
+        logEntry.setStatus("PENDING");
+        logRepository.save(logEntry);
+        sender.deliver(logEntry.getId());
+        return new NotificationResult(true, "Notification queued");
+    }
+
     /** #212: re-send notifications that failed transiently, up to a per-row attempt cap. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${notification.retry-cron:0 */5 * * * *}")
     public void retryFailedDeliveries() {

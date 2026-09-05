@@ -50,6 +50,7 @@ public class CustomerBookingService {
     private final SimpMessagingTemplate messagingTemplate;
     private final BookingNotificationApi bookingNotifications;
     private final BusinessPolicyApi businessPolicyApi;   // #308
+    private final WaitlistService waitlistService;   // #279
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
@@ -287,6 +288,10 @@ public class CustomerBookingService {
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
         notifyCustomer(saved, "CANCELLED");
+        // #279: this cancellation just freed up a slot for this business/service/date —
+        // tell anyone waiting for exactly that. Never lets a notification failure affect
+        // the cancellation itself (see WaitlistService.notifyWaitingClients).
+        waitlistService.notifyWaitingClients(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate());
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
