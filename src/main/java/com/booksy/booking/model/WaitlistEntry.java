@@ -49,6 +49,9 @@ public class WaitlistEntry {
     @Column(name = "status", nullable = false)
     private String status = "WAITING";
 
+    @Column(name = "preferred_locale")   // #306
+    private String preferredLocale = "en";
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

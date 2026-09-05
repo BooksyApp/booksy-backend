@@ -66,7 +66,7 @@ class CustomerBookingServiceTest {
     }
 
     private CustomerBookingCreateRequest create(Integer staffId, String date, String start) {
-        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null, null);
+        return new CustomerBookingCreateRequest(1L, 10L, staffId, "Casey", date, start, null, null, null);
     }
 
     /** The `services` lookup finds a 30-min service. */
@@ -113,7 +113,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(Map.of("id", 99L, "name", "Hot Towel", "price", new BigDecimal("5.00"), "duration", 10));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L));
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null);
 
         Map<String, Object> resp = svc.create(EMAIL, req);
 
@@ -130,7 +130,7 @@ class CustomerBookingServiceTest {
                 .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L));
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null);
 
         assertThatThrownBy(() -> svc.create(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");

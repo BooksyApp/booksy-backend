@@ -1,11 +1,24 @@
 package com.booksy.notification.service;
 
+import java.util.Locale;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import com.booksy.notification.dto.BookingNotificationEvent;
+import com.booksy.util.LocaleSupport;
 
+/**
+ * #306: renders every client-facing template through {@link MessageSource}
+ * (backed by {@code messages.properties} / {@code messages_es.properties}) instead of
+ * hardcoded English text, so a new locale is a translation file, not a code change.
+ */
 @Service
+@RequiredArgsConstructor
 public class EmailTemplateService {
+
+    private final MessageSource messageSource;
 
     // #246: no hardcoded "$". Amounts render as "12.00 USD"; the code is configurable
     // (a per-business currency would need a notification->business API and is a follow-up).
@@ -18,78 +31,67 @@ public class EmailTemplateService {
         return "%.2f %s".formatted(amount, code);
     }
 
+    private Locale locale(BookingNotificationEvent e) {
+        return Locale.forLanguageTag(LocaleSupport.normalize(e.locale()));
+    }
+
+    private String msg(Locale locale, String key, Object... args) {
+        return messageSource.getMessage(key, args, locale);
+    }
+
+    private String tbd(Locale locale) {
+        return msg(locale, "common.tbd");
+    }
+
+    private String us(Locale locale) {
+        return msg(locale, "common.us");
+    }
+
     public String bookingConfirmedSubject(BookingNotificationEvent e) {
-        return "Booking Confirmed - " + e.serviceName() + " on " + e.appointmentDate();
+        Locale l = locale(e);
+        return msg(l, "booking.confirmed.subject", e.serviceName(), e.appointmentDate());
     }
 
     public String bookingConfirmedBody(BookingNotificationEvent e) {
-        return """
-                Hi %s,
-
-                Your appointment has been confirmed!
-
-                Service: %s
-                Staff: %s
-                Date: %s
-                Time: %s - %s
-                Price: %s
-
-                Thank you for choosing %s.
-                """.formatted(
+        Locale l = locale(e);
+        return msg(l, "booking.confirmed.body",
                 e.clientName(),
                 e.serviceName(),
-                e.staffName() != null ? e.staffName() : "TBD",
+                e.staffName() != null ? e.staffName() : tbd(l),
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
                 money(e),
-                e.businessName() != null ? e.businessName() : "us");
+                e.businessName() != null ? e.businessName() : us(l));
     }
 
     // #241: pre-appointment reminder — the highest-ROI notification this domain lacks
     // (measurably cuts no-shows), and previously didn't exist in any form.
     public String bookingReminderSubject(BookingNotificationEvent e) {
-        return "Reminder: " + e.serviceName() + " tomorrow at " + e.startTime();
+        Locale l = locale(e);
+        return msg(l, "booking.reminder.subject", e.serviceName(), e.startTime());
     }
 
     public String bookingReminderBody(BookingNotificationEvent e) {
-        return """
-                Hi %s,
-
-                This is a reminder about your upcoming appointment.
-
-                Service: %s
-                Staff: %s
-                Date: %s
-                Time: %s - %s
-
-                We look forward to seeing you at %s.
-                """.formatted(
+        Locale l = locale(e);
+        return msg(l, "booking.reminder.body",
                 e.clientName(),
                 e.serviceName(),
-                e.staffName() != null ? e.staffName() : "TBD",
+                e.staffName() != null ? e.staffName() : tbd(l),
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
-                e.businessName() != null ? e.businessName() : "us");
+                e.businessName() != null ? e.businessName() : us(l));
     }
 
     public String bookingCancelledSubject(BookingNotificationEvent e) {
-        return "Booking Cancelled - " + e.serviceName() + " on " + e.appointmentDate();
+        Locale l = locale(e);
+        return msg(l, "booking.cancelled.subject", e.serviceName(), e.appointmentDate());
     }
 
     public String bookingCancelledBody(BookingNotificationEvent e) {
-        return """
-                Hi %s,
-
-                Your appointment has been cancelled.
-
-                Service: %s
-                Date: %s
-                Time: %s - %s
-
-                Please contact us to reschedule.
-                """.formatted(
+        Locale l = locale(e);
+        return msg(l, "booking.cancelled.body",
                 e.clientName(),
                 e.serviceName(),
                 e.appointmentDate(),
@@ -98,58 +100,38 @@ public class EmailTemplateService {
     }
 
     public String bookingUpdatedSubject(BookingNotificationEvent e) {
-        return "Booking Updated - " + e.serviceName() + " on " + e.appointmentDate();
+        Locale l = locale(e);
+        return msg(l, "booking.updated.subject", e.serviceName(), e.appointmentDate());
     }
 
     public String bookingUpdatedBody(BookingNotificationEvent e) {
-        return """
-                Hi %s,
-
-                Your appointment has been updated. Here are the new details:
-
-                Service: %s
-                Staff: %s
-                Date: %s
-                Time: %s - %s
-                Price: %s
-
-                If this doesn't look right, please contact %s.
-                """.formatted(
+        Locale l = locale(e);
+        return msg(l, "booking.updated.body",
                 e.clientName(),
                 e.serviceName(),
-                e.staffName() != null ? e.staffName() : "TBD",
+                e.staffName() != null ? e.staffName() : tbd(l),
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
                 money(e),
-                e.businessName() != null ? e.businessName() : "us");
+                e.businessName() != null ? e.businessName() : us(l));
     }
 
     public String bookingRescheduledSubject(BookingNotificationEvent e) {
-        return "Booking Rescheduled - " + e.serviceName() + " now on " + e.appointmentDate();
+        Locale l = locale(e);
+        return msg(l, "booking.rescheduled.subject", e.serviceName(), e.appointmentDate());
     }
 
     public String bookingRescheduledBody(BookingNotificationEvent e) {
-        return """
-                Hi %s,
-
-                Your appointment has been rescheduled to a new time:
-
-                Service: %s
-                Staff: %s
-                New date: %s
-                New time: %s - %s
-                Price: %s
-
-                See you then! If this new time doesn't work, please contact %s.
-                """.formatted(
+        Locale l = locale(e);
+        return msg(l, "booking.rescheduled.body",
                 e.clientName(),
                 e.serviceName(),
-                e.staffName() != null ? e.staffName() : "TBD",
+                e.staffName() != null ? e.staffName() : tbd(l),
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
                 money(e),
-                e.businessName() != null ? e.businessName() : "us");
+                e.businessName() != null ? e.businessName() : us(l));
     }
 }

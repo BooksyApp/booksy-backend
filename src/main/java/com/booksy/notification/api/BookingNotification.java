@@ -16,6 +16,7 @@ public record BookingNotification(
         LocalDate appointmentDate,
         LocalTime startTime,
         LocalTime endTime,
-        BigDecimal price
+        BigDecimal price,
+        String locale   // #306: e.g. "en", "es" — null/blank means "en"
 ) {
 }

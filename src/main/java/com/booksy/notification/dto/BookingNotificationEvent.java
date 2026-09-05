@@ -14,5 +14,6 @@ public record BookingNotificationEvent(
         String appointmentDate,   // "2024-01-15"
         String startTime,         // "10:00"
         String endTime,           // "11:00"
-        BigDecimal price
+        BigDecimal price,
+        String locale              // #306: e.g. "en", "es" — null/blank means "en"
 ) {}

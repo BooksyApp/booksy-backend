@@ -173,7 +173,8 @@ public class BookingController {
                 created.getId(), request.clientEmail(), created.getClientName(), request.clientPhone(),
                 created.getServiceName(), null, null,
                 created.getAppointmentDate(), created.getStartTime(), created.getEndTime(),
-                created.getPrice() != null ? created.getPrice() : request.price())));
+                created.getPrice() != null ? created.getPrice() : request.price(),
+                created.getPreferredLocale())));
         return created;
     }
 
@@ -272,7 +273,7 @@ public class BookingController {
                 bookingId, contact[0], existing.getClientName(), contact[1],
                 existing.getServiceName(), null, null,
                 existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
-                existing.getPrice())));
+                existing.getPrice(), existing.getPreferredLocale())));
     }
 
     @DeleteMapping("/{bookingId}")
