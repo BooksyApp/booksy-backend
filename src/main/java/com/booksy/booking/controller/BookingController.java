@@ -302,7 +302,14 @@ public class BookingController {
                     "appointmentDate, startTime, and endTime are required");
         }
         if (!r.startTime().isBefore(r.endTime())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startTime must be before endTime");
+            // #263: the model (LocalDate + LocalTime start/end) has no way to represent a
+            // booking that crosses midnight — endTime <= startTime in this domain always
+            // means "this would span two calendar days", never a genuine input mistake, so
+            // say that plainly instead of the previously generic/confusing message.
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Overnight bookings that cross midnight are not supported yet — "
+                            + "startTime (" + r.startTime() + ") must be before endTime (" + r.endTime()
+                            + ") on the same day");
         }
         if (r.clientEmail() != null && !r.clientEmail().isBlank()
                 && !r.clientEmail().matches("^[^@]+@[^@]+\\.[^@]+$")) {
