@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.dto.SaleItemRequest;
 import com.booksy.booking.dto.SaleRequest;
+import com.booksy.catalog.api.ProductApi;
 import com.booksy.platform.web.IdempotencyGuard;
 import com.booksy.platform.web.PageBounds;
 import com.booksy.util.MoneyUtils;
@@ -36,13 +37,15 @@ public class SalesService {
     private final IdempotencyGuard idempotency;   // #160
     private final RefundService refundService;    // #242
     private final WalkInAppointmentLinker appointmentLinker;   // #458
+    private final ProductApi productApi;   // #290
 
     public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
-            WalkInAppointmentLinker appointmentLinker) {
+            WalkInAppointmentLinker appointmentLinker, ProductApi productApi) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
         this.appointmentLinker = appointmentLinker;
+        this.productApi = productApi;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -232,6 +235,17 @@ public class SalesService {
                     "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
                     "VALUES (?,?,?,?,?,?,?,?,?)",
                     itemRows);
+
+            // #290: a PRODUCT-type line item's `serviceId` is a product id (sale_items
+            // has no real FK to `services` — this loose column already carries the sold
+            // catalog item's id regardless of type, same as every existing SERVICE row).
+            // Decrement real stock through the published module boundary; a failure here
+            // must never fail the checkout itself (see ProductApiImpl).
+            for (SaleItemRequest item : items) {
+                if ("PRODUCT".equalsIgnoreCase(item.serviceType()) && item.serviceId() != null) {
+                    productApi.decrementStock(item.serviceId(), Math.max(1, toInt(item.quantity())));
+                }
+            }
         }
 
         // Sync payment status back to the appointment if appointmentId is provided
