@@ -118,4 +118,34 @@ class BusinessServiceTest {
         verify(jdbc).queryForObject(contains("SELECT ?, owner_id, 'BRANCH'"), eq(Long.class),
                 eq("Branch"), eq("2 Ave"), eq(null), eq(null), eq(null), eq(5L));
     }
+
+    @Test
+    void createBranchStampsTheRealParentBusinessIdColumn() {
+        // #285: the insert must carry parent_business_id, not just the fragile
+        // category='BRANCH' marker.
+        when(jdbc.queryForObject(contains("SELECT ?, owner_id, 'BRANCH'"), eq(Long.class), any(Object[].class)))
+                .thenReturn(9L);
+        when(jdbc.queryForList(contains("FROM businesses WHERE id = ?"), eq(9L)))
+                .thenReturn(List.of(Map.of("id", 9L)));
+
+        svc.createBranch(5L, new BranchCreateRequest(null, "2 Ave", null, null, null, null, null));
+
+        org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Long.class), any(Object[].class));
+        assertThat(sql.getValue()).contains("parent_business_id");
+    }
+
+    @Test
+    void getBranchesQueriesTheRealParentBusinessIdColumnNotTheOwnerIdInference() {
+        // #285: must no longer rely on "category='BRANCH' AND owner_id = parent.owner_id".
+        when(jdbc.queryForList(contains("WHERE b.parent_business_id = ?"), eq(5L)))
+                .thenReturn(List.of(Map.of("id", 9L, "name", "Branch A")));
+
+        List<Map<String, Object>> branches = svc.getBranches(5L);
+
+        assertThat(branches).hasSize(1);
+        assertThat(branches.get(0)).containsEntry("businessId", 5L);
+        verify(jdbc, org.mockito.Mockito.never()).queryForList(
+                contains("owner_id = parent.owner_id"), any(Object[].class));
+    }
 }

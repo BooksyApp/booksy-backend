@@ -131,12 +131,14 @@ public class BusinessService {
     public Map<String, Object> createBranch(Long businessId, BranchCreateRequest req) {
         String name = req.name() != null ? req.name() : "Branch";
 
-        // Branches are stored as businesses with a parent_business_id reference.
-        // The businesses table doesn't yet have a parent_business_id column, so we
-        // create a lightweight "branch" record that references the parent via category field.
+        // #285: parent_business_id (V69) is the real relationship — category='BRANCH'
+        // is kept alongside it purely for display/filtering, no longer as the only
+        // signal of which business is the parent.
         Long branchId = jdbc.queryForObject(
-                "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
-                        "SELECT ?, owner_id, 'BRANCH', ?, ?, ?, ?, 'ACTIVE' FROM businesses WHERE id = ? RETURNING id",
+                "INSERT INTO businesses (name, owner_id, category, parent_business_id, address, latitude, "
+                        + "longitude, phone, status) "
+                        + "SELECT ?, owner_id, 'BRANCH', id, ?, ?, ?, ?, 'ACTIVE' FROM businesses WHERE id = ? "
+                        + "RETURNING id",
                 Long.class,
                 name, req.address(), req.latitude(), req.longitude(), req.phone(), businessId);
 
@@ -155,13 +157,15 @@ public class BusinessService {
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBranches(Long businessId) {
-        // Branches are stored as child businesses with category='BRANCH' referencing parent via owner_id match
+        // #285: the real parent_business_id column (V69), not the fragile
+        // "category='BRANCH' AND owner_id matches" inference — which could never
+        // actually tell two of an owner's branches apart from two of their unrelated
+        // top-level businesses.
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT b.id, b.name, b.address, b.latitude, b.longitude, b.phone, b.status, b.created_at " +
                         "FROM businesses b " +
-                        "JOIN businesses parent ON parent.id = ? " +
-                        "WHERE b.category = 'BRANCH' AND b.owner_id = parent.owner_id AND b.id != ?",
-                businessId, businessId);
+                        "WHERE b.parent_business_id = ?",
+                businessId);
 
         return rows.stream().map(row -> {
             Map<String, Object> dto = toDto(row);
