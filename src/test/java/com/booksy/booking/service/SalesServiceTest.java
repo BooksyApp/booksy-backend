@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.dto.SaleItemRequest;
 import com.booksy.booking.dto.SaleRequest;
+import com.booksy.catalog.api.ProductApi;
 import com.booksy.platform.web.IdempotencyGuard;
 
 /** #72: SalesService — the logic lifted out of SalesController. */
@@ -32,7 +33,8 @@ class SalesServiceTest {
     private final IdempotencyGuard idem = mock(IdempotencyGuard.class);
     private final RefundService refunds = mock(RefundService.class);
     private final WalkInAppointmentLinker appointmentLinker = mock(WalkInAppointmentLinker.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker);
+    private final ProductApi productApi = mock(ProductApi.class);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi);
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
@@ -198,6 +200,34 @@ class SalesServiceTest {
 
         assertThat(out).containsEntry("staffConflict", false);
         assertThat(out.get("conflictingAppointmentId")).isNull();
+    }
+
+    @Test
+    void sellingAProductLineItemDecrementsStock() {
+        // #290: a PRODUCT-type line item's serviceId is the product id being sold.
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(50L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(50L)))
+                .thenReturn(List.of(Map.of("id", 50L, "total", new BigDecimal("15.00"))));
+        SaleItemRequest productItem = new SaleItemRequest(9, "Shampoo", "PRODUCT", 2, new BigDecimal("7.50"), null, null);
+
+        svc.create(sale(new BigDecimal("15.00"), null, "CASH", null, null, List.of(productItem)), "key-product");
+
+        verify(productApi).decrementStock(9L, 2);
+    }
+
+    @Test
+    void sellingAServiceLineItemNeverTouchesStock() {
+        when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
+        when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
+                .thenReturn(51L);
+        when(jdbc.queryForList(contains("FROM sales s LEFT JOIN sale_items"), eq(51L)))
+                .thenReturn(List.of(Map.of("id", 51L, "total", new BigDecimal("30.00"))));
+
+        svc.create(sale(new BigDecimal("30.00"), null, "CASH", null, null, List.of(item("Cut", "30.00", 1))), "key-service");
+
+        verify(productApi, never()).decrementStock(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test
