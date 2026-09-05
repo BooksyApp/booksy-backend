@@ -75,6 +75,10 @@ public class NotificationService {
                 subject = templateService.bookingConfirmedSubject(event);
                 body = templateService.bookingConfirmedBody(event);
             }
+            case "BOOKING_REMINDER" -> {   // #241
+                subject = templateService.bookingReminderSubject(event);
+                body = templateService.bookingReminderBody(event);
+            }
             default -> {
                 // An unknown event type must not masquerade as a fresh confirmation (#57).
                 log.warn("Unknown booking notification event type '{}' for booking {} — sending update template",

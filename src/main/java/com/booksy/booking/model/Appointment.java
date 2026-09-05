@@ -91,6 +91,9 @@ public class Appointment {
     @Column(name = "deposit_paid")
     private boolean depositPaid = false;
 
+    @Column(name = "reminder_sent")   // #241
+    private boolean reminderSent = false;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -124,6 +127,7 @@ public class Appointment {
     public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
     public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
     public void setDepositPaid(boolean depositPaid) { this.depositPaid = depositPaid; }
+    public void setReminderSent(boolean reminderSent) { this.reminderSent = reminderSent; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -153,6 +157,7 @@ public class Appointment {
     public BigDecimal getCancellationFee() { return cancellationFee; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public boolean isDepositPaid() { return depositPaid; }
+    public boolean isReminderSent() { return reminderSent; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable

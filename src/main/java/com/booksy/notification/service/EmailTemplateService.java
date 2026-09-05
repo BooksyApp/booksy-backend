@@ -46,6 +46,34 @@ public class EmailTemplateService {
                 e.businessName() != null ? e.businessName() : "us");
     }
 
+    // #241: pre-appointment reminder — the highest-ROI notification this domain lacks
+    // (measurably cuts no-shows), and previously didn't exist in any form.
+    public String bookingReminderSubject(BookingNotificationEvent e) {
+        return "Reminder: " + e.serviceName() + " tomorrow at " + e.startTime();
+    }
+
+    public String bookingReminderBody(BookingNotificationEvent e) {
+        return """
+                Hi %s,
+
+                This is a reminder about your upcoming appointment.
+
+                Service: %s
+                Staff: %s
+                Date: %s
+                Time: %s - %s
+
+                We look forward to seeing you at %s.
+                """.formatted(
+                e.clientName(),
+                e.serviceName(),
+                e.staffName() != null ? e.staffName() : "TBD",
+                e.appointmentDate(),
+                e.startTime(),
+                e.endTime(),
+                e.businessName() != null ? e.businessName() : "us");
+    }
+
     public String bookingCancelledSubject(BookingNotificationEvent e) {
         return "Booking Cancelled - " + e.serviceName() + " on " + e.appointmentDate();
     }
