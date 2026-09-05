@@ -50,6 +50,25 @@ public class SalesController {
         return sales.listByBusiness(businessId, date, startDate, endDate, PageBounds.of(limit, offset));   // #157
     }
 
+    @GetMapping("/business/{businessId}/staff/{staffId}")
+    public List<Map<String, Object>> getSalesByBusinessAndStaff(
+            @PathVariable int businessId,
+            @PathVariable long staffId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
+        // #289: batch-payout pipeline needs sales scoped to one staff member within a business.
+        return sales.listByBusiness(businessId, date, startDate, endDate, PageBounds.of(limit, offset))
+                .stream()
+                .filter(s -> {
+                    Object sid = s.get("staffId");
+                    return sid != null && ((Number) sid).longValue() == staffId;
+                })
+                .toList();
+    }
+
     @GetMapping("/{id}")
     public Map<String, Object> getSaleById(@PathVariable long id) {
         return sales.getById(id);

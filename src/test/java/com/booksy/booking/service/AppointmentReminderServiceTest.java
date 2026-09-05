@@ -45,7 +45,7 @@ class AppointmentReminderServiceTest {
         ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
         ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
         Appointment a = appt(1L);
-        when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of(a));
+        when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of(a)).thenReturn(List.of());
 
         svc.sendDueReminders();
 
@@ -72,7 +72,8 @@ class AppointmentReminderServiceTest {
         ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
         Appointment ok = appt(1L);
         Appointment bad = appt(2L);
-        when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of(bad, ok));
+        when(repo.findNeedingReminderOn(any(), any(), any()))
+                .thenReturn(List.of(bad, ok));
         org.mockito.Mockito.doThrow(new RuntimeException("smtp down"))
                 .doNothing()
                 .when(notifications).bookingReminder(any());

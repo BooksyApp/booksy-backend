@@ -25,6 +25,7 @@ import com.booksy.booking.dto.SaleItemRequest;
 import com.booksy.booking.dto.SaleRequest;
 import com.booksy.catalog.api.ProductApi;
 import com.booksy.platform.web.IdempotencyGuard;
+import com.booksy.staff.api.StaffDirectoryApi;
 
 /** #72: SalesService — the logic lifted out of SalesController. */
 class SalesServiceTest {
@@ -34,7 +35,8 @@ class SalesServiceTest {
     private final RefundService refunds = mock(RefundService.class);
     private final WalkInAppointmentLinker appointmentLinker = mock(WalkInAppointmentLinker.class);
     private final ProductApi productApi = mock(ProductApi.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi);
+    private final StaffDirectoryApi staffDirectory = mock(StaffDirectoryApi.class);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi, staffDirectory);
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
