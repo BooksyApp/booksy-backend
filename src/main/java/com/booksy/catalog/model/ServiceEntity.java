@@ -66,6 +66,13 @@ public class ServiceEntity {
     @Column(name = "resource_type_id")   // #282: optional shared physical resource this service requires
     private Long resourceTypeId;
 
+    @Column(name = "is_class", nullable = false)   // #280: multiple clients may book the same slot
+    @Builder.Default
+    private Boolean isClass = false;
+
+    @Column(name = "max_participants")   // #280: capacity when isClass is true; null/ignored otherwise
+    private Integer maxParticipants;
+
     @Column(name = "price_type")
     @Builder.Default
     private String priceType = "FIXED";

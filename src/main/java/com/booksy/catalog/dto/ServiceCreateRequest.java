@@ -33,5 +33,7 @@ public record ServiceCreateRequest(
     @PositiveOrZero Integer processingAfter,
     LocalDate availableFrom,   // #277: nullable = always available
     LocalDate availableTo,
-    Long resourceTypeId   // #282: optional — a shared physical resource this service requires
+    Long resourceTypeId,   // #282: optional — a shared physical resource this service requires
+    Boolean isClass,   // #280: multiple clients may book the same staff+date+time slot
+    @Positive(message = "maxParticipants must be positive") Integer maxParticipants
 ) {}

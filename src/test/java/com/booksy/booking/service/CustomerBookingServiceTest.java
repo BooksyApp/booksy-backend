@@ -372,6 +372,79 @@ class CustomerBookingServiceTest {
     }
 
     @Test
+    void createClassBookingRequiresAnExplicitStaffId() {
+        // #280: a class is a specific advertised session, not a generic slot to
+        // auto-assign into — "no preference" (staffId null) must be rejected.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Yoga", "price", new BigDecimal("15.00"), "duration", 60,
+                        "is_class", true, "max_participants", 10));
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(null, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400")
+                .hasMessageContaining("staffId is required");
+    }
+
+    @Test
+    void createClassBookingSucceedsWhenUnderCapacityDespiteAnOverlappingSiblingRow() {
+        // #280: a second participant joining the SAME session (same staff/date/
+        // service/start/end) must NOT be treated as a staff conflict against the
+        // first participant's row — that's the entire point of a class.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Yoga", "price", new BigDecimal("15.00"), "duration", 60,
+                        "is_class", true, "max_participants", 10));
+        when(jdbc.queryForObject(contains("NOT (service_id = ? AND start_time = ? AND end_time = ?)"),
+                eq(Integer.class), any(Object[].class))).thenReturn(0);
+        when(jdbc.queryForObject(
+                        contains(
+                                "service_id = ? AND start_time = ? AND end_time = ? AND status != 'CANCELLED'"),
+                        eq(Integer.class), any(Object[].class)))
+                .thenReturn(3); // 3 already enrolled, capacity 10
+
+        Map<String, Object> resp = svc.create(EMAIL, create(7, futureDate, "10:00"));
+
+        assertThat(resp).containsEntry("status", "CONFIRMED");
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().isClass()).isTrue();
+    }
+
+    @Test
+    void createClassBookingIs409WhenFull() {
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Yoga", "price", new BigDecimal("15.00"), "duration", 60,
+                        "is_class", true, "max_participants", 2));
+        when(jdbc.queryForObject(contains("NOT (service_id = ? AND start_time = ? AND end_time = ?)"),
+                eq(Integer.class), any(Object[].class))).thenReturn(0);
+        when(jdbc.queryForObject(
+                        contains(
+                                "service_id = ? AND start_time = ? AND end_time = ? AND status != 'CANCELLED'"),
+                        eq(Integer.class), any(Object[].class)))
+                .thenReturn(2); // already at capacity
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("class is full");
+    }
+
+    @Test
+    void createClassBookingStillBlocksAGenuineOtherConflictForThatStaff() {
+        // #280: the staff member having a DIFFERENT, real overlapping appointment
+        // (not a sibling of this same class session) must still block.
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Yoga", "price", new BigDecimal("15.00"), "duration", 60,
+                        "is_class", true, "max_participants", 10));
+        when(jdbc.queryForObject(contains("NOT (service_id = ? AND start_time = ? AND end_time = ?)"),
+                eq(Integer.class), any(Object[].class))).thenReturn(1); // a real other conflict
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("already booked");
+    }
+
+    @Test
     void createIntoATakenSlotIs409() {
         stubServiceFound();
         when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))

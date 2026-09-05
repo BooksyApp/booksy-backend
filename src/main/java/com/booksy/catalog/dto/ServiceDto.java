@@ -29,5 +29,7 @@ public record ServiceDto(
     Integer processingAfter,
     LocalDate availableFrom,
     LocalDate availableTo,
-    Long resourceTypeId   // #282
+    Long resourceTypeId,   // #282
+    Boolean isClass,
+    Integer maxParticipants
 ) {}

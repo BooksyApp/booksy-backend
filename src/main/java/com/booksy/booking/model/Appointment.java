@@ -106,6 +106,12 @@ public class Appointment {
     @Column(name = "resource_type_id")   // #282: which shared physical resource this appointment reserved, if any
     private Long resourceTypeId;
 
+    // #280: snapshot of the service's isClass flag, so the no_overlap_booking
+    // exclusion constraint (V68) can exempt this row — a GiST WHERE predicate can't
+    // reference another table's column, so it has to live on appointments itself.
+    @Column(name = "is_class", nullable = false)
+    private boolean isClass = false;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -144,6 +150,7 @@ public class Appointment {
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
     public void setVisitId(java.util.UUID visitId) { this.visitId = visitId; }
     public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
+    public void setIsClass(boolean isClass) { this.isClass = isClass; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -178,6 +185,7 @@ public class Appointment {
     public java.util.UUID getSeriesId() { return seriesId; }
     public java.util.UUID getVisitId() { return visitId; }
     public Long getResourceTypeId() { return resourceTypeId; }
+    public boolean isClass() { return isClass; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable
