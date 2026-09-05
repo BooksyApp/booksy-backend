@@ -1,0 +1,28 @@
+package com.booksy.booking.dto;
+
+import java.util.List;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+
+/**
+ * #278: body for {@code POST /api/customer/bookings/recurring}. Mirrors
+ * {@link CustomerBookingCreateRequest} (the first occurrence's businessId/serviceId/
+ * staffId/etc apply to every occurrence generated) plus the recurrence itself.
+ *
+ * <p>v1 scope (product decision): WEEKLY or BIWEEKLY only, a fixed 12 occurrences per
+ * series — no client-chosen end date/count, no MONTHLY, no whole-series reschedule.
+ */
+public record RecurringBookingCreateRequest(
+        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
+        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") Long serviceId,
+        Integer staffId,
+        @Size(max = 255) String clientName,
+        String appointmentDate,   // the FIRST occurrence's date; later ones step from it
+        String startTime,
+        String endTime,
+        List<Long> addonIds,
+        String locale,
+        @NotNull(message = "recurrence is required") @Pattern(regexp = "WEEKLY|BIWEEKLY", message = "recurrence must be WEEKLY or BIWEEKLY") String recurrence) {}

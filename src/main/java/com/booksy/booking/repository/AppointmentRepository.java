@@ -36,4 +36,13 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
             + "AND a.startTime < :toTime AND a.reminderSent = false AND a.status <> 'CANCELLED'")
     List<Appointment> findNeedingReminderOn(
             @Param("date") LocalDate date, @Param("fromTime") LocalTime fromTime, @Param("toTime") LocalTime toTime);
+
+    /** #278: every not-yet-cancelled, not-yet-happened occurrence of a recurring series,
+     * for "cancel remaining series" — past occurrences are left alone. */
+    @Query("SELECT a FROM Appointment a WHERE a.seriesId = :seriesId AND a.clientEmail = :clientEmail "
+            + "AND a.status <> 'CANCELLED' AND a.appointmentDate >= :onOrAfter")
+    List<Appointment> findRemainingInSeries(
+            @Param("seriesId") java.util.UUID seriesId,
+            @Param("clientEmail") String clientEmail,
+            @Param("onOrAfter") LocalDate onOrAfter);
 }
