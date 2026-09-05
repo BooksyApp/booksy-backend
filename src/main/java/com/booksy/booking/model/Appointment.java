@@ -1,20 +1,21 @@
 package com.booksy.booking.model;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+
+import lombok.AllArgsConstructor;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
-
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalTime;
 
 @Entity
 @Table(name = "appointments")
@@ -78,6 +79,9 @@ public class Appointment {
 
     private BigDecimal price;
 
+    @Column(name = "cancellation_fee")   // #308
+    private BigDecimal cancellationFee;
+
     public Appointment(Long id, long businessId, long staffId, Long clientId, long serviceId, LocalDate appointmentDate, LocalTime startTime, LocalTime endTime, String status) {
         this.id = id;
         this.businessId = businessId;
@@ -108,6 +112,7 @@ public class Appointment {
     public void setColor(String color) { this.color = color; }
     public void setNotes(String notes) { this.notes = notes; }
     public void setPrice(BigDecimal price) { this.price = price; }
+    public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
 
     public Long getId() { return id; }
     public long getBusinessId() { return businessId; }
@@ -134,6 +139,7 @@ public class Appointment {
     public String getColor() { return color; }
     public String getNotes() { return notes; }
     public BigDecimal getPrice() { return price; }
+    public BigDecimal getCancellationFee() { return cancellationFee; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
     // constant so an entity added to a HashSet before it is persisted stays findable

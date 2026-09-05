@@ -24,6 +24,7 @@ import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
+import com.booksy.business.api.BusinessPolicyApi;
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
 import com.booksy.util.TimeParsing;
@@ -48,6 +49,7 @@ public class CustomerBookingService {
     private final JdbcTemplate jdbcTemplate;
     private final SimpMessagingTemplate messagingTemplate;
     private final BookingNotificationApi bookingNotifications;
+    private final BusinessPolicyApi businessPolicyApi;   // #308
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
@@ -246,15 +248,30 @@ public class CustomerBookingService {
         }
         BookingStateMachine.assertCanTransition(appt.getStatus(), "CANCELLED"); // #187
 
+        // #308: BusinessPolicyApi.cancellationFee() has always computed the correct
+        // late-cancellation fee (business's cancellation_window_hours + late_cancellation_fee)
+        // but nothing ever called it — cancellation was unconditional, free, at any notice.
+        // Cancellation itself always stays allowed (matching Fresha/Booksy); a late fee is
+        // now computed and recorded on the appointment for the business to see/collect —
+        // this does not auto-charge a stored card, which is a separate capability.
+        long hoursBeforeStart = java.time.Duration.between(
+                LocalDateTime.now(), LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime())).toHours();
+        BigDecimal fee = businessPolicyApi.cancellationFee(appt.getBusinessId(), Math.max(0, hoursBeforeStart));
+        if (fee.signum() > 0) {
+            appt.setCancellationFee(fee);
+        }
+
         appt.setStatus("CANCELLED");
         Appointment saved = appointmentRepository.save(appt);
-        log.info("Customer booking id={} cancelled by {}", saved.getId(), email);
+        log.info("Customer booking id={} cancelled by {}{}", saved.getId(), email,
+                fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
         notifyCustomer(saved, "CANCELLED");
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getId());
         resp.put("status", saved.getStatus());
+        resp.put("cancellationFee", fee);
         return resp;
     }
 
