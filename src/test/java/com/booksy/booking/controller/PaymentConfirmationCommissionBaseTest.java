@@ -109,4 +109,38 @@ class PaymentConfirmationCommissionBaseTest {
         assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("80.00");
         assertThat(lines.get(1).saleAmount()).isEqualByComparingTo("40.00");
     }
+
+    @Test
+    @DisplayName("#34: a tip is not commissionable — 100 sale, 20 discount, 10 tip bases on 80")
+    void tipIsNotPartOfTheCommissionBase() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("staffId", 7);
+        body.put("discountAmount", 20);
+        body.put("tipAmount", 10);
+        body.put("items", List.of(item(5, 1, 100)));
+        controller.confirmPayment(body, null);
+
+        // The pro-rata scaling used `total`, which is subtotal - discount + tip, so this
+        // produced 90.00: the tip was credited as commissionable revenue. A tip belongs
+        // to the staff member directly and is never a commission base.
+        List<CommissionApi.SaleLine> lines = recordedLines();
+        assertThat(lines).hasSize(1);
+        assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("80.00");
+    }
+
+    @Test
+    @DisplayName("#34: a tip with no discount still bases on the gross line amount")
+    void tipWithoutDiscountKeepsGrossBase() {
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("staffId", 7);
+        body.put("tipAmount", 15);
+        body.put("items", List.of(item(5, 1, 100)));
+        controller.confirmPayment(body, null);
+
+        List<CommissionApi.SaleLine> lines = recordedLines();
+        assertThat(lines).hasSize(1);
+        assertThat(lines.get(0).saleAmount()).isEqualByComparingTo("100.00");
+    }
 }

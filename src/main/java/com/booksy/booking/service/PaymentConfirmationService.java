@@ -109,7 +109,11 @@ public class PaymentConfirmationService {
         BigDecimal discountAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("discountAmount")));
         if (discountAmount.compareTo(subtotal) > 0) discountAmount = subtotal;
         BigDecimal tipAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("tipAmount")));
-        BigDecimal total = subtotal.subtract(discountAmount).add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        // What the sale itself is worth after the discount. `total` adds the tip on top;
+        // the tip is the staff member's own money and is never a commissionable base, so
+        // the two must not be confused (#34).
+        BigDecimal netSale = subtotal.subtract(discountAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        BigDecimal total = netSale.add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
 
         LocalDateTime now = LocalDateTime.now();
         java.sql.Date saleDate = java.sql.Date.valueOf(LocalDate.now());
@@ -164,13 +168,17 @@ public class PaymentConfirmationService {
                 : toIntOrNull(body.get("appointmentId")).longValue();
         Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
                 : toIntOrNull(body.get("staffId")).longValue();
-        // #34: commissions are owed on what the client actually paid, not the gross line
-        // amount. When a discount is present, share it across lines pro-rata by gross
-        // amount so each line's commissionable base is its net (post-discount) total.
-        // Rounding residue (a cent or two from the pro-rata split) goes on the last
-        // nonzero line so the line bases sum to exactly `total`.
+        // #34: commissions are owed on the discounted sale, not the gross line amount.
+        // Share the discount across lines pro-rata by gross amount so each line's
+        // commissionable base is its net total. Rounding residue goes on the last nonzero
+        // line so the bases sum to exactly `netSale`.
+        //
+        // Prorate against `netSale`, never `total`: `total` includes the tip, so scaling
+        // by total/subtotal credited the tip as commissionable revenue. On subtotal 100,
+        // discount 20, tip 10 that produced a base of 90 instead of 80 — the very
+        // overpayment this issue is about, surviving in the tipped case.
         List<CommissionApi.SaleLine> commissionLines = new ArrayList<>();
-        if (total.signum() > 0 && subtotal.signum() > 0) {
+        if (netSale.signum() > 0 && subtotal.signum() > 0) {
             BigDecimal allocated = BigDecimal.ZERO;
             int lastNonZeroIdx = -1;
             for (int i = 0; i < items.size(); i++) {
@@ -187,9 +195,9 @@ public class PaymentConfirmationService {
                 BigDecimal gross = unit.multiply(BigDecimal.valueOf(q));
                 BigDecimal net = gross;
                 if (discountAmount.signum() > 0 && gross.signum() > 0) {
-                    net = gross.multiply(total).divide(subtotal, MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+                    net = gross.multiply(netSale).divide(subtotal, MoneyUtils.SCALE, MoneyUtils.ROUNDING);
                     if (i == lastNonZeroIdx) {
-                        net = total.subtract(allocated);   // absorb rounding residue
+                        net = netSale.subtract(allocated);   // absorb rounding residue
                     }
                     allocated = allocated.add(net);
                 }
