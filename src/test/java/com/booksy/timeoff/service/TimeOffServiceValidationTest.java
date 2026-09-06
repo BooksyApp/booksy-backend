@@ -35,7 +35,7 @@ class TimeOffServiceValidationTest {
     private CreateTimeOffRequest req(LocalDate startDate, LocalDate endDate,
                                      LocalTime startTime, LocalTime endTime, boolean fullDay) {
         return new CreateTimeOffRequest(1L, 7L, startDate, endDate, startTime, endTime,
-                fullDay, "vacation", false, null, null);
+                fullDay, "vacation", false, null, null, null);
     }
 
     @Test
@@ -72,7 +72,7 @@ class TimeOffServiceValidationTest {
         when(repo.findById(3L)).thenReturn(Optional.of(existing));
 
         // #255: a partial edit that only changes the reason must not flip the flags to false
-        var body = new CreateTimeOffRequest(1L, 7L, null, null, null, null, null, "updated reason", null, null, null);
+        var body = new CreateTimeOffRequest(1L, 7L, null, null, null, null, null, "updated reason", null, null, null, null);
         svc.update(3L, body);
 
         org.assertj.core.api.Assertions.assertThat(existing.isFullDay()).isTrue();

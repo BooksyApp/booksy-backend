@@ -79,7 +79,12 @@ public class TimeOffService {
         t.setRecurring(recurring);
         t.setRecurrencePattern(req.recurrencePattern());
         t.setRecurrenceEndDate(req.recurrenceEndDate());
-        t.setApproved(true);
+        // #48: honour what the caller asked for instead of approving everything. Unset
+        // stays approved so existing callers are unaffected; an explicit false starts the
+        // approval flow the /approve endpoint was already built for.
+        boolean approved = req.isApproved() == null || req.isApproved();
+        t.setApproved(approved);
+        t.setNeedsManagerApproval(!approved);
         return toItemDto(repository.save(t));
     }
 
