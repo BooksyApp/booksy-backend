@@ -33,7 +33,7 @@ public class NotificationSender {
     // own, so every message it sent was guaranteed to fail SPF and was impersonating
     // another company. application.yml supplies a harmless localhost value for dev and
     // the prod profile requires NOTIFICATION_FROM_EMAIL outright.
-    @Value("${notification.email.from}")
+    @Value("${notification.email.from:}")
     private String fromEmail;
 
     @Value("${notification.email.enabled:false}")
