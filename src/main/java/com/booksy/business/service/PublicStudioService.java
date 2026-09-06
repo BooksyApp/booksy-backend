@@ -155,7 +155,8 @@ public class PublicStudioService {
     // -------------------------------------------------------------------------
     public Optional<PublicStudioDetailDto> findStudio(long studioId) {
         String sql =
-                "SELECT id, name, address, latitude, longitude, description, phone, website, category "
+                "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
+                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee "
                         + "FROM businesses WHERE id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
@@ -170,7 +171,10 @@ public class PublicStudioService {
                         rs.getString("description"),
                         rs.getString("phone"),
                         rs.getString("website"),
-                        rs.getString("category")),
+                        rs.getString("category"),
+                        rs.getBigDecimal("deposit_percent"),
+                        (Integer) rs.getObject("cancellation_window_hours"),
+                        rs.getBigDecimal("late_cancellation_fee")),
                 studioId);
 
         if (rows.isEmpty()) {
@@ -197,6 +201,9 @@ public class PublicStudioService {
                 row.phone(),
                 row.website(),
                 row.category(),
+                row.depositPercent(),
+                row.cancellationWindowHours(),
+                row.lateCancellationFee(),
                 services,
                 staff,
                 reviews));
@@ -288,6 +295,9 @@ public class PublicStudioService {
             String description,
             String phone,
             String website,
-            String category
+            String category,
+            java.math.BigDecimal depositPercent,
+            Integer cancellationWindowHours,
+            java.math.BigDecimal lateCancellationFee
     ) {}
 }
