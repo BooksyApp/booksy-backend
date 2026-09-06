@@ -2,6 +2,7 @@ package com.booksy.platform.web;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -10,9 +11,13 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * The single error contract for the whole API.
@@ -83,8 +88,35 @@ public class GlobalExceptionHandler {
                 "The request conflicts with the current state of the resource");
     }
 
+    /**
+     * #492: a request for a path with no handler is a 404, not a server fault. Without
+     * this it fell through to {@link #handleGeneric} and every probe of an unmapped
+     * public path answered 500.
+     */
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    public ProblemDetail handleNoHandler(Exception ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "No handler for this path");
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
+        // #492: an exception annotated @ResponseStatus carries a status the throwing code
+        // chose deliberately. This advice is HIGHEST_PRECEDENCE, so it runs before Spring's
+        // ResponseStatusExceptionResolver and used to bury every one of them under a 500 —
+        // PublicStudioController's StudioNotFoundException(@ResponseStatus(NOT_FOUND)) came
+        // back as "An unexpected error occurred". Honour the annotation before falling back.
+        ResponseStatus rs = AnnotatedElementUtils.findMergedAnnotation(ex.getClass(), ResponseStatus.class);
+        if (rs != null) {
+            HttpStatus status = rs.code();
+            ProblemDetail pd = ProblemDetail.forStatus(status);
+            if (status.is5xxServerError()) {
+                log.error("5xx @ResponseStatus exception", ex);
+                pd.setDetail(status.getReasonPhrase());   // never leak server-side detail
+            } else {
+                pd.setDetail(StringUtils.hasText(rs.reason()) ? rs.reason() : status.getReasonPhrase());
+            }
+            return pd;
+        }
         log.error("Unhandled exception", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
     }

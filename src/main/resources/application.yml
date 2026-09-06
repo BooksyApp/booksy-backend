@@ -82,6 +82,9 @@ spring:
             enable: true
 
 server:
+  # #494: Caddy terminates TLS and proxies over plain HTTP. Without this the
+  # generated OpenAPI server url (and any absolute link) advertises http://.
+  forward-headers-strategy: framework
   port: ${SERVER_PORT:8080}          # the port the gateway used to own
   shutdown: graceful                 # #221: drain in-flight requests on SIGTERM
   compression:
@@ -147,7 +150,11 @@ stripe:
 
 notification:
   email:
-    from: ${NOTIFICATION_FROM_EMAIL:noreply@booksy.com}
+    # #496: never default to a domain we do not own. booksy.com belongs to another
+    # company, so that default guaranteed an SPF failure and impersonated them. The
+    # prod profile requires the variable outright; this local default only ever
+    # applies to dev, where nothing leaves the machine.
+    from: ${NOTIFICATION_FROM_EMAIL:noreply@localhost}
     enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
   push:
     # #305: mirrors email's honest-disabled pattern — off by default, PushNotificationSender
