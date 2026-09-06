@@ -31,6 +31,12 @@ public record StaffCreateRequest(
         @Size(max = 50) String phone,
         @Size(max = 255) String position,
         @Size(max = 500) String avatarUrl,
-        Map<String, String[]> schedule
+        Map<String, String[]> schedule,
+        /**
+         * #55: salon-hub has always sent this ("Invite and create Booksy account?", on by
+         * default) and the record had no field for it, so Jackson dropped it silently and
+         * the "ADD AND SEND INVITE" button never produced an invitation.
+         */
+        Boolean inviteAndCreateAccount
 ) {
 }

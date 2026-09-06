@@ -105,9 +105,12 @@ public class StaffController {
                                                              @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("POST /api/staff/business/{} name='{}'", businessId, request.name());
         // Inject businessId from path if not provided in body
+        // #55: every field must be carried over here. Rebuilding the record by hand is
+        // exactly how inviteAndCreateAccount would get silently dropped again.
         StaffCreateRequest withBiz = request.businessId() != null ? request
                 : new StaffCreateRequest(businessId, request.name(), request.email(),
-                        request.phone(), request.position(), request.avatarUrl(), request.schedule());
+                        request.phone(), request.position(), request.avatarUrl(), request.schedule(),
+                        request.inviteAndCreateAccount());
         return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(withBiz));
     }
 

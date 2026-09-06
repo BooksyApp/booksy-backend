@@ -34,11 +34,11 @@ class ClientServiceTest {
         jdbc = mock(JdbcTemplate.class);
         idempotency = mock(IdempotencyGuard.class);
         when(idempotency.lookup(any(), any())).thenReturn(Optional.empty());
-        service = new ClientService(jdbc, mock(BusinessClientDirectory.class), idempotency);
+        service = new ClientService(jdbc, mock(BusinessClientDirectory.class), idempotency, mock(com.booksy.invitation.api.InvitationApi.class));
     }
 
     private static ClientCreateRequest req(String first, String last) {
-        return new ClientCreateRequest(first, last, "c@x.test", "555");
+        return new ClientCreateRequest(first, last, "c@x.test", "555", null);
     }
 
     @Test
