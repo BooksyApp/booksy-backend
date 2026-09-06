@@ -18,6 +18,14 @@ public record ClientCreateRequest(
          * always sent this flag and the record had no field for it, so the confirm dialog
          * promised an invitation that was never created.
          */
-        Boolean sendInvitation
+        Boolean sendInvitation,
+        /**
+         * #47: GDPR consent. The columns have existed since V1 and the frontend types
+         * declared them, but no request could ever carry a value, so both stayed NULL for
+         * every client — the notification module had no consent data to honour and there
+         * was no way to record an opt-in or an opt-out.
+         */
+        Boolean allowMarketingEmails,
+        Boolean allowSmsNotifications
 ) {
 }

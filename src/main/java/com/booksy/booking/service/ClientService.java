@@ -81,11 +81,15 @@ public class ClientService {
         // Try inserting into clients table
         try {
             Long clientId = jdbc.queryForObject(
-                    "INSERT INTO clients (business_id, first_name, last_name, email, phone, status, created_at, updated_at) " +
-                    "VALUES (?,?,?,?,?,'ACTIVE',?,?) RETURNING id",
+                    "INSERT INTO clients (business_id, first_name, last_name, email, phone, status, "
+                    + "allow_marketing_emails, allow_sms_notifications, created_at, updated_at) " +
+                    "VALUES (?,?,?,?,?,'ACTIVE',?,?,?,?) RETURNING id",
                     Long.class,
                     businessId, firstName.trim(), lastName,
                     email, phone,
+                    // #47: null stays null — "not asked" is a different fact from "declined",
+                    // and only an explicit answer may be recorded as consent.
+                    req.allowMarketingEmails(), req.allowSmsNotifications(),
                     Timestamp.valueOf(LocalDateTime.now()), Timestamp.valueOf(LocalDateTime.now()));
             if (clientId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
             idempotency.record("client", idemKey, clientId);   // #160
