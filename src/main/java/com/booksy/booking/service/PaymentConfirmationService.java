@@ -40,10 +40,13 @@ public class PaymentConfirmationService {
 
     private final JdbcTemplate jdbc;
     private final CommissionApi commissionApi;
+    private final WalkInAppointmentLinker appointmentLinker;   // #38
 
-    public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi) {
+    public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
+            WalkInAppointmentLinker appointmentLinker) {
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
+        this.appointmentLinker = appointmentLinker;
     }
 
     @Transactional
@@ -119,6 +122,35 @@ public class PaymentConfirmationService {
         java.sql.Date saleDate = java.sql.Date.valueOf(LocalDate.now());
         java.sql.Time saleTime = java.sql.Time.valueOf(LocalTime.now());
 
+        // #38: the sales row had no appointment_id at all, so every POS checkout wrote
+        // NULL and the dashboard's Overview revenue tile — which reads sales joined to
+        // appointments — stayed at 0 for any business using this flow. A walk-in has no
+        // appointment to point at, so create the same lightweight one SalesService has
+        // created since #458 rather than leaving the two sale paths structurally different.
+        Integer bodyAppointmentId = toIntOrNull(body.get("appointmentId"));
+        Integer saleStaffIdForLink = toIntOrNull(body.get("staffId"));
+        Long linkedAppointmentId = bodyAppointmentId != null ? bodyAppointmentId.longValue() : null;
+        if (linkedAppointmentId == null && saleStaffIdForLink != null) {
+            Map<String, Object> firstItem = items.isEmpty() ? Map.of() : items.get(0);
+            int durationMinutes = items.stream()
+                    .mapToInt(it -> parseDurationMinutes(Objects.toString(it.get("duration"), null)))
+                    .sum();
+            try {
+                linkedAppointmentId = appointmentLinker.tryCreateLinkedAppointment(
+                        businessId, saleStaffIdForLink, toIntOrNull(body.get("clientId")),
+                        Objects.toString(body.get("clientName"), null),
+                        Objects.toString(body.get("clientPhone"), null),
+                        Objects.toString(body.get("clientEmail"), null),
+                        toIntOrNull(firstItem.get("serviceId")),
+                        Objects.toString(firstItem.get("serviceName"), null),
+                        durationMinutes, saleDate.toString(), saleTime.toString(), total);
+            } catch (Exception e) {
+                // A sale must still be recorded even if the convenience link fails.
+                log.warn("Walk-in appointment link failed for business {}: {}", businessId, e.toString());
+                linkedAppointmentId = null;
+            }
+        }
+
         // sales / sale_items are Flyway-managed (V1__baseline.sql).
         Long saleId;
         try {
@@ -126,8 +158,8 @@ public class PaymentConfirmationService {
                     "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                     "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
                     "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                    "status, notes, bill_number, bill_id, created_at, updated_at) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?) RETURNING id",
+                    "status, notes, bill_number, bill_id, created_at, updated_at, appointment_id) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id",
                     Long.class,
                     businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
                     body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
@@ -139,7 +171,7 @@ public class PaymentConfirmationService {
                     MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
                     body.get("notes"),
                     "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
-                    Timestamp.valueOf(now), Timestamp.valueOf(now));
+                    Timestamp.valueOf(now), Timestamp.valueOf(now), linkedAppointmentId);
         } catch (Exception e) {
             log.error("Failed to record sale", e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
@@ -280,5 +312,19 @@ public class PaymentConfirmationService {
         if (v == null) return null;
         int i = toInt(v);
         return i == 0 ? null : i;
+    }
+
+    /** #38: "45 min" / "1h 30m" / "30" → minutes. 0 when nothing parses. */
+    private static int parseDurationMinutes(String duration) {
+        if (duration == null || duration.isBlank()) return 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+)\\s*h|(\\d+)\\s*m|(\\d+)").matcher(duration.toLowerCase());
+        int minutes = 0;
+        while (m.find()) {
+            if (m.group(1) != null) minutes += Integer.parseInt(m.group(1)) * 60;
+            else if (m.group(2) != null) minutes += Integer.parseInt(m.group(2));
+            else if (m.group(3) != null) minutes += Integer.parseInt(m.group(3));
+        }
+        return minutes;
     }
 }

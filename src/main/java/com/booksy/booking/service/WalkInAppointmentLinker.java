@@ -57,6 +57,27 @@ public class WalkInAppointmentLinker {
             String saleDate, String saleTime, BigDecimal total) {
         SaleItemRequest first = items.isEmpty() ? null : items.get(0);
         int durationMinutes = items.stream().mapToInt(i -> parseDurationMinutes(i.duration())).sum();
+        return tryCreateLinkedAppointment(businessId,
+                toIntOrNull(req.staffId()), toIntOrNull(req.clientId()),
+                req.clientName(), req.clientPhone(), req.clientEmail(),
+                first != null ? toIntOrNull(first.serviceId()) : null,
+                first != null ? first.serviceName() : null,
+                durationMinutes, saleDate, saleTime, total);
+    }
+
+    /**
+     * #38: the same walk-in linking, reachable without the SaleRequest DTO.
+     * {@code PaymentConfirmationService} (the POS-confirm path) works from a raw request
+     * map, so it could not call the typed overload above and ended up writing sales with
+     * {@code appointment_id = NULL} — the two sale-creation paths produced structurally
+     * different rows. Both now route through this.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long tryCreateLinkedAppointment(int businessId, Integer staffId, Integer clientId,
+            String clientName, String clientPhone, String clientEmail,
+            Integer firstServiceId, String firstServiceName, int itemDurationMinutes,
+            String saleDate, String saleTime, BigDecimal total) {
+        int durationMinutes = itemDurationMinutes;
         if (durationMinutes <= 0) durationMinutes = 30;   // no known duration — a sensible walk-in default
 
         LocalTime start = LocalTime.parse(saleTime);
@@ -69,11 +90,11 @@ public class WalkInAppointmentLinker {
                 "client_email, price, notes, created_at, updated_at) " +
                 "VALUES (?,?,?,?,?::date,?,?,'COMPLETED','PAID',?,?,?,?,?,?,NOW(),NOW()) RETURNING id",
                 Long.class,
-                businessId, toIntOrNull(req.staffId()), toIntOrNull(req.clientId()),
-                first != null ? toIntOrNull(first.serviceId()) : null,
+                businessId, staffId, clientId,
+                firstServiceId,
                 saleDate, java.sql.Time.valueOf(start), java.sql.Time.valueOf(end),
-                first != null ? first.serviceName() : "Walk-in sale",
-                req.clientName(), req.clientPhone(), req.clientEmail(),
+                firstServiceName != null ? firstServiceName : "Walk-in sale",
+                clientName, clientPhone, clientEmail,
                 total, "Auto-created for walk-in Quick Sale (#458)");
     }
 

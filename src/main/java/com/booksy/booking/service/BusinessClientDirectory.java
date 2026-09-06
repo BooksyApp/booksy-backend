@@ -35,7 +35,12 @@ public class BusinessClientDirectory {
             "SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS pending_appointments, " +
             "SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS confirmed_appointments, " +
             "SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS completed_appointments, " +
-            "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS cancelled_appointments " +
+            "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS cancelled_appointments, " +
+            // #36: there was no NO_SHOW counter, so a client who repeatedly failed to turn
+            // up read as all-zeros across every status while their no-shows still counted
+            // toward nothing visible. The one status a salon most needs to see was the one
+            // it could not.
+            "SUM(CASE WHEN status = 'NO_SHOW' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS no_show_appointments " +
             "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
             "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC " +
             "LIMIT ? OFFSET ?";   // #157
@@ -86,6 +91,7 @@ public class BusinessClientDirectory {
         dto.put("confirmedAppointments", row.getOrDefault("confirmed_appointments", 0));
         dto.put("completedAppointments", row.getOrDefault("completed_appointments", 0));
         dto.put("cancelledAppointments", row.getOrDefault("cancelled_appointments", 0));
+        dto.put("noShowAppointments", row.getOrDefault("no_show_appointments", 0));
         return dto;
     }
 }
