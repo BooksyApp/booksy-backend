@@ -72,7 +72,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, created_at " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -86,7 +86,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, created_at " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         return rows.stream().map(this::toDto).toList();
     }
@@ -114,11 +114,14 @@ public class BusinessService {
                         // #244/#308: deposit + cancellation policy
                         "deposit_percent=COALESCE(?,deposit_percent), " +
                         "cancellation_window_hours=COALESCE(?,cancellation_window_hours), " +
-                        "late_cancellation_fee=COALESCE(?,late_cancellation_fee) WHERE id=?",
+                        "late_cancellation_fee=COALESCE(?,late_cancellation_fee), " +
+                        // customer-app #4: '' clears the photo; null (field absent) leaves it.
+                        "cover_image_url=NULLIF(COALESCE(?,cover_image_url),'') WHERE id=?",
                 req.name(), req.category(), fullAddress,
                 req.phone(), req.website(), req.description(),
                 req.latitude(), req.longitude(),
-                req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(), id);
+                req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),
+                req.coverImageUrl(), id);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);

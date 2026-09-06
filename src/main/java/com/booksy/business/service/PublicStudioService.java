@@ -48,7 +48,8 @@ public class PublicStudioService {
         // belong in a booking app, and this also stops every half-finished signup from
         // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
-                "SELECT id, name, address, latitude, longitude, status FROM businesses b WHERE b.status = 'ACTIVE'"
+                "SELECT id, name, address, latitude, longitude, status, cover_image_url FROM businesses b"
+                + " WHERE b.status = 'ACTIVE'"
                 + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
                 + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
                 + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
@@ -144,7 +145,8 @@ public class PublicStudioService {
                     row.longitude(),
                     minPrice == 0d ? null : minPrice,
                     hasTeam,
-                    hasReviews);
+                    hasReviews,
+                    row.coverImageUrl());
         }).toList();
     }
 
@@ -156,7 +158,7 @@ public class PublicStudioService {
     public Optional<PublicStudioDetailDto> findStudio(long studioId) {
         String sql =
                 "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
-                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee "
+                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url "
                         + "FROM businesses WHERE id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
@@ -174,7 +176,8 @@ public class PublicStudioService {
                         rs.getString("category"),
                         rs.getBigDecimal("deposit_percent"),
                         (Integer) rs.getObject("cancellation_window_hours"),
-                        rs.getBigDecimal("late_cancellation_fee")),
+                        rs.getBigDecimal("late_cancellation_fee"),
+                        rs.getString("cover_image_url")),
                 studioId);
 
         if (rows.isEmpty()) {
@@ -204,6 +207,7 @@ public class PublicStudioService {
                 row.depositPercent(),
                 row.cancellationWindowHours(),
                 row.lateCancellationFee(),
+                row.coverImageUrl(),
                 services,
                 staff,
                 reviews));
@@ -219,7 +223,8 @@ public class PublicStudioService {
                 rs.getString("name"),
                 rs.getString("address"),
                 getNullableDouble(rs, "latitude"),
-                getNullableDouble(rs, "longitude"));
+                getNullableDouble(rs, "longitude"),
+                rs.getString("cover_image_url"));
     }
 
     private Double getNullableDouble(ResultSet rs, String column) throws SQLException {
@@ -283,7 +288,8 @@ public class PublicStudioService {
             String name,
             String address,
             Double latitude,
-            Double longitude
+            Double longitude,
+            String coverImageUrl
     ) {}
 
     private record StudioDetailRow(
@@ -298,6 +304,7 @@ public class PublicStudioService {
             String category,
             java.math.BigDecimal depositPercent,
             Integer cancellationWindowHours,
-            java.math.BigDecimal lateCancellationFee
+            java.math.BigDecimal lateCancellationFee,
+            String coverImageUrl
     ) {}
 }
