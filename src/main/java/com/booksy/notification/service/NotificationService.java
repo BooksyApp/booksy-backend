@@ -140,6 +140,10 @@ public class NotificationService {
                 locale);
 
         pushToDevices(n.clientEmail(), subject, body);
+        // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
+        // A freed slot goes to whoever books it first, so the one message that most needs
+        // to arrive immediately was the one missing its fastest channel.
+        sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body);
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setRecipientEmail(n.clientEmail());

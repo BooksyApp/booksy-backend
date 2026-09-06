@@ -7,6 +7,9 @@ public record WaitlistNotification(
         Long waitlistEntryId,
         String clientEmail,
         String clientName,
+        // #287: the SMS channel needs a number. A slot opening is the most time-sensitive
+        // message in the product — email alone means the client learns about it too late.
+        String clientPhone,
         String serviceName,
         String businessName,
         LocalDate preferredDate,

@@ -96,6 +96,7 @@ public class WaitlistService {
             for (WaitlistEntry entry : waiting) {
                 bookingNotifications.waitlistSlotOpened(new WaitlistNotification(
                         entry.getId(), entry.getClientEmail(), entry.getClientName(),
+                        entry.getClientPhone(),   // #287
                         serviceName, businessName, entry.getPreferredDate(), entry.getPreferredLocale()));
                 entry.setStatus("NOTIFIED");
                 repository.save(entry);
