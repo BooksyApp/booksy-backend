@@ -1,10 +1,10 @@
 package com.booksy.staff.dto;
 
+import java.util.Map;
+
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-
-import java.util.Map;
 
 /**
  * Request DTO for creating or updating a staff member.

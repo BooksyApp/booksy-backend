@@ -1,16 +1,5 @@
 package com.booksy.staff.service;
 
-import com.booksy.staff.model.StaffWorkingHours;
-import com.booksy.staff.repository.StaffRepository;
-import com.booksy.staff.repository.StaffWorkingHoursRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,7 +7,16 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.staff.repository.StaffRepository;
+import com.booksy.staff.repository.StaffWorkingHoursRepository;
 
 /** #165: a malformed schedule entry is a 400, not a silent drop with a 201. */
 class StaffWorkingHoursValidationTest {
