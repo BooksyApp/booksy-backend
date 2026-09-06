@@ -38,7 +38,7 @@ class ClientServiceTest {
     }
 
     private static ClientCreateRequest req(String first, String last) {
-        return new ClientCreateRequest(first, last, "c@x.test", "555", null);
+        return new ClientCreateRequest(first, last, "c@x.test", "555", null, null, null);
     }
 
     @Test
@@ -55,7 +55,7 @@ class ClientServiceTest {
 
     @Test
     void duplicateClientIs409() {
-        when(jdbc.queryForObject(contains("INSERT INTO clients"), eq(Long.class), any(), any(), any(), any(), any(), any(), any()))
+        when(jdbc.queryForObject(contains("INSERT INTO clients"), eq(Long.class), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(new DuplicateKeyException("dup"));
         assertThatThrownBy(() -> service.create(1, req("Ann", "Lee"), null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
@@ -63,7 +63,7 @@ class ClientServiceTest {
 
     @Test
     void validCreateRecordsIdempotencyAndReturnsDto() {
-        when(jdbc.queryForObject(contains("INSERT INTO clients"), eq(Long.class), any(), any(), any(), any(), any(), any(), any()))
+        when(jdbc.queryForObject(contains("INSERT INTO clients"), eq(Long.class), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(12L);
         when(jdbc.queryForList(contains("FROM clients WHERE id = ?"), eq(12L)))
                 .thenReturn(List.of(Map.of("id", 12L, "first_name", "Ann")));
