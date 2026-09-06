@@ -85,6 +85,12 @@ public class CustomerBookingService {
             row.put("paymentStatus", a.getPaymentStatus() != null ? a.getPaymentStatus() : "PENDING");
             row.put("clientName", a.getClientName() != null ? a.getClientName() : "");
             row.put("clientEmail", a.getClientEmail() != null ? a.getClientEmail() : email);
+            // #278/#281: the create response carries these, the list did not — so the app
+            // could book a series or a multi-service visit and then had no way to know a
+            // booking belonged to one, which is exactly what "cancel the whole series"
+            // needs. Null for an ordinary single booking.
+            row.put("seriesId", a.getSeriesId() != null ? a.getSeriesId().toString() : null);
+            row.put("visitId", a.getVisitId() != null ? a.getVisitId().toString() : null);
             result.add(row);
         }
         return result;
