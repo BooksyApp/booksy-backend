@@ -21,3 +21,19 @@ logging:
 # (comma-separated HTTPS origins). Startup fails if it is missing.
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+# #494: the OpenAPI spec maps every endpoint, parameter and DTO. Serving it
+# unauthenticated on production handed an attacker a complete inventory of 181
+# endpoints and 77 schemas. Off in prod; still on in dev.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# #496: no insecure default for the sender address — the shipped default was
+# noreply@booksy.com, a domain we do not own. Startup fails if it is missing,
+# matching the CORS guard above.
+notification:
+  email:
+    from: ${NOTIFICATION_FROM_EMAIL}

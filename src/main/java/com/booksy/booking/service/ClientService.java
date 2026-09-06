@@ -33,11 +33,14 @@ public class ClientService {
     private final JdbcTemplate jdbc;
     private final BusinessClientDirectory businessClients;  // #153
     private final IdempotencyGuard idempotency;             // #160
+    private final com.booksy.invitation.api.InvitationApi invitations;  // #55
 
-    public ClientService(JdbcTemplate jdbc, BusinessClientDirectory businessClients, IdempotencyGuard idempotency) {
+    public ClientService(JdbcTemplate jdbc, BusinessClientDirectory businessClients, IdempotencyGuard idempotency,
+                         com.booksy.invitation.api.InvitationApi invitations) {
         this.jdbc = jdbc;
         this.businessClients = businessClients;
         this.idempotency = idempotency;
+        this.invitations = invitations;
     }
 
     /** #153: one shared implementation with GET /api/bookings/business/{id}/clients. */
@@ -86,6 +89,12 @@ public class ClientService {
                     Timestamp.valueOf(LocalDateTime.now()), Timestamp.valueOf(LocalDateTime.now()));
             if (clientId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
             idempotency.record("client", idemKey, clientId);   // #160
+            // #55: ClientsPage asks "send an invitation?" and sends the answer. Act on it.
+            if (Boolean.TRUE.equals(req.sendInvitation())) {
+                Long invitationId = invitations.inviteToBusiness(
+                        (long) businessId, email, (firstName.trim() + " " + (lastName == null ? "" : lastName)).trim(), null);
+                log.info("Client id={} invite requested, invitationId={}", clientId, invitationId);
+            }
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM clients WHERE id = ?", clientId);
             return rows.isEmpty()
                     ? buildMinimalClient(clientId, businessId, firstName, lastName, email, phone)

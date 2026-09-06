@@ -28,6 +28,7 @@ public class StaffService {
     private final StaffRepository staffRepository;
     private final StaffWorkingHoursRepository staffWorkingHoursRepository;
     private final com.booksy.booking.api.StaffAppointmentsApi bookingAppointments;  // #198
+    private final com.booksy.invitation.api.InvitationApi invitations;              // #55
 
     /**
      * Fetch a single active staff member by ID, including their working hours.
@@ -108,6 +109,13 @@ public class StaffService {
 
         List<StaffWorkingHours> hours = saveWorkingHours(staff.getId(), request.schedule());
         log.info("Created staff id={} with {} working hour entries", staff.getId(), hours.size());
+
+        // #55: the button that triggers this reads "ADD AND SEND INVITE". Honour it.
+        if (Boolean.TRUE.equals(request.inviteAndCreateAccount())) {
+            Long invitationId = invitations.inviteToBusiness(
+                    request.businessId(), request.email(), request.name(), null);
+            log.info("Staff id={} invite requested, invitationId={}", staff.getId(), invitationId);
+        }
         return toDto(staff, hours);
     }
 

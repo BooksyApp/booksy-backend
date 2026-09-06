@@ -42,7 +42,7 @@ class StaffServiceTest {
     void setUp() {
         staffRepo = mock(StaffRepository.class);
         hoursRepo = mock(StaffWorkingHoursRepository.class);
-        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class));
+        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class), mock(com.booksy.invitation.api.InvitationApi.class));
 
         lenient().when(staffRepo.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(hoursRepo.saveAll(any()))
@@ -64,7 +64,7 @@ class StaffServiceTest {
                 List.of(StaffWorkingHours.builder().staffId(1L).dayOfWeek("MONDAY")
                         .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).isWorking(true).build()));
 
-        StaffCreateRequest request = new StaffCreateRequest(null, null, null, null, null, null, null);
+        StaffCreateRequest request = new StaffCreateRequest(null, null, null, null, null, null, null, null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("aylin@x.test");
@@ -81,7 +81,7 @@ class StaffServiceTest {
 
         StaffCreateRequest request = new StaffCreateRequest(
                 null, null, null, null, null, null,
-                Map.of("TUESDAY", new String[]{"10:00", "18:00"}));
+                Map.of("TUESDAY", new String[]{"10:00", "18:00"}), null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("aylin@x.test");
@@ -96,7 +96,7 @@ class StaffServiceTest {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
 
         StaffCreateRequest request = new StaffCreateRequest(
-                null, null, null, null, null, null, Map.of());
+                null, null, null, null, null, null, Map.of(), null);
         StaffDto result = svc.update(1L, request);
 
         verify(hoursRepo).deleteByStaffId(1L);
@@ -108,7 +108,7 @@ class StaffServiceTest {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
 
         StaffCreateRequest request = new StaffCreateRequest(
-                null, null, "new@x.test", "509998877", "Colorist", null, null);
+                null, null, "new@x.test", "509998877", "Colorist", null, null, null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("new@x.test");

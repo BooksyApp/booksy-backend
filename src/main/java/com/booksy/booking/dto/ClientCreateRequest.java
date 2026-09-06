@@ -12,6 +12,12 @@ public record ClientCreateRequest(
         @Size(max = 100) String firstName,
         @Size(max = 100) String lastName,
         @Size(max = 255) String email,
-        @Size(max = 50) String phone
+        @Size(max = 50) String phone,
+        /**
+         * #55: same defect as StaffCreateRequest.inviteAndCreateAccount — ClientsPage has
+         * always sent this flag and the record had no field for it, so the confirm dialog
+         * promised an invitation that was never created.
+         */
+        Boolean sendInvitation
 ) {
 }

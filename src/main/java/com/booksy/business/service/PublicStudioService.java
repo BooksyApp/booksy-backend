@@ -41,30 +41,40 @@ public class PublicStudioService {
     public List<PublicStudioDto> listStudios(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit) {
 
+        // #495: the only gate used to be "a business row exists", so a business appeared
+        // in the customer app the instant it registered — before it had a single service
+        // or staff member. 7 of the 9 live listings were abandoned QA signups and none of
+        // the 9 could actually be booked. A salon that cannot take a booking does not
+        // belong in a booking app, and this also stops every half-finished signup from
+        // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
-                "SELECT id, name, address, latitude, longitude, status FROM businesses WHERE status = 'ACTIVE'");
+                "SELECT id, name, address, latitude, longitude, status FROM businesses b WHERE b.status = 'ACTIVE'"
+                + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
+                + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
+                + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
+                + "             AND COALESCE(st.is_active, TRUE))");
         List<Object> args = new ArrayList<>();
 
         if (query != null && !query.isBlank()) {
             String likeValue = "%" + query.trim().toLowerCase() + "%";
-            sql.append(" AND (LOWER(name) LIKE ? OR LOWER(COALESCE(address, '')) LIKE ?)");
+            sql.append(" AND (LOWER(b.name) LIKE ? OR LOWER(COALESCE(b.address, '')) LIKE ?)");
             args.add(likeValue);
             args.add(likeValue);
         }
         if (minLat != null) {
-            sql.append(" AND latitude >= ?");
+            sql.append(" AND b.latitude >= ?");
             args.add(minLat);
         }
         if (maxLat != null) {
-            sql.append(" AND latitude <= ?");
+            sql.append(" AND b.latitude <= ?");
             args.add(maxLat);
         }
         if (minLng != null) {
-            sql.append(" AND longitude >= ?");
+            sql.append(" AND b.longitude >= ?");
             args.add(minLng);
         }
         if (maxLng != null) {
-            sql.append(" AND longitude <= ?");
+            sql.append(" AND b.longitude <= ?");
             args.add(maxLng);
         }
 

@@ -42,7 +42,11 @@ class PublicStudioServiceTest {
         org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
         org.mockito.ArgumentCaptor<Object[]> args = org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).query(sql.capture(), any(RowMapper.class), args.capture());
-        assertThat(sql.getValue()).contains("LOWER(name) LIKE ?", "LIMIT ?");
+        // #495: the businesses table is aliased b now that the listability EXISTS
+        // subqueries join services and staff, so the column references are qualified.
+        assertThat(sql.getValue()).contains("LOWER(b.name) LIKE ?", "LIMIT ?");
+        // #495: a studio only appears once it has a bookable service and a staff member.
+        assertThat(sql.getValue()).contains("FROM services s", "FROM staff st");
         // like, like, limit
         assertThat(args.getValue()).containsExactly("%nails%", "%nails%", 100);
     }
