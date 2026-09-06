@@ -72,7 +72,7 @@ public class SalesService {
                 "s.discount_amount, s.discount_percent, s.tip_amount, s.tip_percent, s.total, " +
                 "s.payment_method, s.payment_amount, s.change_amount, " +
                 "s.split_cash_amount, s.split_card_amount, s.status, s.notes, " +
-                "s.bill_number, s.bill_id, s.created_at, " +
+                "s.bill_number, s.bill_id, s.appointment_id, s.created_at, " +
                 "si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
                 "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
                 "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.business_id = ?";
@@ -339,6 +339,9 @@ public class SalesService {
         r.put("businessId", row.get("business_id"));
         r.put("staffId", row.get("staff_id"));
         r.put("staffName", resolveStaffName(row));
+        // The column is written on both sale paths (#38) and was never read back, so every
+        // sale reported appointmentId null and receipts could not point at the visit.
+        r.put("appointmentId", row.get("appointment_id"));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
@@ -391,6 +394,9 @@ public class SalesService {
         r.put("businessId", row.get("business_id"));
         r.put("staffId", row.get("staff_id"));
         r.put("staffName", resolveStaffName(row));
+        // The column is written on both sale paths (#38) and was never read back, so every
+        // sale reported appointmentId null and receipts could not point at the visit.
+        r.put("appointmentId", row.get("appointment_id"));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
