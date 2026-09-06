@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ import com.booksy.util.MoneyUtils;
  * from {@code SalesController} (#72). Same SQL, same response shapes, same
  * idempotency + subtotal/discount/split validation as before.
  */
+@Slf4j
 @Service
 public class SalesService {
 
@@ -41,16 +43,18 @@ public class SalesService {
     private final WalkInAppointmentLinker appointmentLinker;   // #458
     private final ProductApi productApi;   // #290
     private final StaffDirectoryApi staffDirectory;   // #289: staffName on sales responses
+    private final com.booksy.payment.api.CommissionApi commissionApi;   // #29
 
     public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
             WalkInAppointmentLinker appointmentLinker, ProductApi productApi,
-            StaffDirectoryApi staffDirectory) {
+            StaffDirectoryApi staffDirectory, com.booksy.payment.api.CommissionApi commissionApi) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
         this.appointmentLinker = appointmentLinker;
         this.productApi = productApi;
         this.staffDirectory = staffDirectory;
+        this.commissionApi = commissionApi;
     }
 
     // ── list ─────────────────────────────────────────────────────────────
@@ -261,6 +265,30 @@ public class SalesService {
                     productApi.decrementStock(item.serviceId(), Math.max(1, toInt(item.quantity())));
                 }
             }
+        }
+
+        // #29: only the POS-confirm and Stripe-webhook paths recorded commissions, so a
+        // sale created through POST /api/sales paid the staff member nothing — the same
+        // work, commissioned or not depending on which screen rang it up. The pro-rata
+        // split is shared with PaymentConfirmationService so the two cannot drift (#34):
+        // the base is subtotal - discount, never the total, because the total carries the
+        // tip and a tip is not commissionable.
+        BigDecimal netSale = subtotal.subtract(discountAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        Long commissionStaffId = req.staffId() == null ? null : req.staffId().longValue();
+        List<SaleCommissionLines.Gross> grossLines = new ArrayList<>();
+        for (SaleItemRequest item : items) {
+            int q = Math.max(1, toInt(item.quantity()));
+            grossLines.add(new SaleCommissionLines.Gross(commissionStaffId,
+                    item.serviceId() == null ? null : item.serviceId().longValue(),
+                    item.serviceType(),
+                    MoneyUtils.toBigDecimal(item.unitPrice()).multiply(BigDecimal.valueOf(q))));
+        }
+        try {
+            commissionApi.recordSaleCommissions(businessId, saleId, finalAppointmentIdForSale,
+                    SaleCommissionLines.prorate(grossLines, subtotal, netSale));
+        } catch (Exception e) {
+            // Never fail a recorded sale because the commission write did not land.
+            log.warn("Commission recording failed for sale {}: {}", saleId, e.toString());
         }
 
         // Sync payment status back to the appointment if appointmentId is provided

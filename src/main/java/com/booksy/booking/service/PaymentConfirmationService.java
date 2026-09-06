@@ -209,36 +209,17 @@ public class PaymentConfirmationService {
         // by total/subtotal credited the tip as commissionable revenue. On subtotal 100,
         // discount 20, tip 10 that produced a base of 90 instead of 80 — the very
         // overpayment this issue is about, surviving in the tipped case.
-        List<CommissionApi.SaleLine> commissionLines = new ArrayList<>();
-        if (netSale.signum() > 0 && subtotal.signum() > 0) {
-            BigDecimal allocated = BigDecimal.ZERO;
-            int lastNonZeroIdx = -1;
-            for (int i = 0; i < items.size(); i++) {
-                Map<String, Object> item = items.get(i);
-                int q = Math.max(1, toInt(item.get("quantity")));
-                BigDecimal gross = ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q));
-                if (gross.signum() > 0) lastNonZeroIdx = i;
-            }
-            for (int i = 0; i < items.size(); i++) {
-                Map<String, Object> item = items.get(i);
-                Integer sid = toIntOrNull(item.get("serviceId"));
-                BigDecimal unit = (BigDecimal) item.get("_resolvedUnitPrice");
-                int q = Math.max(1, toInt(item.get("quantity")));
-                BigDecimal gross = unit.multiply(BigDecimal.valueOf(q));
-                BigDecimal net = gross;
-                if (discountAmount.signum() > 0 && gross.signum() > 0) {
-                    net = gross.multiply(netSale).divide(subtotal, MoneyUtils.SCALE, MoneyUtils.ROUNDING);
-                    if (i == lastNonZeroIdx) {
-                        net = netSale.subtract(allocated);   // absorb rounding residue
-                    }
-                    allocated = allocated.add(net);
-                }
-                commissionLines.add(new CommissionApi.SaleLine(saleStaffId,
-                        sid == null ? null : sid.longValue(),
-                        Objects.toString(item.get("serviceType"), null),
-                        net));
-            }
+        List<SaleCommissionLines.Gross> grossLines = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            Integer sid = toIntOrNull(item.get("serviceId"));
+            int q = Math.max(1, toInt(item.get("quantity")));
+            grossLines.add(new SaleCommissionLines.Gross(saleStaffId,
+                    sid == null ? null : sid.longValue(),
+                    Objects.toString(item.get("serviceType"), null),
+                    ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q))));
         }
+        List<CommissionApi.SaleLine> commissionLines =
+                SaleCommissionLines.prorate(grossLines, subtotal, netSale);
         int commissionsWritten = 0;
         try { commissionsWritten = commissionApi.recordSaleCommissions(businessId, saleId, apptIdForCommission, commissionLines); }
         catch (Exception e) { log.warn("Commission recording failed for sale {}: {}", saleId, e.toString()); }

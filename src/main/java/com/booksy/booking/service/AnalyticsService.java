@@ -108,7 +108,23 @@ public class AnalyticsService {
         result.put("topStaff", topStaff);
         result.put("revenueByCategory", List.of());
         result.put("clientGrowth", Map.of("totalClients", current.get("new_clients"), "newClientsThisPeriod", current.get("new_clients"), "returningClients", 0, "growthData", List.of()));
-        result.put("bookingTrends", Map.of("totalBookings", current.get("total_bookings"), "confirmedBookings", current.get("total_bookings"), "cancelledBookings", 0, "noShowBookings", 0, "cancellationRate", 0, "noShowRate", 0, "trendData", List.of(), "bookingsByStatus", Map.of(), "bookingsByDayOfWeek", Map.of()));
+        // #41: this block was literal constants — confirmedBookings reused totalBookings,
+        // so every booking counted as confirmed, and cancelled/noShow were hardcoded to 0
+        // with empty trend data. The Overview tab therefore reported a 0% cancellation and
+        // 0% no-show rate for every business, forever. getBookings already computes all of
+        // it correctly from the same table; reuse that instead of a second, wrong copy.
+        Map<String, Object> bookings = getBookings(businessId, startDate, endDate, timezone);
+        Map<String, Object> bookingTrends = new LinkedHashMap<>();
+        bookingTrends.put("totalBookings", bookings.get("totalBookings"));
+        bookingTrends.put("confirmedBookings", bookings.get("confirmedBookings"));
+        bookingTrends.put("cancelledBookings", bookings.get("cancelledBookings"));
+        bookingTrends.put("noShowBookings", bookings.get("noShowBookings"));
+        bookingTrends.put("cancellationRate", bookings.get("cancellationRate"));
+        bookingTrends.put("noShowRate", bookings.get("noShowRate"));
+        bookingTrends.put("trendData", bookings.get("bookingTrends"));
+        bookingTrends.put("bookingsByStatus", bookings.get("bookingsByStatus"));
+        bookingTrends.put("bookingsByDayOfWeek", bookings.get("bookingsByDayOfWeek"));
+        result.put("bookingTrends", bookingTrends);
         result.put("staffPerformance", Map.of("staffDetails", topStaff, "totalStaffRevenue", current.get("total_revenue"), "totalStaffBookings", current.get("total_bookings"), "averageRevenuePerStaff", 0));
         return result;
     }
@@ -119,28 +135,41 @@ public class AnalyticsService {
         LocalDate[] w = window(startDate, endDate, timezone);
         LocalDate start = w[0], end = w[1];
 
+        // #40: every aggregate here summed appointments.price for status != 'CANCELLED',
+        // so a NO_SHOW — money that was never collected — counted as revenue, and a
+        // PENDING booking counted before anyone paid. Revenue is what the till took, so
+        // it comes from completed sales. This also makes /revenue agree with /overview,
+        // which already reads sales; the two used to contradict each other.
+        //
+        // sales.total is the collected amount (net of discount, tip included), keyed on
+        // sale_date rather than appointment_date — the day the money arrived.
+        String salesWindow = "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status = 'COMPLETED' ";
+
+        // Per-DAY figures have to aggregate by day first. The old query averaged the
+        // price of individual appointments and called the result avg_daily_revenue.
         Map<String, Object> totals = jdbc.queryForMap(
-                "SELECT COALESCE(SUM(price),0) AS total_revenue, COALESCE(AVG(price),0) AS avg_daily_revenue, " +
-                "COALESCE(MAX(price),0) AS peak_day_revenue, COALESCE(MIN(price),0) AS lowest_day_revenue " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED'",
+                "WITH d AS (SELECT sale_date, SUM(total) AS revenue " + salesWindow + "GROUP BY sale_date) " +
+                "SELECT COALESCE(SUM(revenue),0) AS total_revenue, COALESCE(AVG(revenue),0) AS avg_daily_revenue, " +
+                "COALESCE(MAX(revenue),0) AS peak_day_revenue, COALESCE(MIN(revenue),0) AS lowest_day_revenue FROM d",
                 businessId, start, end);
 
         List<Map<String, Object>> byDay = jdbc.queryForList(
-                "SELECT appointment_date AS date, COALESCE(SUM(price),0) AS revenue, COUNT(*) AS bookings " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
-                "GROUP BY appointment_date ORDER BY appointment_date",
+                "SELECT sale_date AS date, COALESCE(SUM(total),0) AS revenue, COUNT(*) AS bookings " +
+                salesWindow + "GROUP BY sale_date ORDER BY sale_date",
                 businessId, start, end);
 
         List<Map<String, Object>> byHour = jdbc.queryForList(
-                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, COALESCE(SUM(price),0) AS revenue, COUNT(*) AS bookings " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
-                "GROUP BY hour ORDER BY hour",
+                "SELECT EXTRACT(HOUR FROM sale_time)::int AS hour, COALESCE(SUM(total),0) AS revenue, COUNT(*) AS bookings " +
+                salesWindow + "GROUP BY hour ORDER BY hour",
                 businessId, start, end);
 
+        // #40: this grouped by payment_status, so the "payment method" breakdown showed
+        // PAID / PENDING / UNKNOWN — statuses, not methods. The real CASH/CARD/SPLIT data
+        // lives on sales.payment_method and this endpoint never touched it.
         List<Map<String, Object>> byPaymentMethod = jdbc.queryForList(
-                "SELECT COALESCE(payment_status, 'UNKNOWN') AS \"paymentMethod\", COUNT(*) AS transactions, COALESCE(SUM(price),0) AS revenue, 0.0 AS percentage " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
-                "GROUP BY payment_status ORDER BY revenue DESC",
+                "SELECT COALESCE(payment_method, 'UNKNOWN') AS \"paymentMethod\", COUNT(*) AS transactions, " +
+                "COALESCE(SUM(total),0) AS revenue, 0.0 AS percentage " +
+                salesWindow + "GROUP BY payment_method ORDER BY revenue DESC",
                 businessId, start, end);
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -199,7 +228,7 @@ public class AnalyticsService {
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalBookings", total);
-        result.put("confirmedBookings", totals.get("confirmed"));
+        result.put("confirmedBookings", toLong(totals.get("confirmed")));
         result.put("cancelledBookings", cancelled);
         result.put("noShowBookings", noShow);
         result.put("cancellationRate", total > 0 ? (double) cancelled / total * 100 : 0);
@@ -208,7 +237,12 @@ public class AnalyticsService {
         result.put("bookingsByDayOfWeek", byDow);
         result.put("bookingsByHour", byHour);
         result.put("bookingTrends", trends);
-        result.put("bookingsByStatus", Map.of("TOTAL", total, "CONFIRMED", totals.get("confirmed"), "CANCELLED", cancelled, "NO_SHOW", noShow));
+        // #41: Map.of rejects a null value with an NPE, and this took totals.get("confirmed")
+        // straight from the row. Every other line here already goes through toLong; this
+        // one did not, so a row missing that column took the endpoint down with a 500
+        // instead of reporting zero. Same normalisation as its neighbours.
+        result.put("bookingsByStatus", Map.of("TOTAL", total, "CONFIRMED", toLong(totals.get("confirmed")),
+                "CANCELLED", cancelled, "NO_SHOW", noShow));
         result.put("averageBookingsPerDay", 0);
         result.put("peakDayBookings", 0);
         result.put("cancellationReasons", List.of());

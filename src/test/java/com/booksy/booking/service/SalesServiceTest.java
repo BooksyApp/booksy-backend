@@ -36,7 +36,7 @@ class SalesServiceTest {
     private final WalkInAppointmentLinker appointmentLinker = mock(WalkInAppointmentLinker.class);
     private final ProductApi productApi = mock(ProductApi.class);
     private final StaffDirectoryApi staffDirectory = mock(StaffDirectoryApi.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi, staffDirectory);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi, staffDirectory, mock(com.booksy.payment.api.CommissionApi.class));
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);

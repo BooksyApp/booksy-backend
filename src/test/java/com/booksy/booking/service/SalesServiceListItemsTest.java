@@ -35,7 +35,7 @@ class SalesServiceListItemsTest {
     private final WalkInAppointmentLinker linker = mock(WalkInAppointmentLinker.class);
     private final ProductApi productApi = mock(ProductApi.class);
     private final StaffDirectoryApi staffDirectory = mock(StaffDirectoryApi.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds, linker, productApi, staffDirectory);
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, linker, productApi, staffDirectory, mock(com.booksy.payment.api.CommissionApi.class));
 
     @Test
     void listByBusinessJoinsSaleItemsSoEachSalePopulatesItems() {
