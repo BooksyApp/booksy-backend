@@ -107,6 +107,15 @@ public class AvailabilityCalculationService {
      * padding reserved before/after each candidate.
      */
     @Transactional(readOnly = true)
+    /**
+     * The staff who can perform this service. Public so the per-staff availability
+     * endpoint can iterate the same list the slot calculation uses — asking a different
+     * source would be a second definition of "who works here" waiting to diverge.
+     */
+    public List<AvailableMaster> staffForService(int studioId, int serviceId) {
+        return resolveServiceStaff(studioId, serviceId);
+    }
+
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
         if (date.isBefore(LocalDate.now())) {
             return DailySlots.empty(serviceId, date.toString(), 60);

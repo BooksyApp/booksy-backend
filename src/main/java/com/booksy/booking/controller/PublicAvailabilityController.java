@@ -1,14 +1,15 @@
 package com.booksy.booking.controller;
 
-import com.booksy.booking.dto.DailySlots;
-import com.booksy.booking.dto.ServiceAvailability;
-import com.booksy.booking.service.AvailabilityCalculationService;
+import java.time.LocalDate;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
+import com.booksy.booking.dto.DailySlots;
+import com.booksy.booking.dto.ServiceAvailability;
+import com.booksy.booking.service.AvailabilityCalculationService;
 
 // Public availability + real slot endpoints for the customer app.
 @RestController
@@ -32,6 +33,67 @@ public class PublicAvailabilityController {
         } catch (Exception e) {
             log.error("Availability failed studioId={} serviceId={}: {}", studioId, serviceId, e.toString());
             return ResponseEntity.ok(ServiceAvailability.empty());
+        }
+    }
+
+    /**
+     * customer-app: which staff members can actually take this service on this date, and
+     * when each one is next free.
+     *
+     * The staff picker listed everyone and let a customer choose someone with no free
+     * slot at all, so the choice looked accepted and the next screen came back empty with
+     * no explanation. Per-staff slots were already computable — calculateDailySlots takes
+     * a staffId — but nothing exposed the answer for the whole team at once, so the app
+     * had no way to ask before the customer had already committed to a person.
+     *
+     * Scans forward day by day per staff member and stops at the first date with a slot,
+     * so the app can say "next free Tuesday 09:30" instead of just grey-ing someone out.
+     */
+    @GetMapping("/staff-availability")
+    public ResponseEntity<java.util.List<java.util.Map<String, Object>>> getStaffAvailability(
+            @PathVariable int studioId,
+            @PathVariable int serviceId,
+            @RequestParam String date,
+            @RequestParam(defaultValue = "14") int daysAhead) {
+
+        LocalDate day = LocalDate.parse(date);
+        int horizon = Math.max(1, Math.min(daysAhead, 30));   // a scan, so bound it
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        try {
+            for (com.booksy.booking.dto.AvailableMaster member :
+                    availabilityService.staffForService(studioId, serviceId)) {
+                Integer staffId = member.getId();
+                java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                row.put("staffId", staffId);
+                row.put("fullName", member.getName());
+
+                java.util.List<String> today = availabilityService
+                        .calculateDailySlots(studioId, serviceId, day, staffId).getAvailableSlots();
+                row.put("available", !today.isEmpty());
+                row.put("firstSlot", today.isEmpty() ? null : today.get(0));
+                row.put("slotCount", today.size());
+
+                if (today.isEmpty()) {
+                    for (int i = 1; i <= horizon; i++) {
+                        LocalDate next = day.plusDays(i);
+                        java.util.List<String> slots = availabilityService
+                                .calculateDailySlots(studioId, serviceId, next, staffId).getAvailableSlots();
+                        if (!slots.isEmpty()) {
+                            row.put("nextAvailableDate", next.toString());
+                            row.put("nextAvailableTime", slots.get(0));
+                            break;
+                        }
+                    }
+                }
+                out.add(row);
+            }
+            return ResponseEntity.ok(out);
+        } catch (Exception e) {
+            log.error("Staff availability failed studioId={} serviceId={} date={}: {}",
+                    studioId, serviceId, date, e.toString());
+            // An empty list means "we could not work it out"; the app keeps every staff
+            // member selectable rather than blocking a booking on our own failure.
+            return ResponseEntity.ok(java.util.List.of());
         }
     }
 
