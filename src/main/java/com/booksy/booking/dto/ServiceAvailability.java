@@ -15,6 +15,12 @@ public class ServiceAvailability {
     private int durationMinutes;
     private List<AvailableMaster> availableMasters;
     private List<AvailableDate> availableDates;
+    /**
+     * #491: why the calendar is empty, when it is empty for a reason the caller can act on.
+     * Null means "nothing special" — genuinely booked out. Currently only
+     * BUSINESS_HOURS_NOT_CONFIGURED.
+     */
+    private String unavailableReason;
 
     public static ServiceAvailability empty() {
         return new ServiceAvailability();
@@ -39,6 +45,14 @@ public class ServiceAvailability {
 
     public void setAvailableDates(List<AvailableDate> availableDates) {
         this.availableDates = availableDates;
+    }
+
+    public String getUnavailableReason() {
+        return unavailableReason;
+    }
+
+    public void setUnavailableReason(String unavailableReason) {
+        this.unavailableReason = unavailableReason;
     }
 
     public List<AvailableDate> getAvailableDates() {

@@ -78,6 +78,24 @@ public class AvailabilityCalculationService {
             dates.add(calculateDateAvailability(studioId, serviceId, staffList, date, info.durationMinutes()));
         }
         result.setAvailableDates(dates);
+
+        // #491: toMaster set isAvailable=true unconditionally, so one response could report
+        // a master as available while every single date listed availableMasterIds as empty.
+        // A master is available exactly when some date in the window can take them.
+        Set<Integer> bookableStaffIds = dates.stream()
+                .filter(d -> d.getAvailableMasterIds() != null)
+                .flatMap(d -> d.getAvailableMasterIds().stream())
+                .collect(Collectors.toSet());
+        staffList.forEach(m -> m.setIsAvailable(bookableStaffIds.contains(m.getId())));
+
+        // #491: a business whose business_hours rows exist but have every day disabled
+        // produced an empty calendar for every date with no signal at all — the customer
+        // reads it as "fully booked" and the owner never learns the salon is unbookable.
+        // Only businesses with NO rows fall back to the default window, so this state is
+        // reachable and silent. Say so instead.
+        if (bookableStaffIds.isEmpty() && businessHours(studioId, startDate).getOpenDays().isEmpty()) {
+            result.setUnavailableReason("BUSINESS_HOURS_NOT_CONFIGURED");
+        }
         return result;
     }
 
@@ -224,13 +242,18 @@ public class AvailabilityCalculationService {
         int duration = serviceDurationMinutes > 0 ? serviceDurationMinutes : 60;
 
         List<Integer> availableStaffIds = new ArrayList<>();
-        int totalSlots = 0;
         for (AvailableMaster staff : staffList) {
             if (isStaffAvailable(staff, date, businessHours, timeOffs, appointments, duration)) {
                 availableStaffIds.add(staff.getId());
-                totalSlots += calculateAvailableSlotsForStaff(staff, date, businessHours, appointments, duration);
             }
         }
+        // #491: availableSlotsCount used to step by the service duration while
+        // calculateDailySlots steps by the booking interval, so the date picker showed 18
+        // for a day whose slot list then returned 35. Derive the count from the same
+        // generator the /slots endpoint uses — they cannot disagree now.
+        int totalSlots = availableStaffIds.isEmpty()
+                ? 0
+                : calculateDailySlots(studioId, serviceId, date, null).getAvailableSlots().size();
 
         AvailableDate result = new AvailableDate();
         result.setDate(date.toString());
