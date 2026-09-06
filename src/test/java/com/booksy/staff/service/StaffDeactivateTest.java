@@ -1,17 +1,18 @@
 package com.booksy.staff.service;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import com.booksy.booking.api.StaffAppointmentsApi;
 import com.booksy.staff.model.Staff;
 import com.booksy.staff.repository.StaffRepository;
 import com.booksy.staff.repository.StaffWorkingHoursRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
-import java.util.Optional;
-
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /** #198: deactivating a staff member cancels their future appointments in-process. */
 class StaffDeactivateTest {
