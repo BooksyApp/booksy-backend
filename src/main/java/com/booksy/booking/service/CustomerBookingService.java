@@ -56,6 +56,7 @@ public class CustomerBookingService {
     private final WaitlistService waitlistService;   // #279
     private final PaymentService paymentService;   // #302
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
+    private final ClientService clientService;   // customer-app: link the booking to a client
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
@@ -466,6 +467,19 @@ public class CustomerBookingService {
         // The COUNT check above is a fast-path only (TOCTOU under concurrency). The
         // real guard is the DB exclusion constraint (V4__no_double_booking_constraint):
         // a racing booking for the same slot trips it here — surface as 409, not 500.
+        // A customer booking used to save with client_id NULL, so the appointment was not
+        // attached to any client record. Everything keyed on client_id then missed it:
+        // loyalty could not credit the visit, referral qualification could not see it, and
+        // the client's history was scattered across rows matched only by name and email.
+        //
+        // ClientService.resolveOrCreate was written for exactly this and had no callers —
+        // its own javadoc called the wiring "a follow-up". This is that follow-up.
+        if (appt.getClientId() == null || appt.getClientId() == 0) {
+            Long clientId = clientService.resolveOrCreate(
+                    appt.getBusinessId(), appt.getClientName(), appt.getClientEmail(), appt.getClientPhone());
+            if (clientId != null) appt.setClientId(clientId);
+        }
+
         Appointment saved;
         try {
             saved = appointmentRepository.save(appt);
