@@ -49,6 +49,33 @@ public class GeocodeService {
         this.http = RestClient.builder().baseUrl(baseUrl).build();
     }
 
+    /** Coordinates to an address, for the "drop a pin" flow. */
+    public Map<String, Object> reverse(double lat, double lon) {
+        String key = "r:" + lat + "," + lon;
+        List<Map<String, Object>> hit = cache.getIfPresent(key);
+        if (hit != null) return hit.isEmpty() ? Map.of() : hit.get(0);
+        try {
+            Map<String, Object> result = http.get()
+                    .uri(uri -> uri.path("/reverse")
+                            .queryParam("format", "json")
+                            .queryParam("lat", lat)
+                            .queryParam("lon", lon)
+                            .queryParam("zoom", 18)
+                            .queryParam("addressdetails", 1)
+                            .build())
+                    .header("User-Agent", contactUserAgent)
+                    .retrieve()
+                    .body(new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
+            Map<String, Object> safe = result == null ? Map.of() : result;
+            cache.put(key, safe.isEmpty() ? List.of() : List.of(safe));
+            return safe;
+        } catch (Exception e) {
+            log.warn("Reverse geocode failed for {},{}: {}", lat, lon, e.toString());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Address lookup is unavailable — enter the address by hand");
+        }
+    }
+
     public List<Map<String, Object>> search(String query) {
         String q = query == null ? "" : query.trim();
         if (q.length() < MIN_QUERY_LENGTH) return List.of();
