@@ -1,22 +1,23 @@
 package com.booksy.timeoff.service;
 
-import com.booksy.timeoff.dto.CreateTimeOffRequest;
-import com.booksy.timeoff.model.TimeOff;
-import com.booksy.timeoff.repository.TimeOffRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.timeoff.dto.CreateTimeOffRequest;
+import com.booksy.timeoff.model.TimeOff;
+import com.booksy.timeoff.repository.TimeOffRepository;
 
 /** #191: time-off create/update validate the window and re-check conflicts. */
 class TimeOffServiceValidationTest {
