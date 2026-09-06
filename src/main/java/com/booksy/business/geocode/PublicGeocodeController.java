@@ -22,4 +22,10 @@ public class PublicGeocodeController {
     public List<Map<String, Object>> search(@RequestParam("q") String q) {
         return geocode.search(q);
     }
+
+    /** Reverse lookup for the map pin: coordinates in, address out. */
+    @GetMapping("/reverse")
+    public Map<String, Object> reverse(@RequestParam("lat") double lat, @RequestParam("lon") double lon) {
+        return geocode.reverse(lat, lon);
+    }
 }

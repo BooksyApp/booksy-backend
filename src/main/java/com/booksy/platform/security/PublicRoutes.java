@@ -32,7 +32,7 @@ public final class PublicRoutes {
                      || path.startsWith("/api/public/salons/")
                      // salon-hub #56: address autocomplete on the signup wizard, which
                      // runs before the user has an account.
-                     || path.equals("/api/public/geocode")
+                     || path.startsWith("/api/public/geocode")
                      // #299: reading reviews / rating summaries is public salon info.
                      || path.startsWith("/api/reviews/")));
 
