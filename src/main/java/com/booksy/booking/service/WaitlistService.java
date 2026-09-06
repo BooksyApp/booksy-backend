@@ -54,6 +54,11 @@ public class WaitlistService {
         return repository.findByClientEmailOrderByCreatedAtDesc(clientEmail);
     }
 
+    /** salon-hub #45: everyone waiting on this business, for the manager app. */
+    public List<WaitlistEntry> listForBusiness(Long businessId) {
+        return repository.findByBusinessIdOrderByCreatedAtDesc(businessId);
+    }
+
     @Transactional
     public void cancel(Long id, String clientEmail) {
         WaitlistEntry entry = repository.findById(id)
