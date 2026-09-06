@@ -22,6 +22,8 @@ public record PublicStudioDetailDto(
         java.math.BigDecimal depositPercent,
         Integer cancellationWindowHours,
         java.math.BigDecimal lateCancellationFee,
+        /** customer-app #4: the salon's own photo; null falls back to the stock image. */
+        String coverImageUrl,
         List<PublicServiceDto> services,
         List<PublicStaffDto> staff,
         List<ReviewDto> reviews

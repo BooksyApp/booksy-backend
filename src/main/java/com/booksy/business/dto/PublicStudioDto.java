@@ -9,5 +9,10 @@ public record PublicStudioDto(
         Double longitude,
         Double minPrice,
         boolean hasTeam,
-        boolean hasReviews
+        boolean hasReviews,
+        /**
+         * customer-app #4: every salon rendered the same stock photo because there was
+         * nowhere to put a real one. Null keeps that fallback.
+         */
+        String coverImageUrl
 ) {}

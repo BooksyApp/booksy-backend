@@ -36,5 +36,12 @@ public record BusinessUpdateRequest(
         Double longitude,
         @DecimalMin("0") @DecimalMax("100") BigDecimal depositPercent,
         @PositiveOrZero Integer cancellationWindowHours,
-        @PositiveOrZero BigDecimal lateCancellationFee
+        @PositiveOrZero BigDecimal lateCancellationFee,
+        /**
+         * customer-app #4: the salon's own photo. A URL, not an upload — there is no file
+         * storage in this system yet, and a salon pasting a link to an image they already
+         * host beats every salon in the app sharing one stock photo. Empty string clears
+         * it (COALESCE means null only leaves the column alone).
+         */
+        @Size(max = 1000) String coverImageUrl
 ) {}
