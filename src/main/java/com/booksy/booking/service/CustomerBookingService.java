@@ -57,6 +57,7 @@ public class CustomerBookingService {
     private final PaymentService paymentService;   // #302
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
     private final ClientService clientService;   // customer-app: link the booking to a client
+    private final com.booksy.growth.api.PromoApi promoApi;   // customer-app: promo code at booking
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
@@ -121,7 +122,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
-                    null, null);
+                    null, null, null);
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -200,7 +201,8 @@ public class CustomerBookingService {
             CartBookingItemRequest item = req.items().get(i);
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
-                    req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(), null, null);
+                    req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
+                    null, null, null);
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -239,6 +241,15 @@ public class CustomerBookingService {
         appt.setClientName(req.clientName() != null ? req.clientName() : email);
         appt.setStatus("CONFIRMED");
         appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
+        if (req.promoCode() != null && !req.promoCode().isBlank()) {
+            // Validated here, not only at the till: a customer told at checkout that the
+            // code they booked with does not apply has already made the trip. validate()
+            // throws a 4xx with the reason (unknown, expired, fully used), which surfaces
+            // in the booking response.
+            String code = req.promoCode().trim().toUpperCase();
+            promoApi.discountFor(req.businessId(), code, java.math.BigDecimal.ZERO);
+            appt.setPromoCode(code);
+        }
         if (req.appointmentDate() != null) {
             appt.setAppointmentDate(TimeParsing.parseDate(req.appointmentDate(), "appointmentDate"));
         }

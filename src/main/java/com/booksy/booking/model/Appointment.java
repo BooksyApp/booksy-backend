@@ -109,6 +109,9 @@ public class Appointment {
     @Column(name = "visit_id")   // #281: shared across every service booked in one multi-service visit, else null
     private java.util.UUID visitId;
 
+    @Column(name = "promo_code")   // customer-app: the code the customer booked with, applied at checkout (#303)
+    private String promoCode;
+
     @Column(name = "resource_type_id")   // #282: which shared physical resource this appointment reserved, if any
     private Long resourceTypeId;
 
@@ -156,6 +159,7 @@ public class Appointment {
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
     public void setVisitId(java.util.UUID visitId) { this.visitId = visitId; }
+    public void setPromoCode(String promoCode) { this.promoCode = promoCode; }
     public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
     public void setIsClass(boolean isClass) { this.isClass = isClass; }
 
@@ -192,6 +196,7 @@ public class Appointment {
     public String getPreferredLocale() { return preferredLocale; }
     public java.util.UUID getSeriesId() { return seriesId; }
     public java.util.UUID getVisitId() { return visitId; }
+    public String getPromoCode() { return promoCode; }
     public Long getResourceTypeId() { return resourceTypeId; }
     public boolean isClass() { return isClass; }
 
