@@ -38,4 +38,10 @@ public record CustomerBookingCreateRequest(
         List<Long> addonIds,
         String locale,
         String depositSuccessUrl,
-        String depositCancelUrl) {}
+        String depositCancelUrl,
+        /**
+         * customer-app: a promo code the customer entered when booking. Validated at
+         * booking time so they are not told at the till that it does not apply, stored on
+         * the appointment, and applied by the payment that settles this visit (#303).
+         */
+        @Size(max = 40) String promoCode) {}

@@ -42,11 +42,14 @@ public class PaymentConfirmationService {
     private final CommissionApi commissionApi;
     private final WalkInAppointmentLinker appointmentLinker;   // #38
 
+    private final com.booksy.growth.api.PromoApi promoApi;   // #303
+
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
-            WalkInAppointmentLinker appointmentLinker) {
+            WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi) {
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
         this.appointmentLinker = appointmentLinker;
+        this.promoApi = promoApi;
     }
 
     @Transactional
@@ -110,6 +113,19 @@ public class PaymentConfirmationService {
 
         // A discount cannot be negative or exceed the subtotal; a tip cannot be negative.
         BigDecimal discountAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("discountAmount")));
+
+        // #303: promo codes could be created in the manager app and attached to a booking,
+        // but nothing ever applied one — PromoApi shipped with the comment "not wired into
+        // the sale path yet". So a customer entering a code paid full price and the code's
+        // usage counter never moved. A code sent with the payment wins over a manual
+        // discountAmount: it is the specific, auditable one.
+        String promoCode = body.get("promoCode") == null ? null : String.valueOf(body.get("promoCode")).trim();
+        if (promoCode != null && !promoCode.isEmpty()) {
+            // An invalid code must fail the payment rather than silently charge full price:
+            // the customer was told the code applies, and the salon needs to know it did not.
+            discountAmount = promoApi.discountFor(businessId, promoCode, subtotal);
+        }
+
         if (discountAmount.compareTo(subtotal) > 0) discountAmount = subtotal;
         BigDecimal tipAmount = clampNonNegative(MoneyUtils.toBigDecimal(body.get("tipAmount")));
         // What the sale itself is worth after the discount. `total` adds the tip on top;
@@ -200,6 +216,10 @@ public class PaymentConfirmationService {
                 : toIntOrNull(body.get("appointmentId")).longValue();
         Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
                 : toIntOrNull(body.get("staffId")).longValue();
+        if (promoCode != null && !promoCode.isEmpty()) {
+            promoApi.markUsed(businessId, promoCode);
+        }
+
         // #34: commissions are owed on the discounted sale, not the gross line amount.
         // Share the discount across lines pro-rata by gross amount so each line's
         // commissionable base is its net total. Rounding residue goes on the last nonzero
