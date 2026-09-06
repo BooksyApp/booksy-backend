@@ -74,14 +74,24 @@ srv1946733.hstgr.cloud {
 		header /assets/* Cache-Control "public, max-age=31536000, immutable"
 	}
 
-	handle {
+	# salon-hub #54: only paths shaped like a real app route get the SPA. Everything
+	# else answers 404, so uptime monitors, crawlers and error tracking can tell a live
+	# page from a dead one — previously /nonexistent-page-xyz returned 200 with the
+	# shell. Matched by SHAPE, not by a list of pages: the root routes are
+	# /login /register /create-business /dashboard (App.tsx:78-174) and everything
+	# else lives under /{businessId}/..., so adding a page there needs no change here.
+	@spa path_regexp spa ^/$|^/(login|register|create-business|dashboard)$|^/[0-9]+(/.*)?$
+	handle @spa {
 		root * /srv/web
 		try_files {path} /index.html
 		file_server
-		# Hashed asset filenames (Vite) are safe to cache hard; index.html must
-		# always be revalidated so a new deploy is picked up immediately.
+		# index.html must always be revalidated so a new deploy is picked up immediately.
 		header /index.html Cache-Control "no-cache"
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	# Anything left is not an app route, not an asset and not the API.
+	handle {
+		respond 404
 	}
 
 	log {
