@@ -31,9 +31,14 @@ springdoc:
   swagger-ui:
     enabled: false
 
-# #496: no insecure default for the sender address — the shipped default was
-# noreply@booksy.com, a domain we do not own. Startup fails if it is missing,
-# matching the CORS guard above.
+# #496: the shipped default was noreply@booksy.com — a domain we do not own, so it
+# guaranteed an SPF failure and impersonated another company. That default is gone.
+#
+# It does NOT fail startup. Making this required took production down: the variable
+# was not set, the placeholder could not resolve, and the whole app refused to boot
+# over a notification sender address. CORS failing closed is a security boundary; a
+# from-address is not. It resolves to empty and NotificationSender logs an error at
+# startup, so the misconfiguration is loud without being fatal.
 notification:
   email:
-    from: ${NOTIFICATION_FROM_EMAIL}
+    from: ${NOTIFICATION_FROM_EMAIL:}
