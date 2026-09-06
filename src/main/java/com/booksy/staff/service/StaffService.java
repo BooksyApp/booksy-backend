@@ -176,6 +176,9 @@ public class StaffService {
         if (request.businessId() != null) {
             staff.setBusinessId(request.businessId());
         }
+        if (request.isActive() != null) {
+            staff.setIsActive(request.isActive());
+        }
         staff = staffRepository.save(staff);
 
         // #13 (salon-hub): only replace working hours when the request actually

@@ -37,6 +37,12 @@ public record StaffCreateRequest(
          * default) and the record had no field for it, so Jackson dropped it silently and
          * the "ADD AND SEND INVITE" button never produced an invitation.
          */
-        Boolean inviteAndCreateAccount
+        Boolean inviteAndCreateAccount,
+        /**
+         * salon-hub's "Show in calendar" switch on the edit page has always been sent and
+         * the record had no field for it, so Jackson dropped it and the switch did
+         * nothing — the same silent-drop as inviteAndCreateAccount above (#55).
+         */
+        Boolean isActive
 ) {
 }
