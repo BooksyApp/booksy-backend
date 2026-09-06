@@ -187,6 +187,12 @@ public class BusinessService {
         dto.put("depositPercent", row.get("deposit_percent"));
         dto.put("cancellationWindowHours", row.get("cancellation_window_hours"));
         dto.put("lateCancellationFee", row.get("late_cancellation_fee"));
+        // customer-app #4: without this alias the salon saved a photo, the column held it,
+        // and the settings form read `coverImageUrl` off a map whose only key was
+        // `cover_image_url` — so the field came back empty every time and looked like the
+        // save had failed. Every camelCase key in this DTO is hand-written; a new column
+        // is invisible to the frontend until it is added here.
+        dto.put("coverImageUrl", row.get("cover_image_url"));
         return dto;
     }
 }
