@@ -89,6 +89,19 @@ public class LoyaltyService {
                 .divide(BigDecimal.valueOf(POINTS_PER_CURRENCY_UNIT), 2, RoundingMode.DOWN);
     }
 
+    /**
+     * salon-hub #32: credit points that did not come from a sale — a referral payout.
+     * Goes through the same ledger + balance write as everything else, so the history
+     * stays complete and the reason says where the points came from.
+     */
+    @Transactional
+    public long credit(long businessId, long clientId, long points, String reason) {
+        if (points <= 0) return balance(businessId, clientId);
+        long accountId = accountId(businessId, clientId);
+        post(accountId, points, reason, null, null);
+        return balance(businessId, clientId);
+    }
+
     private long pointsPerUnit(long businessId) {
         BigDecimal r = jdbc.query("SELECT loyalty_points_per_unit FROM businesses WHERE id = ?",
                 rs -> rs.next() ? rs.getBigDecimal(1) : null, businessId);

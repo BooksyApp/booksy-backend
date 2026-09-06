@@ -19,4 +19,9 @@ public class LoyaltyApiImpl implements LoyaltyApi {
     public long earnForSale(long businessId, long clientId, BigDecimal amountSpent, Long saleId, Long appointmentId) {
         return loyalty.earn(businessId, clientId, amountSpent, saleId, appointmentId);
     }
+
+    @Override
+    public long creditPoints(long businessId, long clientId, long points, String reason) {
+        return loyalty.credit(businessId, clientId, points, reason);
+    }
 }
