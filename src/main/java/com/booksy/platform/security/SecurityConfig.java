@@ -80,6 +80,9 @@ public class SecurityConfig {
                         "/api/public/auth/register/customer",
                         "/api/public/auth/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
+                // salon-hub #56: address autocomplete runs on the signup wizard, before
+                // the user has an account. Kept in lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/geocode").permitAll()
 
                 // #299: reviews + rating summaries are public salon info; submitting a
                 // review needs a (client) JWT and is authorised in ReviewService.
