@@ -12,6 +12,13 @@ public interface WaitlistEntryRepository extends JpaRepository<WaitlistEntry, Lo
     List<WaitlistEntry> findByClientEmailOrderByCreatedAtDesc(String clientEmail);
 
     /**
+     * salon-hub #45: the waitlist could only ever be read by the customer who joined it.
+     * A salon had no way to see who was waiting, so the feature was invisible to the
+     * only people who could act on it.
+     */
+    List<WaitlistEntry> findByBusinessIdOrderByCreatedAtDesc(Long businessId);
+
+    /**
      * #279: candidates to notify when a slot opens for (business, service, date) —
      * matches any staff (staffId null) or that exact staff member, still WAITING.
      */
