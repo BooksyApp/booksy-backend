@@ -332,8 +332,12 @@ class CustomerBookingServiceTest {
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(repo).save(saved.capture());
         assertThat(saved.getValue().getDepositAmount()).isEqualByComparingTo("5.00");
-        // Stripe is disabled in this test (not stubbed) — recorded, never enforced.
-        assertThat(saved.getValue().getPaymentStatus()).isNull();
+        // Stripe is disabled in this test (not stubbed) — recorded, never enforced. The
+        // point is that it is NOT PENDING_DEPOSIT, which is what arms the auto-cancel job.
+        // It used to be null; V77 gave payment_status a real default, because an unpaid
+        // booking that nothing marks as pending is invisible to every query asking what is
+        // still owed — that is what left salon-hub's TO BE SETTLED permanently empty.
+        assertThat(saved.getValue().getPaymentStatus()).isEqualTo("PENDING");
         verify(paymentService, org.mockito.Mockito.never()).createCheckoutSession(anyLong(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -379,7 +383,10 @@ class CustomerBookingServiceTest {
         verify(paymentService, org.mockito.Mockito.never()).createCheckoutSession(anyLong(), any(), any(), any(), any(), any(), any(), any());
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(repo, org.mockito.Mockito.times(1)).save(saved.capture());
-        assertThat(saved.getValue().getPaymentStatus()).isNull();
+        // PENDING, not PENDING_DEPOSIT: the deposit is owed but nothing arms the
+        // auto-cancel job, which is the graceful degradation this test guards (V77
+        // replaced the previous null with a real default).
+        assertThat(saved.getValue().getPaymentStatus()).isEqualTo("PENDING");
     }
 
     @Test
