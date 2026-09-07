@@ -58,5 +58,17 @@ public record BusinessUpdateRequest(
          */
         @Size(max = 1000) String logoUrl,
         @Size(max = 9) String brandColor,
-        @Size(max = 2000) String receiptFooter
+        @Size(max = 2000) String receiptFooter,
+        /**
+         * Booking policy. A salon closing for a month, or one that only takes bookings by
+         * phone, had no way to stop the app taking them — short of deleting its services.
+         * The notice and horizon were constants in the availability calculation, which is
+         * wrong for both a barber who can take someone in ten minutes and a spa that needs
+         * a day to prepare a room.
+         */
+        Boolean onlineBookingEnabled,
+        @PositiveOrZero Integer minBookingNoticeMinutes,
+        @PositiveOrZero Integer maxBookingDaysAhead,
+        /** What the till offers: any of CASH, CARD, ONLINE. */
+        @Size(max = 200) String acceptedPaymentMethods
 ) {}

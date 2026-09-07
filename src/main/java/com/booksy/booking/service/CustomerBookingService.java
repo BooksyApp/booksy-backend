@@ -283,6 +283,23 @@ public class CustomerBookingService {
         return resp;
     }
 
+    private void requireOnlineBookingOpen(Long businessId) {
+        if (businessId == null) return;
+        try {
+            java.util.List<Boolean> rows = jdbcTemplate.queryForList(
+                    "SELECT online_booking_enabled FROM businesses WHERE id = ?", Boolean.class, businessId);
+            if (!rows.isEmpty() && Boolean.FALSE.equals(rows.get(0))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This salon is not taking online bookings right now. Please call them.");
+            }
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            // Failing open: a lookup error must not stop a salon taking bookings.
+            log.warn("Online-booking check failed for business {}: {}", businessId, e.toString());
+        }
+    }
+
     private Map<String, Object> createOccurrence(
             String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId) {
         Appointment appt = new Appointment();
@@ -296,6 +313,12 @@ public class CustomerBookingService {
         appt.setClientEmail(email);
         appt.setClientName(req.clientName() != null ? req.clientName() : email);
         appt.setStatus("CONFIRMED");
+        // Setup > Booking policy. A salon closed for a month, or one that only takes
+        // bookings by phone, previously had no way to stop the app taking them short of
+        // deleting its services — and a booking it never agreed to is worse than no
+        // booking at all.
+        requireOnlineBookingOpen(req.businessId());
+
         appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
         if (req.promoCode() != null && !req.promoCode().isBlank()) {
             // Validated here, not only at the till: a customer told at checkout that the

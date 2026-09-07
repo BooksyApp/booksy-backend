@@ -56,23 +56,23 @@ class BusinessServiceTest {
         // latitude, longitude, depositPercent, cancellationWindowHours, lateCancellationFee,
         // coverImageUrl, currency, taxRate
         svc.updateBusiness(5L, new BusinessUpdateRequest("New name", null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq("New name"), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
     void updateFoldsCityAndCountryIntoAddressOnlyWhenAddressPresent() {
         svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, "1 St", "Baku", "AZ",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         // fullAddress (3rd bind param) is assembled the same way createBusiness() does
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq("1 St, Baku, AZ"), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -80,32 +80,32 @@ class BusinessServiceTest {
         // #6 (salon-hub): a city/country with no address must not clobber an existing
         // address with just ", City, Country".
         svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, "Baku", "AZ",
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
     void updateWritesLatitudeAndLongitude() {
         svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, null, null,
-                null, null, null, 40.4093, 49.8671, null, null, null, null, null, null, null, null, null));
+                null, null, null, 40.4093, 49.8671, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         verify(jdbc).update(contains("latitude=COALESCE(?,latitude)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
     void updateWritesDepositAndCancellationPolicy() {
         svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, null, null, null, null, null,
-                null, null, new java.math.BigDecimal("20"), 24, new java.math.BigDecimal("15.00"), null, null, null, null, null, null));
+                null, null, new java.math.BigDecimal("20"), 24, new java.math.BigDecimal("15.00"), null, null, null, null, null, null, null, null, null, null));
 
         verify(jdbc).update(contains("deposit_percent=COALESCE(?,deposit_percent)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(new java.math.BigDecimal("20")), eq(24), eq(new java.math.BigDecimal("15.00")),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test

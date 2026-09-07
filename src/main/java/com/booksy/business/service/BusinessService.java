@@ -72,7 +72,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -86,7 +86,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         return rows.stream().map(this::toDto).toList();
     }
@@ -121,13 +121,19 @@ public class BusinessService {
                         "currency=COALESCE(?,currency), tax_rate=COALESCE(?,tax_rate), " +
                         "logo_url=NULLIF(COALESCE(?,logo_url),''), " +
                         "brand_color=NULLIF(COALESCE(?,brand_color),''), " +
-                        "receipt_footer=NULLIF(COALESCE(?,receipt_footer),'') WHERE id=?",
+                        "receipt_footer=NULLIF(COALESCE(?,receipt_footer),''), " +
+                        "online_booking_enabled=COALESCE(?,online_booking_enabled), " +
+                        "min_booking_notice_minutes=COALESCE(?,min_booking_notice_minutes), " +
+                        "max_booking_days_ahead=COALESCE(?,max_booking_days_ahead), " +
+                        "accepted_payment_methods=COALESCE(?,accepted_payment_methods) WHERE id=?",
                 req.name(), req.category(), fullAddress,
                 req.phone(), req.website(), req.description(),
                 req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),
                 req.coverImageUrl(), req.currency(), req.taxRate(),
-                req.logoUrl(), req.brandColor(), req.receiptFooter(), id);
+                req.logoUrl(), req.brandColor(), req.receiptFooter(),
+                req.onlineBookingEnabled(), req.minBookingNoticeMinutes(),
+                req.maxBookingDaysAhead(), req.acceptedPaymentMethods(), id);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);
@@ -202,6 +208,10 @@ public class BusinessService {
         dto.put("logoUrl", row.get("logo_url"));
         dto.put("brandColor", row.get("brand_color"));
         dto.put("receiptFooter", row.get("receipt_footer"));
+        dto.put("onlineBookingEnabled", row.get("online_booking_enabled"));
+        dto.put("minBookingNoticeMinutes", row.get("min_booking_notice_minutes"));
+        dto.put("maxBookingDaysAhead", row.get("max_booking_days_ahead"));
+        dto.put("acceptedPaymentMethods", row.get("accepted_payment_methods"));
         return dto;
     }
 }

@@ -1,5 +1,22 @@
 package com.booksy.booking.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
 import com.booksy.booking.dto.DailySlots;
 import com.booksy.booking.dto.ServiceAvailability;
 import com.booksy.booking.model.Appointment;
@@ -12,22 +29,6 @@ import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
-import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * #62/#63: the availability engine now calls in-process module api beans instead of
@@ -59,7 +60,10 @@ class AvailabilityCalculationServiceTest {
         hours = mock(BusinessHoursApi.class);
         timeOff = mock(TimeOffApi.class);
         appointments = mock(AppointmentRepository.class);
-        svc = new AvailabilityCalculationService(catalog, staff, hours, timeOff, appointments);
+        // The minimum-notice lookup; an empty answer keeps the 30-minute default these
+        // tests were written against.
+        svc = new AvailabilityCalculationService(catalog, staff, hours, timeOff, appointments,
+                mock(org.springframework.jdbc.core.JdbcTemplate.class));
 
         when(catalog.findService(1)).thenReturn(java.util.Optional.of(
                 new ServiceInfo(1, 10L, "Cut", 60, 0, 0, 0, 0, 0)));
