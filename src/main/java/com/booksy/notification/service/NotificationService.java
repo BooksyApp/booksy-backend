@@ -30,6 +30,7 @@ public class NotificationService {
     private final org.springframework.context.MessageSource messageSource;   // #306
     private final SmsNotificationSender smsSender;   // #287: the SMS channel, @Async
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // #287: allow_sms_notifications lookup
+    private final NotificationSettingsService notificationSettings;   // salon-hub Setup > Notifications
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -46,6 +47,18 @@ public class NotificationService {
     @Value("${notification.retry-max-age-hours:24}")
     private int retryMaxAgeHours;
 
+    /** The event carries no businessId, so it is resolved from the booking it belongs to. */
+    private Long businessIdForBooking(Long bookingId) {
+        if (bookingId == null) return null;
+        try {
+            java.util.List<Long> ids = jdbc.queryForList(
+                    "SELECT business_id FROM appointments WHERE id = ?", Long.class, bookingId);
+            return ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception e) {
+            return null;   // unknown business — fall through and send, as before
+        }
+    }
+
     public NotificationResult sendBookingNotification(BookingNotificationEvent event) {
         if (event.clientEmail() == null || event.clientEmail().isBlank()) {
             log.warn("No client email for booking {}, skipping notification", event.bookingId());
@@ -59,6 +72,16 @@ public class NotificationService {
             log.info("Duplicate {} notification for booking {} within {}m — skipping",
                     event.eventType(), event.bookingId(), dedupWindowMinutes);
             return new NotificationResult(true, "Duplicate suppressed");
+        }
+
+        // The salon's own choice about this kind of message. Until Setup > Notifications
+        // existed there was no way to make one, so every business got every email.
+        Long settingsBusinessId = businessIdForBooking(event.bookingId());
+        if (settingsBusinessId != null
+                && !notificationSettings.isEnabled(settingsBusinessId, event.eventType())) {
+            log.info("{} notification for booking {} suppressed by business {} settings",
+                    event.eventType(), event.bookingId(), settingsBusinessId);
+            return new NotificationResult(true, "Disabled by business settings");
         }
 
         String subject;

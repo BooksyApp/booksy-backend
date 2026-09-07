@@ -50,5 +50,13 @@ public record BusinessUpdateRequest(
          * happened to write. Setup listed "Tax Settings" with nothing behind it.
          */
         @Size(max = 3) String currency,
-        @DecimalMin("0") @DecimalMax("100") BigDecimal taxRate
+        @DecimalMin("0") @DecimalMax("100") BigDecimal taxRate,
+        /**
+         * Branding. Setup listed "Logo & Colors" and "Receipt Design" with nothing behind
+         * them. The logo is a URL rather than an upload for the same reason the cover
+         * photo is (V74): this system has no file storage. Empty string clears each.
+         */
+        @Size(max = 1000) String logoUrl,
+        @Size(max = 9) String brandColor,
+        @Size(max = 2000) String receiptFooter
 ) {}
