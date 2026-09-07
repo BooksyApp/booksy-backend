@@ -187,7 +187,8 @@ public class AuthController {
     /**
      * PUT /api/auth/me
      * Updates the authenticated user's editable profile fields (firstName,
-     * lastName, phone). Email/role are immutable. Returns the updated profile.
+     * lastName, phone, preferredLocale). Email/role are immutable. Returns the updated
+     * profile.
      */
     @PutMapping("/api/auth/me")
     public ResponseEntity<Map<String, Object>> updateMe(Authentication auth, @RequestBody Map<String, Object> body) {
@@ -196,7 +197,8 @@ public class AuthController {
         String firstName = body.get("firstName") != null ? body.get("firstName").toString() : null;
         String lastName = body.get("lastName") != null ? body.get("lastName").toString() : null;
         String phone = body.get("phone") != null ? body.get("phone").toString() : null;
-        return ResponseEntity.ok(authService.updateProfile(auth.getName(), firstName, lastName, phone));
+        String locale = body.get("preferredLocale") != null ? body.get("preferredLocale").toString() : null;
+        return ResponseEntity.ok(authService.updateProfile(auth.getName(), firstName, lastName, phone, locale));
     }
 
     /**

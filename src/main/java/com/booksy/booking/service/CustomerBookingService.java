@@ -344,7 +344,10 @@ public class CustomerBookingService {
         // booking at all.
         requireOnlineBookingOpen(req.businessId());
 
-        appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
+        // A language the customer chose in App settings beats the one the device happened
+        // to be set to: the setting is worthless if the confirmation ignores it.
+        appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(
+                preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale())); // #306
         if (req.promoCode() != null && !req.promoCode().isBlank()) {
             // Validated here, not only at the till: a customer told at checkout that the
             // code they booked with does not apply has already made the trip. validate()
@@ -948,6 +951,17 @@ public class CustomerBookingService {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
             default -> bookingNotifications.bookingConfirmed(n);
+        }
+    }
+
+    /** The customer's chosen language, or null if they never chose one. */
+    private String preferredLocaleOf(String email) {
+        try {
+            java.util.List<String> found = jdbcTemplate.queryForList(
+                    "SELECT preferred_locale FROM users WHERE LOWER(email) = LOWER(?)", String.class, email);
+            return found.isEmpty() ? null : found.get(0);
+        } catch (Exception e) {
+            return null;
         }
     }
 }

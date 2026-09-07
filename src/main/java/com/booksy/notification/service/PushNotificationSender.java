@@ -27,6 +27,14 @@ public class PushNotificationSender {
 
     private static final URI FCM_LEGACY_ENDPOINT = URI.create("https://fcm.googleapis.com/fcm/send");
 
+    /**
+     * The customer app is an Expo build, so its tokens look like
+     * {@code ExponentPushToken[xxx]} and are not FCM tokens: posting one to FCM is a
+     * guaranteed failure. Expo's own service takes them with no server key, which is why
+     * this path does not require one.
+     */
+    private static final URI EXPO_ENDPOINT = URI.create("https://exp.host/--/api/v2/push/send");
+
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build();
@@ -44,18 +52,25 @@ public class PushNotificationSender {
             log.info("Push disabled. Would send '{}' to device token {}", title, mask(deviceToken));
             return;
         }
-        if (fcmServerKey == null || fcmServerKey.isBlank()) {
+        boolean expo = deviceToken != null
+                && (deviceToken.startsWith("ExponentPushToken[") || deviceToken.startsWith("ExpoPushToken["));
+        if (!expo && (fcmServerKey == null || fcmServerKey.isBlank())) {
             log.warn("Push enabled but notification.push.fcm-server-key is not set — skipping send to {}",
                     mask(deviceToken));
             return;
         }
         try {
-            String payload = """
+            String payload = expo
+                    ? """
+                    {"to":"%s","title":"%s","body":"%s","sound":"default"}
+                    """.formatted(deviceToken, escape(title), escape(body))
+                    : """
                     {"to":"%s","notification":{"title":"%s","body":"%s"}}
                     """.formatted(deviceToken, escape(title), escape(body));
-            HttpRequest request = HttpRequest.newBuilder(FCM_LEGACY_ENDPOINT)
-                    .header("Authorization", "key=" + fcmServerKey)
-                    .header("Content-Type", "application/json")
+            HttpRequest.Builder builder = HttpRequest.newBuilder(expo ? EXPO_ENDPOINT : FCM_LEGACY_ENDPOINT)
+                    .header("Content-Type", "application/json");
+            if (!expo) builder.header("Authorization", "key=" + fcmServerKey);
+            HttpRequest request = builder
                     .POST(HttpRequest.BodyPublishers.ofString(payload))
                     .timeout(Duration.ofSeconds(10))
                     .build();

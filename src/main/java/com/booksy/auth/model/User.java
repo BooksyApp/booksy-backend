@@ -1,14 +1,15 @@
 package com.booksy.auth.model;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-import lombok.NoArgsConstructor;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "users")
@@ -40,6 +41,12 @@ public class User {
     private String lastName;
 
     private String phone;
+
+    // The language this customer wants to be written to in. Null means "never chose",
+    // which is not the same as English: the notification falls back to the request locale
+    // before it falls back to the default.
+    @Column(name = "preferred_locale")
+    private String preferredLocale;
 
     // #113: the user's primary owned business, so login / the JWT carry a verified
     // businessId instead of 0. An owner may have several businesses; this is the

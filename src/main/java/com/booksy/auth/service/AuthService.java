@@ -350,12 +350,18 @@ public class AuthService {
      * partial update never wipes an existing name; a blank phone clears it.
      */
     @Transactional
-    public Map<String, Object> updateProfile(String email, String firstName, String lastName, String phone) {
+    public Map<String, Object> updateProfile(
+            String email, String firstName, String lastName, String phone, String preferredLocale) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         if (firstName != null && !firstName.isBlank()) user.setFirstName(firstName.trim());
         if (lastName != null && !lastName.isBlank()) user.setLastName(lastName.trim());
         if (phone != null) user.setPhone(phone.isBlank() ? null : phone.trim());
+        if (preferredLocale != null) {
+            user.setPreferredLocale(preferredLocale.isBlank()
+                    ? null
+                    : com.booksy.util.LocaleSupport.normalize(preferredLocale));
+        }
         user = userRepository.save(user);
         log.info("Profile updated for user [{}]", user.getId());
         return profileMap(user);
@@ -372,6 +378,7 @@ public class AuthService {
         m.put("fullName", (first + " " + last).trim());
         m.put("phone", user.getPhone());
         m.put("role", user.getRole());
+        m.put("preferredLocale", user.getPreferredLocale());
         return m;
     }
 
