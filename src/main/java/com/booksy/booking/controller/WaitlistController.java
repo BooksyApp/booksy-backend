@@ -31,9 +31,9 @@ public class WaitlistController {
     }
 
     @GetMapping
-    public ResponseEntity<List<WaitlistEntry>> listMine(Authentication auth) {
+    public ResponseEntity<List<java.util.Map<String, Object>>> listMine(Authentication auth) {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        return ResponseEntity.ok(service.listForCustomer(auth.getName()));
+        return ResponseEntity.ok(service.listForCustomerDetailed(auth.getName()));
     }
 
     @DeleteMapping("/{id}")

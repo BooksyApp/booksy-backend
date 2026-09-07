@@ -50,11 +50,84 @@ public class WaitlistService {
         return repository.save(entry);
     }
 
+    /**
+     * The entries plus the salon and service they are for. The rows carry ids only, so a
+     * customer's own waitlist read back as "business 9, service 4" — which is not a
+     * waiting list, it is a debugging dump.
+     */
+    public List<Map<String, Object>> listForCustomerDetailed(String clientEmail) {
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (WaitlistEntry e : repository.findByClientEmailOrderByCreatedAtDesc(clientEmail)) {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", e.getId());
+            row.put("businessId", e.getBusinessId());
+            row.put("serviceId", e.getServiceId());
+            row.put("staffId", e.getStaffId());
+            row.put("preferredDate", e.getPreferredDate() == null ? null : e.getPreferredDate().toString());
+            row.put("status", e.getStatus());
+            row.put("businessName", nameOf("businesses", e.getBusinessId()));
+            row.put("serviceName", nameOf("services", e.getServiceId()));
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** Null rather than a failure: a waitlist entry without a name still reads fine. */
+    private String nameOf(String table, Long id) {
+        if (id == null) return null;
+        try {
+            List<String> names = jdbc.queryForList(
+                    "SELECT name FROM " + table + " WHERE id = ?", String.class, id);
+            return names.isEmpty() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public List<WaitlistEntry> listForCustomer(String clientEmail) {
         return repository.findByClientEmailOrderByCreatedAtDesc(clientEmail);
     }
 
-    /** salon-hub #45: everyone waiting on this business, for the manager app. */
+    /**
+     * salon-hub #45: everyone waiting on this business, for the manager app.
+     *
+     * With the service they are waiting for and whether they have already been emailed:
+     * the panel listed names and a date, so a salon could not tell who still needed
+     * contacting from who had already been told a slot opened.
+     */
+    public List<Map<String, Object>> listForBusinessDetailed(Long businessId) {
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (WaitlistEntry e : repository.findByBusinessIdOrderByCreatedAtDesc(businessId)) {
+            if ("CANCELLED".equalsIgnoreCase(e.getStatus())) continue;
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", e.getId());
+            row.put("businessId", e.getBusinessId());
+            row.put("serviceId", e.getServiceId());
+            row.put("staffId", e.getStaffId());
+            row.put("clientName", e.getClientName());
+            row.put("clientEmail", e.getClientEmail());
+            row.put("clientPhone", e.getClientPhone());
+            row.put("preferredDate", e.getPreferredDate() == null ? null : e.getPreferredDate().toString());
+            row.put("status", e.getStatus());
+            row.put("serviceName", nameOf("services", e.getServiceId()));
+            row.put("staffName", nameOf("staff", e.getStaffId()));
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** The salon taking someone off its own list — booked elsewhere, or no longer waiting. */
+    @Transactional
+    public void removeForBusiness(Long businessId, Long id) {
+        WaitlistEntry entry = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Waitlist entry not found"));
+        if (!entry.getBusinessId().equals(businessId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This entry belongs to another business");
+        }
+        entry.setStatus("CANCELLED");
+        repository.save(entry);
+    }
+
     public List<WaitlistEntry> listForBusiness(Long businessId) {
         return repository.findByBusinessIdOrderByCreatedAtDesc(businessId);
     }
