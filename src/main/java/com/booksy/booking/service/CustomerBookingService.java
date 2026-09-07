@@ -144,6 +144,10 @@ public class CustomerBookingService {
             row.put("staffAvatarUrl", member == null ? null : member.get("avatar_url"));
 
             row.put("promoCode", a.getPromoCode());
+            java.math.BigDecimal promoDiscount = promoDiscountFor(a);
+            row.put("promoDiscount", promoDiscount);
+            row.put("priceAfterDiscount", a.getPrice() == null
+                    ? null : a.getPrice().subtract(promoDiscount).max(java.math.BigDecimal.ZERO));
 
             Map<String, Object> review = reviews.get(a.getId());
             row.put("reviewRating", review == null ? null : review.get("rating"));
@@ -281,6 +285,21 @@ public class CustomerBookingService {
         resp.put("visitId", visitId.toString());
         resp.put("items", createdItems);
         return resp;
+    }
+
+    /** Zero when there is no code, or when it has since stopped applying. */
+    private java.math.BigDecimal promoDiscountFor(Appointment appt) {
+        if (appt.getPromoCode() == null || appt.getPromoCode().isBlank()
+                || appt.getPrice() == null || appt.getBusinessId() <= 0) {
+            return java.math.BigDecimal.ZERO;
+        }
+        try {
+            return promoApi.discountFor(appt.getBusinessId(), appt.getPromoCode(), appt.getPrice());
+        } catch (Exception e) {
+            // A code that expired between booking and now is worth nothing, and saying so
+            // is better than failing the read it appears in.
+            return java.math.BigDecimal.ZERO;
+        }
     }
 
     private void requireOnlineBookingOpen(Long businessId) {
@@ -614,6 +633,14 @@ public class CustomerBookingService {
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
         resp.put("status", saved.getStatus());
         resp.put("price", saved.getPrice());   // #272: reflects addon prices now folded in
+        // What the code is worth on this booking, and what is left to pay. The discount
+        // was only ever applied at the till, so a customer who entered a code saw the
+        // full price everywhere until they were standing at the counter.
+        java.math.BigDecimal discount = promoDiscountFor(saved);
+        resp.put("promoCode", saved.getPromoCode());
+        resp.put("promoDiscount", discount);
+        resp.put("priceAfterDiscount", saved.getPrice() == null
+                ? null : saved.getPrice().subtract(discount).max(java.math.BigDecimal.ZERO));
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
         resp.put("depositPaid", saved.isDepositPaid());
         if (depositCheckoutUrl != null) {

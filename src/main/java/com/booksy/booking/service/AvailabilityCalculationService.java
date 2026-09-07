@@ -120,6 +120,19 @@ public class AvailabilityCalculationService {
     /** Fallback when a business has set no notice of its own. */
     private static final int DEFAULT_MIN_LEAD_MINUTES = 30;
 
+    private java.time.ZoneId zoneOf(int studioId) {
+        try {
+            List<String> rows = jdbcTemplate.queryForList(
+                    "SELECT timezone FROM businesses WHERE id = ?", String.class, studioId);
+            if (!rows.isEmpty() && rows.get(0) != null && !rows.get(0).isBlank()) {
+                return java.time.ZoneId.of(rows.get(0));
+            }
+        } catch (Exception e) {
+            log.warn("Timezone lookup failed for business {}: {}", studioId, e.toString());
+        }
+        return java.time.ZoneId.systemDefault();
+    }
+
     private int minNoticeMinutes(int studioId) {
         try {
             List<Integer> rows = jdbcTemplate.queryForList(
@@ -131,7 +144,7 @@ public class AvailabilityCalculationService {
     }
 
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
-        if (date.isBefore(LocalDate.now())) {
+        if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             return DailySlots.empty(serviceId, date.toString(), 60);
         }
 
@@ -178,10 +191,15 @@ public class AvailabilityCalculationService {
         // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
         // impossible. The lead time keeps a customer from booking a slot starting in two
         // minutes, which no salon can staff.
-        if (date.equals(LocalDate.now())) {
+        // Compared in the salon's own zone. Slot strings are naive local times — 14:00
+        // means two in the afternoon at the salon — and the server runs UTC, so filtering
+        // against the server clock left past slots on offer for as long as the offset.
+        java.time.ZoneId zone = zoneOf(studioId);
+        java.time.LocalDate today = java.time.LocalDate.now(zone);
+        if (date.equals(today)) {
             // The salon's own minimum notice (Setup > Booking policy). Thirty minutes is
             // wrong for both a barber who can take a walk-in and a spa that needs a day.
-            LocalTime earliest = LocalTime.now().plusMinutes(minNoticeMinutes(studioId));
+            LocalTime earliest = LocalTime.now(zone).plusMinutes(minNoticeMinutes(studioId));
             slots.headSet(earliest).clear();
         }
 
