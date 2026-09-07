@@ -76,7 +76,11 @@ public class GiftCardService {
         return lookup(code);
     }
 
-    private Map<String, Object> get(String code, long businessId) {
+    /**
+     * Package-private rather than private: the till checks the card belongs to the salon
+     * ringing it up before spending from it, and one salon must never spend another's.
+     */
+    Map<String, Object> get(String code, long businessId) {
         Map<String, Object> c = lookup(code);
         if (((Number) c.get("business_id")).longValue() != businessId) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Gift card not found");
