@@ -1,8 +1,9 @@
 package com.booksy.auth.controller;
 
-import com.booksy.auth.dto.*;
-import com.booksy.auth.service.AuthService;
+import java.util.Map;
+
 import jakarta.validation.Valid;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -10,7 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
+import com.booksy.auth.dto.*;
+import com.booksy.auth.service.AuthService;
 
 @Slf4j
 @RestController
@@ -33,6 +35,23 @@ public class AuthController {
         log.info("POST /api/public/auth/register — email [{}]", request.email());
         AuthResponse response = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * POST /api/auth/change-password — for the signed-in user.
+     *
+     * Setup listed "Password" under Security with nothing behind it, so a salon owner who
+     * believed their password was exposed had no way to change it.
+     */
+    @PostMapping("/api/auth/change-password")
+    public ResponseEntity<Map<String, Object>> changePassword(
+            Authentication auth, @RequestBody Map<String, String> body) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        authService.changePassword(auth.getName(), body.get("currentPassword"), body.get("newPassword"));
+        return ResponseEntity.ok(Map.of("changed", true,
+                "message", "Password changed. Other devices have been signed out."));
     }
 
     /**

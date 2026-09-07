@@ -1,10 +1,12 @@
 package com.booksy.auth.service;
 
-import com.booksy.auth.dto.*;
-import com.booksy.auth.model.RefreshToken;
-import com.booksy.auth.model.User;
-import com.booksy.auth.repository.RefreshTokenRepository;
-import com.booksy.auth.repository.UserRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,12 +16,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.time.LocalDateTime;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import com.booksy.auth.dto.*;
+import com.booksy.auth.model.RefreshToken;
+import com.booksy.auth.model.User;
+import com.booksy.auth.repository.RefreshTokenRepository;
+import com.booksy.auth.repository.UserRepository;
 
 @Slf4j
 @Service
@@ -111,6 +112,39 @@ public class AuthService {
         }
 
         return buildAuthResponse(user);
+    }
+
+    /**
+     * Change the signed-in user's password.
+     *
+     * There was no way to do this at all: the Setup page listed "Password" under Security
+     * with nothing behind it, and a salon owner who thought their password was exposed had
+     * no route short of a database edit.
+     *
+     * The current password is required — a stolen access token must not be enough to take
+     * an account over — and every refresh token is revoked, so a session someone else is
+     * holding dies with the change.
+     */
+    @Transactional
+    public void changePassword(String email, String currentPassword, String newPassword) {
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "New password must be at least 8 characters");
+        }
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Current password is incorrect");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "New password must be different from the current one");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+        // Anyone else signed in as this account is signed out by the change.
+        refreshTokenRepository.deleteByUserId(user.getId());
+        log.info("Password changed for user {}", user.getId());
     }
 
     /**
