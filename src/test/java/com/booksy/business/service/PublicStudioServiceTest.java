@@ -47,8 +47,10 @@ class PublicStudioServiceTest {
         assertThat(sql.getValue()).contains("LOWER(b.name) LIKE ?", "LIMIT ?");
         // #495: a studio only appears once it has a bookable service and a staff member.
         assertThat(sql.getValue()).contains("FROM services s", "FROM staff st");
-        // like, like, limit
-        assertThat(args.getValue()).containsExactly("%nails%", "%nails%", 100);
+        // name, address, category, limit — the category clause was added so a customer
+        // tapping a category tile in the app finds the salons in it (before, that search
+        // matched nothing and the app fell through to showing everything).
+        assertThat(args.getValue()).containsExactly("%nails%", "%nails%", "%nails%", 100);
     }
 
     @Test
