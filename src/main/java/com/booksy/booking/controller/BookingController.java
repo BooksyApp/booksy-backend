@@ -55,14 +55,20 @@ public class BookingController {
     private final BookingScheduleValidator scheduleValidator;
     private final BusinessClientDirectory businessClients; // #153
     private final BookingAppointmentService appointments;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // salon/staff names for the email
+    private final com.booksy.booking.service.WaitlistService waitlist;
 
     public BookingController(SimpMessagingTemplate messagingTemplate,
                              BookingNotificationApi bookingNotifications,
+                             org.springframework.jdbc.core.JdbcTemplate jdbc,
+                             com.booksy.booking.service.WaitlistService waitlist,
                              BookingScheduleValidator scheduleValidator,
                              BusinessClientDirectory businessClients,
                              BookingAppointmentService appointments) {
         this.messagingTemplate = messagingTemplate;
         this.bookingNotifications = bookingNotifications;
+        this.jdbc = jdbc;
+        this.waitlist = waitlist;
         this.scheduleValidator = scheduleValidator;
         this.businessClients = businessClients;
         this.appointments = appointments;
@@ -169,12 +175,25 @@ public class BookingController {
         created.setId(id);
 
         publishAppointmentUpdate(created);
+
+        // The salon's and the staff member's names were passed as null, so a customer
+        // booked in by the salon got a confirmation that never said which salon it was
+        // from or who they were seeing.
+        String businessName = nameOf("businesses", created.getBusinessId());
+        String staffName = created.getStaffId() > 0 ? nameOf("staff", created.getStaffId()) : null;
+
         afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
                 created.getId(), request.clientEmail(), created.getClientName(), request.clientPhone(),
-                created.getServiceName(), null, null,
+                created.getServiceName(), staffName, businessName,
                 created.getAppointmentDate(), created.getStartTime(), created.getEndTime(),
                 created.getPrice() != null ? created.getPrice() : request.price(),
                 created.getPreferredLocale())));
+
+        // Booking someone in ends their wait. Without this they stayed on the list and
+        // were emailed "a slot opened" on every later cancellation — for an appointment
+        // they already have.
+        afterCommit(() -> waitlist.closeForBooking(
+                created.getBusinessId(), request.clientEmail(), created.getServiceId()));
         return created;
     }
 
@@ -323,6 +342,18 @@ public class BookingController {
     private static BookingRequestValues values(BookingRequest r) {
         return new BookingRequestValues(r.clientId(), r.startTime(), r.endTime(), r.price(),
                 r.color(), r.notes(), r.clientPhone(), r.clientEmail(), r.idempotencyKey());
+    }
+
+    /** Null rather than a failure: a confirmation without a staff name still reads fine. */
+    private String nameOf(String table, long id) {
+        if (id <= 0) return null;
+        try {
+            java.util.List<String> names = jdbc.queryForList(
+                    "SELECT name FROM " + table + " WHERE id = ?", String.class, id);
+            return names.isEmpty() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void publishAppointmentUpdate(Appointment appointment) {

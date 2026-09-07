@@ -98,7 +98,9 @@ public class WaitlistService {
     public List<Map<String, Object>> listForBusinessDetailed(Long businessId) {
         List<Map<String, Object>> out = new java.util.ArrayList<>();
         for (WaitlistEntry e : repository.findByBusinessIdOrderByCreatedAtDesc(businessId)) {
-            if ("CANCELLED".equalsIgnoreCase(e.getStatus())) continue;
+            // A finished entry is not a waiting one: BOOKED means they got their
+            // appointment, CANCELLED that they gave up. Neither belongs on the list.
+            if ("CANCELLED".equalsIgnoreCase(e.getStatus()) || "BOOKED".equalsIgnoreCase(e.getStatus())) continue;
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("id", e.getId());
             row.put("businessId", e.getBusinessId());
@@ -114,6 +116,29 @@ public class WaitlistService {
             out.add(row);
         }
         return out;
+    }
+
+    /**
+     * They have their appointment, so they are no longer waiting.
+     *
+     * Called when a booking is made for someone who was on the list — usually the salon
+     * placing them from the calendar. Without it they stayed on it and were emailed "a
+     * slot opened" on every later cancellation, for an appointment they already have.
+     */
+    @Transactional
+    public void closeForBooking(long businessId, String clientEmail, Long serviceId) {
+        if (clientEmail == null || clientEmail.isBlank()) return;
+        try {
+            jdbc.update(
+                    "UPDATE waitlist_entries SET status = 'BOOKED' "
+                    + "WHERE business_id = ? AND LOWER(client_email) = LOWER(?) "
+                    + "AND status IN ('WAITING','NOTIFIED') "
+                    + "AND (? IS NULL OR service_id IS NULL OR service_id = ?)",
+                    businessId, clientEmail, serviceId, serviceId);
+        } catch (Exception e) {
+            // Never at the cost of the booking that triggered it.
+            log.warn("Could not close waitlist for {} at business {}: {}", clientEmail, businessId, e.toString());
+        }
     }
 
     /** The salon taking someone off its own list — booked elsewhere, or no longer waiting. */
