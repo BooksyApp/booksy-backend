@@ -59,12 +59,43 @@ public class CustomerBookingService {
     private final ClientService clientService;   // customer-app: link the booking to a client
     private final com.booksy.growth.api.PromoApi promoApi;   // customer-app: promo code at booking
 
+    /** Rows for a set of ids, keyed by id. Empty in, empty out — an IN () is a syntax error. */
+    private Map<Long, Map<String, Object>> lookupById(List<Long> ids, String sqlTemplate) {
+        if (ids.isEmpty()) return Map.of();
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        Map<Long, Map<String, Object>> byId = new HashMap<>();
+        try {
+            for (Map<String, Object> row : jdbcTemplate.queryForList(
+                    String.format(sqlTemplate, placeholders), ids.toArray())) {
+                byId.put(((Number) row.get("id")).longValue(), row);
+            }
+        } catch (Exception e) {
+            // Decoration, not data. A booking list that loads without the salon's name is
+            // worth far more than one that fails entirely.
+            log.warn("Booking list lookup failed: {}", e.toString());
+        }
+        return byId;
+    }
+
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
         log.info("GET /api/customer/bookings for {}", email);
 
         List<Appointment> appts =
                 appointmentRepository.findByClientEmailOrderByAppointmentDateDescStartTimeDesc(email);
+
+        // The list carried ids and nothing a person recognises: no salon name, no address,
+        // no staff member, no photo. The app filled the gaps with "Salon #10" and the same
+        // stock image on every card, so a customer's own history told them almost nothing
+        // about where they had been or who they saw. Two lookups keyed by the ids already
+        // in hand, rather than a join per row.
+        Map<Long, Map<String, Object>> businesses = lookupById(appts.stream()
+                .map(Appointment::getBusinessId).filter(id -> id > 0).distinct().toList(),
+                "SELECT id, name, address, cover_image_url, phone FROM businesses WHERE id IN (%s)");
+        // staffId is 0 for "no preference", which is a real answer and not a staff row.
+        Map<Long, Map<String, Object>> staff = lookupById(appts.stream()
+                .map(Appointment::getStaffId).filter(id -> id > 0).distinct().toList(),
+                "SELECT id, name, position, avatar_url FROM staff WHERE id IN (%s)");
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
@@ -92,6 +123,21 @@ public class CustomerBookingService {
             // needs. Null for an ordinary single booking.
             row.put("seriesId", a.getSeriesId() != null ? a.getSeriesId().toString() : null);
             row.put("visitId", a.getVisitId() != null ? a.getVisitId().toString() : null);
+
+            Map<String, Object> biz = businesses.get(a.getBusinessId());
+            row.put("businessName", biz == null ? null : biz.get("name"));
+            row.put("businessAddress", biz == null ? null : biz.get("address"));
+            row.put("businessPhone", biz == null ? null : biz.get("phone"));
+            row.put("coverImageUrl", biz == null ? null : biz.get("cover_image_url"));
+
+            Map<String, Object> member = staff.get(a.getStaffId());
+            // Null when the customer booked with no preference — which is a real answer,
+            // not a missing one, and the app says so rather than inventing a name.
+            row.put("staffName", member == null ? null : member.get("name"));
+            row.put("staffPosition", member == null ? null : member.get("position"));
+            row.put("staffAvatarUrl", member == null ? null : member.get("avatar_url"));
+
+            row.put("promoCode", a.getPromoCode());
             result.add(row);
         }
         return result;

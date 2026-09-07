@@ -104,8 +104,21 @@ public class ReviewService {
             if (s > 0) resolvedStaff = s;
         }
 
+        // user_id was never set here, so reviews landed anonymous and unattributable: no
+        // client could name the author, and the GDPR export (which selects reviews by
+        // user_id) could never find a customer's own reviews.
+        Long userId = null;
+        try {
+            List<Long> ids = jdbc.queryForList(
+                    "SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1", Long.class, callerEmail);
+            if (!ids.isEmpty()) userId = ids.get(0);
+        } catch (Exception e) {
+            log.warn("Could not resolve reviewer for {}: {}", callerEmail, e.toString());
+        }
+
         Review review = Review.builder()
                 .businessId(businessId)
+                .userId(userId)
                 .appointmentId(appointmentId)
                 .staffId(resolvedStaff)
                 .rating(rating)
@@ -127,6 +140,19 @@ public class ReviewService {
 
     private ReviewDto toDto(Review r) {
         return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
-                r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt());
+                r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt(),
+                authorNameOf(r.getUserId()));
+    }
+
+    /** First name only — enough to make a review a person, not a published identity. */
+    private String authorNameOf(Long userId) {
+        if (userId == null) return null;
+        try {
+            List<String> names = jdbc.queryForList(
+                    "SELECT first_name FROM users WHERE id = ?", String.class, userId);
+            return names.isEmpty() || names.get(0) == null || names.get(0).isBlank() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;   // a nameless review still reads fine
+        }
     }
 }
