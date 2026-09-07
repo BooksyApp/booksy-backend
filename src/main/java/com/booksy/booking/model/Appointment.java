@@ -72,7 +72,10 @@ public class Appointment {
     private String clientPhone;
 
     @Column(name = "payment_status")
-    private String paymentStatus;
+    // A booking that has not been paid for is pending payment. Left null, it was invisible
+    // to every query that asks what is still owed — salon-hub's "TO BE SETTLED" list
+    // matched nothing at all (V77).
+    private String paymentStatus = "PENDING";
 
     private String color;
 
