@@ -23,13 +23,18 @@ import com.booksy.notification.api.BookingNotificationApi;
  * four hundred completed visits has no way to close that gap, and the reviews it does have
  * are whoever happened to feel strongly enough to volunteer one.
  *
+ * Mounted under /api/businesses/{id}/ and not /api/reviews/: GET /api/reviews/** is
+ * permitAll so a salon's reviews can be read without an account, and this endpoint
+ * returns customer names, services and dates. Under that prefix it was readable by
+ * anyone, and its POST mails a salon's customers.
+ *
  * Only visits that are COMPLETED, paid for, and not yet reviewed — asking someone who
  * never paid, or asking twice, is how a useful nudge becomes spam. Consent is honoured:
  * a client who turned marketing email off does not get one. The window is deliberately
  * short; nobody remembers a haircut from three months ago well enough to rate it.
  */
 @RestController
-@RequestMapping("/api/reviews/request/business/{businessId}")
+@RequestMapping("/api/businesses/{businessId}/review-requests")
 @RequiredArgsConstructor
 @Slf4j
 public class ReviewRequestController {
