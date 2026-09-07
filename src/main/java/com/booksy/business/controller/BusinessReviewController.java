@@ -1,0 +1,38 @@
+package com.booksy.business.controller;
+
+import java.util.Map;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.booksy.business.dto.ReviewDto;
+import com.booksy.business.service.ReviewService;
+
+/**
+ * A salon answering a review on its own page.
+ *
+ * Deliberately not under /api/reviews: that prefix is a tenant exemption
+ * ({@code tenant.exempt-prefixes}), because a customer reviews their own visit and does
+ * not own the business. Anything a *salon* does to a review therefore has to live under
+ * /api/businesses/{id}, which the tenant filter maps to @self — otherwise any signed-in
+ * account could post a reply in any salon's name.
+ */
+@RestController
+@RequestMapping("/api/businesses/{businessId}/reviews")
+@RequiredArgsConstructor
+public class BusinessReviewController {
+
+    private final ReviewService reviews;
+
+    /** Post or clear the salon's public answer. A blank reply removes it. */
+    @PutMapping("/{reviewId}/reply")
+    public ReviewDto reply(@PathVariable long businessId, @PathVariable long reviewId,
+                           @RequestBody Map<String, Object> body) {
+        Object reply = body.get("reply");
+        return reviews.reply(businessId, reviewId, reply == null ? null : String.valueOf(reply));
+    }
+}

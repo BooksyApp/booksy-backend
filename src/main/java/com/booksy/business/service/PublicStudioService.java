@@ -172,7 +172,8 @@ public class PublicStudioService {
     public Optional<PublicStudioDetailDto> findStudio(long studioId) {
         String sql =
                 "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
-                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url "
+                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, "
+                        + "online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead "
                         + "FROM businesses WHERE id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
@@ -191,7 +192,10 @@ public class PublicStudioService {
                         rs.getBigDecimal("deposit_percent"),
                         (Integer) rs.getObject("cancellation_window_hours"),
                         rs.getBigDecimal("late_cancellation_fee"),
-                        rs.getString("cover_image_url")),
+                        rs.getString("cover_image_url"),
+                        (Boolean) rs.getObject("online_booking_enabled"),
+                        (Integer) rs.getObject("min_booking_notice_minutes"),
+                        (Integer) rs.getObject("max_booking_days_ahead")),
                 studioId);
 
         if (rows.isEmpty()) {
@@ -222,6 +226,9 @@ public class PublicStudioService {
                 row.cancellationWindowHours(),
                 row.lateCancellationFee(),
                 row.coverImageUrl(),
+                row.onlineBookingEnabled(),
+                row.minBookingNoticeMinutes(),
+                row.maxBookingDaysAhead(),
                 services,
                 staff,
                 reviews));
@@ -351,6 +358,9 @@ public class PublicStudioService {
             java.math.BigDecimal depositPercent,
             Integer cancellationWindowHours,
             java.math.BigDecimal lateCancellationFee,
-            String coverImageUrl
+            String coverImageUrl,
+            Boolean onlineBookingEnabled,
+            Integer minBookingNoticeMinutes,
+            Integer maxBookingDaysAhead
     ) {}
 }

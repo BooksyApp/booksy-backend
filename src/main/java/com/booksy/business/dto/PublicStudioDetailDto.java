@@ -24,6 +24,14 @@ public record PublicStudioDetailDto(
         java.math.BigDecimal lateCancellationFee,
         /** customer-app #4: the salon's own photo; null falls back to the stock image. */
         String coverImageUrl,
+        /**
+         * Booking policy (V81). The app needs these before a customer picks a time: a
+         * salon that has closed online booking should say so on its profile, not accept
+         * the whole flow and refuse at the last step.
+         */
+        Boolean onlineBookingEnabled,
+        Integer minBookingNoticeMinutes,
+        Integer maxBookingDaysAhead,
         List<PublicServiceDto> services,
         List<PublicStaffDto> staff,
         List<ReviewDto> reviews

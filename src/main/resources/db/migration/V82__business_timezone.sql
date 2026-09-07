@@ -1,0 +1,11 @@
+-- The salon's wall clock.
+--
+-- Opening hours, appointment times and slot strings are all naive local times — 14:00
+-- means two in the afternoon at the salon. The availability calculation compared them
+-- against LocalTime.now(), which is the *server's* clock, and the server runs UTC. So a
+-- salon in Warsaw had its past slots filtered an hour or two late: at 14:40 local the app
+-- was still offering 13:15.
+--
+-- This is a multi-salon product, so the zone belongs to the salon, not to the deployment.
+-- Europe/Warsaw as the default matches where the salons using this are.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/Warsaw';
