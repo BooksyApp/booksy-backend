@@ -33,6 +33,9 @@ public final class PublicRoutes {
                      // salon-hub #56: address autocomplete on the signup wizard, which
                      // runs before the user has an account.
                      || path.startsWith("/api/public/geocode")
+                     // The salon categories the signup wizard and the customer app both
+                     // offer — needed before anyone has an account.
+                     || path.startsWith("/api/public/business-categories")
                      // #299: reading reviews / rating summaries is public salon info.
                      || path.startsWith("/api/reviews/")));
 
