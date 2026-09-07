@@ -612,6 +612,11 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
         }
         log.info("Customer booking created id={} for {}", saved.getId(), email);
+
+        // A referral pays out when the invited person actually books, not when they sign
+        // up: a registration that never becomes a customer is not worth rewarding. This is
+        // a no-op for everyone who was not referred, and it never throws.
+        platformReferrals.qualifyOnFirstBooking(email, req.businessId());
         broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
         notifyCustomer(saved, "CONFIRMED"); // email/notify the same way admin-created bookings do
 
@@ -694,11 +699,6 @@ public class CustomerBookingService {
 
         appt.setStatus("CANCELLED");
         Appointment saved = appointmentRepository.save(appt);
-
-        // A referral pays out when the invited person actually books, not when they sign
-        // up: a registration that never becomes a customer is not worth rewarding. The
-        // call is a no-op for everyone who was not referred, and never throws.
-        platformReferrals.qualifyOnFirstBooking(email, req.businessId());
         log.info("Customer booking id={} cancelled by {}{}", saved.getId(), email,
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
