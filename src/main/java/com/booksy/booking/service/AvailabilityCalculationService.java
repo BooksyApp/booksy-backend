@@ -116,6 +116,9 @@ public class AvailabilityCalculationService {
         return resolveServiceStaff(studioId, serviceId);
     }
 
+    /** How soon from now a same-day booking may start. */
+    private static final int MIN_LEAD_MINUTES = 30;
+
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
         if (date.isBefore(LocalDate.now())) {
             return DailySlots.empty(serviceId, date.toString(), 60);
@@ -160,6 +163,15 @@ public class AvailabilityCalculationService {
             addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
                     duration, visitTotal, interval, padBefore, padAfter, padByService);
         }
+        // A time that has already passed today is not a slot. Only whole past dates were
+        // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
+        // impossible. The lead time keeps a customer from booking a slot starting in two
+        // minutes, which no salon can staff.
+        if (date.equals(LocalDate.now())) {
+            LocalTime earliest = LocalTime.now().plusMinutes(MIN_LEAD_MINUTES);
+            slots.headSet(earliest).clear();
+        }
+
         List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
         log.debug("Slots service={} {} staff={}: {}", serviceId, date, staffId, formatted.size());
         return new DailySlots(serviceId, date.toString(), duration, formatted);

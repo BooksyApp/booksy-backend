@@ -44,7 +44,7 @@ class NotificationServiceTest {
         messageSource.setBasename("messages");
         messageSource.setDefaultEncoding("UTF-8");
         svc = new NotificationService(new EmailTemplateService(messageSource), logRepo, sender, deviceTokenRepo,
-                pushSender, messageSource, smsSender, jdbc);
+                pushSender, messageSource, smsSender, jdbc, new NotificationSettingsService(jdbc));
         ReflectionTestUtils.setField(svc, "emailEnabled", false); // log-only path — no real SMTP
     }
 

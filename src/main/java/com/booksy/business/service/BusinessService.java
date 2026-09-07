@@ -72,7 +72,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, created_at " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -86,7 +86,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, created_at " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         return rows.stream().map(this::toDto).toList();
     }
@@ -118,12 +118,16 @@ public class BusinessService {
                         // customer-app #4: '' clears the photo; null (field absent) leaves it.
                         "cover_image_url=NULLIF(COALESCE(?,cover_image_url),''), " +
                         // #215: read back since forever, settable only now.
-                        "currency=COALESCE(?,currency), tax_rate=COALESCE(?,tax_rate) WHERE id=?",
+                        "currency=COALESCE(?,currency), tax_rate=COALESCE(?,tax_rate), " +
+                        "logo_url=NULLIF(COALESCE(?,logo_url),''), " +
+                        "brand_color=NULLIF(COALESCE(?,brand_color),''), " +
+                        "receipt_footer=NULLIF(COALESCE(?,receipt_footer),'') WHERE id=?",
                 req.name(), req.category(), fullAddress,
                 req.phone(), req.website(), req.description(),
                 req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),
-                req.coverImageUrl(), req.currency(), req.taxRate(), id);
+                req.coverImageUrl(), req.currency(), req.taxRate(),
+                req.logoUrl(), req.brandColor(), req.receiptFooter(), id);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);
@@ -195,6 +199,9 @@ public class BusinessService {
         // save had failed. Every camelCase key in this DTO is hand-written; a new column
         // is invisible to the frontend until it is added here.
         dto.put("coverImageUrl", row.get("cover_image_url"));
+        dto.put("logoUrl", row.get("logo_url"));
+        dto.put("brandColor", row.get("brand_color"));
+        dto.put("receiptFooter", row.get("receipt_footer"));
         return dto;
     }
 }
