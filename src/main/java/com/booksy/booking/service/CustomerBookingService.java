@@ -96,6 +96,12 @@ public class CustomerBookingService {
         Map<Long, Map<String, Object>> staff = lookupById(appts.stream()
                 .map(Appointment::getStaffId).filter(id -> id > 0).distinct().toList(),
                 "SELECT id, name, position, avatar_url FROM staff WHERE id IN (%s)");
+        // Whether this visit has been reviewed, and with what. The app could only find out
+        // by asking per booking, so the history list had no way to show at a glance which
+        // visits the customer had already rated.
+        Map<Long, Map<String, Object>> reviews = lookupById(
+                appts.stream().map(Appointment::getId).filter(java.util.Objects::nonNull).distinct().toList(),
+                "SELECT appointment_id AS id, rating, comment FROM reviews WHERE appointment_id IN (%s)");
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
@@ -138,6 +144,10 @@ public class CustomerBookingService {
             row.put("staffAvatarUrl", member == null ? null : member.get("avatar_url"));
 
             row.put("promoCode", a.getPromoCode());
+
+            Map<String, Object> review = reviews.get(a.getId());
+            row.put("reviewRating", review == null ? null : review.get("rating"));
+            row.put("reviewComment", review == null ? null : review.get("comment"));
             result.add(row);
         }
         return result;
