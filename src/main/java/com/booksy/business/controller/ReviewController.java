@@ -6,6 +6,7 @@ import java.util.Map;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -42,6 +43,32 @@ public class ReviewController {
         }
         return reviews.submitReview(body.businessId(), body.appointmentId(), body.staffId(),
                 body.rating(), body.comment(), auth.getName());
+    }
+
+    /** The caller's own review of one visit, or 204 when they have not left one. */
+    @GetMapping("/appointment/{appointmentId}")
+    public ResponseEntity<ReviewDto> mineForAppointment(@PathVariable long appointmentId, Authentication auth) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        return reviews.findMineForAppointment(appointmentId, auth.getName())
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /** Revise a review already left. People change their minds; the rating should follow. */
+    @PutMapping("/{reviewId}")
+    public ReviewDto update(@PathVariable long reviewId, @RequestBody Map<String, Object> body,
+                            Authentication auth) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        Object rating = body.get("rating");
+        Object comment = body.get("comment");
+        return reviews.updateMine(reviewId,
+                rating instanceof Number n ? n.intValue() : null,
+                comment == null ? null : String.valueOf(comment),
+                auth.getName());
     }
 
     @GetMapping("/business/{businessId}")

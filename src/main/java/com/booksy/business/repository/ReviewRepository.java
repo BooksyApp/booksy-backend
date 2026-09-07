@@ -23,6 +23,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     boolean existsByAppointmentId(Long appointmentId);
 
+    /** At most one review per appointment — existsByAppointmentId guards that on submit. */
+    java.util.Optional<Review> findByAppointmentId(Long appointmentId);
+
     /** {@code [count, averageRating]} for a business — average is null when there are no reviews. */
     @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.businessId = :businessId")
     Object[] aggregateByBusinessId(@Param("businessId") Long businessId);
