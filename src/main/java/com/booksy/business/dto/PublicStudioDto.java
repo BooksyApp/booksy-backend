@@ -14,5 +14,18 @@ public record PublicStudioDto(
          * customer-app #4: every salon rendered the same stock photo because there was
          * nowhere to put a real one. Null keeps that fallback.
          */
-        String coverImageUrl
+        String coverImageUrl,
+        /**
+         * The salon's real rating and how many reviews it rests on. The customer app
+         * invented both — "5.0" when a salon had any review at all, "4.8" when it had
+         * none, and a review count derived from the salon's position in the list, so the
+         * same salon showed a different number depending on the sort. Null average means
+         * no reviews yet, which the app must show as "New" rather than as a score.
+         */
+        Double ratingAverage,
+        int reviewCount,
+        /** Drives the "New" rail: when this salon joined. */
+        java.time.LocalDateTime createdAt,
+        /** Drives the "Trending" rail: bookings in the last 30 days. */
+        int recentBookings
 ) {}
