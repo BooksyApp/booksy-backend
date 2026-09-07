@@ -337,7 +337,12 @@ public class CustomerBookingService {
         appt.setServiceId(req.serviceId());
         appt.setStaffId(req.staffId() != null ? req.staffId() : 0);
         appt.setClientEmail(email);
-        appt.setClientName(req.clientName() != null ? req.clientName() : email);
+        // The salon sees whoever booked, by name. Falling straight back to the email put
+        // "someone@gmail.com" in the calendar and on the client record, for an account
+        // that has had a first and last name since registration.
+        appt.setClientName(req.clientName() != null && !req.clientName().isBlank()
+                ? req.clientName()
+                : nameOfUser(email));
         appt.setStatus("CONFIRMED");
         // Setup > Booking policy. A salon closed for a month, or one that only takes
         // bookings by phone, previously had no way to stop the app taking them short of
@@ -969,5 +974,18 @@ public class CustomerBookingService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** The account holder's name, or their email when they have not given one. */
+    private String nameOfUser(String email) {
+        try {
+            java.util.List<String> names = jdbcTemplate.queryForList(
+                    "SELECT TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, ''))) "
+                    + "FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1", String.class, email);
+            if (!names.isEmpty() && names.get(0) != null && !names.get(0).isBlank()) return names.get(0);
+        } catch (Exception ignored) {
+            // Fall through to the email: a missing name must not stop a booking.
+        }
+        return email;
     }
 }
