@@ -694,6 +694,40 @@ public class CustomerBookingService {
      * the deposit recorded (#244) — no provider means no collectable deposit, so
      * nothing may auto-cancel the booking for non-payment either.
      */
+    /**
+     * A fresh checkout session for a deposit that is still owed.
+     *
+     * The session created at booking time was returned once, in the create response, and
+     * nowhere else. A customer who dismissed it — or closed the app, or came back the next
+     * day — had no way back to it, and the booking sat unconfirmed until
+     * DepositEnforcementService cancelled it. Stripe sessions expire anyway, so handing
+     * back the old URL would not have worked; this makes a new one.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> depositCheckout(String email, Long bookingId) {
+        Appointment appt = appointmentRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
+        }
+        if (appt.getDepositAmount() == null || appt.getDepositAmount().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking does not require a deposit");
+        }
+        if (appt.isDepositPaid()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This deposit is already paid");
+        }
+        String url = createDepositCheckout(appt, null, null, email);
+        if (url == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Online deposit payment is not available right now. Please contact the salon.");
+        }
+        Map<String, Object> out = new HashMap<>();
+        out.put("bookingId", appt.getId());
+        out.put("depositAmount", appt.getDepositAmount());
+        out.put("depositCheckoutUrl", url);
+        return out;
+    }
+
     private String createDepositCheckout(Appointment saved, String successUrl, String cancelUrl, String email) {
         if (!paymentService.isStripeEnabled()) {
             log.info("Stripe disabled — deposit for booking {} is recorded but not enforced", saved.getId());

@@ -92,6 +92,20 @@ public class CustomerBookingController {
         return ResponseEntity.ok(customerBookings.cancelSeries(auth.getName(), seriesId));
     }
 
+    /**
+     * #4: POST /api/customer/bookings/{id}/deposit-checkout — a fresh Stripe session for a
+     * deposit still owed. The one made at booking time was returned once and nowhere else,
+     * so a customer who dismissed it had no way back and the booking was auto-cancelled
+     * for non-payment with no way to prevent it.
+     */
+    @PostMapping("/bookings/{id}/deposit-checkout")
+    public ResponseEntity<Map<String, Object>> depositCheckout(Authentication auth, @PathVariable Long id) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(customerBookings.depositCheckout(auth.getName(), id));
+    }
+
     /** POST /api/customer/bookings/{id}/cancel — cancel the caller's own booking. */
     @PostMapping("/bookings/{id}/cancel")
     public ResponseEntity<Map<String, Object>> cancelMyBooking(Authentication auth, @PathVariable Long id) {
