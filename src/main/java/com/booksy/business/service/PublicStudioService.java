@@ -48,7 +48,7 @@ public class PublicStudioService {
         // belong in a booking app, and this also stops every half-finished signup from
         // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
-                "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at FROM businesses b"
+                "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at, category FROM businesses b"
                 + " WHERE b.status = 'ACTIVE'"
                 + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
                 + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
@@ -160,7 +160,8 @@ public class PublicStudioService {
                     avgOf(ratingByBusiness.get(row.id())),
                     countOf(ratingByBusiness.get(row.id())),
                     row.createdAt(),
-                    countOf(bookingsByBusiness.get(row.id())));
+                    countOf(bookingsByBusiness.get(row.id())),
+                    row.category());
         }).toList();
     }
 
@@ -246,7 +247,8 @@ public class PublicStudioService {
                 getNullableDouble(rs, "latitude"),
                 getNullableDouble(rs, "longitude"),
                 rs.getString("cover_image_url"),
-                rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime());
+                rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime(),
+                rs.getString("category"));
     }
 
     /** An aggregate that fails must not take the directory down with it. */
@@ -342,7 +344,8 @@ public class PublicStudioService {
             Double latitude,
             Double longitude,
             String coverImageUrl,
-            java.time.LocalDateTime createdAt
+            java.time.LocalDateTime createdAt,
+            String category
     ) {}
 
     private record StudioDetailRow(

@@ -33,7 +33,8 @@ class PaymentConfirmationIdempotencyTest {
         controller = new PaymentConfirmationController(
                 new com.booksy.booking.service.PaymentConfirmationService(jdbc, mock(CommissionApi.class),
                         mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
-                        mock(com.booksy.growth.api.PromoApi.class)));
+                        mock(com.booksy.growth.api.PromoApi.class),
+                        mock(com.booksy.growth.api.StoredValueApi.class)));
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), any(), any()))
                 .thenReturn(new BigDecimal("20.00"));
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))

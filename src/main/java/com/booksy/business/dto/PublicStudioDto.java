@@ -27,5 +27,11 @@ public record PublicStudioDto(
         /** Drives the "New" rail: when this salon joined. */
         java.time.LocalDateTime createdAt,
         /** Drives the "Trending" rail: bookings in the last 30 days. */
-        int recentBookings
+        int recentBookings,
+        /**
+         * The salon's real category. The app was deriving one from hasTeam — every salon
+         * with staff became "Hair & beauty" and every other one "Salon" — and then built
+         * its category tiles out of those two invented labels.
+         */
+        String category
 ) {}

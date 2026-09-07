@@ -43,13 +43,16 @@ public class PaymentConfirmationService {
     private final WalkInAppointmentLinker appointmentLinker;   // #38
 
     private final com.booksy.growth.api.PromoApi promoApi;   // #303
+    private final com.booksy.growth.api.StoredValueApi storedValue;   // gift cards, packages
 
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
-            WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi) {
+            WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
+            com.booksy.growth.api.StoredValueApi storedValue) {
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
         this.appointmentLinker = appointmentLinker;
         this.promoApi = promoApi;
+        this.storedValue = storedValue;
     }
 
     @Transactional
@@ -220,6 +223,32 @@ public class PaymentConfirmationService {
             promoApi.markUsed(businessId, promoCode);
         }
 
+        // Stored value the customer already paid for. Taken after the sale row exists so
+        // it is never spent against a sale that failed to record, and inside the same
+        // transaction so a card that cannot cover the total takes the whole thing down
+        // rather than leaving a sale marked paid with nothing behind it.
+        String method = String.valueOf(body.getOrDefault("paymentMethod", "CASH"));
+        if ("GIFT_CARD".equals(method)) {
+            Object code = body.get("giftCardCode");
+            if (code == null || String.valueOf(code).isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "giftCardCode is required to take payment by gift card");
+            }
+            BigDecimal remaining = storedValue.redeemGiftCard(businessId, String.valueOf(code).trim(), total);
+            log.info("Sale {} paid by gift card, {} left on the card", saleId, remaining);
+        } else if ("PACKAGE".equals(method) || "MEMBERSHIP".equals(method)) {
+            Integer clientId = toIntOrNull(body.get("clientId"));
+            if (clientId == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "A client is required to take payment from a package");
+            }
+            Long serviceId = items.isEmpty() ? null : toLongOrNull(items.get(0).get("serviceId"));
+            if (storedValue.consumePackageSession(clientId, serviceId).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This client has no sessions left on a package covering that service");
+            }
+        }
+
         // #34: commissions are owed on the discounted sale, not the gross line amount.
         // Share the discount across lines pro-rata by gross amount so each line's
         // commissionable base is its net total. Rounding residue goes on the last nonzero
@@ -307,6 +336,11 @@ public class PaymentConfirmationService {
         if (v == null) return 0;
         if (v instanceof Number) return ((Number) v).intValue();
         try { return Integer.parseInt(v.toString()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    private Long toLongOrNull(Object v) {
+        Integer i = toIntOrNull(v);
+        return i == null ? null : i.longValue();
     }
 
     private Integer toIntOrNull(Object v) {

@@ -91,7 +91,8 @@ public class CustomerBookingService {
         // in hand, rather than a join per row.
         Map<Long, Map<String, Object>> businesses = lookupById(appts.stream()
                 .map(Appointment::getBusinessId).filter(id -> id > 0).distinct().toList(),
-                "SELECT id, name, address, cover_image_url, phone FROM businesses WHERE id IN (%s)");
+                "SELECT id, name, address, cover_image_url, phone, latitude, longitude "
+                + "FROM businesses WHERE id IN (%s)");
         // staffId is 0 for "no preference", which is a real answer and not a staff row.
         Map<Long, Map<String, Object>> staff = lookupById(appts.stream()
                 .map(Appointment::getStaffId).filter(id -> id > 0).distinct().toList(),
@@ -135,6 +136,11 @@ public class CustomerBookingService {
             row.put("businessAddress", biz == null ? null : biz.get("address"));
             row.put("businessPhone", biz == null ? null : biz.get("phone"));
             row.put("coverImageUrl", biz == null ? null : biz.get("cover_image_url"));
+            // Where the salon actually is. Without these the app pinned every booking to a
+            // fixed point in Krakow and sent directions there — to a place the customer
+            // has no reason to go.
+            row.put("latitude", biz == null ? null : biz.get("latitude"));
+            row.put("longitude", biz == null ? null : biz.get("longitude"));
 
             Map<String, Object> member = staff.get(a.getStaffId());
             // Null when the customer booked with no preference — which is a real answer,
