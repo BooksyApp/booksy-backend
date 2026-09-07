@@ -38,7 +38,14 @@ public class FavoritesService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(String email) {
         return jdbc.queryForList(
-                "SELECT f.business_id, b.name, b.address, b.category, f.created_at "
+                // The cover photo and rating come along so the saved list looks like the
+                // rest of the app rather than a column of names — a customer saved a place
+                // they liked the look of, so showing them the look of it is the point.
+                "SELECT f.business_id, b.name, b.address, b.category, b.cover_image_url, "
+                + "f.created_at, "
+                + "(SELECT ROUND(AVG(r.rating)::numeric, 1) FROM reviews r WHERE r.business_id = b.id) "
+                + "    AS rating_average, "
+                + "(SELECT COUNT(*) FROM reviews r WHERE r.business_id = b.id) AS review_count "
                 + "FROM client_favorites f JOIN businesses b ON b.id = f.business_id "
                 + "WHERE f.user_email = ? ORDER BY f.created_at DESC", email);
     }
