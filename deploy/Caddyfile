@@ -41,7 +41,11 @@ srv1946733.hstgr.cloud {
 		# frame-src is here because the business page embeds a Google Maps iframe; with
 		# no frame-src it fell back to default-src 'self' and the map silently never
 		# rendered.
-		Content-Security-Policy   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://nominatim.openstreetmap.org; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		# connect-src dropped its nominatim.openstreetmap.org exception: salon-hub #56
+		# moved both forward and reverse geocoding behind /api/public/geocode, so the
+		# browser no longer talks to OSM at all and the hole was standing open for
+		# nothing.
+		Content-Security-Policy   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options           "DENY"
 		Permissions-Policy        "camera=(), microphone=(), payment=(), usb=(), interest-cohort=()"
 		Cross-Origin-Opener-Policy "same-origin"
