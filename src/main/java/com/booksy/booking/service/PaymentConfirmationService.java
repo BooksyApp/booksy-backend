@@ -44,15 +44,18 @@ public class PaymentConfirmationService {
 
     private final com.booksy.growth.api.PromoApi promoApi;   // #303
     private final com.booksy.growth.api.StoredValueApi storedValue;   // gift cards, packages
+    private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // points and the stamp card
 
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
             WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
-            com.booksy.growth.api.StoredValueApi storedValue) {
+            com.booksy.growth.api.StoredValueApi storedValue,
+            com.booksy.growth.api.LoyaltyApi loyaltyApi) {
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
         this.appointmentLinker = appointmentLinker;
         this.promoApi = promoApi;
         this.storedValue = storedValue;
+        this.loyaltyApi = loyaltyApi;
     }
 
     @Transactional
@@ -206,12 +209,19 @@ public class PaymentConfirmationService {
             // #206: a line-item write failure means the sale total won't match its
             // items — fail the whole confirmation (the @Transactional rolls back the sale).
             jdbc.update(
-                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, "
+                    + "unit_price, total_price, duration, notes, covered_by, membership_id, gift_card_amount) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     saleId, toIntOrNull(item.get("serviceId")),
                     item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
                     qty, unitPrice, totalPrice,
-                    item.get("duration"), item.get("notes"));
+                    item.get("duration"), item.get("notes"),
+                    // Which benefit paid for this line, when one did. A basket can mix
+                    // "free on the membership" with "80 on the card", and the receipt has
+                    // to say which line was which.
+                    item.get("coveredBy"),
+                    toLongOrNull(item.get("membershipId")),
+                    MoneyUtils.toBigDecimalOrNull(item.get("giftCardAmount")));
         }
 
         // #59: apply commission_rules to the sold lines and record commissions rows.
@@ -227,25 +237,126 @@ public class PaymentConfirmationService {
         // it is never spent against a sale that failed to record, and inside the same
         // transaction so a card that cannot cover the total takes the whole thing down
         // rather than leaving a sale marked paid with nothing behind it.
-        String method = String.valueOf(body.getOrDefault("paymentMethod", "CASH"));
-        if ("GIFT_CARD".equals(method)) {
-            Object code = body.get("giftCardCode");
-            if (code == null || String.valueOf(code).isBlank()) {
+        Integer clientIdForBenefits = toIntOrNull(body.get("clientId"));
+
+        // Line-level benefits first: a membership, a package or an earned free service
+        // pays for one line, not for the bill. They are consumed before the tenders are
+        // checked, because what they cover is already off the amount left to pay.
+        for (Map<String, Object> item : items) {
+            String coveredBy = item.get("coveredBy") == null ? null : String.valueOf(item.get("coveredBy"));
+            if (coveredBy == null || coveredBy.isBlank()) continue;
+            if (clientIdForBenefits == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "giftCardCode is required to take payment by gift card");
+                        "Pick the client before using a membership, package or reward");
             }
-            BigDecimal remaining = storedValue.redeemGiftCard(businessId, String.valueOf(code).trim(), total);
-            log.info("Sale {} paid by gift card, {} left on the card", saleId, remaining);
-        } else if ("PACKAGE".equals(method) || "MEMBERSHIP".equals(method)) {
-            Integer clientId = toIntOrNull(body.get("clientId"));
-            if (clientId == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "A client is required to take payment from a package");
+            Long serviceId = toLongOrNull(item.get("serviceId"));
+            switch (coveredBy) {
+                case "PACKAGE" -> {
+                    if (storedValue.consumePackageSession(clientIdForBenefits, serviceId).isEmpty()) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "This client has no sessions left on a package covering "
+                                + item.getOrDefault("serviceName", "that service"));
+                    }
+                }
+                case "MEMBERSHIP" -> {
+                    if (storedValue.consumeMembershipBenefit(clientIdForBenefits, serviceId).isEmpty()) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "This client's membership does not cover "
+                                + item.getOrDefault("serviceName", "that service"));
+                    }
+                }
+                case "VISIT_REWARD" -> {
+                    if (!loyaltyApi.consumeVisitReward(businessId, clientIdForBenefits)) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "This client has no free service earned yet");
+                    }
+                }
+                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Unknown coveredBy: " + coveredBy);
             }
-            Long serviceId = items.isEmpty() ? null : toLongOrNull(items.get(0).get("serviceId"));
-            if (storedValue.consumePackageSession(clientId, serviceId).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "This client has no sessions left on a package covering that service");
+        }
+
+        // Tenders. A bill is rarely one method: 20 left on a gift card and 80 in cash is
+        // two rows, and the sum has to be the total or the till is out.
+        List<Map<String, Object>> tenders = readTenders(body, total);
+        BigDecimal tendered = BigDecimal.ZERO;
+        for (Map<String, Object> tender : tenders) {
+            String tMethod = String.valueOf(tender.getOrDefault("method", "CASH"));
+            BigDecimal amount = MoneyUtils.toBigDecimal(tender.get("amount"));
+            if (amount.signum() < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A payment cannot be negative");
+            }
+            String reference = tender.get("reference") == null ? null : String.valueOf(tender.get("reference"));
+
+            if ("GIFT_CARD".equals(tMethod)) {
+                Object code = tender.get("giftCardCode") != null ? tender.get("giftCardCode") : reference;
+                if (code == null || String.valueOf(code).isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "giftCardCode is required to take payment by gift card");
+                }
+                // Only the part the card is covering. Passing the whole total was why a
+                // card with 20 on it could not be used against an 80 bill at all.
+                BigDecimal left = storedValue.redeemGiftCard(businessId, String.valueOf(code).trim(), amount);
+                reference = String.valueOf(code).trim();
+                log.info("Sale {} took {} from gift card, {} left", saleId, amount, left);
+            } else if ("POINTS".equals(tMethod)) {
+                if (clientIdForBenefits == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Pick the client before paying with points");
+                }
+                long points = tender.get("points") == null ? 0L
+                        : Long.parseLong(String.valueOf(tender.get("points")).trim());
+                loyaltyApi.creditPoints(businessId, clientIdForBenefits, -points, "Spent at the till");
+                reference = points + " points";
+            }
+            tendered = tendered.add(amount);
+
+            jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?,?,?,?)",
+                    saleId, tMethod, amount, reference);
+        }
+
+        // What the benefits covered is not tendered, so the two only have to agree on the
+        // part that was actually charged.
+        BigDecimal coveredByBenefits = BigDecimal.ZERO;
+        for (Map<String, Object> item : items) {
+            Object coveredBy = item.get("coveredBy");
+            if (coveredBy != null && !String.valueOf(coveredBy).isBlank()) {
+                int q = Math.max(1, toInt(item.get("quantity")));
+                coveredByBenefits = coveredByBenefits.add(
+                        ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q)));
+            }
+        }
+        BigDecimal due = total.subtract(coveredByBenefits).max(BigDecimal.ZERO);
+        if (tendered.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Payments add up to " + tendered + " but " + due + " is due");
+        }
+
+        // The stamp card: this visit counts, and it counts once, after the sale is real.
+        if (clientIdForBenefits != null) {
+            try {
+                loyaltyApi.recordVisit(businessId, clientIdForBenefits);
+            } catch (Exception e) {
+                log.warn("Could not record loyalty visit for sale {}: {}", saleId, e.toString());
+            }
+        }
+
+        // Memberships and gift cards sold on this bill. Done after payment, so nobody is
+        // enrolled in a plan the till failed to take money for.
+        for (Map<String, Object> item : items) {
+            Long membershipId = toLongOrNull(item.get("membershipId"));
+            if (membershipId != null) {
+                if (clientIdForBenefits == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Pick the client before selling a membership");
+                }
+                storedValue.enrolInMembership(clientIdForBenefits, membershipId);
+            }
+            BigDecimal cardAmount = MoneyUtils.toBigDecimalOrNull(item.get("giftCardAmount"));
+            if (cardAmount != null && cardAmount.signum() > 0) {
+                String code = storedValue.issueGiftCard(businessId,
+                        clientIdForBenefits == null ? null : clientIdForBenefits.longValue(), cardAmount);
+                log.info("Sale {} issued gift card {}", saleId, code);
             }
         }
 
@@ -361,5 +472,47 @@ public class PaymentConfirmationService {
             else if (m.group(3) != null) minutes += Integer.parseInt(m.group(3));
         }
         return minutes;
+    }
+
+    /**
+     * The tenders on a bill, from either shape of request.
+     *
+     * New callers send {@code payments: [{method, amount, ...}]}. The old ones send a
+     * single {@code paymentMethod} with an optional cash/card split, and those tills are
+     * still in the field — so that shape is translated here rather than broken.
+     */
+    private List<Map<String, Object>> readTenders(Map<String, Object> body, BigDecimal total) {
+        Object raw = body.get("payments");
+        if (raw instanceof List<?> list && !list.isEmpty()) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Object entry : list) {
+                if (entry instanceof Map<?, ?> m) {
+                    Map<String, Object> row = new java.util.LinkedHashMap<>();
+                    m.forEach((k, v) -> row.put(String.valueOf(k), v));
+                    out.add(row);
+                }
+            }
+            return out;
+        }
+
+        String method = String.valueOf(body.getOrDefault("paymentMethod", "CASH"));
+        List<Map<String, Object>> out = new ArrayList<>();
+        if ("SPLIT".equals(method)) {
+            BigDecimal cash = MoneyUtils.toBigDecimal(body.get("splitCashAmount"));
+            BigDecimal card = MoneyUtils.toBigDecimal(body.get("splitCardAmount"));
+            if (cash.signum() > 0) out.add(Map.of("method", "CASH", "amount", cash));
+            if (card.signum() > 0) out.add(Map.of("method", "CARD_TERMINAL", "amount", card));
+            return out;
+        }
+        // PACKAGE and MEMBERSHIP as a whole-bill method are line benefits, not tenders:
+        // the caller marked no line, so treat the bill as covered and take no money.
+        if ("PACKAGE".equals(method) || "MEMBERSHIP".equals(method)) return out;
+
+        Map<String, Object> single = new java.util.LinkedHashMap<>();
+        single.put("method", method);
+        single.put("amount", total);
+        if (body.get("giftCardCode") != null) single.put("giftCardCode", body.get("giftCardCode"));
+        out.add(single);
+        return out;
     }
 }

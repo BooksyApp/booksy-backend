@@ -15,6 +15,8 @@ public class StoredValueApiImpl implements StoredValueApi {
 
     private final GiftCardService giftCards;
     private final PackageService packages;
+    private final MembershipService memberships;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Override
     public BigDecimal redeemGiftCard(long businessId, String code, BigDecimal amount) {
@@ -29,5 +31,30 @@ public class StoredValueApiImpl implements StoredValueApi {
     @Override
     public Optional<Long> consumePackageSession(long clientId, Long serviceId) {
         return packages.consumeSession(clientId, serviceId);
+    }
+
+    @Override
+    public Optional<Integer> consumeMembershipBenefit(long clientId, Long serviceId) {
+        return memberships.consumeBenefit(clientId, serviceId);
+    }
+
+    @Override
+    public long enrolInMembership(long clientId, long membershipId) {
+        return memberships.enrol(clientId, membershipId);
+    }
+
+    @Override
+    public String issueGiftCard(long businessId, Long clientId, BigDecimal amount) {
+        // Issued to the buyer's own email so it lands in their app wallet without anyone
+        // having to type a code. A walk-in with no client record still gets a card, it
+        // just has no owner until someone types the code.
+        String email = null;
+        if (clientId != null) {
+            java.util.List<String> found = jdbc.queryForList(
+                    "SELECT email FROM clients WHERE id = ?", String.class, clientId);
+            if (!found.isEmpty()) email = found.get(0);
+        }
+        Map<String, Object> card = giftCards.issue(businessId, amount, email, null);
+        return String.valueOf(card.get("code"));
     }
 }

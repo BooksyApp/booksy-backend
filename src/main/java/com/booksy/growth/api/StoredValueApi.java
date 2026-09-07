@@ -28,4 +28,23 @@ public interface StoredValueApi {
      * @return the client_package id spent, or empty when they have no sessions left
      */
     Optional<Long> consumePackageSession(long clientId, Long serviceId);
+
+    /**
+     * Spend one session from an active membership of this client's that covers
+     * {@code serviceId}, or apply its standing discount.
+     *
+     * @return the discount percent the membership grants (0 when it works by sessions
+     *         only), or empty when the client has no membership covering that service
+     */
+    Optional<Integer> consumeMembershipBenefit(long clientId, Long serviceId);
+
+    /** Enrols a client in a membership sold at the till. Returns the client_membership id. */
+    long enrolInMembership(long clientId, long membershipId);
+
+    /**
+     * Issues a gift card sold at the till, to the client who bought it.
+     *
+     * @return the new card's code
+     */
+    String issueGiftCard(long businessId, Long clientId, BigDecimal amount);
 }

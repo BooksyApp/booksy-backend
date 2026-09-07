@@ -114,4 +114,68 @@ public class LoyaltyService {
         jdbc.update("UPDATE loyalty_accounts SET points_balance = points_balance + ?, updated_at = NOW() "
                 + "WHERE id = ?", delta, accountId);
     }
+
+    /**
+     * The stamp card: N paid visits earn one free service.
+     *
+     * Separate from points-per-spend because it answers a different question — points
+     * reward how much someone spends, stamps reward how often they come back. A salon can
+     * run either, both, or neither.
+     *
+     * @return the number of rewards the client now has waiting
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public int recordVisit(long businessId, long clientId) {
+        Integer needed = jdbc.query("SELECT loyalty_visits_for_reward FROM businesses WHERE id = ?",
+                rs -> rs.next() ? (Integer) rs.getObject(1) : null, businessId);
+        if (needed == null || needed <= 0) return 0;   // salon does not run a stamp card
+
+        long accountId = accountId(businessId, clientId);
+        jdbc.update("UPDATE loyalty_accounts SET visits_count = visits_count + 1 WHERE id = ?", accountId);
+        // A loop rather than one division: a salon can shorten the card mid-life, and a
+        // client sitting on 12 visits against a new threshold of 5 is owed two rewards,
+        // not one.
+        while (true) {
+            Integer visits = jdbc.queryForObject(
+                    "SELECT visits_count FROM loyalty_accounts WHERE id = ?", Integer.class, accountId);
+            if (visits == null || visits < needed) break;
+            jdbc.update("UPDATE loyalty_accounts SET visits_count = visits_count - ?, "
+                    + "rewards_available = rewards_available + 1 WHERE id = ?", needed, accountId);
+        }
+        Integer available = jdbc.queryForObject(
+                "SELECT rewards_available FROM loyalty_accounts WHERE id = ?", Integer.class, accountId);
+        return available == null ? 0 : available;
+    }
+
+    /** How the stamp card stands for this client — for the till and the customer app. */
+    public Map<String, Object> visitReward(long businessId, long clientId) {
+        Integer needed = jdbc.query("SELECT loyalty_visits_for_reward FROM businesses WHERE id = ?",
+                rs -> rs.next() ? (Integer) rs.getObject(1) : null, businessId);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("visitsForReward", needed == null ? 0 : needed);
+        if (needed == null || needed <= 0) {
+            out.put("visits", 0);
+            out.put("rewardsAvailable", 0);
+            return out;
+        }
+        long accountId = accountId(businessId, clientId);
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT visits_count, rewards_available FROM loyalty_accounts WHERE id = ?", accountId);
+        out.put("visits", row.get("visits_count"));
+        out.put("rewardsAvailable", row.get("rewards_available"));
+        return out;
+    }
+
+    /**
+     * Spends one earned free service.
+     *
+     * @return true when a reward was available and has been used
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public boolean consumeVisitReward(long businessId, long clientId) {
+        long accountId = accountId(businessId, clientId);
+        int rows = jdbc.update("UPDATE loyalty_accounts SET rewards_available = rewards_available - 1, "
+                + "rewards_used = rewards_used + 1 WHERE id = ? AND rewards_available > 0", accountId);
+        return rows > 0;
+    }
 }

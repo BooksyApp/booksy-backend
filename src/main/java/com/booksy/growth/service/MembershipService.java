@@ -221,4 +221,94 @@ public class MembershipService {
             return null;
         }
     }
+
+    /**
+     * Spends a membership at the till.
+     *
+     * A membership pays out in one of two shapes and the till has to try both: sessions
+     * that refill each period are spent one at a time; a standing discount is returned so
+     * the sale can price the line. Sessions are taken first — a plan with both should not
+     * charge a discounted price while sessions sit unused.
+     *
+     * @return the discount percent (0 when a session was spent instead), or empty when
+     *         this client has no live membership covering the service
+     */
+    @Transactional
+    public java.util.Optional<Integer> consumeBenefit(long clientId, Long serviceId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT cm.id, cm.sessions_remaining, m.discount_percent, m.included_sessions "
+                + "FROM client_memberships cm JOIN memberships m ON m.id = cm.membership_id "
+                + "WHERE cm.client_id = ? AND cm.status <> 'EXPIRED' AND cm.renews_at > now() "
+                + "  AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM membership_services ms "
+                + "       WHERE ms.membership_id = m.id) "
+                + "       OR EXISTS (SELECT 1 FROM membership_services ms "
+                + "                  WHERE ms.membership_id = m.id AND ms.service_id = ?)) "
+                + "ORDER BY cm.started_at ASC",
+                clientId, serviceId, serviceId);
+        if (rows.isEmpty()) return java.util.Optional.empty();
+
+        for (Map<String, Object> row : rows) {
+            int left = ((Number) row.get("sessions_remaining")).intValue();
+            if (left > 0) {
+                jdbc.update("UPDATE client_memberships SET sessions_remaining = sessions_remaining - 1 "
+                        + "WHERE id = ?", ((Number) row.get("id")).longValue());
+                return java.util.Optional.of(0);
+            }
+        }
+        int discount = ((Number) rows.get(0).get("discount_percent")).intValue();
+        // Sessions all used and no discount to fall back on: the membership covers nothing
+        // more this period, which is not the same as not having one.
+        return discount > 0 ? java.util.Optional.of(discount) : java.util.Optional.empty();
+    }
+
+    /** Enrolment from the till, where the salon has already taken the money. */
+    @Transactional
+    public long enrol(long clientId, long membershipId) {
+        Map<String, Object> plan;
+        try {
+            plan = jdbc.queryForMap("SELECT * FROM memberships WHERE id = ?", membershipId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Membership not found");
+        }
+        int months = ((Number) plan.get("billing_period_months")).intValue();
+        int sessions = ((Number) plan.get("included_sessions")).intValue();
+        Long existing = jdbc.query(
+                "SELECT id FROM client_memberships WHERE client_id = ? AND membership_id = ? "
+                + "AND status <> 'EXPIRED' LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null, clientId, membershipId);
+        if (existing != null) {
+            // Renewing rather than duplicating: the unique index would reject a second row,
+            // and a member paying again wants another period, not another membership.
+            jdbc.update("UPDATE client_memberships SET status = 'ACTIVE', cancelled_at = NULL, "
+                    + "renews_at = GREATEST(renews_at, now()) + make_interval(months => ?), "
+                    + "sessions_remaining = sessions_remaining + ? WHERE id = ?",
+                    months, sessions, existing);
+            return existing;
+        }
+        return jdbc.queryForObject(
+                "INSERT INTO client_memberships (client_id, membership_id, renews_at, sessions_remaining) "
+                + "VALUES (?, ?, now() + make_interval(months => ?), ?) RETURNING id",
+                Long.class, clientId, membershipId, months, sessions);
+    }
+
+    /** The services a plan covers. Empty means every service at the salon. */
+    public List<Long> servicesOf(long membershipId) {
+        return jdbc.queryForList(
+                "SELECT service_id FROM membership_services WHERE membership_id = ?", Long.class, membershipId);
+    }
+
+    /** Replaces a plan's covered services. */
+    @Transactional
+    public void setServices(long businessId, long membershipId, List<Object> serviceIds) {
+        byId(businessId, membershipId);   // tenant check
+        jdbc.update("DELETE FROM membership_services WHERE membership_id = ?", membershipId);
+        if (serviceIds == null) return;
+        for (Object raw : serviceIds) {
+            Long id = longOrNull(raw);
+            if (id != null) {
+                jdbc.update("INSERT INTO membership_services (membership_id, service_id) VALUES (?, ?) "
+                        + "ON CONFLICT DO NOTHING", membershipId, id);
+            }
+        }
+    }
 }

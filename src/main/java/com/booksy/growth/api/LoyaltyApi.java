@@ -26,4 +26,14 @@ public interface LoyaltyApi {
      * @return the resulting points balance
      */
     long creditPoints(long businessId, long clientId, long points, String reason);
+
+    /**
+     * Records a paid visit against the salon's stamp card ("come 5 times, one free").
+     *
+     * @return how many free services the client now has waiting
+     */
+    int recordVisit(long businessId, long clientId);
+
+    /** Spends one earned free service. Returns false when none was available. */
+    boolean consumeVisitReward(long businessId, long clientId);
 }

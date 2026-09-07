@@ -24,4 +24,14 @@ public class LoyaltyApiImpl implements LoyaltyApi {
     public long creditPoints(long businessId, long clientId, long points, String reason) {
         return loyalty.credit(businessId, clientId, points, reason);
     }
+
+    @Override
+    public int recordVisit(long businessId, long clientId) {
+        return loyalty.recordVisit(businessId, clientId);
+    }
+
+    @Override
+    public boolean consumeVisitReward(long businessId, long clientId) {
+        return loyalty.consumeVisitReward(businessId, clientId);
+    }
 }
