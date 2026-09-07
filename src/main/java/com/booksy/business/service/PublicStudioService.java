@@ -58,7 +58,13 @@ public class PublicStudioService {
 
         if (query != null && !query.isBlank()) {
             String likeValue = "%" + query.trim().toLowerCase() + "%";
-            sql.append(" AND (LOWER(b.name) LIKE ? OR LOWER(COALESCE(b.address, '')) LIKE ?)");
+            // Category too. The customer app sends a category name when someone taps one
+            // of its category tiles, and matching only name and address meant that search
+            // found nothing — so the app fell through to showing every salon, which is
+            // the opposite of picking a category.
+            sql.append(" AND (LOWER(b.name) LIKE ? OR LOWER(COALESCE(b.address, '')) LIKE ?"
+                    + " OR LOWER(COALESCE(b.category, '')) LIKE ?)");
+            args.add(likeValue);
             args.add(likeValue);
             args.add(likeValue);
         }
