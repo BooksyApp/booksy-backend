@@ -25,7 +25,14 @@ class AppointmentReminderServiceTest {
 
     private final AppointmentRepository repo = mock(AppointmentRepository.class);
     private final BookingNotificationApi notifications = mock(BookingNotificationApi.class);
-    private final AppointmentReminderService svc = new AppointmentReminderService(repo, notifications);
+    // The lead time is per business now; the default answer keeps these tests about
+    // windowing rather than about settings.
+    private final com.booksy.notification.api.NotificationSettingsApi settings =
+            org.mockito.Mockito.mock(com.booksy.notification.api.NotificationSettingsApi.class);
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc =
+            org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class);
+
+    private final AppointmentReminderService svc = new AppointmentReminderService(repo, notifications, settings, jdbc);
 
     private Appointment appt(long id) {
         Appointment a = new Appointment();
@@ -44,6 +51,8 @@ class AppointmentReminderServiceTest {
     void sendsAReminderForEachDueAppointmentAndMarksItSent() {
         ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
         ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
+        org.mockito.Mockito.when(settings.reminderHoursBefore(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(24);
         Appointment a = appt(1L);
         when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of(a)).thenReturn(List.of());
 
@@ -58,6 +67,8 @@ class AppointmentReminderServiceTest {
     void noDueAppointmentsSendsNothing() {
         ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
         ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
+        org.mockito.Mockito.when(settings.reminderHoursBefore(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(24);
         when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of());
 
         svc.sendDueReminders();
@@ -70,6 +81,8 @@ class AppointmentReminderServiceTest {
     void aFailedReminderDoesNotBlockTheRestOfTheBatch() {
         ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
         ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
+        org.mockito.Mockito.when(settings.reminderHoursBefore(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(24);
         Appointment ok = appt(1L);
         Appointment bad = appt(2L);
         when(repo.findNeedingReminderOn(any(), any(), any()))
