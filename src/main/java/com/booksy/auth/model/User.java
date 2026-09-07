@@ -48,6 +48,10 @@ public class User {
     @Column(name = "preferred_locale")
     private String preferredLocale;
 
+    // The platform referral programme: one code per account, assigned at registration.
+    @Column(name = "referral_code")
+    private String referralCode;
+
     // #113: the user's primary owned business, so login / the JWT carry a verified
     // businessId instead of 0. An owner may have several businesses; this is the
     // default one and TenantAuthorizationFilter still verifies ownership for others.

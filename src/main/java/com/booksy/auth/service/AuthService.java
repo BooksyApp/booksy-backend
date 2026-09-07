@@ -102,6 +102,11 @@ public class AuthService {
                 .build();
 
         user = userRepository.save(user);
+        // Every account is in the referral programme from the moment it exists, customer
+        // or owner. Minting the code lazily meant a brand-new user opened the referral
+        // screen and found nothing to share.
+        user.setReferralCode(referralCode(user.getId()));
+        user = userRepository.save(user);
         log.info("New user created with id [{}]", user.getId());
 
         // #230: a business owner gets a business straight away, so the dashboard has
@@ -440,5 +445,15 @@ public class AuthService {
         } catch (Exception e) {
             throw new RuntimeException("Failed to hash token", e);
         }
+    }
+
+    /**
+     * The account's referral code, derived from its id.
+     *
+     * Deterministic rather than random so it matches the V86 backfill exactly and cannot
+     * collide: multiplying by an odd constant modulo 2^32 is a bijection over the id space.
+     */
+    static String referralCode(long userId) {
+        return "BQ" + String.format("%08X", (userId * 2654435761L) % 4294967296L);
     }
 }
