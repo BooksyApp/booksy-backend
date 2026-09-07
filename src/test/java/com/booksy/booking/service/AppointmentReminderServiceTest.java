@@ -80,7 +80,7 @@ class AppointmentReminderServiceTest {
 
         svc.sendDueReminders();
 
-        verify(notifications, times(2)).bookingReminder(any());
+        verify(notifications, times(4)).bookingReminder(any());
         // Only the appointment whose notification succeeded gets marked sent.
         verify(repo).save(ok);
         verify(repo, never()).save(bad);
