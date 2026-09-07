@@ -35,6 +35,8 @@ public class AppointmentReminderService {
 
     private final AppointmentRepository appointmentRepository;
     private final BookingNotificationApi bookingNotifications;
+    private final com.booksy.notification.api.NotificationSettingsApi notificationSettings;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Value("${booking.reminder-hours-before:24}")
     private int reminderHoursBefore;
@@ -45,7 +47,32 @@ public class AppointmentReminderService {
     @Scheduled(cron = "${booking.reminder-cron:0 */15 * * * *}")
     @Transactional
     public void sendDueReminders() {
-        LocalDateTime windowStart = LocalDateTime.now().plusHours(reminderHoursBefore);
+        // Salons choose their own lead time now (Setup > Notifications). Rather than
+        // widening the query to a week and filtering in memory, the same windowed query
+        // runs once per lead time actually in use — normally one or two values.
+        for (int hours : leadTimesInUse()) {
+            sendForLeadTime(hours);
+        }
+    }
+
+    /** Every distinct reminder lead time configured, plus the default for salons with none. */
+    private java.util.Set<Integer> leadTimesInUse() {
+        java.util.Set<Integer> hours = new java.util.LinkedHashSet<>();
+        hours.add(reminderHoursBefore);
+        try {
+            hours.addAll(jdbc.queryForList(
+                    "SELECT DISTINCT reminder_hours_before FROM business_notification_settings "
+                    + "WHERE reminder_hours_before IS NOT NULL", Integer.class));
+        } catch (Exception e) {
+            // No settings table or a query error: everyone keeps the default, which is
+            // what happened before this was configurable.
+            log.debug("Reminder lead-time lookup failed: {}", e.toString());
+        }
+        return hours;
+    }
+
+    private void sendForLeadTime(int hoursAhead) {
+        LocalDateTime windowStart = LocalDateTime.now().plusHours(hoursAhead);
         LocalDateTime windowEnd = windowStart.plusMinutes(reminderWindowMinutes);
 
         // The window can span midnight (e.g. 23:50 -> 00:05) — in that case there are
@@ -62,8 +89,11 @@ public class AppointmentReminderService {
         }
 
         if (due.isEmpty()) return;
-        log.info("Sending {} appointment reminder(s) for the {}h-ahead window", due.size(), reminderHoursBefore);
+        log.info("Sending {} appointment reminder(s) for the {}h-ahead window", due.size(), hoursAhead);
         for (Appointment appt : due) {
+            // Only for salons that chose this lead time. Without the check a salon on 48h
+            // would also be caught by the 24h pass and its customers reminded twice.
+            if (notificationSettings.reminderHoursBefore(appt.getBusinessId()) != hoursAhead) continue;
             sendOne(appt);
         }
     }
