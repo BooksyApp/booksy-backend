@@ -48,7 +48,7 @@ public class PublicStudioService {
         // belong in a booking app, and this also stops every half-finished signup from
         // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
-                "SELECT id, name, address, latitude, longitude, status, cover_image_url FROM businesses b"
+                "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at FROM businesses b"
                 + " WHERE b.status = 'ACTIVE'"
                 + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
                 + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
@@ -113,6 +113,16 @@ public class PublicStudioService {
                         + "WHERE business_id IN (" + inClause + ") "
                         + "  AND COALESCE(is_active, true) = true");
 
+        // Ratings and recent booking counts, batched the same way — the app was inventing
+        // both because nothing here supplied them.
+        Map<Long, Map<String, Object>> ratingByBusiness = indexByBusiness(safeQuery(
+                "SELECT business_id, AVG(rating) AS avg_rating, COUNT(*) AS n FROM reviews "
+                + "WHERE business_id IN (" + inClause + ") AND rating IS NOT NULL GROUP BY business_id"));
+        Map<Long, Map<String, Object>> bookingsByBusiness = indexByBusiness(safeQuery(
+                "SELECT business_id, COUNT(*) AS n FROM appointments "
+                + "WHERE business_id IN (" + inClause + ") AND appointment_date >= CURRENT_DATE - 30 "
+                + "AND status NOT IN ('CANCELLED') GROUP BY business_id"));
+
         log.debug("Fetched {} businesses with {} services and {} staff in 3 queries",
                 rows.size(), allServices.size(), allStaff.size());
 
@@ -146,7 +156,11 @@ public class PublicStudioService {
                     minPrice == 0d ? null : minPrice,
                     hasTeam,
                     hasReviews,
-                    row.coverImageUrl());
+                    row.coverImageUrl(),
+                    avgOf(ratingByBusiness.get(row.id())),
+                    countOf(ratingByBusiness.get(row.id())),
+                    row.createdAt(),
+                    countOf(bookingsByBusiness.get(row.id())));
         }).toList();
     }
 
@@ -224,7 +238,38 @@ public class PublicStudioService {
                 rs.getString("address"),
                 getNullableDouble(rs, "latitude"),
                 getNullableDouble(rs, "longitude"),
-                rs.getString("cover_image_url"));
+                rs.getString("cover_image_url"),
+                rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime());
+    }
+
+    /** An aggregate that fails must not take the directory down with it. */
+    private List<Map<String, Object>> safeQuery(String sql) {
+        try {
+            return jdbcTemplate.queryForList(sql);
+        } catch (Exception e) {
+            log.warn("Studio list aggregate failed: {}", e.toString());
+            return List.of();
+        }
+    }
+
+    private static Map<Long, Map<String, Object>> indexByBusiness(List<Map<String, Object>> rows) {
+        Map<Long, Map<String, Object>> out = new java.util.HashMap<>();
+        for (Map<String, Object> r : rows) {
+            out.put(((Number) r.get("business_id")).longValue(), r);
+        }
+        return out;
+    }
+
+    private static Double avgOf(Map<String, Object> row) {
+        Object v = row == null ? null : row.get("avg_rating");
+        // Null, not a default score: "no reviews yet" and "rated 4.8" are different facts
+        // and the app has to be able to tell them apart.
+        return v instanceof Number n ? Math.round(n.doubleValue() * 10) / 10.0 : null;
+    }
+
+    private static int countOf(Map<String, Object> row) {
+        Object v = row == null ? null : row.get("n");
+        return v instanceof Number n ? n.intValue() : 0;
     }
 
     private Double getNullableDouble(ResultSet rs, String column) throws SQLException {
@@ -289,7 +334,8 @@ public class PublicStudioService {
             String address,
             Double latitude,
             Double longitude,
-            String coverImageUrl
+            String coverImageUrl,
+            java.time.LocalDateTime createdAt
     ) {}
 
     private record StudioDetailRow(
