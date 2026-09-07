@@ -116,12 +116,14 @@ public class BusinessService {
                         "cancellation_window_hours=COALESCE(?,cancellation_window_hours), " +
                         "late_cancellation_fee=COALESCE(?,late_cancellation_fee), " +
                         // customer-app #4: '' clears the photo; null (field absent) leaves it.
-                        "cover_image_url=NULLIF(COALESCE(?,cover_image_url),'') WHERE id=?",
+                        "cover_image_url=NULLIF(COALESCE(?,cover_image_url),''), " +
+                        // #215: read back since forever, settable only now.
+                        "currency=COALESCE(?,currency), tax_rate=COALESCE(?,tax_rate) WHERE id=?",
                 req.name(), req.category(), fullAddress,
                 req.phone(), req.website(), req.description(),
                 req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),
-                req.coverImageUrl(), id);
+                req.coverImageUrl(), req.currency(), req.taxRate(), id);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);

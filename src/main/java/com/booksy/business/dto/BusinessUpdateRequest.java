@@ -43,5 +43,12 @@ public record BusinessUpdateRequest(
          * host beats every salon in the app sharing one stock photo. Empty string clears
          * it (COALESCE means null only leaves the column alone).
          */
-        @Size(max = 1000) String coverImageUrl
+        @Size(max = 1000) String coverImageUrl,
+        /**
+         * #215 read currency and tax_rate back and no request could set them, so the two
+         * numbers every price and every receipt depend on were fixed at whatever signup
+         * happened to write. Setup listed "Tax Settings" with nothing behind it.
+         */
+        @Size(max = 3) String currency,
+        @DecimalMin("0") @DecimalMax("100") BigDecimal taxRate
 ) {}
