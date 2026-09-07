@@ -21,4 +21,7 @@ public interface BookingNotificationApi {
 
     /** #279: tells a waitlisted client a slot may have opened up for what they wanted. */
     void waitlistSlotOpened(WaitlistNotification notification);
+
+    /** salon-hub: ask a customer who has been and paid to review the visit. */
+    void reviewRequested(BookingNotification notification);
 }

@@ -20,5 +20,8 @@ public record ReviewDto(
          * First name only: enough to make the review a person, not enough to publish a
          * customer's full identity next to their opinion of a business.
          */
-        String authorName
+        String authorName,
+        /** The salon's public answer, and when it was posted. Null until they reply. */
+        String reply,
+        LocalDateTime repliedAt
 ) {}
