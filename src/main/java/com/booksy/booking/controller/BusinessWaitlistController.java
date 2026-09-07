@@ -7,7 +7,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.booksy.booking.model.WaitlistEntry;
 import com.booksy.booking.service.WaitlistService;
 
 /**
@@ -32,7 +31,15 @@ public class BusinessWaitlistController {
 
     /** Everyone waiting on this business, newest first. Tenant-scoped by the /api filter. */
     @GetMapping("/business/{businessId}")
-    public List<WaitlistEntry> listForBusiness(@PathVariable Long businessId) {
-        return service.listForBusiness(businessId);
+    public List<java.util.Map<String, Object>> listForBusiness(@PathVariable Long businessId) {
+        return service.listForBusinessDetailed(businessId);
+    }
+
+    /** Take someone off the list — they booked elsewhere, or are no longer waiting. */
+    @org.springframework.web.bind.annotation.DeleteMapping("/business/{businessId}/{id}")
+    @org.springframework.web.bind.annotation.ResponseStatus(
+            org.springframework.http.HttpStatus.NO_CONTENT)
+    public void remove(@PathVariable Long businessId, @PathVariable Long id) {
+        service.removeForBusiness(businessId, id);
     }
 }

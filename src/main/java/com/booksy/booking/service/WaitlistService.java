@@ -88,7 +88,46 @@ public class WaitlistService {
         return repository.findByClientEmailOrderByCreatedAtDesc(clientEmail);
     }
 
-    /** salon-hub #45: everyone waiting on this business, for the manager app. */
+    /**
+     * salon-hub #45: everyone waiting on this business, for the manager app.
+     *
+     * With the service they are waiting for and whether they have already been emailed:
+     * the panel listed names and a date, so a salon could not tell who still needed
+     * contacting from who had already been told a slot opened.
+     */
+    public List<Map<String, Object>> listForBusinessDetailed(Long businessId) {
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (WaitlistEntry e : repository.findByBusinessIdOrderByCreatedAtDesc(businessId)) {
+            if ("CANCELLED".equalsIgnoreCase(e.getStatus())) continue;
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", e.getId());
+            row.put("businessId", e.getBusinessId());
+            row.put("serviceId", e.getServiceId());
+            row.put("staffId", e.getStaffId());
+            row.put("clientName", e.getClientName());
+            row.put("clientEmail", e.getClientEmail());
+            row.put("clientPhone", e.getClientPhone());
+            row.put("preferredDate", e.getPreferredDate() == null ? null : e.getPreferredDate().toString());
+            row.put("status", e.getStatus());
+            row.put("serviceName", nameOf("services", e.getServiceId()));
+            row.put("staffName", nameOf("staff", e.getStaffId()));
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** The salon taking someone off its own list — booked elsewhere, or no longer waiting. */
+    @Transactional
+    public void removeForBusiness(Long businessId, Long id) {
+        WaitlistEntry entry = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Waitlist entry not found"));
+        if (!entry.getBusinessId().equals(businessId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This entry belongs to another business");
+        }
+        entry.setStatus("CANCELLED");
+        repository.save(entry);
+    }
+
     public List<WaitlistEntry> listForBusiness(Long businessId) {
         return repository.findByBusinessIdOrderByCreatedAtDesc(businessId);
     }
