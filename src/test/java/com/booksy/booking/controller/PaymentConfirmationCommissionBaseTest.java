@@ -40,7 +40,8 @@ class PaymentConfirmationCommissionBaseTest {
         controller = new PaymentConfirmationController(
                 new com.booksy.booking.service.PaymentConfirmationService(jdbc, commissionApi, mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
                         mock(com.booksy.growth.api.PromoApi.class),
-                        mock(com.booksy.growth.api.StoredValueApi.class)));
+                        mock(com.booksy.growth.api.StoredValueApi.class),
+                        mock(com.booksy.growth.api.LoyaltyApi.class)));
 
         // catalog price for service 5 in business 1
         when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
