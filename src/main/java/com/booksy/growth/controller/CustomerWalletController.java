@@ -154,4 +154,65 @@ public class CustomerWalletController {
         }
         return auth.getName();
     }
+
+    /**
+     * Claims a gift card by code.
+     *
+     * A card issued over the counter is written against whatever email the buyer gave, or
+     * none at all — so the person actually holding it saw nothing in their wallet and had
+     * to type the code at the till every time. Claiming attaches it to this account, which
+     * is what makes it show up in Rewards and usable when booking.
+     *
+     * A card already claimed by someone else is refused: it is money, and two people must
+     * not both believe they hold it.
+     */
+    @org.springframework.web.bind.annotation.PostMapping("/gift-card/claim")
+    @org.springframework.transaction.annotation.Transactional
+    public java.util.Map<String, Object> claimGiftCard(
+            org.springframework.security.core.Authentication auth,
+            @org.springframework.web.bind.annotation.RequestBody java.util.Map<String, Object> body) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        String email = auth.getName();
+        Object raw = body.get("code");
+        if (raw == null || String.valueOf(raw).isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Enter the code on the card");
+        }
+        String code = String.valueOf(raw).trim().toUpperCase();
+
+        java.util.List<java.util.Map<String, Object>> found = jdbc.queryForList(
+                "SELECT gc.id, gc.balance, gc.status, gc.expires_at, gc.issued_to_email, "
+                + "b.name AS business_name FROM gift_cards gc "
+                + "LEFT JOIN businesses b ON b.id = gc.business_id WHERE UPPER(gc.code) = ?", code);
+        if (found.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "No gift card with that code");
+        }
+        java.util.Map<String, Object> card = found.get(0);
+
+        String owner = (String) card.get("issued_to_email");
+        if (owner != null && !owner.isBlank() && !owner.equalsIgnoreCase(email)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "This card is already in someone else's wallet");
+        }
+        if (!"ACTIVE".equalsIgnoreCase(String.valueOf(card.get("status")))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "This card is no longer active");
+        }
+
+        jdbc.update("UPDATE gift_cards SET issued_to_email = ?, updated_at = now() WHERE id = ?",
+                email, ((Number) card.get("id")).longValue());
+
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("code", code);
+        out.put("balance", card.get("balance"));
+        out.put("businessName", card.get("business_name"));
+        out.put("expiresAt", card.get("expires_at"));
+        out.put("message", "Added to your wallet");
+        return out;
+    }
 }

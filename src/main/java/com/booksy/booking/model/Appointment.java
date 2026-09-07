@@ -81,6 +81,14 @@ public class Appointment {
 
     private String notes;
 
+    // customer-app: what they said they would pay with when booking (SALON / GIFT_CARD /
+    // WALLET), and the card they named if it was a gift card.
+    @Column(name = "payment_preference")
+    private String paymentPreference;
+
+    @Column(name = "gift_card_code")
+    private String giftCardCode;
+
     private BigDecimal price;
 
     @Column(name = "cancellation_fee")   // #308

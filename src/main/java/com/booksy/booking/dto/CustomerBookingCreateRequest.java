@@ -50,4 +50,11 @@ public record CustomerBookingCreateRequest(
          * they will bring, "running 5 minutes late". It reaches the salon on the
          * appointment; without it the customer had to phone to say anything at all.
          */
-        @Size(max = 1000) String notes) {}
+        @Size(max = 1000) String notes,
+        /**
+         * How the customer intends to pay: SALON, GIFT_CARD or WALLET. The till still
+         * settles the bill; knowing beforehand is what stops a cashier discovering at the
+         * counter that the customer meant to use points or a card they were given.
+         */
+        @Size(max = 16) String paymentPreference,
+        @Size(max = 32) String giftCardCode) {}

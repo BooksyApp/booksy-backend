@@ -151,6 +151,8 @@ public class CustomerBookingService {
             row.put("staffAvatarUrl", member == null ? null : member.get("avatar_url"));
 
             row.put("promoCode", a.getPromoCode());
+            row.put("notes", a.getNotes());
+            row.put("paymentPreference", a.getPaymentPreference());
             java.math.BigDecimal promoDiscount = promoDiscountFor(a);
             row.put("promoDiscount", promoDiscount);
             row.put("priceAfterDiscount", a.getPrice() == null
@@ -189,7 +191,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
-                    null, null, null, req.notes());
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode());
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -269,7 +271,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
-                    null, null, null, req.notes());
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -354,6 +356,12 @@ public class CustomerBookingService {
         // to be set to: the setting is worthless if the confirmation ignores it.
         if (req.notes() != null && !req.notes().isBlank()) {
             appt.setNotes(req.notes().trim());
+        }
+        if (req.paymentPreference() != null && !req.paymentPreference().isBlank()) {
+            appt.setPaymentPreference(req.paymentPreference().trim().toUpperCase());
+        }
+        if (req.giftCardCode() != null && !req.giftCardCode().isBlank()) {
+            appt.setGiftCardCode(req.giftCardCode().trim().toUpperCase());
         }
         appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(
                 preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale())); // #306
