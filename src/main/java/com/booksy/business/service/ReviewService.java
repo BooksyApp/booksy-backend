@@ -138,6 +138,51 @@ public class ReviewService {
         return new RatingSummary(count, avg);
     }
 
+    /**
+     * The caller's own review of one visit, or empty. Without this the app could only
+     * discover an existing review by trying to create one and reading the 409 — so it
+     * offered a blank star row on a visit the customer had already reviewed, and their
+     * own words were invisible to them.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<ReviewDto> findMineForAppointment(long appointmentId, String callerEmail) {
+        return reviewRepository.findByAppointmentId(appointmentId)
+                .filter(r -> ownedBy(r, callerEmail))
+                .map(this::toDto);
+    }
+
+    /**
+     * Change a rating or comment already left. People revise an opinion, and the
+     * alternative was a customer stuck with a rating they regretted and a salon stuck
+     * with a complaint that had since been resolved.
+     */
+    @Transactional
+    public ReviewDto updateMine(long reviewId, Integer rating, String comment, String callerEmail) {
+        Review r = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review not found"));
+        if (!ownedBy(r, callerEmail)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only change your own review");
+        }
+        if (rating != null) r.setRating(rating);
+        // Null leaves the comment alone; empty string clears it, so a customer can take
+        // words back without losing the rating.
+        if (comment != null) r.setComment(comment.isBlank() ? null : comment);
+        // updatedAt is maintained by @PreUpdate on the entity.
+        return toDto(reviewRepository.save(r));
+    }
+
+    /** Ownership is the appointment's client_email — the same test submitReview applies. */
+    private boolean ownedBy(Review r, String callerEmail) {
+        if (callerEmail == null || r.getAppointmentId() == null) return false;
+        try {
+            List<String> emails = jdbc.queryForList(
+                    "SELECT client_email FROM appointments WHERE id = ?", String.class, r.getAppointmentId());
+            return !emails.isEmpty() && callerEmail.equalsIgnoreCase(emails.get(0));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private ReviewDto toDto(Review r) {
         return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
                 r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt(),
