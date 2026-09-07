@@ -47,6 +47,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
 
     @Override
     @Async
+    public void reviewRequested(BookingNotification n) {
+        send(n, "REVIEW_REQUEST");
+    }
+
+    @Override
+    @Async
     public void waitlistSlotOpened(com.booksy.notification.api.WaitlistNotification n) {
         try {
             notificationService.sendWaitlistNotification(n);

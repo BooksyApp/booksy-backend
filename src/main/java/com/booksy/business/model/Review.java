@@ -1,5 +1,7 @@
 package com.booksy.business.model;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
 
 import lombok.AllArgsConstructor;
@@ -8,8 +10,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "reviews")
@@ -48,6 +48,12 @@ public class Review {
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /** salon-hub: the salon's public answer to this review, and when it was posted. */
+    @Column(columnDefinition = "TEXT")
+    private String reply;
+
+    private LocalDateTime repliedAt;
 
     @PrePersist
     protected void onCreate() {

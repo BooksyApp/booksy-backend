@@ -72,6 +72,18 @@ public class EmailTemplateService {
         return msg(l, "booking.reminder.subject", e.serviceName(), e.startTime());
     }
 
+    /** salon-hub: asking a customer who has been and paid to say how it went. */
+    public String reviewRequestSubject(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "review.request.subject", e.serviceName(), e.businessName());
+    }
+
+    public String reviewRequestBody(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "review.request.body",
+                e.clientName(), e.businessName(), e.serviceName(), e.appointmentDate());
+    }
+
     public String bookingReminderBody(BookingNotificationEvent e) {
         Locale l = locale(e);
         return msg(l, "booking.reminder.body",

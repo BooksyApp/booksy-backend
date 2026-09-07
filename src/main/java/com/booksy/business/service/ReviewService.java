@@ -171,6 +171,26 @@ public class ReviewService {
         return toDto(reviewRepository.save(r));
     }
 
+    /**
+     * The salon's public answer to a review. Blank clears it — a reply posted in haste
+     * should be removable, and deleting the customer's review to undo it is not an option.
+     *
+     * Tenant-scoped by the /api filter, so the caller already owns this business; the
+     * check here is that the review belongs to the business they named.
+     */
+    @Transactional
+    public ReviewDto reply(long businessId, long reviewId, String reply) {
+        Review r = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review not found"));
+        if (r.getBusinessId() == null || r.getBusinessId() != businessId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This review belongs to another business");
+        }
+        boolean clearing = reply == null || reply.isBlank();
+        r.setReply(clearing ? null : reply.trim());
+        r.setRepliedAt(clearing ? null : java.time.LocalDateTime.now());
+        return toDto(reviewRepository.save(r));
+    }
+
     /** Ownership is the appointment's client_email — the same test submitReview applies. */
     private boolean ownedBy(Review r, String callerEmail) {
         if (callerEmail == null || r.getAppointmentId() == null) return false;
@@ -186,7 +206,7 @@ public class ReviewService {
     private ReviewDto toDto(Review r) {
         return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
                 r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt(),
-                authorNameOf(r.getUserId()));
+                authorNameOf(r.getUserId()), r.getReply(), r.getRepliedAt());
     }
 
     /** First name only — enough to make a review a person, not a published identity. */

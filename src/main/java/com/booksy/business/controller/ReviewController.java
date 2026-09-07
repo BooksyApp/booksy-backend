@@ -71,6 +71,17 @@ public class ReviewController {
                 auth.getName());
     }
 
+    /**
+     * PUT /api/reviews/business/{businessId}/{reviewId}/reply — the salon's public answer.
+     * The manager app has had a Reply button since #299 with nothing behind it.
+     */
+    @PutMapping("/business/{businessId}/{reviewId}/reply")
+    public ReviewDto reply(@PathVariable long businessId, @PathVariable long reviewId,
+                           @RequestBody Map<String, Object> body) {
+        Object reply = body.get("reply");
+        return reviews.reply(businessId, reviewId, reply == null ? null : String.valueOf(reply));
+    }
+
     @GetMapping("/business/{businessId}")
     public List<ReviewDto> byBusiness(@PathVariable Long businessId) {
         return reviews.getReviewsByBusinessId(businessId);
