@@ -44,4 +44,10 @@ public record CustomerBookingCreateRequest(
          * booking time so they are not told at the till that it does not apply, stored on
          * the appointment, and applied by the payment that settles this visit (#303).
          */
-        @Size(max = 40) String promoCode) {}
+        @Size(max = 40) String promoCode,
+        /**
+         * A note from the customer, taken at booking time — an allergy, a reference photo
+         * they will bring, "running 5 minutes late". It reaches the salon on the
+         * appointment; without it the customer had to phone to say anything at all.
+         */
+        @Size(max = 1000) String notes) {}

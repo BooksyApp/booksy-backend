@@ -189,7 +189,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
-                    null, null, null);
+                    null, null, null, req.notes());
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -269,7 +269,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
-                    null, null, null);
+                    null, null, null, req.notes());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -352,6 +352,9 @@ public class CustomerBookingService {
 
         // A language the customer chose in App settings beats the one the device happened
         // to be set to: the setting is worthless if the confirmation ignores it.
+        if (req.notes() != null && !req.notes().isBlank()) {
+            appt.setNotes(req.notes().trim());
+        }
         appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(
                 preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale())); // #306
         if (req.promoCode() != null && !req.promoCode().isBlank()) {
