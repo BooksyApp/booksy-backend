@@ -50,6 +50,40 @@ public class WaitlistService {
         return repository.save(entry);
     }
 
+    /**
+     * The entries plus the salon and service they are for. The rows carry ids only, so a
+     * customer's own waitlist read back as "business 9, service 4" — which is not a
+     * waiting list, it is a debugging dump.
+     */
+    public List<Map<String, Object>> listForCustomerDetailed(String clientEmail) {
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (WaitlistEntry e : repository.findByClientEmailOrderByCreatedAtDesc(clientEmail)) {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("id", e.getId());
+            row.put("businessId", e.getBusinessId());
+            row.put("serviceId", e.getServiceId());
+            row.put("staffId", e.getStaffId());
+            row.put("preferredDate", e.getPreferredDate() == null ? null : e.getPreferredDate().toString());
+            row.put("status", e.getStatus());
+            row.put("businessName", nameOf("businesses", e.getBusinessId()));
+            row.put("serviceName", nameOf("services", e.getServiceId()));
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** Null rather than a failure: a waitlist entry without a name still reads fine. */
+    private String nameOf(String table, Long id) {
+        if (id == null) return null;
+        try {
+            List<String> names = jdbc.queryForList(
+                    "SELECT name FROM " + table + " WHERE id = ?", String.class, id);
+            return names.isEmpty() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public List<WaitlistEntry> listForCustomer(String clientEmail) {
         return repository.findByClientEmailOrderByCreatedAtDesc(clientEmail);
     }
