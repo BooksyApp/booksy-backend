@@ -57,6 +57,21 @@ public class MembershipController {
         return ResponseEntity.noContent().build();
     }
 
+    /** The services a plan covers. An empty list means every service at the salon. */
+    @GetMapping("/api/businesses/{businessId}/memberships/{id}/services")
+    public List<Long> services(@PathVariable long businessId, @PathVariable long id) {
+        return memberships.servicesOf(id);
+    }
+
+    @PutMapping("/api/businesses/{businessId}/memberships/{id}/services")
+    public List<Long> setServices(@PathVariable long businessId, @PathVariable long id,
+                                  @RequestBody Map<String, Object> body) {
+        Object ids = body.get("serviceIds");
+        memberships.setServices(businessId, id,
+                ids instanceof List<?> list ? new java.util.ArrayList<Object>(list) : List.of());
+        return memberships.servicesOf(id);
+    }
+
     @GetMapping("/api/businesses/{businessId}/memberships/members")
     public List<Map<String, Object>> members(@PathVariable long businessId) {
         return memberships.membersOf(businessId);
