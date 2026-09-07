@@ -45,6 +45,7 @@ public class AvailabilityCalculationService {
     private final BusinessHoursApi businessHoursApi;
     private final TimeOffApi timeOffApi;
     private final AppointmentRepository appointmentRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;   // booking policy lookup
 
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
     private static final int[] ZERO_PAD = {0, 0};
@@ -116,8 +117,18 @@ public class AvailabilityCalculationService {
         return resolveServiceStaff(studioId, serviceId);
     }
 
-    /** How soon from now a same-day booking may start. */
-    private static final int MIN_LEAD_MINUTES = 30;
+    /** Fallback when a business has set no notice of its own. */
+    private static final int DEFAULT_MIN_LEAD_MINUTES = 30;
+
+    private int minNoticeMinutes(int studioId) {
+        try {
+            List<Integer> rows = jdbcTemplate.queryForList(
+                    "SELECT min_booking_notice_minutes FROM businesses WHERE id = ?", Integer.class, studioId);
+            return rows.isEmpty() || rows.get(0) == null ? DEFAULT_MIN_LEAD_MINUTES : rows.get(0);
+        } catch (Exception e) {
+            return DEFAULT_MIN_LEAD_MINUTES;
+        }
+    }
 
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
         if (date.isBefore(LocalDate.now())) {
@@ -168,7 +179,9 @@ public class AvailabilityCalculationService {
         // impossible. The lead time keeps a customer from booking a slot starting in two
         // minutes, which no salon can staff.
         if (date.equals(LocalDate.now())) {
-            LocalTime earliest = LocalTime.now().plusMinutes(MIN_LEAD_MINUTES);
+            // The salon's own minimum notice (Setup > Booking policy). Thirty minutes is
+            // wrong for both a barber who can take a walk-in and a spa that needs a day.
+            LocalTime earliest = LocalTime.now().plusMinutes(minNoticeMinutes(studioId));
             slots.headSet(earliest).clear();
         }
 
