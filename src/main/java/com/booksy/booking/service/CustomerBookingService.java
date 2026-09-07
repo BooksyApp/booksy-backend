@@ -55,6 +55,7 @@ public class CustomerBookingService {
     private final BusinessPolicyApi businessPolicyApi;   // #308
     private final WaitlistService waitlistService;   // #279
     private final PaymentService paymentService;   // #302
+    private final com.booksy.growth.api.PlatformReferralApi platformReferrals;
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
     private final ClientService clientService;   // customer-app: link the booking to a client
     private final com.booksy.growth.api.PromoApi promoApi;   // customer-app: promo code at booking
@@ -693,6 +694,11 @@ public class CustomerBookingService {
 
         appt.setStatus("CANCELLED");
         Appointment saved = appointmentRepository.save(appt);
+
+        // A referral pays out when the invited person actually books, not when they sign
+        // up: a registration that never becomes a customer is not worth rewarding. The
+        // call is a no-op for everyone who was not referred, and never throws.
+        platformReferrals.qualifyOnFirstBooking(email, req.businessId());
         log.info("Customer booking id={} cancelled by {}{}", saved.getId(), email,
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
