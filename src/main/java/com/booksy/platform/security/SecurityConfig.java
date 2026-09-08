@@ -21,6 +21,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  */
 @Configuration
 @EnableWebSecurity
+// @PreAuthorize on PlatformAdminController is the second lock on /api/admin/**; without
+// this it is an annotation Spring ignores, which is worse than not having it.
+@org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
@@ -53,6 +56,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // Spring forwards here on any 4xx/5xx; authenticating it would mask a
                 // public endpoint's real 400/409 behind an empty 403.
+                // The platform back office. Gated here as well as by @PreAuthorize on the
+                // controller: this is the only surface allowed to read across tenants, and
+                // a routing mistake in one file should not be enough to open it.
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/error").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()  // #154
