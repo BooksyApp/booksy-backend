@@ -148,6 +148,15 @@ stripe:
     webhook-secret: ${STRIPE_BILLING_WEBHOOK_SECRET:}
     plans: {}
 
+booking:
+  # An appointment nobody turned up for stays CONFIRMED for ever unless something closes
+  # it: it counts as a visit in the client's history, stamps their loyalty card, and tells
+  # the salon the chair was busy. The sweep waits this long past the end of the slot, so a
+  # client ten minutes late and a till rung up afterwards are both safe.
+  no-show-grace-minutes: ${BOOKING_NO_SHOW_GRACE_MINUTES:15}
+  no-show-sweep-enabled: ${BOOKING_NO_SHOW_SWEEP_ENABLED:true}
+  no-show-sweep-cron: ${BOOKING_NO_SHOW_SWEEP_CRON:0 */5 * * * *}
+
 notification:
   email:
     # #496: never default to a domain we do not own. booksy.com belongs to another
