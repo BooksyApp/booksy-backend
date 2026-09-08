@@ -49,7 +49,7 @@ public class PublicStudioService {
         // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
                 "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at, category,"
-                + " online_booking_enabled FROM businesses b"
+                + " online_booking_enabled, verification_status, featured_until FROM businesses b"
                 // A salon the platform has suspended, or one in a country that has been
                 // switched off, is not listed and cannot be booked. Both are decisions the
                 // back office makes and the apps have to honour, or a customer books into
@@ -94,7 +94,9 @@ public class PublicStudioService {
             args.add(maxLng);
         }
 
-        sql.append(" ORDER BY id DESC");
+        // Featured salons first, and only while their promotion is still running. Newest
+        // after that, which is what the list did before.
+        sql.append(" ORDER BY (b.featured_until IS NOT NULL AND b.featured_until > now()) DESC, b.id DESC");
         int safeLimit = (limit != null && limit > 0 && limit <= 200) ? limit : 100;
         sql.append(" LIMIT ?");
         args.add(safeLimit);
@@ -178,7 +180,11 @@ public class PublicStudioService {
                     row.createdAt(),
                     countOf(bookingsByBusiness.get(row.id())),
                     row.category(),
-                    !Boolean.FALSE.equals(row.onlineBookingEnabled()));
+                    !Boolean.FALSE.equals(row.onlineBookingEnabled()),
+                    "VERIFIED".equalsIgnoreCase(row.verificationStatus()),
+                    // Featuring is time-boxed, so an expired promotion stops promoting
+                    // without anybody having to remember to switch it off.
+                    row.featuredUntil() != null && row.featuredUntil().toInstant().isAfter(java.time.Instant.now()));
         }).toList();
     }
 
@@ -266,7 +272,9 @@ public class PublicStudioService {
                 rs.getString("cover_image_url"),
                 rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime(),
                 rs.getString("category"),
-                (Boolean) rs.getObject("online_booking_enabled"));
+                (Boolean) rs.getObject("online_booking_enabled"),
+                rs.getString("verification_status"),
+                rs.getTimestamp("featured_until"));
     }
 
     /** An aggregate that fails must not take the directory down with it. */
@@ -364,7 +372,9 @@ public class PublicStudioService {
             String coverImageUrl,
             java.time.LocalDateTime createdAt,
             String category,
-            Boolean onlineBookingEnabled
+            Boolean onlineBookingEnabled,
+            String verificationStatus,
+            java.sql.Timestamp featuredUntil
     ) {}
 
     private record StudioDetailRow(

@@ -39,5 +39,16 @@ public record PublicStudioDto(
          * rung, so it stays in the list — but a card that offers a booking flow ending in
          * a refusal is worse than one that says so up front.
          */
-        boolean onlineBookingEnabled
+        boolean onlineBookingEnabled,
+        /**
+         * The platform has checked this salon. Set in the back office and shown as a badge
+         * on the card — the cheapest trust signal a marketplace has, and one that existed
+         * as a database column no client could see.
+         */
+        boolean verified,
+        /**
+         * Paid or promoted placement, time-boxed. Sorts to the top of a listing and says
+         * so on the card: a promoted result that does not admit it is an advert.
+         */
+        boolean featured
 ) {}
