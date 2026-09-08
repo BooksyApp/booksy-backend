@@ -132,7 +132,8 @@ public class PublicStudioService {
         // both because nothing here supplied them.
         Map<Long, Map<String, Object>> ratingByBusiness = indexByBusiness(safeQuery(
                 "SELECT business_id, AVG(rating) AS avg_rating, COUNT(*) AS n FROM reviews "
-                + "WHERE business_id IN (" + inClause + ") AND rating IS NOT NULL GROUP BY business_id"));
+                + "WHERE business_id IN (" + inClause + ") AND rating IS NOT NULL AND hidden = false "
+                + "GROUP BY business_id"));
         Map<Long, Map<String, Object>> bookingsByBusiness = indexByBusiness(safeQuery(
                 "SELECT business_id, COUNT(*) AS n FROM appointments "
                 + "WHERE business_id IN (" + inClause + ") AND appointment_date >= CURRENT_DATE - 30 "

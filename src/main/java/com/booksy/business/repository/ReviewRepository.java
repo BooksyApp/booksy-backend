@@ -12,13 +12,13 @@ import com.booksy.business.model.Review;
 @Repository
 public interface ReviewRepository extends JpaRepository<Review, Long> {
 
-    @Query("SELECT r FROM Review r WHERE r.businessId = :businessId ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM Review r WHERE r.businessId = :businessId AND r.hidden = false ORDER BY r.createdAt DESC")
     List<Review> findByBusinessId(@Param("businessId") Long businessId);
 
-    @Query("SELECT r FROM Review r WHERE r.staffId = :staffId ORDER BY r.createdAt DESC")
+    @Query("SELECT r FROM Review r WHERE r.staffId = :staffId AND r.hidden = false ORDER BY r.createdAt DESC")
     List<Review> findByStaffId(@Param("staffId") Long staffId);
 
-    @Query("SELECT COUNT(r) FROM Review r WHERE r.businessId = :businessId")
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.businessId = :businessId AND r.hidden = false")
     long countByBusinessId(@Param("businessId") Long businessId);
 
     boolean existsByAppointmentId(Long appointmentId);
@@ -27,9 +27,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     java.util.Optional<Review> findByAppointmentId(Long appointmentId);
 
     /** {@code [count, averageRating]} for a business — average is null when there are no reviews. */
-    @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.businessId = :businessId")
+    @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.businessId = :businessId AND r.hidden = false")
     Object[] aggregateByBusinessId(@Param("businessId") Long businessId);
 
-    @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.staffId = :staffId")
+    @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.staffId = :staffId AND r.hidden = false")
     Object[] aggregateByStaffId(@Param("staffId") Long staffId);
 }

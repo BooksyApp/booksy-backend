@@ -55,6 +55,22 @@ public class Review {
 
     private LocalDateTime repliedAt;
 
+    /**
+     * Taken off the salon's public page by the platform, without destroying it.
+     *
+     * Deleting was the only moderation tool there was, which meant the evidence for the
+     * complaint went with the review. Every public read filters on this; the back office
+     * still sees it, with the reason it was hidden.
+     */
+    @Column(nullable = false)
+    private boolean hidden;
+
+    @Column(name = "hidden_reason")
+    private String hiddenReason;
+
+    @Column(name = "hidden_at")
+    private LocalDateTime hiddenAt;
+
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {

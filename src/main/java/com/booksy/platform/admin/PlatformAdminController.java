@@ -34,6 +34,7 @@ public class PlatformAdminController {
     private final PlatformAdminService admin;
     private final PlatformInsightsService insights;
     private final PlatformSupportService support;
+    private final PlatformOperationsService ops;
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {
@@ -255,6 +256,68 @@ public class PlatformAdminController {
     @GetMapping("/health")
     public Map<String, Object> health() {
         return insights.health();
+    }
+
+    // ----- running the marketplace -----
+
+    /** Salons that signed up and never became bookable, and salons that went quiet. */
+    @GetMapping("/activation")
+    public Map<String, Object> activation() {
+        return ops.activation();
+    }
+
+    /** Cohorts, repeat rate, and the salons customers are being let down by. */
+    @GetMapping("/retention")
+    public Map<String, Object> retention() {
+        return ops.retention();
+    }
+
+    @GetMapping("/moderation")
+    public Map<String, Object> moderation() {
+        return ops.moderation();
+    }
+
+    /** Off the public page, still in the database — reversible, unlike delete. */
+    @PutMapping("/reviews/{id}/hidden")
+    public ResponseEntity<Void> setReviewHidden(Authentication auth, @PathVariable long id,
+                                                @RequestBody Map<String, Object> body) {
+        ops.setReviewHidden(actor(auth), id, Boolean.TRUE.equals(body.get("hidden")), str(body.get("reason")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/integrations")
+    public Map<String, Object> integrations() {
+        return ops.integrations();
+    }
+
+    @GetMapping("/security")
+    public Map<String, Object> security() {
+        return ops.security();
+    }
+
+    @PostMapping("/users/{id}/end-sessions")
+    public ResponseEntity<Void> endSessions(Authentication auth, @PathVariable long id) {
+        ops.endSessions(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** What support already knows about this salon, customer or booking. */
+    @GetMapping("/notes")
+    public List<Map<String, Object>> notes(@RequestParam String targetType, @RequestParam String targetId) {
+        return ops.notes(targetType, targetId);
+    }
+
+    @PostMapping("/notes")
+    public ResponseEntity<Void> addNote(Authentication auth, @RequestBody Map<String, Object> body) {
+        ops.addNote(actor(auth), str(body.get("targetType")), str(body.get("targetId")),
+                str(body.get("body")), Boolean.TRUE.equals(body.get("pinned")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/notes/{id}")
+    public ResponseEntity<Void> deleteNote(Authentication auth, @PathVariable long id) {
+        ops.deleteNote(actor(auth), id);
+        return ResponseEntity.noContent().build();
     }
 
     // ----- putting things right -----
