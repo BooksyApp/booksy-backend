@@ -206,7 +206,8 @@ public class ReviewService {
     private ReviewDto toDto(Review r) {
         return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
                 r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt(),
-                authorNameOf(r.getUserId()), r.getReply(), r.getRepliedAt());
+                authorNameOf(r.getUserId()), r.getReply(), r.getRepliedAt(),
+                serviceNameOf(r.getAppointmentId()), staffNameOf(r.getStaffId()));
     }
 
     /** First name only — enough to make a review a person, not a published identity. */
@@ -218,6 +219,31 @@ public class ReviewService {
             return names.isEmpty() || names.get(0) == null || names.get(0).isBlank() ? null : names.get(0);
         } catch (Exception e) {
             return null;   // a nameless review still reads fine
+        }
+    }
+
+    /** The service the reviewed visit was for. Null rather than a failure: the review still reads. */
+    private String serviceNameOf(Long appointmentId) {
+        if (appointmentId == null) return null;
+        try {
+            List<String> names = jdbc.queryForList(
+                    "SELECT s.name FROM appointments a JOIN services s ON s.id = a.service_id "
+                    + "WHERE a.id = ?", String.class, appointmentId);
+            return names.isEmpty() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Who did the work. */
+    private String staffNameOf(Long staffId) {
+        if (staffId == null || staffId <= 0) return null;
+        try {
+            List<String> names = jdbc.queryForList(
+                    "SELECT name FROM staff WHERE id = ?", String.class, staffId);
+            return names.isEmpty() ? null : names.get(0);
+        } catch (Exception e) {
+            return null;
         }
     }
 }

@@ -71,10 +71,12 @@ public class LoyaltyCardService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A card needs at least one visit");
         }
         Long id = jdbc.queryForObject(
-                "INSERT INTO loyalty_cards (business_id, name, visits_required, reward_service_id, valid_until) "
-                + "VALUES (?, ?, ?, ?, ?) RETURNING id",
+                "INSERT INTO loyalty_cards (business_id, name, visits_required, reward_service_id, valid_until, "
+                + "color_from, color_to, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 Long.class, businessId, name, visits,
-                longOrNull(body.get("rewardServiceId")), dateOrNull(body.get("validUntil")));
+                longOrNull(body.get("rewardServiceId")), dateOrNull(body.get("validUntil")),
+                hex(body.get("colorFrom")), hex(body.get("colorTo")),
+                body.get("icon") == null ? null : String.valueOf(body.get("icon")).trim());
 
         // Everyone on the books joins at once. Nobody hands out a stamp card by asking
         // each customer to opt in first.
@@ -88,6 +90,17 @@ public class LoyaltyCardService {
         Map<String, Object> out = new LinkedHashMap<>(byId(businessId, id));
         out.put("assignedTo", joined);
         return out;
+    }
+
+    /** The card's look. Colours only — a free-text style would let a salon make its own
+     *  card unreadable in an app it does not control. */
+    @Transactional
+    public Map<String, Object> restyle(long businessId, long cardId, Map<String, Object> body) {
+        requireOwned(businessId, cardId);
+        jdbc.update("UPDATE loyalty_cards SET color_from = ?, color_to = ?, icon = ? WHERE id = ?",
+                hex(body.get("colorFrom")), hex(body.get("colorTo")),
+                body.get("icon") == null ? null : String.valueOf(body.get("icon")).trim(), cardId);
+        return byId(businessId, cardId);
     }
 
     /** Ends a card without deleting it: what people already earned stays earned. */
@@ -216,6 +229,13 @@ public class LoyaltyCardService {
         }
     }
 
+    /** Only a hex colour gets through: anything else is dropped rather than rendered. */
+    private static String hex(Object o) {
+        if (o == null) return null;
+        String v = String.valueOf(o).trim();
+        return v.matches("^#[0-9a-fA-F]{6}$") ? v : null;
+    }
+
     private static LocalDate dateOrNull(Object o) {
         if (o == null || String.valueOf(o).isBlank()) return null;
         try {
@@ -236,6 +256,7 @@ public class LoyaltyCardService {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT clc.stamps, clc.rewards_available, clc.rewards_used, "
                 + "lc.id AS card_id, lc.name, lc.visits_required, lc.valid_until, lc.active, "
+                + "lc.color_from, lc.color_to, lc.icon, "
                 + "s.name AS reward_service_name, b.id AS business_id, b.name AS business_name, "
                 + "b.cover_image_url "
                 + "FROM client_loyalty_cards clc "

@@ -23,5 +23,14 @@ public record ReviewDto(
         String authorName,
         /** The salon's public answer, and when it was posted. Null until they reply. */
         String reply,
-        LocalDateTime repliedAt
+        LocalDateTime repliedAt,
+        /**
+         * What the review is actually about.
+         *
+         * A star rating with a name told a customer nothing they could use: five stars for
+         * a fringe trim and five stars for balayage are not the same recommendation, and a
+         * salon reading its own reviews could not tell which stylist earned one.
+         */
+        String serviceName,
+        String staffName
 ) {}
