@@ -26,9 +26,13 @@ services:
       # Caddyfile. Unset means that block never matches, so the box works before a
       # domain is bought and starts serving the site the moment one is set.
       PUBLIC_WEB_DOMAIN: ${PUBLIC_WEB_DOMAIN:-}
+      # The platform back office's hostname. Unset means that block never matches and the
+      # tool is simply not served, which is the right default for something this sensitive.
+      OPS_DOMAIN: ${OPS_DOMAIN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv/web:ro
+      - ./ops:/srv/ops:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
