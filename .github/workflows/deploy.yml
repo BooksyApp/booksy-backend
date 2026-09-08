@@ -101,9 +101,13 @@ jobs:
             # access to — a private package in another repo — so the whole deploy died
             # on someone else's image. booqi-web rolls itself from its own pipeline.
             docker compose -f docker-compose.prod.yml pull app caddy postgres
-            # No pull here: `up -d` uses the local image for `web`, which its own deploy
-            # put there. A box that has never run booqi-web simply starts without it.
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            # Named services, not a bare `up`: compose pulls any image it does not have
+            # locally, and booqi-web is deployed by tag, so `web`'s :latest is never on
+            # the box — a bare `up` asked the registry for it and died on a package this
+            # token cannot read. `web` keeps running untouched; its own pipeline rolls it.
+            # --remove-orphans only drops containers whose service is gone from the file,
+            # so naming three of four services does not remove the fourth.
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans app caddy postgres
             # up -d only recreates caddy when the compose file's own service definition
             # changed (e.g. a new volume) — a Caddyfile-only content edit needs this to
             # actually take effect.
