@@ -33,6 +33,7 @@ public class PlatformAdminController {
 
     private final PlatformAdminService admin;
     private final PlatformInsightsService insights;
+    private final PlatformSupportService support;
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {
@@ -254,6 +255,82 @@ public class PlatformAdminController {
     @GetMapping("/health")
     public Map<String, Object> health() {
         return insights.health();
+    }
+
+    // ----- putting things right -----
+
+    /** Move a booking to the state it should have been in. */
+    @PutMapping("/bookings/{id}/status")
+    public ResponseEntity<Void> setBookingStatus(Authentication auth, @PathVariable long id,
+                                                 @RequestBody Map<String, Object> body) {
+        support.setBookingStatus(actor(auth), id, str(body.get("status")), str(body.get("reason")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Money handed back outside Stripe, recorded so the books match reality. */
+    @PostMapping("/refunds")
+    public ResponseEntity<Void> recordRefund(Authentication auth, @RequestBody Map<String, Object> body) {
+        support.recordRefund(actor(auth),
+                body.get("bookingId") == null ? null : Long.valueOf(String.valueOf(body.get("bookingId"))),
+                body.get("saleId") == null ? null : Long.valueOf(String.valueOf(body.get("saleId"))),
+                body.get("amount") == null ? 0 : Double.parseDouble(String.valueOf(body.get("amount"))),
+                str(body.get("reason")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Correct a salon's own details on its behalf. */
+    @PutMapping("/businesses/{id}")
+    public ResponseEntity<Void> updateBusiness(Authentication auth, @PathVariable long id,
+                                               @RequestBody Map<String, Object> body) {
+        support.updateBusiness(actor(auth), id, body);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/businesses/{id}/owner")
+    public ResponseEntity<Void> setBusinessOwner(Authentication auth, @PathVariable long id,
+                                                 @RequestBody Map<String, Object> body) {
+        support.setBusinessOwner(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The temporary password comes back once, in the response, and is never stored. */
+    @PostMapping("/users/{id}/password")
+    public Map<String, Object> resetPassword(Authentication auth, @PathVariable long id) {
+        return support.resetPassword(actor(auth), id);
+    }
+
+    @PutMapping("/users/{id}/unlock")
+    public ResponseEntity<Void> unlockUser(Authentication auth, @PathVariable long id) {
+        support.unlockUser(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/users/{id}/verify-email")
+    public ResponseEntity<Void> verifyEmail(Authentication auth, @PathVariable long id) {
+        support.verifyEmail(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/users/{id}/email")
+    public ResponseEntity<Void> changeEmail(Authentication auth, @PathVariable long id,
+                                            @RequestBody Map<String, Object> body) {
+        support.changeEmail(actor(auth), id, str(body.get("email")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The erasure request. Irreversible, so the account's own address confirms it. */
+    @PostMapping("/users/{id}/erase")
+    public ResponseEntity<Void> eraseUser(Authentication auth, @PathVariable long id,
+                                          @RequestBody Map<String, Object> body) {
+        support.anonymiseCustomer(actor(auth), id, str(body.get("confirmEmail")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/gift-cards/{code}/void")
+    public ResponseEntity<Void> voidGiftCard(Authentication auth, @PathVariable String code,
+                                             @RequestBody Map<String, Object> body) {
+        support.voidGiftCard(actor(auth), code, str(body.get("reason")));
+        return ResponseEntity.noContent().build();
     }
 
     /** Who is doing this, for the audit trail. */
