@@ -261,6 +261,7 @@ public class BookingController {
     @Transactional
     public Appointment markNoShow(@PathVariable long bookingId) {
         Appointment existing = requireBooking(bookingId);
+        requireNotPaid(existing, "mark as a no-show");
         BookingStateMachine.assertCanTransition(existing.getStatus(), "NO_SHOW");
         appointments.markStatus(bookingId, "NO_SHOW");
         existing.setStatus("NO_SHOW");
@@ -281,6 +282,7 @@ public class BookingController {
     @Transactional
     public void cancelBooking(@PathVariable long bookingId) {
         Appointment existing = requireBooking(bookingId);
+        requireNotPaid(existing, "cancel");
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CANCELLED"); // #187
 
         String[] contact = appointments.contactDetails(bookingId); // before the status flip
@@ -418,4 +420,20 @@ public class BookingController {
             @jakarta.validation.constraints.Size(max = 2000) String notes,
             String idempotencyKey
     ) {}
+
+    /**
+     * A paid appointment is settled.
+     *
+     * Cancelling, editing or marking a no-show after the money is taken leaves the till
+     * saying one thing and the diary another — and no refund happens as a side effect of
+     * a status change, so the client is out of pocket with a cancelled booking. Refund it
+     * first; the status follows the money, not the other way round.
+     */
+    private void requireNotPaid(Appointment booking, String action) {
+        String payment = booking.getPaymentStatus() == null ? "" : booking.getPaymentStatus().toUpperCase();
+        if ("PAID".equals(payment)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This appointment is paid for. Refund it before you " + action + " it.");
+        }
+    }
 }
