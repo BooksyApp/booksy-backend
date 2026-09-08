@@ -190,7 +190,7 @@ class CustomerBookingServiceTest {
                 1L, "Casey", futureDate, "10:00", null,
                 java.util.List.of(
                         new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)));
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null);
 
         Map<String, Object> resp = svc.createCart(EMAIL, req);
 
@@ -217,7 +217,7 @@ class CustomerBookingServiceTest {
                 1L, "Casey", futureDate, "10:00", null,
                 java.util.List.of(
                         new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)));
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null);
 
         assertThatThrownBy(() -> svc.createCart(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class)
@@ -235,7 +235,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(0);
 
         var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY", null, null, null);
 
         Map<String, Object> resp = svc.createRecurring(EMAIL, req);
 
@@ -258,7 +258,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0); // the 3rd occurrence conflicts
 
         var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY", null, null, null);
 
         Map<String, Object> resp = svc.createRecurring(EMAIL, req);
 
@@ -277,7 +277,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(1); // every occurrence conflicts
 
         var req = new com.booksy.booking.dto.RecurringBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY");
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, "WEEKLY", null, null, null);
 
         assertThatThrownBy(() -> svc.createRecurring(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
