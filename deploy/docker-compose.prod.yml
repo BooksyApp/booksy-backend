@@ -22,12 +22,10 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      # The public site's hostname, read by the {$PUBLIC_WEB_DOMAIN} block in the
-      # Caddyfile. Unset means that block never matches, so the box works before a
-      # domain is bought and starts serving the site the moment one is set.
-      PUBLIC_WEB_DOMAIN: ${PUBLIC_WEB_DOMAIN:-}
-      # The platform back office's hostname. Unset means that block never matches and the
-      # tool is simply not served, which is the right default for something this sensitive.
+      # The platform back office's hostname. Unset falls back to a name that resolves to
+      # nothing, so the tool is simply not reachable — the right default for something
+      # this sensitive. The public site needs no variable: it is served at the main
+      # hostname below, under the same block as the API and the manager app.
       OPS_DOMAIN: ${OPS_DOMAIN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

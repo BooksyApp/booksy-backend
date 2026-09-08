@@ -120,47 +120,6 @@ srv1946733.hstgr.cloud {
 	}
 }
 
-# booqi-web — the public customer site, on its own hostname.
-#
-# It is a Next.js server, not static files: salon pages are rendered per request so a
-# search engine can read them, which is the entire reason the site exists. That means a
-# reverse proxy, not a file_server.
-#
-# The hostname comes from the environment so the box can be brought up before a real
-# domain is bought: set PUBLIC_WEB_DOMAIN in deploy/.env (e.g. booqi.app, or
-# web.srv1946733.hstgr.cloud in the meantime). Caddy will get a certificate for whatever
-# is set, and this block simply never matches while it is unset.
-{$PUBLIC_WEB_DOMAIN} {
-	encode zstd gzip
-
-	header {
-		-Server
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options    "nosniff"
-		Referrer-Policy           "strict-origin-when-cross-origin"
-		# Looser than the manager app's policy in exactly one place: img-src allows any
-		# https image, because a salon's cover photo is a URL the salon supplies and
-		# there is no file storage to upload to. Everything that executes stays 'self'.
-		# 'unsafe-inline' on style-src is Next's inlined critical CSS.
-		Content-Security-Policy   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://srv1946733.hstgr.cloud; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-		X-Frame-Options           "DENY"
-		Permissions-Policy        "camera=(), microphone=(), payment=(), usb=(), interest-cohort=()"
-	}
-
-	# The browser talks to the API on its own origin, which is why connect-src above
-	# names it. Proxying /api here instead would double the hop for no gain.
-	reverse_proxy web:3000 {
-		health_uri      /
-		health_interval 20s
-		health_timeout  4s
-	}
-
-	log {
-		output stdout
-		format console
-	}
-}
-
 # booqi ops — the platform back office. Its own hostname, on purpose.
 #
 # This is the only surface in the system that reads across tenants, so it is not a path on
@@ -171,7 +130,12 @@ srv1946733.hstgr.cloud {
 # It is not indexed and not linked from anywhere. The app itself sends
 # `noindex, nofollow` and `Disallow: /`, and the header below repeats it, because a meta
 # tag only helps once the page has already been fetched.
-{$OPS_DOMAIN} {
+#
+# The default is a hostname that resolves to nothing and is served over plain http, so an
+# unset OPS_DOMAIN means "not reachable" rather than "broken": an empty site address makes
+# Caddy read `{ ... }` as a global options block and refuse the whole config, which took
+# the API and the site down with it.
+{$OPS_DOMAIN:http://ops.disabled.invalid} {
 	encode zstd gzip
 
 	header {
