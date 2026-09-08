@@ -84,6 +84,36 @@ srv1946733.hstgr.cloud {
 		respond 404
 	}
 
+	# booqi ops — the platform back office.
+	#
+	# A path rather than its own hostname, by decision: it means one certificate and one
+	# DNS record instead of two. The trade is real and worth naming — this is the only
+	# surface in the system that reads across tenants, and it now shares an origin with
+	# the public site, so the ordering of these handlers is load-bearing. It sits above
+	# the catch-all deliberately: the last `handle` proxies everything left to the public
+	# site, and a rule added below this one would shadow it.
+	#
+	# The API still gates /api/admin/** on the ADMIN role independently, which is the
+	# lock that actually matters.
+	handle /super-cloundo* {
+		root * /srv/ops
+		uri strip_prefix /super-cloundo
+		# Nothing here is public. The app ships robots.txt and a noindex meta tag too, but
+		# a meta tag only helps after the page has already been fetched.
+		header X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+		header Referrer-Policy "no-referrer"
+		@opsFiles path *.js *.mjs *.css *.map *.png *.jpg *.jpeg *.svg *.ico *.webp *.woff *.woff2 *.ttf *.json *.txt
+		handle @opsFiles {
+			file_server
+			header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		}
+		handle {
+			try_files {path} /index.html
+			file_server
+			header /index.html Cache-Control "no-cache"
+		}
+	}
+
 	# Everything the manager app owns, under one prefix.
 	handle /manage* {
 		root * /srv/web
@@ -112,62 +142,6 @@ srv1946733.hstgr.cloud {
 			health_interval 20s
 			health_timeout  4s
 		}
-	}
-
-	log {
-		output stdout
-		format console
-	}
-}
-
-# booqi ops — the platform back office. Its own hostname, on purpose.
-#
-# This is the only surface in the system that reads across tenants, so it is not a path on
-# the customer site: a routing mistake there would expose every salon's books. A separate
-# host means the API is the only thing the two share, and the API gates /api/admin/**
-# behind the ADMIN role independently.
-#
-# It is not indexed and not linked from anywhere. The app itself sends
-# `noindex, nofollow` and `Disallow: /`, and the header below repeats it, because a meta
-# tag only helps once the page has already been fetched.
-#
-# The default is a hostname that resolves to nothing and is served over plain http, so an
-# unset OPS_DOMAIN means "not reachable" rather than "broken": an empty site address makes
-# Caddy read `{ ... }` as a global options block and refuse the whole config, which took
-# the API and the site down with it.
-{$OPS_DOMAIN:http://ops.disabled.invalid} {
-	encode zstd gzip
-
-	header {
-		-Server
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options    "nosniff"
-		X-Robots-Tag              "noindex, nofollow, noarchive, nosnippet"
-		Referrer-Policy           "no-referrer"
-		Content-Security-Policy   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-		X-Frame-Options           "DENY"
-		Permissions-Policy        "camera=(), microphone=(), payment=(), usb=(), geolocation=(), interest-cohort=()"
-	}
-
-	# The API, same as everywhere: the admin app talks to /api/admin/** and nothing else
-	# on this host is a backend route.
-	@api path /api /api/* /actuator/health
-	handle @api {
-		reverse_proxy app:8080
-	}
-
-	@dotfiles path /.*
-	handle @dotfiles {
-		respond 404
-	}
-
-	# The built SPA, synced to ./ops on the host by its own pipeline.
-	handle {
-		root * /srv/ops
-		try_files {path} /index.html
-		file_server
-		header /index.html Cache-Control "no-cache"
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
 	}
 
 	log {
