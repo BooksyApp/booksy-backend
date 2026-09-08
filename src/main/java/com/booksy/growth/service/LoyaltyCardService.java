@@ -224,4 +224,35 @@ public class LoyaltyCardService {
             return null;
         }
     }
+
+    /**
+     * Every card this customer holds, across salons.
+     *
+     * Keyed by their email rather than a client id: the same person is a separate client
+     * row at every salon they visit, and a wallet that only knew about one of them would
+     * be missing most of their cards.
+     */
+    public List<Map<String, Object>> forCustomer(String email) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT clc.stamps, clc.rewards_available, clc.rewards_used, "
+                + "lc.id AS card_id, lc.name, lc.visits_required, lc.valid_until, lc.active, "
+                + "s.name AS reward_service_name, b.id AS business_id, b.name AS business_name, "
+                + "b.cover_image_url "
+                + "FROM client_loyalty_cards clc "
+                + "JOIN loyalty_cards lc ON lc.id = clc.card_id "
+                + "JOIN clients c ON c.id = clc.client_id "
+                + "JOIN businesses b ON b.id = lc.business_id "
+                + "LEFT JOIN services s ON s.id = lc.reward_service_id "
+                + "WHERE LOWER(c.email) = LOWER(?) AND lc.active = true "
+                + "  AND (lc.valid_until IS NULL OR lc.valid_until >= CURRENT_DATE) "
+                + "ORDER BY clc.rewards_available DESC, lc.valid_until NULLS LAST",
+                email);
+        for (Map<String, Object> row : rows) {
+            Object until = row.get("valid_until");
+            row.put("daysLeft", until == null ? null
+                    : java.time.temporal.ChronoUnit.DAYS.between(
+                            LocalDate.now(), LocalDate.parse(until.toString())));
+        }
+        return rows;
+    }
 }
