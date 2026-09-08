@@ -226,27 +226,83 @@ public class PlatformAdminService {
                 + "FROM business_categories c ORDER BY c.name");
     }
 
+    /**
+     * A category needs a slug, and the admin form never had one.
+     *
+     * The public list is `SELECT slug, name ... WHERE active ORDER BY sort_order` — so an
+     * insert without a slug violated NOT NULL and every category added here failed, which
+     * is why nothing an administrator created ever reached the apps. The slug is derived
+     * from the name rather than asked for: it is a key, not a decision.
+     */
     @Transactional
     public void saveCategory(String actor, Map<String, Object> body) {
         String name = str(body.get("name"));
         if (name == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A category needs a name");
+        String slug = str(body.get("slug"));
+        if (slug == null) slug = slugify(name);
+        boolean active = body.get("active") == null || Boolean.TRUE.equals(body.get("active"));
+        Integer sortOrder = body.get("sortOrder") == null ? null
+                : Integer.valueOf(String.valueOf(body.get("sortOrder")));
+
         Object id = body.get("id");
         if (id == null) {
-            jdbc.update("INSERT INTO business_categories (name) VALUES (?) ON CONFLICT DO NOTHING", name);
-            audit(actor, "category.create", "category", name, null);
+            // A slug already in use means the category exists — re-adding it should bring
+            // it back rather than fail with a constraint error nobody can act on.
+            jdbc.update(
+                    "INSERT INTO business_categories (slug, name, sort_order, active) VALUES (?, ?, ?, ?) "
+                    + "ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, active = EXCLUDED.active",
+                    slug, name, sortOrder == null ? 100 : sortOrder, active);
+            audit(actor, "category.create", "category", slug, name);
         } else {
+            long categoryId = Long.parseLong(String.valueOf(id));
             // Renaming has to carry the salons with it: `businesses.category` holds the
             // name, not an id, so a rename alone would orphan every salon in it.
             List<String> old = jdbc.queryForList(
-                    "SELECT name FROM business_categories WHERE id = ?", String.class,
-                    Long.parseLong(String.valueOf(id)));
-            jdbc.update("UPDATE business_categories SET name = ? WHERE id = ?", name,
-                    Long.parseLong(String.valueOf(id)));
+                    "SELECT name FROM business_categories WHERE id = ?", String.class, categoryId);
+            jdbc.update(
+                    "UPDATE business_categories SET name = ?, slug = ?, active = ?, "
+                    + "sort_order = COALESCE(?, sort_order) WHERE id = ?",
+                    name, slug, active, sortOrder, categoryId);
             if (!old.isEmpty() && !old.get(0).equals(name)) {
                 jdbc.update("UPDATE businesses SET category = ? WHERE category = ?", name, old.get(0));
                 audit(actor, "category.rename", "category", String.valueOf(id), old.get(0) + " -> " + name);
+            } else {
+                audit(actor, "category.update", "category", String.valueOf(id), name + (active ? "" : " (hidden)"));
             }
         }
+    }
+
+    /**
+     * Hiding a category takes it out of the apps without touching the salons in it.
+     * Deleting is the destructive version and stays a separate, deliberate action.
+     */
+    @Transactional
+    public void setCategoryActive(String actor, long id, boolean active) {
+        int rows = jdbc.update("UPDATE business_categories SET active = ? WHERE id = ?", active, id);
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
+        audit(actor, active ? "category.show" : "category.hide", "category", String.valueOf(id), null);
+    }
+
+    /** The order the apps list them in, sent as the ids in the order they should appear. */
+    @Transactional
+    public void reorderCategories(String actor, List<Object> ids) {
+        int order = 10;
+        for (Object id : ids) {
+            jdbc.update("UPDATE business_categories SET sort_order = ? WHERE id = ?",
+                    order, Long.parseLong(String.valueOf(id)));
+            order += 10;
+        }
+        audit(actor, "category.reorder", "category", null, String.valueOf(ids.size()) + " categories");
+    }
+
+    /** "Brows & lashes" -> "brows-lashes". Deterministic, so the same name maps back. */
+    private static String slugify(String name) {
+        String slug = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("(^-|-$)", "");
+        return slug.isEmpty() ? "category" : slug.substring(0, Math.min(slug.length(), 64));
     }
 
     /**

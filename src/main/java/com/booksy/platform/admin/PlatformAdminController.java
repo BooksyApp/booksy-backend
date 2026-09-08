@@ -226,6 +226,21 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @PutMapping("/categories/{id}/active")
+    public ResponseEntity<Void> setCategoryActive(Authentication auth, @PathVariable long id,
+                                                  @RequestBody Map<String, Object> body) {
+        admin.setCategoryActive(actor(auth), id, Boolean.TRUE.equals(body.get("active")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The ids in the order they should appear in the apps. */
+    @PutMapping("/categories/order")
+    public ResponseEntity<Void> reorderCategories(Authentication auth, @RequestBody Map<String, Object> body) {
+        Object ids = body.get("ids");
+        admin.reorderCategories(actor(auth), ids instanceof List<?> list ? List.copyOf(list) : List.of());
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/growth")
     public Map<String, Object> growth() {
         return insights.growth();
