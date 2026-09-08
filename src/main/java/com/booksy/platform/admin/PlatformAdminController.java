@@ -35,6 +35,166 @@ public class PlatformAdminController {
     private final PlatformInsightsService insights;
     private final PlatformSupportService support;
     private final PlatformOperationsService ops;
+    private final PlatformRiskService risk;
+    private final PlatformBroadcastService broadcast;
+    private final FeatureFlagService flags;
+    private final AbuseCaseService cases;
+    private final PlatformTrustService trust;
+
+    // ----- abuse cases: suspicion to decision -----
+
+    @GetMapping("/cases")
+    public List<Map<String, Object>> cases(@RequestParam(required = false) String status,
+                                           @RequestParam(required = false) String subjectType) {
+        return cases.cases(status, subjectType);
+    }
+
+    /** One case with its timeline, its subject, and everything else opened about them. */
+    @GetMapping("/cases/{id}")
+    public Map<String, Object> caseDetail(@PathVariable long id) {
+        return cases.caseDetail(id);
+    }
+
+    @PostMapping("/cases")
+    public Map<String, Object> openCase(Authentication auth, @RequestBody Map<String, Object> body) {
+        return cases.open(actor(auth), str(body.get("subjectType")), str(body.get("subjectId")),
+                str(body.get("signal")), str(body.get("summary")), str(body.get("severity")));
+    }
+
+    @PostMapping("/cases/{id}/assign")
+    public ResponseEntity<Void> assignCase(Authentication auth, @PathVariable long id,
+                                           @RequestBody Map<String, Object> body) {
+        cases.assign(actor(auth), id, str(body.get("assignee")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/cases/{id}/notes")
+    public ResponseEntity<Void> commentOnCase(Authentication auth, @PathVariable long id,
+                                              @RequestBody Map<String, Object> body) {
+        cases.comment(actor(auth), id, str(body.get("text")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Closing it. A dismissal needs its reason as much as a confirmation does. */
+    @PostMapping("/cases/{id}/resolve")
+    public ResponseEntity<Void> resolveCase(Authentication auth, @PathVariable long id,
+                                            @RequestBody Map<String, Object> body) {
+        cases.resolve(actor(auth), id, Boolean.TRUE.equals(body.get("confirmed")), str(body.get("resolution")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Take back the points paid for a signup that was not real. */
+    @PostMapping("/cases/{id}/clawback-referral")
+    public Map<String, Object> clawBackReferral(Authentication auth, @PathVariable long id,
+                                                @RequestBody Map<String, Object> body) {
+        return cases.clawBackReferral(actor(auth), id, Long.parseLong(String.valueOf(body.get("referralId"))));
+    }
+
+    @PostMapping("/cases/{id}/block-account")
+    public ResponseEntity<Void> blockAccount(Authentication auth, @PathVariable long id,
+                                             @RequestBody Map<String, Object> body) {
+        cases.blockAccount(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))),
+                str(body.get("reason")));
+        return ResponseEntity.noContent().build();
+    }
+
+    // ----- blocklist, verification, payouts, live -----
+
+    @GetMapping("/blocklist")
+    public List<Map<String, Object>> blocklist() {
+        return trust.blocklist();
+    }
+
+    @PostMapping("/blocklist")
+    public ResponseEntity<Void> block(Authentication auth, @RequestBody Map<String, Object> body) {
+        trust.block(actor(auth), str(body.get("kind")), str(body.get("value")), str(body.get("reason")),
+                body.get("caseId") == null ? null : Long.valueOf(String.valueOf(body.get("caseId"))));
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/blocklist/{id}")
+    public ResponseEntity<Void> unblock(Authentication auth, @PathVariable long id) {
+        trust.unblock(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/verification")
+    public List<Map<String, Object>> verificationQueue(@RequestParam(required = false) String status) {
+        return trust.verificationQueue(status);
+    }
+
+    @PutMapping("/businesses/{id}/verification")
+    public ResponseEntity<Void> setVerification(Authentication auth, @PathVariable long id,
+                                                @RequestBody Map<String, Object> body) {
+        trust.setVerification(actor(auth), id, str(body.get("status")), str(body.get("notes")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** What the salons owe their own staff — three tables nothing has ever shown. */
+    @GetMapping("/payouts")
+    public Map<String, Object> payouts(@RequestParam(required = false) String from,
+                                       @RequestParam(required = false) String to) {
+        return trust.payouts(from, to);
+    }
+
+    /** Today, across the whole platform. The page you leave open. */
+    @GetMapping("/live")
+    public Map<String, Object> live() {
+        return trust.live();
+    }
+
+    // ----- risk, reach, and rollout -----
+
+    /** Signals worth a person's attention. Nothing here accuses anyone of anything. */
+    @GetMapping("/risk")
+    public Map<String, Object> risk() {
+        return risk.signals();
+    }
+
+    @GetMapping("/broadcast/audiences")
+    public List<Map<String, Object>> audiences(@RequestParam(required = false) String country) {
+        return broadcast.audiences(country);
+    }
+
+    @PostMapping("/broadcast")
+    public Map<String, Object> sendBroadcast(Authentication auth, @RequestBody Map<String, Object> body) {
+        return broadcast.send(actor(auth), str(body.get("audience")), str(body.get("country")),
+                str(body.get("subject")), str(body.get("body")), Boolean.TRUE.equals(body.get("alsoPush")));
+    }
+
+    /**
+     * A real session as a real user, for the calls nothing else answers. Audited before
+     * the token exists, and never for another administrator.
+     */
+    @PostMapping("/users/{id}/impersonate")
+    public Map<String, Object> impersonate(Authentication auth, @PathVariable long id,
+                                           @RequestBody Map<String, Object> body) {
+        return broadcast.impersonate(actor(auth), id, str(body.get("reason")));
+    }
+
+    @GetMapping("/flags")
+    public List<Map<String, Object>> flags() {
+        return flags.all();
+    }
+
+    /** What one salon actually gets, and which rule decided it. */
+    @GetMapping("/flags/resolve")
+    public Map<String, Object> resolveFlags(@RequestParam(required = false) Long businessId) {
+        return flags.resolveFor(businessId);
+    }
+
+    @PutMapping("/flags")
+    public ResponseEntity<Void> setFlag(Authentication auth, @RequestBody Map<String, Object> body) {
+        flags.set(actor(auth), str(body.get("key")), str(body.get("scopeType")), str(body.get("scopeId")),
+                Boolean.TRUE.equals(body.get("enabled")), str(body.get("description")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/flags/{id}")
+    public ResponseEntity<Void> removeFlag(Authentication auth, @PathVariable long id) {
+        flags.remove(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {

@@ -452,7 +452,7 @@ public class PlatformInsightsService {
                 + "(SELECT MAX(created_at) FROM notification_log) AS last_notification"));
 
         out.put("devices", one(
-                "SELECT COUNT(*) AS total, COUNT(DISTINCT user_id) AS users FROM device_tokens"));
+                "SELECT COUNT(*) AS total, COUNT(DISTINCT owner_email) AS users FROM device_tokens WHERE active"));
 
         return out;
     }

@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.security.BlocklistGuard;
+
 import com.booksy.auth.dto.*;
 import com.booksy.auth.model.RefreshToken;
 import com.booksy.auth.model.User;
@@ -31,6 +33,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final BlocklistGuard blocklist;
     private final com.booksy.platform.security.AccessTokenDenylist accessTokenDenylist;   // #75/#77
     private final com.booksy.business.api.BusinessProvisioningApi businessProvisioning;   // #230
 
@@ -71,6 +74,14 @@ public class AuthService {
         if (pw == null || pw.length() < 8 || pw.length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be 8–128 characters");
         }
+        // A ban that only knows an email address is not a ban — the same person signs up
+        // again in ten seconds. Checked before the duplicate-email check so a blocked
+        // person gets the same generic answer either way, and learns nothing from it.
+        if (blocklist.isBlocked(email, request.phone())) {
+            log.warn("Registration rejected — blocklisted [{}]", maskEmail(email));
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
+        }
+
         if (userRepository.existsByEmail(email)) {
             log.warn("Registration rejected — email already in use: [{}]", maskEmail(email));
             // #84: don't confirm to the caller that this specific email has an account —

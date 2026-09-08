@@ -315,7 +315,9 @@ public class PlatformSupportService {
         jdbc.update("UPDATE reviews SET comment = NULL WHERE user_id = ?", userId);
         try {
             jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
-            jdbc.update("DELETE FROM device_tokens WHERE user_id = ?", userId);
+            // Keyed by email, not by id — the app registers a device before anything
+            // knows which row in users it belongs to.
+            jdbc.update("DELETE FROM device_tokens WHERE LOWER(owner_email) = LOWER(?)", email);
         } catch (Exception e) {
             log.warn("Could not clear sessions for erased user {}: {}", userId, e.toString());
         }

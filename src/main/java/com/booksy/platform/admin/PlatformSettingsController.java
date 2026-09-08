@@ -25,9 +25,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformSettingsController {
 
     private final JdbcTemplate jdbc;
+    private final FeatureFlagService flags;
 
+    /**
+     * @param businessId optional — when a client is looking at one salon, the flags come
+     *                   back resolved for it, so a feature rolled out to that salon only
+     *                   is actually visible there.
+     */
     @GetMapping("/api/public/platform")
-    public Map<String, Object> platform() {
+    public Map<String, Object> platform(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long businessId) {
         Map<String, String> settings = new LinkedHashMap<>();
         try {
             jdbc.queryForList("SELECT key, value FROM platform_settings")
@@ -65,6 +72,21 @@ public class PlatformSettingsController {
             countries = List.of();
         }
         out.put("countries", countries);
+
+        // What is switched on for whoever is asking. Flat key -> boolean, because a client
+        // wants `flags.memberships`, not a rule trace.
+        Map<String, Object> resolved = new LinkedHashMap<>();
+        try {
+            flags.resolveFor(businessId).forEach((key, value) -> {
+                if (value instanceof Map<?, ?> decision) {
+                    resolved.put(key, Boolean.TRUE.equals(decision.get("enabled")));
+                }
+            });
+        } catch (Exception ignored) {
+            // No flags table yet: every client falls back to its own defaults.
+        }
+        out.put("flags", resolved);
+
         return out;
     }
 }

@@ -255,8 +255,8 @@ public class PlatformOperationsService {
                 + "GROUP BY type ORDER BY sent DESC"));
 
         out.put("push", one(
-                "SELECT COUNT(*) AS devices, COUNT(DISTINCT user_id) AS accounts, MAX(created_at) AS newest "
-                + "FROM device_tokens"));
+                "SELECT COUNT(*) AS devices, COUNT(DISTINCT owner_email) AS accounts, MAX(created_at) AS newest "
+                + "FROM device_tokens WHERE active"));
 
         // Payment intents that were started and never confirmed: money the customer thinks
         // they have paid and the salon has not received.
