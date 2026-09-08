@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class LoyaltySettingsController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.growth.service.LoyaltyService loyalty;
 
     @GetMapping("/api/businesses/{businessId}/loyalty-settings")
     public Map<String, Object> get(@PathVariable long businessId) {
@@ -88,5 +90,55 @@ public class LoyaltySettingsController {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /**
+     * Who is on the salon's loyalty card, and where each of them has got to.
+     *
+     * The stamp card was a number in a settings box and nothing else: there was no way to
+     * see who was collecting, how many stamps they had, or to put a client on it. A
+     * loyalty scheme nobody can look at is a scheme nobody runs.
+     */
+    @GetMapping("/api/businesses/{businessId}/loyalty-card/clients")
+    public List<Map<String, Object>> cardHolders(@PathVariable long businessId) {
+        return jdbc.queryForList(
+                "SELECT la.client_id, la.visits_count, la.rewards_available, la.rewards_used, "
+                + "la.points_balance, TRIM(CONCAT(c.first_name, ' ', COALESCE(c.last_name, ''))) AS client_name, "
+                + "c.email, c.phone "
+                + "FROM loyalty_accounts la JOIN clients c ON c.id = la.client_id "
+                + "WHERE la.business_id = ? AND c.status NOT IN ('DELETED','ERASED') "
+                + "ORDER BY la.rewards_available DESC, la.visits_count DESC",
+                businessId);
+    }
+
+    /** Puts a client on the card. Idempotent: an existing holder is left as they are. */
+    @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}")
+    public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable long clientId) {
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM loyalty_accounts WHERE business_id = ? AND client_id = ?",
+                Integer.class, businessId, clientId);
+        if (exists == null || exists == 0) {
+            jdbc.update("INSERT INTO loyalty_accounts (business_id, client_id, points_balance) VALUES (?, ?, 0)",
+                    businessId, clientId);
+        }
+        return Map.of("clientId", clientId, "added", true);
+    }
+
+    /**
+     * A stamp added or removed by hand — a visit taken on paper, or one added in error.
+     * The reward is granted the moment the card is full, exactly as a paid visit does it.
+     */
+    @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}/stamp")
+    public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable long clientId,
+                                     @RequestBody(required = false) Map<String, Object> body) {
+        int delta = body == null || body.get("delta") == null ? 1
+                : Integer.parseInt(String.valueOf(body.get("delta")).trim());
+        if (delta > 0) {
+            for (int i = 0; i < delta; i++) loyalty.recordVisit(businessId, clientId);
+        } else if (delta < 0) {
+            jdbc.update("UPDATE loyalty_accounts SET visits_count = GREATEST(0, visits_count + ?) "
+                    + "WHERE business_id = ? AND client_id = ?", delta, businessId, clientId);
+        }
+        return loyalty.visitReward(businessId, clientId);
     }
 }
