@@ -33,5 +33,11 @@ public record PublicStudioDto(
          * with staff became "Hair & beauty" and every other one "Salon" — and then built
          * its category tiles out of those two invented labels.
          */
-        String category
+        String category,
+        /**
+         * customer-app: a salon that has closed online booking still wants to be found and
+         * rung, so it stays in the list — but a card that offers a booking flow ending in
+         * a refusal is worse than one that says so up front.
+         */
+        boolean onlineBookingEnabled
 ) {}

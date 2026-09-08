@@ -167,7 +167,8 @@ public class PublicStudioService {
                     countOf(ratingByBusiness.get(row.id())),
                     row.createdAt(),
                     countOf(bookingsByBusiness.get(row.id())),
-                    row.category());
+                    row.category(),
+                    !Boolean.FALSE.equals(row.onlineBookingEnabled()));
         }).toList();
     }
 
