@@ -59,6 +59,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      # Page rendering happens inside this container, on the same network as the API, so
+      # it calls the API directly. Going out to the public hostname and back in means DNS,
+      # TLS and a hairpin through the host's own NAT on every render.
+      API_INTERNAL_BASE: http://app:8080
       TZ: UTC
     networks: [edge]
     logging: *default-logging
