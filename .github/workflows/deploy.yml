@@ -96,7 +96,13 @@ jobs:
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
             # pin this deploy to the exact sha, keep .env's IMAGE_TAG for manual rollback
             export IMAGE_TAG
-            docker compose -f docker-compose.prod.yml pull
+            # Only the services this repo owns. A bare `pull` also reaches for
+            # ghcr.io/booksyapp/booqi-web, whose package this job's token has no read
+            # access to — a private package in another repo — so the whole deploy died
+            # on someone else's image. booqi-web rolls itself from its own pipeline.
+            docker compose -f docker-compose.prod.yml pull app caddy postgres
+            # No pull here: `up -d` uses the local image for `web`, which its own deploy
+            # put there. A box that has never run booqi-web simply starts without it.
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
             # up -d only recreates caddy when the compose file's own service definition
             # changed (e.g. a new volume) — a Caddyfile-only content edit needs this to
