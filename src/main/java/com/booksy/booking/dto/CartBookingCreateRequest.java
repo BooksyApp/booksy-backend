@@ -21,4 +21,8 @@ public record CartBookingCreateRequest(
         String appointmentDate,
         String startTime,   // the FIRST item's start; later items chain from each other's endTime
         String locale,
-        @NotEmpty(message = "at least one item is required") @Valid List<CartBookingItemRequest> items) {}
+        @NotEmpty(message = "at least one item is required") @Valid List<CartBookingItemRequest> items,
+        /** Carried onto every item in the basket: one visit, one note, one way of paying. */
+        @Size(max = 1000) String notes,
+        @Size(max = 16) String paymentPreference,
+        @Size(max = 32) String giftCardCode) {}

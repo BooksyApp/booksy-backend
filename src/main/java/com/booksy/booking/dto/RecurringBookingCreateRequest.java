@@ -25,4 +25,8 @@ public record RecurringBookingCreateRequest(
         String endTime,
         List<Long> addonIds,
         String locale,
-        @NotNull(message = "recurrence is required") @Pattern(regexp = "WEEKLY|BIWEEKLY", message = "recurrence must be WEEKLY or BIWEEKLY") String recurrence) {}
+        @NotNull(message = "recurrence is required") @Pattern(regexp = "WEEKLY|BIWEEKLY", message = "recurrence must be WEEKLY or BIWEEKLY") String recurrence,
+        /** Carried onto every occurrence: one decision, taken once, for the whole series. */
+        @Size(max = 1000) String notes,
+        @Size(max = 16) String paymentPreference,
+        @Size(max = 32) String giftCardCode) {}
