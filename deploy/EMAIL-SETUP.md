@@ -90,3 +90,27 @@ not spam. Check the received message's headers show `spf=pass` and `dkim=pass`.
   failing silently once per message inside an `@Async` thread.
 - Invitations are actually created now (staff and client), which they were not
   before — see salon-hub #55.
+
+---
+
+## booqi-web (the public site)
+
+The site runs as its own container (`web`) behind the same Caddy. Two things have to be
+set on the VPS before it is reachable:
+
+1. **`deploy/.env`** — add the hostname it should answer on:
+
+   ```
+   PUBLIC_WEB_DOMAIN=booqi.app
+   WEB_IMAGE_TAG=latest
+   ```
+
+   Leave `PUBLIC_WEB_DOMAIN` unset and the Caddyfile block simply never matches: the API
+   and the manager app keep working, the site is just not served. That is the intended
+   state until a domain exists.
+
+2. **DNS** — an A record for that hostname pointing at the VPS. Caddy takes it from there
+   and issues the certificate on first request.
+
+Deploys come from the `booqi-web` repo's own pipeline, which only ever runs
+`compose pull web && compose up -d web` — it does not touch the API or the database.

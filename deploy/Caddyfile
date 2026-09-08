@@ -45,7 +45,10 @@ srv1946733.hstgr.cloud {
 		# moved both forward and reverse geocoding behind /api/public/geocode, so the
 		# browser no longer talks to OSM at all and the hole was standing open for
 		# nothing.
-		Content-Security-Policy   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		# One host now serves three things: the API, the manager app under /manage and
+		# the public site everywhere else. 'unsafe-inline' on script-src is Next's
+		# inlined bootstrap; it was not needed when this host only served a Vite SPA.
+		Content-Security-Policy   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options           "DENY"
 		Permissions-Policy        "camera=(), microphone=(), payment=(), usb=(), interest-cohort=()"
 		Cross-Origin-Opener-Policy "same-origin"
@@ -65,6 +68,11 @@ srv1946733.hstgr.cloud {
 		}
 	}
 
+	# The manager app moved under /manage so the root can serve the public site: a
+	# salon has to be findable at srv1946733.hstgr.cloud, and /login and /register mean
+	# different things to a customer and to a salon owner. salon-hub builds with
+	# base: "/manage/" and a router basename to match.
+	#
 	# salon-hub manager SPA — static files synced by its own CI into /srv/web
 	# (bind-mounted from ./web on the host). Client-side routing: an unknown path
 	# falls back to index.html instead of 404ing.
@@ -76,34 +84,75 @@ srv1946733.hstgr.cloud {
 		respond 404
 	}
 
-	# A request for a file with an extension is asking for a real file. Serving
-	# index.html with a 200 for a missing .xml/.js/.map hides broken links from
-	# monitoring and crawlers; file_server 404s naturally instead.
-	@files path *.js *.mjs *.css *.map *.png *.jpg *.jpeg *.svg *.ico *.webp *.avif *.woff *.woff2 *.ttf *.json *.xml *.txt *.webmanifest
-	handle @files {
+	# Everything the manager app owns, under one prefix.
+	handle /manage* {
 		root * /srv/web
-		file_server
-		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		uri strip_prefix /manage
+		# A request for a file with an extension is asking for a real file; serving
+		# index.html with a 200 for a missing .js hides broken links from monitoring.
+		@spaFiles path *.js *.mjs *.css *.map *.png *.jpg *.jpeg *.svg *.ico *.webp *.avif *.woff *.woff2 *.ttf *.json *.xml *.txt *.webmanifest
+		handle @spaFiles {
+			file_server
+			header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		}
+		handle {
+			try_files {path} /index.html
+			file_server
+			# index.html must always be revalidated so a new deploy is picked up at once.
+			header /index.html Cache-Control "no-cache"
+		}
 	}
 
-	# salon-hub #54: only paths shaped like a real app route get the SPA. Everything
-	# else answers 404, so uptime monitors, crawlers and error tracking can tell a live
-	# page from a dead one — previously /nonexistent-page-xyz returned 200 with the
-	# shell. Matched by SHAPE, not by a list of pages: the root routes are
-	# /login /register /create-business /dashboard (App.tsx:78-174) and everything
-	# else lives under /{businessId}/..., so adding a page there needs no change here.
-	@spa path_regexp spa ^/$|^/(login|register|create-business|dashboard)$|^/[0-9]+(/.*)?$
-	handle @spa {
-		root * /srv/web
-		try_files {path} /index.html
-		file_server
-		# index.html must always be revalidated so a new deploy is picked up immediately.
-		header /index.html Cache-Control "no-cache"
-	}
-
-	# Anything left is not an app route, not an asset and not the API.
+	# Everything else is the public customer site: a Next.js server, not static files,
+	# because salon pages are rendered per request so a search engine can read them.
+	# That is the whole reason the site exists, and it is why this is a reverse proxy.
 	handle {
-		respond 404
+		reverse_proxy web:3000 {
+			health_uri      /
+			health_interval 20s
+			health_timeout  4s
+		}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# booqi-web — the public customer site, on its own hostname.
+#
+# It is a Next.js server, not static files: salon pages are rendered per request so a
+# search engine can read them, which is the entire reason the site exists. That means a
+# reverse proxy, not a file_server.
+#
+# The hostname comes from the environment so the box can be brought up before a real
+# domain is bought: set PUBLIC_WEB_DOMAIN in deploy/.env (e.g. booqi.app, or
+# web.srv1946733.hstgr.cloud in the meantime). Caddy will get a certificate for whatever
+# is set, and this block simply never matches while it is unset.
+{$PUBLIC_WEB_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options    "nosniff"
+		Referrer-Policy           "strict-origin-when-cross-origin"
+		# Looser than the manager app's policy in exactly one place: img-src allows any
+		# https image, because a salon's cover photo is a URL the salon supplies and
+		# there is no file storage to upload to. Everything that executes stays 'self'.
+		# 'unsafe-inline' on style-src is Next's inlined critical CSS.
+		Content-Security-Policy   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://srv1946733.hstgr.cloud; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Frame-Options           "DENY"
+		Permissions-Policy        "camera=(), microphone=(), payment=(), usb=(), interest-cohort=()"
+	}
+
+	# The browser talks to the API on its own origin, which is why connect-src above
+	# names it. Proxying /api here instead would double the hop for no gain.
+	reverse_proxy web:3000 {
+		health_uri      /
+		health_interval 20s
+		health_timeout  4s
 	}
 
 	log {
@@ -113,5 +162,5 @@ srv1946733.hstgr.cloud {
 }
 
 # Caddy's defaults handle the rest: ACME HTTP-01 challenges on :80, an automatic
-# :80 -> :443 redirect for the host above, and a bare 404 for any other Host / the
+# :80 -> :443 redirect for the hosts above, and a bare 404 for any other Host / the
 # raw IP. No extra :80 block (a catch-all one would shadow the ACME handler).
