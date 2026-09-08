@@ -26,7 +26,11 @@ services:
       # nothing, so the tool is simply not reachable — the right default for something
       # this sensitive. The public site needs no variable: it is served at the main
       # hostname below, under the same block as the API and the manager app.
-      OPS_DOMAIN: ${OPS_DOMAIN:-}
+      # A real fallback, not an empty string. Caddy's {$VAR:default} only falls back when
+      # the variable is UNSET; compose passing it through as empty gave the site block an
+      # empty address, which Caddy reads as a global options block and refuses — taking
+      # the API and the public site down with it.
+      OPS_DOMAIN: ${OPS_DOMAIN:-http://ops.disabled.invalid}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv/web:ro
