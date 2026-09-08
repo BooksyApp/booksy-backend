@@ -10,9 +10,11 @@ import com.booksy.growth.api.LoyaltyApi;
 public class LoyaltyApiImpl implements LoyaltyApi {
 
     private final LoyaltyService loyalty;
+    private final LoyaltyCardService cards;
 
-    public LoyaltyApiImpl(LoyaltyService loyalty) {
+    public LoyaltyApiImpl(LoyaltyService loyalty, LoyaltyCardService cards) {
         this.loyalty = loyalty;
+        this.cards = cards;
     }
 
     @Override
@@ -27,11 +29,14 @@ public class LoyaltyApiImpl implements LoyaltyApi {
 
     @Override
     public int recordVisit(long businessId, long clientId) {
+        // Both schemes: the legacy business-wide stamp count, and every live card this
+        // client holds. A salon running cards should not also need the old setting.
+        cards.recordVisit(businessId, clientId);
         return loyalty.recordVisit(businessId, clientId);
     }
 
     @Override
     public boolean consumeVisitReward(long businessId, long clientId) {
-        return loyalty.consumeVisitReward(businessId, clientId);
+        return cards.consumeReward(businessId, clientId) || loyalty.consumeVisitReward(businessId, clientId);
     }
 }
