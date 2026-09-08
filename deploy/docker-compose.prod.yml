@@ -35,9 +35,13 @@ services:
       - ./ops:/srv/ops:ro
       - caddy_data:/data
       - caddy_config:/config
+    # Not `web`. depends_on pulls the dependency in too, and booqi-web is a private
+    # package in another repo that this box's backend deploy token cannot read — so
+    # bringing Caddy up asked the registry for it and the whole deploy died. Caddy does
+    # not need it to start either: the reverse_proxy answers 502 until web is up, which
+    # is the correct answer while it is not.
     depends_on:
       - app
-      - web
     networks: [edge]
     logging: *default-logging
     deploy:
