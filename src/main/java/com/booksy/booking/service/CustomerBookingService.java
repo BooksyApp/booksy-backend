@@ -328,6 +328,62 @@ public class CustomerBookingService {
         }
     }
 
+    /**
+     * The salon's booking window, checked on the server.
+     *
+     * Both ends of it were a client-side courtesy: the app hid slots that were too soon
+     * and stopped its calendar at maxBookingDaysAhead, and a request that ignored the app
+     * was accepted anyway. A salon that set "no bookings inside 2 hours" was still getting
+     * them.
+     */
+    private void requireWithinBookingWindow(Long businessId, java.time.LocalDateTime start) {
+        if (businessId == null || start == null) return;
+        try {
+            Map<String, Object> row = jdbcTemplate.queryForMap(
+                    "SELECT min_booking_notice_minutes, max_booking_days_ahead FROM businesses WHERE id = ?",
+                    businessId);
+            Object noticeRaw = row.get("min_booking_notice_minutes");
+            Object aheadRaw = row.get("max_booking_days_ahead");
+
+            // The salon's own clock. "Two hours' notice" means two hours where the salon
+            // is, not where the server happens to run.
+            java.time.ZoneId zone = java.time.ZoneId.of("Europe/Warsaw");
+            try {
+                java.util.List<String> tz = jdbcTemplate.queryForList(
+                        "SELECT timezone FROM businesses WHERE id = ?", String.class, businessId);
+                if (!tz.isEmpty() && tz.get(0) != null && !tz.get(0).isBlank()) {
+                    zone = java.time.ZoneId.of(tz.get(0));
+                }
+            } catch (Exception ignored) {
+                // Keep the default rather than fail a booking over a timezone lookup.
+            }
+            java.time.LocalDateTime now = java.time.LocalDateTime.now(zone);
+
+            if (noticeRaw != null) {
+                long notice = ((Number) noticeRaw).longValue();
+                if (notice > 0 && start.isBefore(now.plusMinutes(notice))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            notice >= 60
+                                    ? "This salon needs at least " + (notice / 60) + " hours' notice."
+                                    : "This salon needs at least " + notice + " minutes' notice.");
+                }
+            }
+            if (aheadRaw != null) {
+                long ahead = ((Number) aheadRaw).longValue();
+                if (ahead > 0 && start.toLocalDate().isAfter(now.toLocalDate().plusDays(ahead))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "This salon takes bookings up to " + ahead + " days ahead.");
+                }
+            }
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            // Failing open, as the online-booking check does: a lookup error must not stop
+            // a salon taking bookings.
+            log.warn("Booking-window check failed for business {}: {}", businessId, e.toString());
+        }
+    }
+
     private Map<String, Object> createOccurrence(
             String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId) {
         Appointment appt = new Appointment();
@@ -379,6 +435,8 @@ public class CustomerBookingService {
         }
         if (req.startTime() != null) {
             appt.setStartTime(TimeParsing.parseTime(req.startTime(), "startTime"));
+            requireWithinBookingWindow(req.businessId(),
+                    java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()));
         }
         if (req.endTime() != null) {
             appt.setEndTime(TimeParsing.parseTime(req.endTime(), "endTime"));
