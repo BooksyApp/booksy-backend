@@ -93,6 +93,8 @@ public class SecurityConfig {
                 // The salon categories both apps offer. Needed by the signup wizard before
                 // an account exists and by the customer app before anyone signs in.
                 .requestMatchers(HttpMethod.GET, "/api/public/business-categories").permitAll()
+                // Read before sign-in by both apps; kept in lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/platform").permitAll()
 
                 // #299: reviews + rating summaries are public salon info; submitting a
                 // review needs a (client) JWT and is authorised in ReviewService.

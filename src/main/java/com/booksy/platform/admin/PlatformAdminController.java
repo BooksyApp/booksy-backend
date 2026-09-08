@@ -6,6 +6,8 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -49,9 +51,50 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/countries/{code}/active")
-    public ResponseEntity<Void> setCountryActive(@PathVariable String code,
+    public ResponseEntity<Void> setCountryActive(Authentication auth, @PathVariable String code,
                                                  @RequestBody Map<String, Object> body) {
-        admin.setCountryActive(code, Boolean.TRUE.equals(body.get("active")));
+        admin.setCountryActive(actor(auth), code, Boolean.TRUE.equals(body.get("active")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Where a map opens for this country. */
+    @PutMapping("/countries/{code}/map")
+    public ResponseEntity<Void> setCountryMap(Authentication auth, @PathVariable String code,
+                                              @RequestBody Map<String, Object> body) {
+        admin.setCountryMap(actor(auth), code,
+                body.get("lat") == null ? null : Double.parseDouble(String.valueOf(body.get("lat"))),
+                body.get("lng") == null ? null : Double.parseDouble(String.valueOf(body.get("lng"))),
+                body.get("zoom") == null ? null : Integer.parseInt(String.valueOf(body.get("zoom"))));
+        return ResponseEntity.noContent().build();
+    }
+
+    // ----- what the apps show -----
+
+    @GetMapping("/settings")
+    public Map<String, Object> settings() {
+        return admin.settings();
+    }
+
+    @PutMapping("/settings")
+    public ResponseEntity<Void> saveSettings(Authentication auth, @RequestBody Map<String, Object> body) {
+        admin.saveSettings(actor(auth), body);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/categories")
+    public List<Map<String, Object>> categories() {
+        return admin.categories();
+    }
+
+    @PostMapping("/categories")
+    public ResponseEntity<Void> saveCategory(Authentication auth, @RequestBody Map<String, Object> body) {
+        admin.saveCategory(actor(auth), body);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/categories/{id}")
+    public ResponseEntity<Void> deleteCategory(Authentication auth, @PathVariable long id) {
+        admin.deleteCategory(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
 
@@ -70,16 +113,62 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/businesses/{id}/suspended")
-    public ResponseEntity<Void> setSuspended(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        admin.setBusinessSuspended(id, Boolean.TRUE.equals(body.get("suspended")),
+    public ResponseEntity<Void> setSuspended(Authentication auth, @PathVariable long id,
+                                             @RequestBody Map<String, Object> body) {
+        admin.setBusinessSuspended(actor(auth), id, Boolean.TRUE.equals(body.get("suspended")),
                 body.get("reason") == null ? null : String.valueOf(body.get("reason")));
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/businesses/{id}/country")
-    public ResponseEntity<Void> setCountry(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        admin.setBusinessCountry(id, String.valueOf(body.get("countryCode")));
+    public ResponseEntity<Void> setCountry(Authentication auth, @PathVariable long id,
+                                           @RequestBody Map<String, Object> body) {
+        admin.setBusinessCountry(actor(auth), id, String.valueOf(body.get("countryCode")));
         return ResponseEntity.noContent().build();
+    }
+
+    // ----- bookings -----
+
+    @GetMapping("/bookings")
+    public List<Map<String, Object>> bookings(@RequestParam(required = false) String query,
+                                              @RequestParam(required = false) String status,
+                                              @RequestParam(required = false) Long businessId,
+                                              @RequestParam(required = false) String from,
+                                              @RequestParam(required = false) String to) {
+        return admin.bookings(query, status, businessId, from, to);
+    }
+
+    // ----- reviews -----
+
+    @GetMapping("/reviews")
+    public List<Map<String, Object>> reviews(@RequestParam(required = false) String query,
+                                             @RequestParam(required = false) Integer maxRating) {
+        return admin.reviews(query, maxRating);
+    }
+
+    @DeleteMapping("/reviews/{id}")
+    public ResponseEntity<Void> deleteReview(Authentication auth, @PathVariable long id) {
+        admin.deleteReview(actor(auth), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // ----- administrators and the audit trail -----
+
+    @GetMapping("/admins")
+    public List<Map<String, Object>> admins() {
+        return admin.admins();
+    }
+
+    @PutMapping("/admins/{userId}")
+    public ResponseEntity<Void> setAdmin(Authentication auth, @PathVariable long userId,
+                                         @RequestBody Map<String, Object> body) {
+        admin.setAdmin(actor(auth), userId, Boolean.TRUE.equals(body.get("admin")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/audit")
+    public List<Map<String, Object>> audit() {
+        return admin.auditLog();
     }
 
     // ----- customers -----
@@ -90,8 +179,14 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/customers/{id}/active")
-    public ResponseEntity<Void> setCustomerActive(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        admin.setCustomerActive(id, Boolean.TRUE.equals(body.get("active")));
+    public ResponseEntity<Void> setCustomerActive(Authentication auth, @PathVariable long id,
+                                                  @RequestBody Map<String, Object> body) {
+        admin.setCustomerActive(actor(auth), id, Boolean.TRUE.equals(body.get("active")));
         return ResponseEntity.noContent().build();
+    }
+
+    /** Who is doing this, for the audit trail. */
+    private static String actor(Authentication auth) {
+        return auth == null || auth.getName() == null ? "unknown" : auth.getName();
     }
 }

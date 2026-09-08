@@ -50,7 +50,15 @@ public class PublicStudioService {
         StringBuilder sql = new StringBuilder(
                 "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at, category,"
                 + " online_booking_enabled FROM businesses b"
+                // A salon the platform has suspended, or one in a country that has been
+                // switched off, is not listed and cannot be booked. Both are decisions the
+                // back office makes and the apps have to honour, or a customer books into
+                // a salon nobody is watching.
                 + " WHERE b.status = 'ACTIVE'"
+                + " AND b.suspended_at IS NULL"
+                + " AND (b.country_code IS NULL OR EXISTS ("
+                + "   SELECT 1 FROM supported_countries c"
+                + "   WHERE c.code = b.country_code AND c.active = true))"
                 + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
                 + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
                 + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"

@@ -66,9 +66,10 @@ public class PlatformAdminService {
      * would otherwise cancel a working business's bookings.
      */
     @Transactional
-    public void setCountryActive(String code, boolean active) {
+    public void setCountryActive(String actor, String code, boolean active) {
         int rows = jdbc.update("UPDATE supported_countries SET active = ? WHERE code = ?", active, code.toUpperCase());
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Country not found");
+        audit(actor, active ? "country.enable" : "country.disable", "country", code.toUpperCase(), null);
     }
 
     // ----- businesses -----
@@ -125,19 +126,20 @@ public class PlatformAdminService {
     }
 
     @Transactional
-    public void setBusinessSuspended(long id, boolean suspended, String reason) {
+    public void setBusinessSuspended(String actor, long id, boolean suspended, String reason) {
         int rows = suspended
                 ? jdbc.update("UPDATE businesses SET suspended_at = now(), suspended_reason = ?, "
                         + "online_booking_enabled = false WHERE id = ?", reason, id)
                 : jdbc.update("UPDATE businesses SET suspended_at = NULL, suspended_reason = NULL, "
                         + "online_booking_enabled = true WHERE id = ?", id);
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
+        audit(actor, suspended ? "business.suspend" : "business.restore", "business", String.valueOf(id), reason);
         log.info("Business {} {} by platform admin", id, suspended ? "suspended" : "restored");
     }
 
     /** Moving a salon to a country also moves it to that country's money. */
     @Transactional
-    public void setBusinessCountry(long id, String code) {
+    public void setBusinessCountry(String actor, long id, String code) {
         List<Map<String, Object>> country = jdbc.queryForList(
                 "SELECT currency FROM supported_countries WHERE code = ?", code.toUpperCase());
         if (country.isEmpty()) {
@@ -145,6 +147,7 @@ public class PlatformAdminService {
         }
         jdbc.update("UPDATE businesses SET country_code = ?, currency = ? WHERE id = ?",
                 code.toUpperCase(), country.get(0).get("currency"), id);
+        audit(actor, "business.country", "business", String.valueOf(id), code.toUpperCase());
     }
 
     // ----- customers -----
@@ -186,11 +189,229 @@ public class PlatformAdminService {
      * unusable, not the salons' books rewritten.
      */
     @Transactional
-    public void setCustomerActive(long userId, boolean active) {
+    public void setCustomerActive(String actor, long userId, boolean active) {
         int rows = jdbc.update("UPDATE users SET is_active = ? WHERE id = ? AND role = 'CUSTOMER'",
                 active, userId);
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found");
+        audit(actor, active ? "customer.unblock" : "customer.block", "user", String.valueOf(userId), null);
         log.info("Customer {} {} by platform admin", userId, active ? "unblocked" : "blocked");
+    }
+
+    // ----- settings, categories, and what the apps are allowed to show -----
+
+    public Map<String, Object> settings() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        jdbc.queryForList("SELECT key, value FROM platform_settings ORDER BY key")
+                .forEach(row -> out.put(String.valueOf(row.get("key")), row.get("value")));
+        return out;
+    }
+
+    /** Only keys that already exist: a typo should not create a setting nothing reads. */
+    @Transactional
+    public void saveSettings(String actor, Map<String, Object> body) {
+        for (Map.Entry<String, Object> entry : body.entrySet()) {
+            int rows = jdbc.update(
+                    "UPDATE platform_settings SET value = ?, updated_at = now(), updated_by = ? WHERE key = ?",
+                    entry.getValue() == null ? "" : String.valueOf(entry.getValue()), actor, entry.getKey());
+            if (rows > 0) {
+                audit(actor, "settings.update", "setting", entry.getKey(),
+                        entry.getValue() == null ? "" : String.valueOf(entry.getValue()));
+            }
+        }
+    }
+
+    public List<Map<String, Object>> categories() {
+        return jdbc.queryForList(
+                "SELECT c.*, (SELECT COUNT(*) FROM businesses b WHERE b.category = c.name) AS businesses "
+                + "FROM business_categories c ORDER BY c.name");
+    }
+
+    @Transactional
+    public void saveCategory(String actor, Map<String, Object> body) {
+        String name = str(body.get("name"));
+        if (name == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A category needs a name");
+        Object id = body.get("id");
+        if (id == null) {
+            jdbc.update("INSERT INTO business_categories (name) VALUES (?) ON CONFLICT DO NOTHING", name);
+            audit(actor, "category.create", "category", name, null);
+        } else {
+            // Renaming has to carry the salons with it: `businesses.category` holds the
+            // name, not an id, so a rename alone would orphan every salon in it.
+            List<String> old = jdbc.queryForList(
+                    "SELECT name FROM business_categories WHERE id = ?", String.class,
+                    Long.parseLong(String.valueOf(id)));
+            jdbc.update("UPDATE business_categories SET name = ? WHERE id = ?", name,
+                    Long.parseLong(String.valueOf(id)));
+            if (!old.isEmpty() && !old.get(0).equals(name)) {
+                jdbc.update("UPDATE businesses SET category = ? WHERE category = ?", name, old.get(0));
+                audit(actor, "category.rename", "category", String.valueOf(id), old.get(0) + " -> " + name);
+            }
+        }
+    }
+
+    /**
+     * Deleting a category leaves the salons in it without one rather than deleting them.
+     * A category is a label; removing a label is not removing a business.
+     */
+    @Transactional
+    public void deleteCategory(String actor, long id) {
+        List<String> names = jdbc.queryForList(
+                "SELECT name FROM business_categories WHERE id = ?", String.class, id);
+        if (names.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
+        jdbc.update("UPDATE businesses SET category = NULL WHERE category = ?", names.get(0));
+        jdbc.update("DELETE FROM business_categories WHERE id = ?", id);
+        audit(actor, "category.delete", "category", names.get(0), null);
+    }
+
+    /** The map box for a country, so the apps open where the salons are. */
+    @Transactional
+    public void setCountryMap(String actor, String code, Double lat, Double lng, Integer zoom) {
+        int rows = jdbc.update(
+                "UPDATE supported_countries SET center_lat = ?, center_lng = ?, default_zoom = ? WHERE code = ?",
+                lat, lng, zoom, code.toUpperCase());
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Country not found");
+        audit(actor, "country.map", "country", code.toUpperCase(), lat + "," + lng + " @" + zoom);
+    }
+
+    // ----- bookings -----
+
+    /**
+     * Bookings across every salon, newest first.
+     *
+     * The one view nobody else has: a salon sees its own diary, and a support question
+     * ("my booking vanished") is answered by looking at the appointment, not by asking
+     * the salon to look for you.
+     */
+    public List<Map<String, Object>> bookings(String query, String status, Long businessId, String from, String to) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT a.id, a.appointment_date, a.start_time, a.end_time, a.status, a.payment_status, "
+                + "a.price, a.client_name, a.client_email, a.created_at, "
+                + "b.id AS business_id, b.name AS business_name, s.name AS service_name, st.name AS staff_name "
+                + "FROM appointments a "
+                + "JOIN businesses b ON b.id = a.business_id "
+                + "LEFT JOIN services s ON s.id = a.service_id "
+                + "LEFT JOIN staff st ON st.id = a.staff_id WHERE 1 = 1");
+        List<Object> args = new java.util.ArrayList<>();
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (LOWER(a.client_name) LIKE ? OR LOWER(COALESCE(a.client_email, '')) LIKE ? "
+                    + "OR LOWER(b.name) LIKE ?)");
+            String like = "%" + query.trim().toLowerCase() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND a.status = ?");
+            args.add(status.toUpperCase());
+        }
+        if (businessId != null) {
+            sql.append(" AND a.business_id = ?");
+            args.add(businessId);
+        }
+        if (from != null && !from.isBlank()) {
+            sql.append(" AND a.appointment_date >= CAST(? AS date)");
+            args.add(from);
+        }
+        if (to != null && !to.isBlank()) {
+            sql.append(" AND a.appointment_date <= CAST(? AS date)");
+            args.add(to);
+        }
+        sql.append(" ORDER BY a.appointment_date DESC, a.start_time DESC LIMIT 300");
+        return jdbc.queryForList(sql.toString(), args.toArray());
+    }
+
+    // ----- reviews -----
+
+    /**
+     * Reviews across the platform, worst first.
+     *
+     * Moderation is a platform job, not a salon's: a salon deleting its own one-star
+     * reviews is the thing review systems exist to prevent.
+     */
+    public List<Map<String, Object>> reviews(String query, Integer maxRating) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT r.id, r.rating, r.comment, r.created_at, r.reply, "
+                + "b.id AS business_id, b.name AS business_name, "
+                + "TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))) AS author "
+                + "FROM reviews r JOIN businesses b ON b.id = r.business_id "
+                + "LEFT JOIN users u ON u.id = r.user_id WHERE 1 = 1");
+        List<Object> args = new java.util.ArrayList<>();
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (LOWER(COALESCE(r.comment, '')) LIKE ? OR LOWER(b.name) LIKE ?)");
+            String like = "%" + query.trim().toLowerCase() + "%";
+            args.add(like);
+            args.add(like);
+        }
+        if (maxRating != null) {
+            sql.append(" AND r.rating <= ?");
+            args.add(maxRating);
+        }
+        sql.append(" ORDER BY r.rating ASC, r.created_at DESC LIMIT 300");
+        return jdbc.queryForList(sql.toString(), args.toArray());
+    }
+
+    /** Removing a review is the one deletion here, because abuse has to be removable. */
+    @Transactional
+    public void deleteReview(String actor, long reviewId) {
+        Map<String, Object> row;
+        try {
+            row = jdbc.queryForMap("SELECT business_id, rating FROM reviews WHERE id = ?", reviewId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Review not found");
+        }
+        jdbc.update("DELETE FROM reviews WHERE id = ?", reviewId);
+        audit(actor, "review.delete", "review", String.valueOf(reviewId),
+                "business " + row.get("business_id") + ", rating " + row.get("rating"));
+    }
+
+    // ----- administrators -----
+
+    public List<Map<String, Object>> admins() {
+        return jdbc.queryForList(
+                "SELECT id, email, first_name, last_name, is_active, created_at FROM users "
+                + "WHERE role = 'ADMIN' ORDER BY created_at");
+    }
+
+    /**
+     * Promoting and demoting, so the next administrator is not made with a SQL console.
+     *
+     * An administrator cannot demote themselves: a platform with nobody able to reach the
+     * back office is a support ticket to a hosting provider.
+     */
+    @Transactional
+    public void setAdmin(String actor, long userId, boolean isAdmin) {
+        List<String> emails = jdbc.queryForList("SELECT email FROM users WHERE id = ?", String.class, userId);
+        if (emails.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
+        if (!isAdmin && emails.get(0).equalsIgnoreCase(actor)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot remove your own access");
+        }
+        if (!isAdmin) {
+            Integer left = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND id <> ?", Integer.class, userId);
+            if (left == null || left == 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "That is the last administrator");
+            }
+        }
+        jdbc.update("UPDATE users SET role = ? WHERE id = ?", isAdmin ? "ADMIN" : "CUSTOMER", userId);
+        audit(actor, isAdmin ? "admin.grant" : "admin.revoke", "user", String.valueOf(userId), emails.get(0));
+    }
+
+    // ----- audit -----
+
+    public List<Map<String, Object>> auditLog() {
+        return jdbc.queryForList(
+                "SELECT actor_email, action, target_type, target_id, detail, created_at "
+                + "FROM admin_audit ORDER BY created_at DESC LIMIT 300");
+    }
+
+    /** Never lets a failed write to the log fail the action it was recording. */
+    void audit(String actor, String action, String targetType, String targetId, String detail) {
+        try {
+            jdbc.update("INSERT INTO admin_audit (actor_email, action, target_type, target_id, detail) "
+                    + "VALUES (?, ?, ?, ?, ?)", actor, action, targetType, targetId, detail);
+        } catch (Exception e) {
+            log.warn("Could not write audit row for {} {}: {}", action, targetId, e.toString());
+        }
     }
 
     // ----- the number on the front page -----
