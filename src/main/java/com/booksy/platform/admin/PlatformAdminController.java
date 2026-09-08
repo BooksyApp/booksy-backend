@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformAdminController {
 
     private final PlatformAdminService admin;
+    private final PlatformInsightsService insights;
 
     @GetMapping("/overview")
     public Map<String, Object> overview() {
@@ -185,8 +186,69 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    // ----- drill-downs, money, growth, health -----
+
+    /** One salon opened up: owner, team, money, bookings, reviews, subscription. */
+    @GetMapping("/businesses/{id}/detail")
+    public Map<String, Object> businessDetail(@PathVariable long id) {
+        return insights.businessDetail(id);
+    }
+
+    /** One customer across every salon they have used. */
+    @GetMapping("/customers/{id}/detail")
+    public Map<String, Object> customerDetail(@PathVariable long id) {
+        return insights.customerDetail(id);
+    }
+
+    @GetMapping("/finance")
+    public Map<String, Object> finance(@RequestParam(required = false) String from,
+                                       @RequestParam(required = false) String to) {
+        return insights.finance(from, to);
+    }
+
+    @GetMapping("/subscriptions")
+    public List<Map<String, Object>> subscriptions(@RequestParam(required = false) String status) {
+        return insights.subscriptions(status);
+    }
+
+    @PutMapping("/businesses/{id}/subscription")
+    public ResponseEntity<Void> setSubscription(Authentication auth, @PathVariable long id,
+                                                @RequestBody Map<String, Object> body) {
+        insights.setSubscription(actor(auth), id, str(body.get("planKey")), str(body.get("status")),
+                str(body.get("currentPeriodEnd")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/businesses/{id}/featured")
+    public ResponseEntity<Void> setFeatured(Authentication auth, @PathVariable long id,
+                                            @RequestBody Map<String, Object> body) {
+        insights.setBusinessFeatured(actor(auth), id, str(body.get("until")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/growth")
+    public Map<String, Object> growth() {
+        return insights.growth();
+    }
+
+    @GetMapping("/search")
+    public Map<String, Object> search(@RequestParam(required = false) String query) {
+        return insights.search(query);
+    }
+
+    @GetMapping("/health")
+    public Map<String, Object> health() {
+        return insights.health();
+    }
+
     /** Who is doing this, for the audit trail. */
     private static String actor(Authentication auth) {
         return auth == null || auth.getName() == null ? "unknown" : auth.getName();
+    }
+
+    private static String str(Object value) {
+        if (value == null) return null;
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
     }
 }
