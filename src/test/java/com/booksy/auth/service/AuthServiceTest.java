@@ -34,6 +34,7 @@ class AuthServiceTest {
     private RefreshTokenRepository refreshTokens;
     private JwtService jwt;
     private PasswordEncoder encoder;
+    private com.booksy.platform.security.BlocklistGuard blocklist;
     private AccessTokenDenylist denylist;
     private com.booksy.business.api.BusinessProvisioningApi provisioning;
     private AuthService svc;
@@ -44,11 +45,13 @@ class AuthServiceTest {
         refreshTokens = mock(RefreshTokenRepository.class);
         jwt = mock(JwtService.class);
         encoder = mock(PasswordEncoder.class);
+        blocklist = mock(com.booksy.platform.security.BlocklistGuard.class);
         denylist = mock(AccessTokenDenylist.class);
         provisioning = mock(com.booksy.business.api.BusinessProvisioningApi.class);
-        svc = new AuthService(users, refreshTokens, jwt, encoder, denylist, provisioning);
+        svc = new AuthService(users, refreshTokens, jwt, encoder, blocklist, denylist, provisioning);
         lenient().when(provisioning.provisionForOwner(org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(7L);
 
+        lenient().when(blocklist.isBlocked(any(), any())).thenReturn(false);
         lenient().when(encoder.matches(any(), any())).thenReturn(true);
         lenient().when(jwt.generateAccessToken(any(), any(), any(), any())).thenReturn("access");
         lenient().when(jwt.generateRefreshTokenValue()).thenReturn("refresh");
