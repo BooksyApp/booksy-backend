@@ -21,5 +21,8 @@ public record PublicServiceDto(
         /** The percentage off, for the badge. Null when nothing is on offer. */
         Double discountPercent,
         /** What the salon wants the badge to say, when the percentage is not the point. */
-        String discountLabel
+        String discountLabel,
+        /** The day the offer stops, or null for an open-ended one. Lets a client with
+         *  stale data retire its own struck-through price. */
+        java.time.LocalDate discountEndsOn
 ) {}

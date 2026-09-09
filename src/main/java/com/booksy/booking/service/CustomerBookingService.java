@@ -456,7 +456,8 @@ public class CustomerBookingService {
         try {
             Map<String, Object> svc = jdbcTemplate.queryForMap(
                     "SELECT name, " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
-                            + " AS price, duration, resource_type_id, is_class, max_participants "
+                            + " AS price, price AS list_price, "
+                            + "duration, resource_type_id, is_class, max_participants "
                             + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
             appt.setServiceName((String) svc.get("name"));
@@ -466,6 +467,14 @@ public class CustomerBookingService {
             Object price = svc.get("price");
             if (price instanceof BigDecimal) {
                 appt.setPrice((BigDecimal) price);
+            }
+            // Only when the offer actually changed the number, so most rows stay null and
+            // "was this discounted" is a null check rather than a comparison.
+            Object listPrice = svc.get("list_price");
+            if (listPrice instanceof BigDecimal listed
+                    && price instanceof BigDecimal charged
+                    && listed.compareTo(charged) > 0) {
+                appt.setListPrice(listed);
             }
             Object d = svc.get("duration");
             if (d instanceof Number) {

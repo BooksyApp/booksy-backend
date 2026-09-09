@@ -28,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class ServiceDiscountService {
 
     private final JdbcTemplate jdbc;
+    private final OfferAnnouncementService announcements;
 
     /**
      * Every service the salon sells, with whatever offer is on it.
@@ -92,6 +93,9 @@ public class ServiceDiscountService {
                 + "discount_label = ?, updated_at = now() WHERE id = ?",
                 percent, from, to,
                 label == null || label.isBlank() ? null : label.trim(), serviceId);
+        // An offer nobody is told about only reaches people already scrolling. Guarded to
+        // one send a week inside, so editing service after service sends one push.
+        announcements.announce(businessId);
     }
 
     /**
@@ -116,11 +120,13 @@ public class ServiceDiscountService {
         if (from != null && to != null && from.isAfter(to)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The offer ends before it starts");
         }
-        return jdbc.update(
+        int changed = jdbc.update(
                 "UPDATE services SET discount_percent = ?, discount_starts_on = ?, discount_ends_on = ?, "
                 + "discount_label = ?, updated_at = now() WHERE business_id = ? "
                 + "AND COALESCE(is_active, true) = true",
                 percent, from, to, label == null || label.isBlank() ? null : label.trim(), businessId);
+        announcements.announce(businessId);
+        return changed;
     }
 
     private static LocalDate parse(String value) {

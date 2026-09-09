@@ -56,5 +56,13 @@ public record PublicStudioDto(
          * offer. Drives the badge on the card: the one thing that makes a customer stop
          * scrolling, and the thing this product could not express at all.
          */
-        Double discountPercent
+        Double discountPercent,
+        /**
+         * The day the badge stops being true, or null for an open-ended offer.
+         *
+         * Sent so a client can retire its own badge. The server already refuses to report
+         * an expired offer, but an app that loaded the list yesterday — or was left open
+         * over midnight — would go on advertising it until something forced a refresh.
+         */
+        java.time.LocalDate discountEndsOn
 ) {}

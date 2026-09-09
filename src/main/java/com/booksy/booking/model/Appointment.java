@@ -91,6 +91,16 @@ public class Appointment {
 
     private BigDecimal price;
 
+    /**
+     * What this would have cost without the salon's offer. Null when none was running.
+     *
+     * Written at the moment the booking is priced rather than derived later: comparing
+     * against today's service price would let a March price rise rewrite what a January
+     * sale appears to have cost.
+     */
+    @Column(name = "list_price")
+    private BigDecimal listPrice;
+
     @Column(name = "cancellation_fee")   // #308
     private BigDecimal cancellationFee;
 

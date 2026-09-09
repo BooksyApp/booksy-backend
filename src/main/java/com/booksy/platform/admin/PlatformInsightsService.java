@@ -105,6 +105,15 @@ public class PlatformInsightsService {
                 "SELECT id, sale_date, total, tip_amount, payment_method, status, client_name "
                 + "FROM sales WHERE business_id = ? ORDER BY sale_date DESC, sale_time DESC LIMIT 20", id));
 
+        out.put("offers", rows(
+                "SELECT s.name AS service, s.price, s.discount_percent, s.discount_label, "
+                + "s.discount_starts_on, s.discount_ends_on, "
+                + "round(s.price * (100 - s.discount_percent) / 100) AS sale_price, "
+                + "(s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
+                + " AND (s.discount_ends_on IS NULL OR s.discount_ends_on >= CURRENT_DATE) AS running "
+                + "FROM services s WHERE s.business_id = ? AND s.discount_percent IS NOT NULL "
+                + "ORDER BY s.discount_percent DESC LIMIT 50", id));
+
         out.put("recentReviews", rows(
                 "SELECT r.id, r.rating, r.comment, r.created_at, "
                 + "COALESCE(u.first_name || ' ' || u.last_name, 'Customer') AS author "
@@ -350,6 +359,36 @@ public class PlatformInsightsService {
                 + "(SELECT COUNT(*) FROM client_loyalty_cards) AS holders, "
                 + "(SELECT COALESCE(SUM(stamps), 0) FROM client_loyalty_cards) AS stamps, "
                 + "(SELECT COALESCE(SUM(rewards_used), 0) FROM client_loyalty_cards) AS rewards_used"));
+
+        // Offers are the newest growth lever and the only one that costs the salon money
+        // directly, so the platform view has to show what is being given away, not just
+        // how many salons are running something.
+        out.put("offers", one(
+                "SELECT COUNT(DISTINCT s.business_id) AS salons, COUNT(*) AS services, "
+                + "ROUND(AVG(s.discount_percent), 1) AS average_percent, "
+                + "MAX(s.discount_percent) AS deepest "
+                + "FROM services s WHERE s.discount_percent IS NOT NULL "
+                + "AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
+                + "AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
+                + "AND COALESCE(s.is_active, true)"));
+
+        // What the offers actually cost, from the list price recorded on each booking.
+        out.put("offerImpact", one(
+                "SELECT COUNT(*) AS discounted_bookings, "
+                + "COALESCE(SUM(list_price - price), 0) AS given_away, "
+                + "COALESCE(SUM(price), 0) AS revenue "
+                + "FROM appointments WHERE list_price IS NOT NULL "
+                + "AND appointment_date >= CURRENT_DATE - 90 AND status <> 'CANCELLED'"));
+
+        out.put("deepestOffers", rows(
+                "SELECT b.id, b.name, b.country_code, s.name AS service, s.discount_percent, "
+                + "s.discount_ends_on, s.price "
+                + "FROM services s JOIN businesses b ON b.id = s.business_id "
+                + "WHERE s.discount_percent IS NOT NULL "
+                + "AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
+                + "AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
+                + "AND COALESCE(s.is_active, true) "
+                + "ORDER BY s.discount_percent DESC LIMIT 20"));
 
         out.put("campaigns", one(
                 "SELECT COUNT(*) AS total, "

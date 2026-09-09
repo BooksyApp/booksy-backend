@@ -612,4 +612,87 @@ public class AnalyticsService {
         if (v instanceof Number) return ((Number) v).longValue();
         try { return Long.parseLong(v.toString()); } catch (NumberFormatException e) { return 0L; }
     }
+
+    /**
+     * What the salon's offers cost it, and what they brought in.
+     *
+     * A discount is easy to give and impossible to argue about afterwards without this:
+     * the only honest questions are how much was given away, how many bookings would
+     * probably not have happened otherwise, and which services carried it. The answer is
+     * built from `list_price`, recorded when each booking was priced — comparing against
+     * today's menu would let a price rise rewrite last month's sale.
+     */
+    public Map<String, Object> getDiscountImpact(int businessId, LocalDate startDate, LocalDate endDate,
+                                                 String timezone) {
+        LocalDate[] w = window(startDate, endDate, timezone);
+        LocalDate start = w[0], end = w[1];
+
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+
+        out.put("totals", firstRow(
+                "SELECT COUNT(*) FILTER (WHERE list_price IS NOT NULL) AS discounted_bookings, "
+                + "COUNT(*) AS bookings, "
+                + "COALESCE(SUM(list_price - price) FILTER (WHERE list_price IS NOT NULL), 0) AS given_away, "
+                + "COALESCE(SUM(price) FILTER (WHERE list_price IS NOT NULL), 0) AS discounted_revenue, "
+                + "COALESCE(SUM(price), 0) AS revenue "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "AND status <> 'CANCELLED'",
+                businessId, start, end));
+
+        out.put("byMonth", rows(
+                "SELECT to_char(date_trunc('month', appointment_date), 'YYYY-MM') AS month, "
+                + "COUNT(*) FILTER (WHERE list_price IS NOT NULL) AS discounted_bookings, "
+                + "COALESCE(SUM(list_price - price) FILTER (WHERE list_price IS NOT NULL), 0) AS given_away, "
+                + "COALESCE(SUM(price), 0) AS revenue "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "AND status <> 'CANCELLED' GROUP BY 1 ORDER BY 1",
+                businessId, start, end));
+
+        out.put("byService", rows(
+                "SELECT COALESCE(a.service_name, 'Service') AS service, "
+                + "COUNT(*) AS bookings, "
+                + "COALESCE(SUM(a.list_price - a.price), 0) AS given_away, "
+                + "COALESCE(SUM(a.price), 0) AS revenue, "
+                + "ROUND(AVG(100.0 * (a.list_price - a.price) / NULLIF(a.list_price, 0)), 1) AS average_percent "
+                + "FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                + "AND a.status <> 'CANCELLED' AND a.list_price IS NOT NULL "
+                + "GROUP BY 1 ORDER BY given_away DESC LIMIT 20",
+                businessId, start, end));
+
+        // New faces are the case for a discount. A sale that only ever reaches people who
+        // were coming anyway is a price cut, not marketing.
+        out.put("newClients", firstRow(
+                "WITH first_visit AS ("
+                + "  SELECT LOWER(client_email) AS email, MIN(appointment_date) AS started "
+                + "  FROM appointments WHERE business_id = ? AND client_email IS NOT NULL "
+                + "  AND status <> 'CANCELLED' GROUP BY LOWER(client_email)"
+                + ") "
+                + "SELECT COUNT(*) FILTER (WHERE a.list_price IS NOT NULL "
+                + "        AND date_trunc('month', a.appointment_date) = date_trunc('month', f.started)) AS on_offer, "
+                + "COUNT(*) FILTER (WHERE date_trunc('month', a.appointment_date) = date_trunc('month', f.started)) "
+                + "        AS all_first_visits "
+                + "FROM appointments a JOIN first_visit f ON f.email = LOWER(a.client_email) "
+                + "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED'",
+                businessId, businessId, start, end));
+
+        return out;
+    }
+
+    /** One row or null, so an empty period reads as empty rather than throwing. */
+    private Map<String, Object> firstRow(String sql, Object... args) {
+        try {
+            List<Map<String, Object>> found = jdbc.queryForList(sql, args);
+            return found.isEmpty() ? null : found.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private List<Map<String, Object>> rows(String sql, Object... args) {
+        try {
+            return jdbc.queryForList(sql, args);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
 }

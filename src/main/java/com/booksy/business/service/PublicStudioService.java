@@ -136,7 +136,8 @@ public class PublicStudioService {
                         + "CASE WHEN s.discount_percent IS NOT NULL "
                         + "      AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
                         + "      AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
-                        + "     THEN s.discount_percent END AS active_discount "
+                        + "     THEN s.discount_percent END AS active_discount, "
+                        + "s.discount_ends_on "
                         + "FROM services s "
                         + "WHERE s.business_id IN (" + inClause + ") "
                         + "  AND COALESCE(s.is_active, true) = true "
@@ -177,12 +178,19 @@ public class PublicStudioService {
             boolean hasReviews = reviewService.hasReviews(row.id());
             // The best offer on the menu, which is what the badge should say — a salon
             // with 10% off one service and 40% off another is advertising the 40%.
-            java.util.OptionalDouble best = bizServices.stream()
-                    .map(s -> (Number) s.get("active_discount"))
-                    .filter(java.util.Objects::nonNull)
-                    .mapToDouble(Number::doubleValue)
-                    .max();
-            Double bestDiscount = best.isPresent() ? best.getAsDouble() : null;
+            // The offer the badge is about, so the end date sent with it is that offer's
+            // own — not the earliest or the latest on the menu.
+            Map<String, Object> bestRow = bizServices.stream()
+                    .filter(s -> s.get("active_discount") != null)
+                    .max(java.util.Comparator.comparingDouble(
+                            s -> ((Number) s.get("active_discount")).doubleValue()))
+                    .orElse(null);
+            Double bestDiscount = bestRow == null
+                    ? null : ((Number) bestRow.get("active_discount")).doubleValue();
+            java.time.LocalDate bestEndsOn = null;
+            if (bestRow != null && bestRow.get("discount_ends_on") instanceof java.sql.Date ends) {
+                bestEndsOn = ends.toLocalDate();
+            }
 
             // "from" has to be the discounted price, or a card advertises 20% off and
             // then shows the price without it.
@@ -219,7 +227,8 @@ public class PublicStudioService {
                     // Featuring is time-boxed, so an expired promotion stops promoting
                     // without anybody having to remember to switch it off.
                     row.featuredUntil() != null && row.featuredUntil().toInstant().isAfter(java.time.Instant.now()),
-                    bestDiscount);
+                    bestDiscount,
+                    bestEndsOn);
         }).toList();
     }
 
@@ -365,7 +374,8 @@ public class PublicStudioService {
                         + "CASE WHEN s.discount_percent IS NOT NULL "
                         + "      AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
                         + "      AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
-                        + "     THEN s.discount_percent END AS active_discount "
+                        + "     THEN s.discount_percent END AS active_discount, "
+                        + "s.discount_ends_on "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
@@ -390,7 +400,9 @@ public class PublicStudioService {
                             rs.getString("category_name"),
                             onOffer ? listPrice : null,
                             onOffer ? off.doubleValue() : null,
-                            onOffer ? rs.getString("discount_label") : null);
+                            onOffer ? rs.getString("discount_label") : null,
+                            onOffer && rs.getDate("discount_ends_on") != null
+                                    ? rs.getDate("discount_ends_on").toLocalDate() : null);
                 },
                 studioId);
     }
