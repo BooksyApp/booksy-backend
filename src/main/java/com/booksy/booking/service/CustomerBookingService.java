@@ -455,10 +455,14 @@ public class CustomerBookingService {
         Integer maxParticipants = null;
         try {
             Map<String, Object> svc = jdbcTemplate.queryForMap(
-                    "SELECT name, price, duration, resource_type_id, is_class, max_participants "
+                    "SELECT name, " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
+                            + " AS price, duration, resource_type_id, is_class, max_participants "
                             + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
             appt.setServiceName((String) svc.get("name"));
+            // The salon's offer, applied where the booking is priced rather than where it
+            // is displayed — a discount shown on the card and charged in full at the
+            // counter is worse than no discount at all.
             Object price = svc.get("price");
             if (price instanceof BigDecimal) {
                 appt.setPrice((BigDecimal) price);

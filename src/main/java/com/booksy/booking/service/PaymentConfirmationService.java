@@ -423,8 +423,11 @@ public class PaymentConfirmationService {
         Integer serviceId = toIntOrNull(item.get("serviceId"));
         if (serviceId != null) {
             try {
+                // The catalog price with the salon's own offer applied, so the counter
+                // charges what the app advertised.
                 BigDecimal catalogPrice = jdbc.queryForObject(
-                        "SELECT price FROM services WHERE id = ? AND business_id = ?",
+                        "SELECT " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
+                                + " FROM services WHERE id = ? AND business_id = ?",
                         BigDecimal.class, serviceId, businessId);
                 if (catalogPrice != null) {
                     return catalogPrice.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
