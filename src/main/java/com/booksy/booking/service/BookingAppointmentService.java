@@ -44,7 +44,10 @@ public class BookingAppointmentService {
         // #35: the deposit columns have existed since V41/V71 — without them every
         // read path returned depositAmount=0 / depositPaid=false, so the manager app
         // could never see a requested deposit and admin/customer views disagreed.
-        + "deposit_amount, deposit_paid, deposit_requested_at";
+        + "deposit_amount, deposit_paid, deposit_requested_at, "
+        // What it would have cost without the salon's offer, recorded when the booking was
+        // priced. Null on most rows; the calendar badges the ones where it is not.
+        + "list_price";
 
     private final JdbcTemplate jdbc;
 
@@ -73,6 +76,7 @@ public class BookingAppointmentService {
             a.setClientEmail(rs.getString("client_email"));
             a.setClientPhone(rs.getString("client_phone"));
             a.setPrice(rs.getBigDecimal("price"));
+            a.setListPrice(rs.getBigDecimal("list_price"));
             a.setColor(rs.getString("color"));
             a.setNotes(rs.getString("notes"));
             // #35: deposit columns (NOT NULL DEFAULT 0/false since V41; requested-at nullable since V71)
