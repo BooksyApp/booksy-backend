@@ -32,6 +32,11 @@ public record PublicStudioDetailDto(
         Boolean onlineBookingEnabled,
         Integer minBookingNoticeMinutes,
         Integer maxBookingDaysAhead,
+        /**
+         * The platform has checked this salon. The badge is on the card already; a
+         * customer deciding whether to trust a salon is on this page, not the card.
+         */
+        boolean verified,
         List<PublicServiceDto> services,
         List<PublicStaffDto> staff,
         List<ReviewDto> reviews

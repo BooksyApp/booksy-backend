@@ -197,7 +197,8 @@ public class PublicStudioService {
         String sql =
                 "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
                         + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, "
-                        + "online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead "
+                        + "online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, "
+                        + "verification_status "
                         + "FROM businesses WHERE id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
@@ -219,7 +220,8 @@ public class PublicStudioService {
                         rs.getString("cover_image_url"),
                         (Boolean) rs.getObject("online_booking_enabled"),
                         (Integer) rs.getObject("min_booking_notice_minutes"),
-                        (Integer) rs.getObject("max_booking_days_ahead")),
+                        (Integer) rs.getObject("max_booking_days_ahead"),
+                        rs.getString("verification_status")),
                 studioId);
 
         if (rows.isEmpty()) {
@@ -253,6 +255,7 @@ public class PublicStudioService {
                 row.onlineBookingEnabled(),
                 row.minBookingNoticeMinutes(),
                 row.maxBookingDaysAhead(),
+                "VERIFIED".equalsIgnoreCase(row.verificationStatus()),
                 services,
                 staff,
                 reviews));
@@ -393,6 +396,7 @@ public class PublicStudioService {
             String coverImageUrl,
             Boolean onlineBookingEnabled,
             Integer minBookingNoticeMinutes,
-            Integer maxBookingDaysAhead
+            Integer maxBookingDaysAhead,
+            String verificationStatus
     ) {}
 }
