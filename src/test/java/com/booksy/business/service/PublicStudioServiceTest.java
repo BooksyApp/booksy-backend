@@ -47,10 +47,16 @@ class PublicStudioServiceTest {
         assertThat(sql.getValue()).contains("LOWER(b.name) LIKE ?", "LIMIT ?");
         // #495: a studio only appears once it has a bookable service and a staff member.
         assertThat(sql.getValue()).contains("FROM services s", "FROM staff st");
-        // name, address, category, limit — the category clause was added so a customer
-        // tapping a category tile in the app finds the salons in it (before, that search
-        // matched nothing and the app fell through to showing everything).
-        assertThat(args.getValue()).containsExactly("%nails%", "%nails%", "%nails%", 100);
+        // name, address, category, the category compared with its punctuation stripped,
+        // a service name, then the limit.
+        //
+        // The category clause was added so a customer tapping a category tile finds the
+        // salons in it; the normalised comparison followed because the same trade is
+        // stored as "Hair salon", "hair-salon" and "Hair Salon" depending on which signup
+        // wrote it, and the service clause because someone tapping "Massage" wants a salon
+        // that does one, not one that calls itself a massage salon.
+        assertThat(args.getValue())
+                .containsExactly("%nails%", "%nails%", "%nails%", "Nails", "%nails%", 100);
     }
 
     @Test

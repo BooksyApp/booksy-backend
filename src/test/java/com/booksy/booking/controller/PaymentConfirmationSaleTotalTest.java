@@ -36,7 +36,7 @@ class PaymentConfirmationSaleTotalTest {
                         mock(com.booksy.growth.api.StoredValueApi.class),
                         mock(com.booksy.growth.api.LoyaltyApi.class)));
 
-        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
+        when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("30.00"));
 
         lenient().when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))

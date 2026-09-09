@@ -44,7 +44,7 @@ class PaymentConfirmationCommissionBaseTest {
                         mock(com.booksy.growth.api.LoyaltyApi.class)));
 
         // catalog price for service 5 in business 1
-        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(5), eq(1)))
+        when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("100.00"));
 
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
@@ -97,7 +97,7 @@ class PaymentConfirmationCommissionBaseTest {
     @Test
     @DisplayName("#34: a discount across two lines is split pro-rata, residue on the last line")
     void multiLineProRata() {
-        when(jdbc.queryForObject(contains("SELECT price FROM services"), eq(BigDecimal.class), eq(6), eq(1)))
+        when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(6), eq(1)))
                 .thenReturn(new BigDecimal("50.00"));
         Map<String, Object> body = new HashMap<>();
         body.put("businessId", 1);
