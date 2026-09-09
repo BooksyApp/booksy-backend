@@ -37,6 +37,16 @@ public class AnalyticsController {
         return analytics.getOverview(businessId, startDate, endDate, timezone);
     }
 
+    /** What empty chairs cost, and what the cancellation policy recorded for them. */
+    @GetMapping("/business/{businessId}/no-shows")
+    public Map<String, Object> getNoShowImpact(
+            @PathVariable int businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "UTC") String timezone) {
+        return analytics.getNoShowImpact(businessId, startDate, endDate, timezone);
+    }
+
     /** What the salon's offers cost it, and what they brought in. */
     @GetMapping("/business/{businessId}/discounts")
     public Map<String, Object> getDiscountImpact(

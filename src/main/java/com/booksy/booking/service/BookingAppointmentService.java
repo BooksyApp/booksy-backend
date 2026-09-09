@@ -47,7 +47,10 @@ public class BookingAppointmentService {
         + "deposit_amount, deposit_paid, deposit_requested_at, "
         // What it would have cost without the salon's offer, recorded when the booking was
         // priced. Null on most rows; the calendar badges the ones where it is not.
-        + "list_price";
+        + "list_price, "
+        // #308: the late-cancellation fee is computed and stored when a customer cancels,
+        // and nothing ever read it back — the salon was owed money it could not see.
+        + "cancellation_fee";
 
     private final JdbcTemplate jdbc;
 
@@ -77,6 +80,7 @@ public class BookingAppointmentService {
             a.setClientPhone(rs.getString("client_phone"));
             a.setPrice(rs.getBigDecimal("price"));
             a.setListPrice(rs.getBigDecimal("list_price"));
+            a.setCancellationFee(rs.getBigDecimal("cancellation_fee"));
             a.setColor(rs.getString("color"));
             a.setNotes(rs.getString("notes"));
             // #35: deposit columns (NOT NULL DEFAULT 0/false since V41; requested-at nullable since V71)

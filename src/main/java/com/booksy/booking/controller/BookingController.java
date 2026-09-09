@@ -7,6 +7,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,7 @@ public class BookingController {
     private final BusinessClientDirectory businessClients; // #153
     private final BookingAppointmentService appointments;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // salon/staff names for the email
+    private final com.booksy.business.api.BusinessPolicyApi businessPolicyApi;
     private final com.booksy.booking.service.WaitlistService waitlist;
 
     public BookingController(SimpMessagingTemplate messagingTemplate,
@@ -64,7 +66,8 @@ public class BookingController {
                              com.booksy.booking.service.WaitlistService waitlist,
                              BookingScheduleValidator scheduleValidator,
                              BusinessClientDirectory businessClients,
-                             BookingAppointmentService appointments) {
+                             BookingAppointmentService appointments,
+                             com.booksy.business.api.BusinessPolicyApi businessPolicyApi) {
         this.messagingTemplate = messagingTemplate;
         this.bookingNotifications = bookingNotifications;
         this.jdbc = jdbc;
@@ -72,6 +75,7 @@ public class BookingController {
         this.scheduleValidator = scheduleValidator;
         this.businessClients = businessClients;
         this.appointments = appointments;
+        this.businessPolicyApi = businessPolicyApi;
     }
 
     @GetMapping("/business/{businessId}")
@@ -256,7 +260,14 @@ public class BookingController {
         return existing;
     }
 
-    /** #270: mark a PENDING/CONFIRMED booking as NO_SHOW (client didn't turn up). Terminal. */
+    /**
+     * #270: mark a PENDING/CONFIRMED booking as NO_SHOW (client didn't turn up). Terminal.
+     *
+     * The salon's late-cancellation fee applies. A no-show is the latest possible
+     * cancellation — the chair was held and nobody came — so charging for cancelling an
+     * hour before and nothing for not turning up at all has the incentive backwards.
+     * A salon with no cancellation window has set no policy, and nothing is charged.
+     */
     @PutMapping("/{bookingId}/no-show")
     @Transactional
     public Appointment markNoShow(@PathVariable long bookingId) {
@@ -265,6 +276,25 @@ public class BookingController {
         BookingStateMachine.assertCanTransition(existing.getStatus(), "NO_SHOW");
         appointments.markStatus(bookingId, "NO_SHOW");
         existing.setStatus("NO_SHOW");
+
+        // Zero hours before start: they are already past it. Only recorded when the salon
+        // has a policy, and never over a fee that is already there.
+        if (existing.getCancellationFee() == null) {
+            try {
+                java.math.BigDecimal fee =
+                        businessPolicyApi.cancellationFee(existing.getBusinessId(), 0);
+                if (fee.signum() > 0) {
+                    jdbc.update("UPDATE appointments SET cancellation_fee = ? WHERE id = ?", fee, bookingId);
+                    existing.setCancellationFee(fee);
+                }
+            } catch (Exception e) {
+                // The no-show itself is the point; a fee that could not be read is a
+                // number the salon can still ask for by hand.
+                LoggerFactory.getLogger(BookingController.class)
+                        .warn("Could not record no-show fee for booking {}: {}", bookingId, e.toString());
+            }
+        }
+
         publishAppointmentUpdate(existing);
         return existing;
     }

@@ -678,6 +678,74 @@ public class AnalyticsService {
         return out;
     }
 
+
+    /**
+     * What late cancellations and no-shows cost, and what the policy recorded for them.
+     *
+     * Both numbers matter and they are different: the fee is what the salon may ask for,
+     * the lost revenue is the appointment that did not happen. A salon with a policy it
+     * never collects on is still worth showing — the point of the page is to make the
+     * cost of an empty chair visible enough to act on.
+     */
+    public Map<String, Object> getNoShowImpact(int businessId, LocalDate startDate, LocalDate endDate,
+                                               String timezone) {
+        LocalDate[] w = window(startDate, endDate, timezone);
+        LocalDate start = w[0], end = w[1];
+
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+
+        out.put("totals", firstRow(
+                "SELECT COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS no_shows, "
+                + "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancellations, "
+                + "COUNT(*) AS bookings, "
+                // The chair that stayed empty, whatever was charged for it.
+                + "COALESCE(SUM(price) FILTER (WHERE status IN ('NO_SHOW', 'CANCELLED')), 0) AS lost_revenue, "
+                + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded, "
+                + "COUNT(*) FILTER (WHERE cancellation_fee IS NOT NULL) AS fees_count "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
+                businessId, start, end));
+
+        out.put("byMonth", rows(
+                "SELECT to_char(date_trunc('month', appointment_date), 'YYYY-MM') AS month, "
+                + "COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS no_shows, "
+                + "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancellations, "
+                + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "GROUP BY 1 ORDER BY 1",
+                businessId, start, end));
+
+        // The same person, repeatedly. One no-show is an accident; four is a decision, and
+        // it is the salon's to make about whether to keep taking their bookings.
+        out.put("repeatOffenders", rows(
+                "SELECT COALESCE(client_name, client_email, 'Unknown') AS client, client_email, "
+                + "COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS no_shows, "
+                + "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancellations, "
+                + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded, "
+                + "MAX(appointment_date) AS latest "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "AND status IN ('NO_SHOW', 'CANCELLED') "
+                + "GROUP BY 1, 2 HAVING COUNT(*) FILTER (WHERE status = 'NO_SHOW') >= 2 "
+                + "ORDER BY no_shows DESC LIMIT 20",
+                businessId, start, end));
+
+        out.put("recent", rows(
+                "SELECT id, appointment_date, start_time, status, service_name, client_name, "
+                + "price, cancellation_fee "
+                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "AND status IN ('NO_SHOW', 'CANCELLED') "
+                + "ORDER BY appointment_date DESC, start_time DESC LIMIT 25",
+                businessId, start, end));
+
+        // Whether there is a policy at all, so the page can say "you have none" rather
+        // than showing four zeroes and leaving the salon to work out why.
+        out.put("policy", firstRow(
+                "SELECT COALESCE(cancellation_window_hours, 0) AS window_hours, "
+                + "COALESCE(late_cancellation_fee, 0) AS late_fee FROM businesses WHERE id = ?",
+                businessId));
+
+        return out;
+    }
+
     /** One row or null, so an empty period reads as empty rather than throwing. */
     private Map<String, Object> firstRow(String sql, Object... args) {
         try {

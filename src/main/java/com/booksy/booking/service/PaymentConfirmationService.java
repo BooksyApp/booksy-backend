@@ -326,10 +326,51 @@ public class PaymentConfirmationService {
                         ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q)));
             }
         }
-        BigDecimal due = total.subtract(coveredByBenefits).max(BigDecimal.ZERO);
+        /*
+         * A deposit already taken is money this bill must not ask for twice.
+         *
+         * The booking flow charges a percentage through Stripe and writes it to
+         * `appointments.deposit_amount` / `deposit_paid`, and the till never read either —
+         * so a customer who paid 30% up front was charged the full price again at the
+         * counter, and the salon had no way to notice. Subtracted from what is due, not
+         * from the sale: the sale is still worth what the services cost, and the deposit
+         * is one of the ways it was paid.
+         */
+        BigDecimal depositPaid = BigDecimal.ZERO;
+        if (linkedAppointmentId != null) {
+            try {
+                BigDecimal taken = jdbc.queryForObject(
+                        "SELECT COALESCE(deposit_amount, 0) FROM appointments "
+                        + "WHERE id = ? AND business_id = ? AND deposit_paid = true",
+                        BigDecimal.class, linkedAppointmentId, businessId);
+                if (taken != null) depositPaid = taken.max(BigDecimal.ZERO);
+            } catch (org.springframework.dao.EmptyResultDataAccessException noDeposit) {
+                // No deposit on this booking, which is the normal case.
+            } catch (Exception e) {
+                // Never at the cost of the sale: a failed lookup means the customer pays
+                // the full amount here, which is recoverable. Refusing the payment is not.
+                log.warn("Could not read deposit for appointment {}: {}", linkedAppointmentId, e.toString());
+            }
+        }
+
+        BigDecimal due = total.subtract(coveredByBenefits).subtract(depositPaid).max(BigDecimal.ZERO);
         if (tendered.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Payments add up to " + tendered + " but " + due + " is due");
+                    "Payments add up to " + tendered + " but " + due + " is due"
+                    + (depositPaid.signum() > 0 ? " (" + depositPaid + " deposit already paid)" : ""));
+        }
+
+        // Recorded as a tender of its own, so the sale's payments add up to its total and
+        // the day's takings are not short by every deposit collected.
+        if (depositPaid.signum() > 0) {
+            try {
+                jdbc.update(
+                        "INSERT INTO sale_payments (sale_id, method, amount, reference) "
+                        + "VALUES (?, 'CARD_TERMINAL', ?, ?)",
+                        saleId, depositPaid, "deposit:" + linkedAppointmentId);
+            } catch (Exception e) {
+                log.warn("Could not record deposit tender on sale {}: {}", saleId, e.toString());
+            }
         }
 
         // The stamp card: this visit counts, and it counts once, after the sale is real.
