@@ -5,8 +5,21 @@ public record PublicServiceDto(
         long id,
         String name,
         int durationMinutes,
+        /** What the customer pays. Already discounted when an offer is running. */
         double price,
         String description,
         String serviceType,
-        String category
+        String category,
+        /**
+         * The price before the offer, or null when there is no offer.
+         *
+         * Sent as well as the discounted one rather than instead of it, because a struck
+         * -through price is the whole point: "120" tells a customer nothing, "180 120"
+         * tells them to book today.
+         */
+        Double originalPrice,
+        /** The percentage off, for the badge. Null when nothing is on offer. */
+        Double discountPercent,
+        /** What the salon wants the badge to say, when the percentage is not the point. */
+        String discountLabel
 ) {}

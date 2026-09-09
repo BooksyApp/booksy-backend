@@ -50,5 +50,11 @@ public record PublicStudioDto(
          * Paid or promoted placement, time-boxed. Sorts to the top of a listing and says
          * so on the card: a promoted result that does not admit it is an advert.
          */
-        boolean featured
+        boolean featured,
+        /**
+         * The best percentage this salon has off right now, or null when nothing is on
+         * offer. Drives the badge on the card: the one thing that makes a customer stop
+         * scrolling, and the thing this product could not express at all.
+         */
+        Double discountPercent
 ) {}

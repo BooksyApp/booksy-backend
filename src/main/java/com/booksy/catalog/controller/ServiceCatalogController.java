@@ -5,6 +5,7 @@ import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.catalog.dto.*;
@@ -16,6 +17,53 @@ import com.booksy.catalog.service.ServiceCatalogService;
 public class ServiceCatalogController {
 
     private final ServiceCatalogService catalogService;
+    private final com.booksy.catalog.service.ServiceDiscountService discounts;
+
+    // ----- offers -----
+
+    /** Every service the salon sells, with whatever offer is on it. */
+    @GetMapping("/api/services/business/{businessId}/discounts")
+    public List<Map<String, Object>> discounts(@PathVariable Long businessId) {
+        return discounts.forBusiness(businessId);
+    }
+
+    /** Set the offer on one service, or clear it by sending no percent. */
+    @PutMapping("/api/services/{serviceId}/discount")
+    public ResponseEntity<Void> setDiscount(@PathVariable Long serviceId,
+                                            @RequestBody Map<String, Object> body) {
+        discounts.set(businessIdOf(body), serviceId, doubleOrNull(body.get("percent")),
+                str(body.get("startsOn")), str(body.get("endsOn")), str(body.get("label")));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The same offer across the whole menu — how a salon actually runs a sale. */
+    @PutMapping("/api/services/business/{businessId}/discount")
+    public Map<String, Object> setAllDiscounts(@PathVariable Long businessId,
+                                               @RequestBody Map<String, Object> body) {
+        int changed = discounts.setAll(businessId, doubleOrNull(body.get("percent")),
+                str(body.get("startsOn")), str(body.get("endsOn")), str(body.get("label")));
+        return Map.of("services", changed);
+    }
+
+    private static long businessIdOf(Map<String, Object> body) {
+        Object value = body.get("businessId");
+        if (value == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "businessId is required");
+        }
+        return Long.parseLong(String.valueOf(value));
+    }
+
+    private static Double doubleOrNull(Object value) {
+        if (value == null || String.valueOf(value).isBlank()) return null;
+        return Double.valueOf(String.valueOf(value));
+    }
+
+    private static String str(Object value) {
+        if (value == null) return null;
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
 
     @GetMapping("/api/services/{serviceId}")
     public ServiceDto getService(@PathVariable Long serviceId) {

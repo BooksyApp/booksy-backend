@@ -67,14 +67,26 @@ public class PublicStudioService {
 
         if (query != null && !query.isBlank()) {
             String likeValue = "%" + query.trim().toLowerCase() + "%";
-            // Category too. The customer app sends a category name when someone taps one
-            // of its category tiles, and matching only name and address meant that search
-            // found nothing — so the app fell through to showing every salon, which is
-            // the opposite of picking a category.
+            // The customer app sends a category name when someone taps a tile on Home.
+            //
+            // A category is stored as free text, so the same trade sits in the table as
+            // "Hair salon", "hair-salon" and "Hair Salon" depending on which signup wrote
+            // it. A LIKE against the tile's label matched only one of those spellings, so
+            // tapping a category on Home found nothing. Comparing both sides with the
+            // punctuation and case stripped matches all three.
+            //
+            // Services too: a customer tapping "Massage" wants somewhere that does one,
+            // which is not the same as a salon that calls itself a massage salon.
             sql.append(" AND (LOWER(b.name) LIKE ? OR LOWER(COALESCE(b.address, '')) LIKE ?"
-                    + " OR LOWER(COALESCE(b.category, '')) LIKE ?)");
+                    + " OR LOWER(COALESCE(b.category, '')) LIKE ?"
+                    + " OR regexp_replace(LOWER(COALESCE(b.category, '')), '[^a-z0-9]', '', 'g')"
+                    + "    = regexp_replace(LOWER(?), '[^a-z0-9]', '', 'g')"
+                    + " OR EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
+                    + "            AND COALESCE(s.is_active, true) AND LOWER(s.name) LIKE ?))");
             args.add(likeValue);
             args.add(likeValue);
+            args.add(likeValue);
+            args.add(query.trim());
             args.add(likeValue);
         }
         if (minLat != null) {
@@ -117,7 +129,14 @@ public class PublicStudioService {
 
         // Step 3: Batch fetch all active services for these businesses (1 query).
         List<Map<String, Object>> allServices = jdbcTemplate.queryForList(
-                "SELECT s.id, s.business_id, s.price "
+                "SELECT s.id, s.business_id, s.price, "
+                        // Only offers that are running today, so a January sale stops
+                        // advertising itself in March without anybody remembering to
+                        // switch it off.
+                        + "CASE WHEN s.discount_percent IS NOT NULL "
+                        + "      AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
+                        + "      AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
+                        + "     THEN s.discount_percent END AS active_discount "
                         + "FROM services s "
                         + "WHERE s.business_id IN (" + inClause + ") "
                         + "  AND COALESCE(s.is_active, true) = true "
@@ -156,10 +175,25 @@ public class PublicStudioService {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
             boolean hasReviews = reviewService.hasReviews(row.id());
+            // The best offer on the menu, which is what the badge should say — a salon
+            // with 10% off one service and 40% off another is advertising the 40%.
+            java.util.OptionalDouble best = bizServices.stream()
+                    .map(s -> (Number) s.get("active_discount"))
+                    .filter(java.util.Objects::nonNull)
+                    .mapToDouble(Number::doubleValue)
+                    .max();
+            Double bestDiscount = best.isPresent() ? best.getAsDouble() : null;
+
+            // "from" has to be the discounted price, or a card advertises 20% off and
+            // then shows the price without it.
             double minPrice = bizServices.stream()
                     .mapToDouble(s -> {
                         Number p = (Number) s.get("price");
-                        return p == null ? 0d : p.doubleValue();
+                        if (p == null) return 0d;
+                        Number off = (Number) s.get("active_discount");
+                        return off == null
+                                ? p.doubleValue()
+                                : Math.round(p.doubleValue() * (100 - off.doubleValue()) / 100);
                     })
                     .filter(p -> p > 0)
                     .min()
@@ -184,7 +218,8 @@ public class PublicStudioService {
                     "VERIFIED".equalsIgnoreCase(row.verificationStatus()),
                     // Featuring is time-boxed, so an expired promotion stops promoting
                     // without anybody having to remember to switch it off.
-                    row.featuredUntil() != null && row.featuredUntil().toInstant().isAfter(java.time.Instant.now()));
+                    row.featuredUntil() != null && row.featuredUntil().toInstant().isAfter(java.time.Instant.now()),
+                    bestDiscount);
         }).toList();
     }
 
@@ -322,20 +357,41 @@ public class PublicStudioService {
 
     private List<PublicServiceDto> fetchServices(long studioId) {
         String sql =
-                "SELECT s.id, s.name, s.duration, s.price, s.description, s.service_type, c.name AS category_name "
+                "SELECT s.id, s.name, s.duration, s.price, s.description, s.service_type, "
+                        + "c.name AS category_name, s.discount_label, "
+                        // Only while the offer is actually running. A window that has
+                        // closed must stop discounting on its own, or every salon that
+                        // ran a January sale is still running it in March.
+                        + "CASE WHEN s.discount_percent IS NOT NULL "
+                        + "      AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
+                        + "      AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
+                        + "     THEN s.discount_percent END AS active_discount "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
         return jdbcTemplate.query(
                 sql,
-                (rs, rowNum) -> new PublicServiceDto(
-                        rs.getLong("id"),
-                        rs.getString("name"),
-                        getDurationMinutes(rs),
-                        getNullablePrice(rs, "price"),
-                        rs.getString("description"),
-                        rs.getString("service_type"),
-                        rs.getString("category_name")),
+                (rs, rowNum) -> {
+                    double listPrice = getNullablePrice(rs, "price");
+                    java.math.BigDecimal off = rs.getBigDecimal("active_discount");
+                    boolean onOffer = off != null && listPrice > 0;
+                    // Rounded to whole units: a salon offering 15% off 179 wants 152, not
+                    // 152.15, and no till in this product deals in fractions of a zloty.
+                    double payable = onOffer
+                            ? Math.round(listPrice * (100 - off.doubleValue()) / 100)
+                            : listPrice;
+                    return new PublicServiceDto(
+                            rs.getLong("id"),
+                            rs.getString("name"),
+                            getDurationMinutes(rs),
+                            payable,
+                            rs.getString("description"),
+                            rs.getString("service_type"),
+                            rs.getString("category_name"),
+                            onOffer ? listPrice : null,
+                            onOffer ? off.doubleValue() : null,
+                            onOffer ? rs.getString("discount_label") : null);
+                },
                 studioId);
     }
 
