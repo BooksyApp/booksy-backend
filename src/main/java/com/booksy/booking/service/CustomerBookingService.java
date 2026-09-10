@@ -705,18 +705,34 @@ public class CustomerBookingService {
         // up: a registration that never becomes a customer is not worth rewarding. This is
         // a no-op for everyone who was not referred, and it never throws.
         platformReferrals.qualifyOnFirstBooking(email, req.businessId());
-        broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
-        notifyCustomer(saved, "CONFIRMED"); // email/notify the same way admin-created bookings do
-
-        // #302: the slot itself is still held (auto-confirmed) — the real no-show
-        // protection is holding the slot at all, not gating the booking response on a
-        // Stripe round-trip. A required deposit instead gets a real checkout session
-        // created right away; DepositEnforcementService auto-cancels this booking if
-        // the deposit is never paid within the configured window, freeing the slot.
+        // #302/#111: a required deposit is taken now — from the saved card if there is one,
+        // and otherwise through a checkout session the app opens immediately.
         String depositCheckoutUrl = null;
-        if (saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0) {
+        boolean depositDue = saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0;
+        if (depositDue) {
             depositCheckoutUrl = createDepositCheckout(saved, req.depositSuccessUrl(), req.depositCancelUrl(), email);
         }
+
+        // #111: an unpaid deposit means an unconfirmed booking.
+        //
+        // This used to auto-confirm regardless, on the reasoning that holding the slot at
+        // all was the protection. It is not: a salon that asks for a deposit is asking
+        // precisely because a held slot with no money behind it is what it keeps losing. So
+        // the booking sits at PENDING until the money arrives, and
+        // DepositEnforcementService releases the slot if it does not.
+        //
+        // Only when the deposit was actually requested (PENDING_DEPOSIT). With no payment
+        // provider configured, createDepositCheckout collects nothing — and a booking held
+        // hostage for a payment the platform cannot take would never confirm at all.
+        if (depositDue && !saved.isDepositPaid() && "PENDING_DEPOSIT".equals(saved.getPaymentStatus())) {
+            saved.setStatus("PENDING");
+            saved = appointmentRepository.save(saved);
+        }
+
+        broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
+        // Told what actually happened: "confirmed" on a booking that is one unpaid deposit
+        // away from being cancelled is the message that generates the support email.
+        notifyCustomer(saved, saved.getStatus());
 
         // #272: record which addons were selected, with a price/duration SNAPSHOT — an
         // addon's price changing later must never retroactively change what this
@@ -1007,6 +1023,13 @@ public class CustomerBookingService {
             // "deposit due" on a booking they have just paid for.
             saved.setDepositPaid(true);
             saved.setPaymentStatus("PENDING");
+            // #111: the deposit is what confirms the booking. Paying it from the Activity
+            // screen — a booking already sitting at PENDING — has to promote it, or the
+            // customer pays and the sweep cancels the slot anyway.
+            if ("PENDING".equals(saved.getStatus())) {
+                BookingStateMachine.assertCanTransition(saved.getStatus(), "CONFIRMED");
+                saved.setStatus("CONFIRMED");
+            }
             appointmentRepository.save(saved);
 
             // stripe_payment_intent is a column the entity does not map — the webhook writes

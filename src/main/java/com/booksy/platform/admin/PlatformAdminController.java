@@ -39,6 +39,7 @@ public class PlatformAdminController {
     private final PlatformBroadcastService broadcast;
     private final FeatureFlagService flags;
     private final AbuseCaseService cases;
+    private final PlatformPaymentsService payments;   // #110
     private final PlatformTrustService trust;
 
     // ----- abuse cases: suspicion to decision -----
@@ -232,6 +233,24 @@ public class PlatformAdminController {
     }
 
     // ----- what the apps show -----
+
+    /**
+     * #110: every booking with money attached, and what is wrong with it.
+     *
+     * <p>Read-only on purpose. Fixing a payment from here — marking one paid, forcing a
+     * transfer — would be an admin moving money on a hunch; the screen exists to say which
+     * salon to chase or which booking to look at in Stripe.
+     */
+    @GetMapping("/payments")
+    public Map<String, Object> payments(@RequestParam(required = false) String state,
+                                        @RequestParam(required = false) String query,
+                                        @RequestParam(required = false) Long businessId,
+                                        @RequestParam(required = false) String from,
+                                        @RequestParam(required = false) String to) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(payments.summary());
+        out.put("rows", payments.payments(state, query, businessId, from, to));
+        return out;
+    }
 
     @GetMapping("/settings")
     public Map<String, Object> settings() {

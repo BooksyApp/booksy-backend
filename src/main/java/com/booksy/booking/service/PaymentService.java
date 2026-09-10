@@ -2,6 +2,7 @@ package com.booksy.booking.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Map;
 
 import com.stripe.exception.StripeException;
 import com.stripe.model.Refund;
@@ -11,6 +12,7 @@ import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,9 +23,11 @@ import com.booksy.platform.payments.StripeGate;
 public class PaymentService {
 
     private final StripeGate stripe;
+    private final JdbcTemplate jdbc;   // #109: only to label a charge with something readable
 
-    public PaymentService(StripeGate stripe) {
+    public PaymentService(StripeGate stripe, JdbcTemplate jdbc) {
         this.stripe = stripe;
+        this.jdbc = jdbc;
     }
 
     /**
@@ -64,12 +68,25 @@ public class PaymentService {
             return "mock-session-" + bookingId;
         }
         try {
+            Map<String, Object> ctx = BookingChargeLabel.context(jdbc, bookingId);
+            String kind = "deposit".equals(paymentType) ? "Deposit" : "Payment";
+            String label = BookingChargeLabel.describe(bookingId, ctx, kind);
+            Map<String, String> meta = BookingChargeLabel.metadata(bookingId, ctx, kind);
+
             SessionCreateParams.Builder builder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .setCustomerEmail(customerEmail)
                 .setSuccessUrl(successUrl + "?session_id={CHECKOUT_SESSION_ID}")
                 .setCancelUrl(cancelUrl)
-                .putMetadata("bookingId", String.valueOf(bookingId));
+                .putAllMetadata(meta)
+                .putMetadata("bookingId", String.valueOf(bookingId))
+                // #109: a session's metadata does NOT reach the PaymentIntent it creates.
+                // The dashboard shows payments, not sessions, so without this the charge a
+                // dispute is actually about is the one piece with nothing attached to it.
+                .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder()
+                        .setDescription(label)
+                        .putAllMetadata(meta)
+                        .build());
             if (businessId != null) {
                 builder.putMetadata("businessId", String.valueOf(businessId));   // #163
             }
@@ -83,7 +100,11 @@ public class PaymentService {
                         .setCurrency(currency != null ? currency : "usd")
                         .setUnitAmount(toCents(amount))
                         .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                            .setName("Booking #" + bookingId)
+                            // #109: "Booking #8412" told the customer nothing on the payment
+                            // page and told nobody anything in the Stripe dashboard. Same
+                            // label the off-session charge uses, so a card that was declined
+                            // and then paid here produces two lines that read alike.
+                            .setName(label)
                             .build())
                         .build())
                     .build())

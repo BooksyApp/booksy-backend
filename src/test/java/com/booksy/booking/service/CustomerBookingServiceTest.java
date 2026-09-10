@@ -361,10 +361,16 @@ class CustomerBookingServiceTest {
         assertThat(resp).containsEntry("depositAmount", new BigDecimal("5.00"))
                 .containsEntry("depositCheckoutUrl", "https://checkout.stripe.com/cs_test_deposit");
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
-        verify(repo, org.mockito.Mockito.times(2)).save(saved.capture());   // booking + deposit flip
+        // booking + deposit flip + #111's hold at PENDING
+        verify(repo, org.mockito.Mockito.times(3)).save(saved.capture());
         Appointment finalState = saved.getAllValues().get(saved.getAllValues().size() - 1);
         assertThat(finalState.getPaymentStatus()).isEqualTo("PENDING_DEPOSIT");
         assertThat(finalState.getDepositRequestedAt()).isNotNull();
+        // #111: the booking is NOT confirmed until the deposit is paid. Auto-confirming
+        // it was the old behaviour and it defeated the point of asking for a deposit —
+        // the salon held a slot with no money behind it, which is the thing it was
+        // trying to stop.
+        assertThat(finalState.getStatus()).isEqualTo("PENDING");
     }
 
     @Test

@@ -246,7 +246,9 @@ public class SavedCardService {
         // #106: where the money goes and what booqi keeps. The currency argument is now
         // only a hint — the salon's country decides, because a caller guessing "pln" for a
         // London salon produced a charge in the wrong money that still succeeded.
-        Long businessId = businessIdOf(bookingId);
+        Map<String, Object> ctx = BookingChargeLabel.context(jdbc, bookingId);
+        Long businessId = ctx.get("business_id") == null ? null
+                : ((Number) ctx.get("business_id")).longValue();
         PaymentSplitService.Split split = splits.resolve(businessId, amount);
         if (currency != null && !currency.equalsIgnoreCase(split.currency())) {
             log.warn("Booking {} was charged in {} (the salon's country), not the requested {}",
@@ -261,9 +263,29 @@ public class SavedCardService {
                     .setPaymentMethod((String) card.get("stripe_method_id"))
                     .setOffSession(true)
                     .setConfirm(true)
-                    .putMetadata("bookingId", String.valueOf(bookingId));
+                    // #109: a sentence, not an id. This is the column the Stripe dashboard
+                    // shows and the one a payout report is read against.
+                    .setDescription(BookingChargeLabel.describe(bookingId, ctx, "Deposit"));
 
-            if (businessId != null) params.putMetadata("businessId", String.valueOf(businessId));
+            // Everything the booking knows, so a payment that goes wrong can be understood
+            // from the Stripe dashboard alone rather than by going back to the database for
+            // a booking that may since have been cancelled or edited.
+            params.putAllMetadata(BookingChargeLabel.metadata(bookingId, ctx, "deposit"));
+
+            // Stripe emails the receipt itself, which is one fewer thing for booqi to send
+            // and get wrong. In test mode Stripe delivers nothing, so this is safe to set
+            // before going live.
+            String receiptEmail = BookingChargeLabel.str(ctx.get("client_email"));
+            if (receiptEmail == null) receiptEmail = email;
+            if (receiptEmail != null && !receiptEmail.isBlank()) params.setReceiptEmail(receiptEmail);
+
+            // What the split actually did, recorded on the payment rather than inferred
+            // later. "The salon says they were paid the wrong amount" is answered by these
+            // three lines and nothing else.
+            params.putMetadata("platformFee", String.valueOf(split.feeCents()));
+            params.putMetadata("settlementCurrency", split.currency());
+            params.putMetadata("payoutRouted", String.valueOf(!split.platformOnly()));
+            if (split.destination() != null) params.putMetadata("destinationAccount", split.destination());
 
             if (split.destination() != null) {
                 // A destination charge: the payment is made on the platform account and
@@ -314,21 +336,6 @@ public class SavedCardService {
         }
     }
 
-    /**
-     * The salon behind a booking. Null when the booking is gone or was never there — the
-     * charge then lands on the platform account rather than being refused, which is a
-     * reconciliation task rather than a customer-facing failure.
-     */
-    private Long businessIdOf(long bookingId) {
-        try {
-            return jdbc.queryForObject(
-                    "SELECT business_id FROM appointments WHERE id = ?", Long.class, bookingId);
-        } catch (Exception e) {
-            log.warn("No appointment {} when charging a saved card", bookingId);
-            return null;
-        }
-    }
-
     // ------------------------------------------------------------------
 
     private int count(long userId) {
@@ -371,11 +378,20 @@ public class SavedCardService {
             Map<String, Object> who = profile(userId);
             CustomerCreateParams.Builder params = CustomerCreateParams.builder()
                     .setEmail(email)
-                    .putMetadata("userId", String.valueOf(userId));
+                    .putMetadata("userId", String.valueOf(userId))
+                    .putMetadata("source", "booqi-customer-app");
             String name = fullName(who);
             if (name != null) params.setName(name);
             String phone = str(who.get("phone"));
             if (phone != null) params.setPhone(phone);
+
+            // The line Stripe shows under the customer's name in its own list. Without it
+            // the list is a column of email addresses.
+            params.setDescription("booqi customer" + (name != null ? " · " + name : "") + " · #" + userId);
+            String created = str(who.get("created_at"));
+            if (created != null) params.putMetadata("accountCreatedAt", created);
+            String role = str(who.get("role"));
+            if (role != null) params.putMetadata("role", role);
 
             Customer customer = Customer.create(params.build());
             remember(userId, customer.getId());
@@ -388,7 +404,7 @@ public class SavedCardService {
     /** Name and phone for the Stripe customer. Never throws: a missing name is not fatal. */
     private Map<String, Object> profile(long userId) {
         try {
-            return jdbc.queryForMap("SELECT first_name, last_name, phone FROM users WHERE id = ?", userId);
+            return jdbc.queryForMap("SELECT first_name, last_name, phone, role, created_at FROM users WHERE id = ?", userId);
         } catch (Exception e) {
             return Map.of();
         }

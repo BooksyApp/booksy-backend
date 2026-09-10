@@ -144,12 +144,21 @@ public class PaymentWebhookService {
                     // keeps a session that names booking X from flipping a different
                     // tenant's row if the ids were ever reused. Sessions created before
                     // #163 have no businessId — fall back to id-only for those.
+                    // #111: paying the deposit is what confirms the booking. It is held at
+                    // PENDING from creation until the money lands, so without this line the
+                    // customer pays and the slot is still cancelled minutes later by
+                    // DepositEnforcementService. Only PENDING is promoted — a booking the
+                    // salon has since completed or cancelled must not be dragged back.
+                    String confirmOnDeposit =
+                            "status = CASE WHEN status = 'PENDING' THEN 'CONFIRMED' ELSE status END, ";
                     int rows = isDeposit
                             ? (businessId != null
                                     ? jdbc.update("UPDATE appointments SET deposit_paid = true, "
+                                            + confirmOnDeposit
                                             + "payment_status = 'PENDING', updated_at = NOW() "
                                             + "WHERE id = ? AND business_id = ?", bookingId, businessId)
                                     : jdbc.update("UPDATE appointments SET deposit_paid = true, "
+                                            + confirmOnDeposit
                                             + "payment_status = 'PENDING', updated_at = NOW() WHERE id = ?", bookingId))
                             : (businessId != null
                                     ? jdbc.update("UPDATE appointments SET payment_status = 'PAID', "

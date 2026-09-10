@@ -163,6 +163,19 @@ booking:
   no-show-sweep-enabled: ${BOOKING_NO_SHOW_SWEEP_ENABLED:true}
   no-show-sweep-cron: ${BOOKING_NO_SHOW_SWEEP_CRON:0 */5 * * * *}
 
+  # #111: how long a booking may sit with its deposit unpaid before the slot is released.
+  #
+  # Five minutes, not the two hours this used to be. The old window was chosen when the
+  # booking auto-confirmed anyway, so nothing was being held; now the booking stays PENDING
+  # until the deposit lands, and every minute of that is a slot the salon cannot sell to
+  # somebody who would pay. Five is enough to type in a card and clear 3-D Secure, and short
+  # enough that a Saturday morning is not full of dead holds.
+  #
+  # The sweep must run at least as often as the window is long, or the effective wait is the
+  # window plus a cadence — a 5-minute window swept every 5 minutes cancels at up to 10.
+  deposit-enforcement-window-minutes: ${BOOKING_DEPOSIT_WINDOW_MINUTES:5}
+  deposit-enforcement-cron: ${BOOKING_DEPOSIT_ENFORCEMENT_CRON:0 * * * * *}
+
 notification:
   email:
     # #496: never default to a domain we do not own. booksy.com belongs to another
