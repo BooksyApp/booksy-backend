@@ -12,6 +12,7 @@ import com.stripe.model.PaymentMethod;
 import com.stripe.model.SetupIntent;
 import com.stripe.model.StripeError;
 import com.stripe.param.CustomerCreateParams;
+import com.stripe.param.CustomerUpdateParams;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.SetupIntentCreateParams;
 import lombok.extern.slf4j.Slf4j;
@@ -47,6 +48,21 @@ public class SavedCardService {
         this.splits = splits;
     }
 
+    /**
+     * Whether this customer has a card on file at all.
+     *
+     * <p>Exists so the deposit path can ask before charging: {@link #chargeSaved} answers
+     * "no card" with a 404, and a booking flow that has to catch an exception to discover
+     * the ordinary case reads as though something went wrong.
+     */
+    public boolean hasSavedCard(String email) {
+        try {
+            return count(userId(email)) > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** The cards this customer has saved. */
     public List<Map<String, Object>> list(String email) {
         long userId = userId(email);
@@ -70,6 +86,15 @@ public class SavedCardService {
             SetupIntent intent = SetupIntent.create(SetupIntentCreateParams.builder()
                     .setCustomer(customerId)
                     .setUsage(SetupIntentCreateParams.Usage.OFF_SESSION)
+                    // #109: cards only. Left unset, Stripe offers every method enabled on
+                    // the account — BLIK, Klarna, bank debits — and the sheet becomes a
+                    // list to choose from instead of the card form the customer asked for.
+                    //
+                    // It also has to be true, not just tidy: this card is saved to be
+                    // charged later without the customer present, and most of those methods
+                    // cannot be. Offering one here would save something that fails at the
+                    // first deposit.
+                    .addPaymentMethodType("card")
                     .build());
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("clientSecret", intent.getClientSecret());
@@ -134,6 +159,11 @@ public class SavedCardService {
                 expMonth != null ? expMonth.intValue() : null,
                 expYear != null ? expYear.intValue() : null, isDefault);
 
+        // #109: a card saved as the default has to be the default at Stripe too, not just
+        // in this table — otherwise the very first card a customer saves is default here
+        // and nothing there.
+        if (isDefault) syncDefaultToStripe(customerId, paymentMethodId);
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("brand", brand);
         out.put("last4", last4);
@@ -182,6 +212,10 @@ public class SavedCardService {
         if (set == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such card");
         }
+        // #109: tell Stripe too, so the two do not disagree about which card is the default.
+        Map<String, Object> card = jdbc.queryForMap(
+                "SELECT stripe_customer_id, stripe_method_id FROM customer_payment_methods WHERE id = ?", methodId);
+        syncDefaultToStripe((String) card.get("stripe_customer_id"), (String) card.get("stripe_method_id"));
     }
 
     /**
@@ -331,14 +365,71 @@ public class SavedCardService {
             return "mock-customer-" + userId;
         }
         try {
-            Customer customer = Customer.create(CustomerCreateParams.builder()
+            // #109: name and phone as well as the email. Stripe's dashboard showed a wall of
+            // anonymous customers identified only by an address, which is no use to anybody
+            // reconciling a payment or answering "who is this charge from".
+            Map<String, Object> who = profile(userId);
+            CustomerCreateParams.Builder params = CustomerCreateParams.builder()
                     .setEmail(email)
-                    .putMetadata("userId", String.valueOf(userId))
-                    .build());
+                    .putMetadata("userId", String.valueOf(userId));
+            String name = fullName(who);
+            if (name != null) params.setName(name);
+            String phone = str(who.get("phone"));
+            if (phone != null) params.setPhone(phone);
+
+            Customer customer = Customer.create(params.build());
             remember(userId, customer.getId());
             return customer.getId();
         } catch (StripeException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    /** Name and phone for the Stripe customer. Never throws: a missing name is not fatal. */
+    private Map<String, Object> profile(long userId) {
+        try {
+            return jdbc.queryForMap("SELECT first_name, last_name, phone FROM users WHERE id = ?", userId);
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private static String fullName(Map<String, Object> who) {
+        String first = str(who.get("first_name"));
+        String last = str(who.get("last_name"));
+        if (first == null && last == null) return null;
+        return (first == null ? "" : first) + (first != null && last != null ? " " : "") + (last == null ? "" : last);
+    }
+
+    private static String str(Object o) {
+        if (o == null) return null;
+        String v = String.valueOf(o).trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    /**
+     * Point the Stripe customer at the card this app calls the default.
+     *
+     * <p>Without this the two disagree: the app shows one card as default and Stripe, which
+     * is what actually gets charged when no payment method is named, keeps whatever it had.
+     * Off-session charges name the card explicitly so they were never wrong — but anything
+     * Stripe initiates on its own, and the dashboard, both read this field.
+     *
+     * <p>Best-effort. The default is recorded locally either way, and failing the request
+     * would mean a customer cannot pick a card because Stripe is briefly unreachable.
+     */
+    private void syncDefaultToStripe(String customerId, String paymentMethodId) {
+        if (!payments.isStripeEnabled() || customerId == null || customerId.startsWith("mock-")) return;
+        if (paymentMethodId == null || paymentMethodId.isBlank()) return;
+        try {
+            Customer.retrieve(customerId).update(CustomerUpdateParams.builder()
+                    .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder()
+                            .setDefaultPaymentMethod(paymentMethodId)
+                            .build())
+                    .build());
+        } catch (StripeException e) {
+            log.warn("Could not set the default payment method on Stripe customer {}: {}",
+                    customerId, e.getMessage());
         }
     }
 

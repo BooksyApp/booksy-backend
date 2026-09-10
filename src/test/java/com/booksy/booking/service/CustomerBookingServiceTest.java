@@ -64,7 +64,7 @@ class CustomerBookingServiceTest {
         when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
                 .thenReturn(BigDecimal.ZERO);
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
-                paymentService,
+                paymentService, mock(SavedCardService.class),
                 org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, mock(ClientService.class),
                 mock(com.booksy.growth.api.PromoApi.class));
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {

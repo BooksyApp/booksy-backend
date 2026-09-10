@@ -55,6 +55,7 @@ public class CustomerBookingService {
     private final BusinessPolicyApi businessPolicyApi;   // #308
     private final WaitlistService waitlistService;   // #279
     private final PaymentService paymentService;   // #302
+    private final SavedCardService savedCards;   // #109
     private final com.booksy.growth.api.PlatformReferralApi platformReferrals;
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
     private final ClientService clientService;   // customer-app: link the booking to a client
@@ -954,15 +955,76 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This deposit is already paid");
         }
         String url = createDepositCheckout(appt, null, null, email);
+        Map<String, Object> out = new HashMap<>();
+        out.put("bookingId", appt.getId());
+        out.put("depositAmount", appt.getDepositAmount());
+        // #109: no URL and a paid deposit means the saved card covered it — the customer
+        // asked for a payment page and does not need one. Answering 503 here, as this did
+        // before the saved-card path existed, would report a failure for money that has
+        // just been taken successfully.
+        if (url == null && appt.isDepositPaid()) {
+            out.put("depositPaid", true);
+            out.put("depositCheckoutUrl", null);
+            return out;
+        }
         if (url == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Online deposit payment is not available right now. Please contact the salon.");
         }
-        Map<String, Object> out = new HashMap<>();
-        out.put("bookingId", appt.getId());
-        out.put("depositAmount", appt.getDepositAmount());
+        out.put("depositPaid", false);
         out.put("depositCheckoutUrl", url);
         return out;
+    }
+
+    /**
+     * Take the deposit off the customer's saved card, without showing them anything.
+     *
+     * <p>This is the whole point of saving a card: no browser, no redirect, no re-typing.
+     * The charge is merchant-initiated, so the salon's Stripe account is the destination
+     * and the platform fee comes off it — {@code PaymentSplitService} decides both.
+     *
+     * <p>Returns false for every outcome that is not "paid", and the caller then builds a
+     * Checkout session as before. That covers a declined card, a card the bank wants
+     * authenticated (Checkout runs 3-D Secure itself, which is the simplest correct answer
+     * until the app can confirm an intent in place), and Stripe being unreachable. Failing
+     * over to a payment page is always better than failing the booking.
+     */
+    private boolean chargeStoredCard(Appointment saved, String email) {
+        if (email == null || email.isBlank() || !savedCards.hasSavedCard(email)) return false;
+        try {
+            Map<String, Object> result = savedCards.chargeSaved(
+                    email, saved.getId(), saved.getDepositAmount(), null);
+            if (!Boolean.TRUE.equals(result.get("paid"))) {
+                log.info("Deposit for booking {} not taken from the saved card ({}) — falling back to checkout",
+                        saved.getId(), result.get("status"));
+                return false;
+            }
+
+            // Mirrors what the checkout.session.completed webhook writes for a deposit, so
+            // a booking paid this way is indistinguishable from one paid through the page.
+            // Done here rather than left to a webhook because the answer is already known:
+            // waiting for payment_intent.succeeded would leave the customer looking at
+            // "deposit due" on a booking they have just paid for.
+            saved.setDepositPaid(true);
+            saved.setPaymentStatus("PENDING");
+            appointmentRepository.save(saved);
+
+            // stripe_payment_intent is a column the entity does not map — the webhook writes
+            // it the same way. Kept because a refund needs the intent to refund against.
+            Object intentId = result.get("paymentIntentId");
+            if (intentId != null) {
+                jdbcTemplate.update("UPDATE appointments SET stripe_payment_intent = ? WHERE id = ?",
+                        String.valueOf(intentId), saved.getId());
+            }
+
+            log.info("Deposit for booking {} taken from a saved card ({})", saved.getId(), result.get("status"));
+            return true;
+        } catch (Exception e) {
+            // Never fatal: the fallback is the page the customer would have seen anyway.
+            log.warn("Saved-card deposit for booking {} failed, falling back to checkout: {}",
+                    saved.getId(), e.getMessage());
+            return false;
+        }
     }
 
     private String createDepositCheckout(Appointment saved, String successUrl, String cancelUrl, String email) {
@@ -970,6 +1032,16 @@ public class CustomerBookingService {
             log.info("Stripe disabled — deposit for booking {} is recorded but not enforced", saved.getId());
             return null;
         }
+
+        // #109: the card the customer already saved, before falling back to a web page.
+        // SavedCardService could charge off-session since it was written and nothing ever
+        // called it, so every deposit — including one from somebody who had saved a card
+        // precisely to avoid this — opened Stripe Checkout in a browser.
+        //
+        // Returning null here is what tells the caller no page is needed: the deposit is
+        // already paid, and both callers read that off the appointment.
+        if (chargeStoredCard(saved, email)) return null;
+
         try {
             String currency = "usd";
             try {
