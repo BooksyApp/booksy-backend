@@ -1,0 +1,159 @@
+package com.booksy.auth.service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.auth.model.User;
+import com.booksy.auth.repository.RefreshTokenRepository;
+import com.booksy.auth.repository.UserRepository;
+import com.booksy.notification.api.PlatformMessageApi;
+
+/**
+ * Getting back into an account you have locked yourself out of.
+ *
+ * There was no way. The app's "Forgot password?" opened an alert saying so, and the server
+ * had no route behind it either — so the only recovery was to register again under a
+ * different address, abandoning every past booking.
+ *
+ * Two rules shape the design. The token is never stored, only its SHA-256, so a leaked
+ * copy of the table is not a set of working links. And the request endpoint answers the
+ * same way whether or not the address exists, because an endpoint that says "no such
+ * account" is a tool for finding out who has one.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PasswordResetService {
+
+    private final UserRepository userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final PlatformMessageApi messages;
+    private final JdbcTemplate jdbc;
+
+    /** Long enough that a link in an inbox is still good, short enough to be worth stealing. */
+    @Value("${auth.password-reset.ttl-minutes:60}")
+    private long ttlMinutes;
+
+    /** Where the link points. The app claims this path, so the link opens the app if it is installed. */
+    @Value("${auth.password-reset.link-base:https://srv1946733.hstgr.cloud/reset-password}")
+    private String linkBase;
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    /**
+     * Ask for a reset.
+     *
+     * Always reports success. The caller learns nothing about whether the address is
+     * registered, which is the whole point.
+     */
+    @Transactional
+    public void request(String email) {
+        String address = email == null ? "" : email.trim().toLowerCase();
+        if (address.isBlank()) return;
+
+        User user = userRepository.findByEmail(address).orElse(null);
+        if (user == null || Boolean.FALSE.equals(user.getIsActive())) {
+            log.info("Password reset requested for an address with no active account");
+            return;
+        }
+
+        // Any earlier link for this account stops working: two live links is one more than
+        // anybody needs and one more chance for the wrong one to be used.
+        jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() "
+                + "WHERE user_id = ? AND used_at IS NULL", user.getId());
+
+        byte[] raw = new byte[32];
+        RANDOM.nextBytes(raw);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+
+        jdbc.update("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
+                user.getId(), sha256(token), LocalDateTime.now().plusMinutes(ttlMinutes));
+
+        String link = linkBase + "?token=" + token;
+        messages.broadcastEmail(
+                List.of(user.getEmail()),
+                "Reset your booqi password",
+                "Someone asked to reset the password for this booqi account.\n\n"
+                        + link + "\n\n"
+                        + "The link works once and expires in " + ttlMinutes + " minutes.\n"
+                        + "If this was not you, nothing has changed and you can ignore this email.");
+        log.info("Password reset link issued for user {}", user.getId());
+    }
+
+    /**
+     * Use the link.
+     *
+     * Everything signed in as this account is signed out: a password reset is usually
+     * somebody taking their account back, and leaving the old sessions alive would defeat
+     * the point.
+     */
+    @Transactional
+    public void reset(String token, String newPassword) {
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "New password must be at least 8 characters");
+        }
+        if (token == null || token.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This reset link is not valid");
+        }
+
+        Long userId;
+        try {
+            userId = jdbc.queryForObject(
+                    "SELECT user_id FROM password_reset_tokens "
+                            + "WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW()",
+                    Long.class, sha256(token));
+        } catch (Exception noRow) {
+            userId = null;
+        }
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "This reset link has expired or has already been used. Ask for a new one.");
+        }
+
+        User user = userRepository.findById(userId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "This reset link is not valid"));
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        // The lockout counter is part of being locked out; taking the account back clears it.
+        user.setFailedLoginCount(0);
+        userRepository.save(user);
+
+        jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() WHERE token_hash = ?", sha256(token));
+        refreshTokenRepository.deleteByUserId(user.getId());
+        log.info("Password reset completed for user {}", user.getId());
+    }
+
+    /** Expired links pile up forever otherwise; nothing reads them after the day they die. */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${auth.password-reset.purge-cron:0 30 3 * * *}")
+    @Transactional
+    public void purgeExpired() {
+        int gone = jdbc.update("DELETE FROM password_reset_tokens WHERE expires_at < NOW() - INTERVAL '7 days'");
+        if (gone > 0) log.debug("Purged {} expired password reset tokens", gone);
+    }
+
+    private static String sha256(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception impossible) {
+            throw new IllegalStateException("SHA-256 is required by the platform", impossible);
+        }
+    }
+}

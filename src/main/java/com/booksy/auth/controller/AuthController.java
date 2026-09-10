@@ -12,7 +12,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.auth.dto.*;
+import com.booksy.auth.service.AccountDeletionService;
 import com.booksy.auth.service.AuthService;
+import com.booksy.auth.service.PasswordResetService;
 
 @Slf4j
 @RestController
@@ -20,6 +22,8 @@ import com.booksy.auth.service.AuthService;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordReset;
+    private final AccountDeletionService accountDeletion;
 
     // -------------------------------------------------------------------------
     // Public endpoints — no auth required
@@ -52,6 +56,50 @@ public class AuthController {
         authService.changePassword(auth.getName(), body.get("currentPassword"), body.get("newPassword"));
         return ResponseEntity.ok(Map.of("changed", true,
                 "message", "Password changed. Other devices have been signed out."));
+    }
+
+    /**
+     * POST /api/public/auth/password/forgot — ask for a reset link.
+     *
+     * Always 200, whatever the address. An endpoint that says "no such account" is a tool
+     * for finding out who has one.
+     */
+    @PostMapping("/api/public/auth/password/forgot")
+    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body) {
+        passwordReset.request(body.get("email"));
+        return ResponseEntity.ok(Map.of("sent", true,
+                "message", "If that address has an account, a reset link is on its way."));
+    }
+
+    /**
+     * POST /api/public/auth/password/reset — use the link.
+     *
+     * Public because the whole point is that the caller cannot sign in; the token in the
+     * body is the credential.
+     */
+    @PostMapping("/api/public/auth/password/reset")
+    public ResponseEntity<Map<String, Object>> resetPassword(@RequestBody Map<String, String> body) {
+        passwordReset.reset(body.get("token"), body.get("newPassword"));
+        return ResponseEntity.ok(Map.of("reset", true,
+                "message", "Password changed. Sign in with the new one."));
+    }
+
+    /**
+     * DELETE /api/auth/me — close this account.
+     *
+     * Apple refuses an app that creates accounts and offers no way to delete them, so this
+     * is the difference between shipping and not. The password in the body is confirmation:
+     * a mis-tap must not be able to do this.
+     */
+    @DeleteMapping("/api/auth/me")
+    public ResponseEntity<Map<String, Object>> deleteMe(
+            Authentication auth, @RequestBody(required = false) Map<String, String> body) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        accountDeletion.deleteCustomerAccount(auth.getName(), body == null ? null : body.get("password"));
+        return ResponseEntity.ok(Map.of("deleted", true,
+                "message", "Your account is closed. Past appointments stay with the salons that took them."));
     }
 
     /**

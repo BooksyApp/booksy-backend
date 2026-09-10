@@ -40,6 +40,20 @@ public class PublicStudioService {
     // -------------------------------------------------------------------------
     public List<PublicStudioDto> listStudios(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit) {
+        return listStudios(query, minLat, maxLat, minLng, maxLng, limit, false);
+    }
+
+    /**
+     * @param openNow keep only salons whose published hours cover this moment
+     *
+     * The one filter a booking app is expected to have, and the one it could not offer:
+     * the customer app has no way to ask "who is open right now" without fetching the
+     * hours of every result one at a time. The hours have always been here, next to the
+     * businesses being filtered.
+     */
+    public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow) {
 
         // #495: the only gate used to be "a business row exists", so a business appeared
         // in the customer app the instant it registered — before it had a single service
@@ -88,6 +102,22 @@ public class PublicStudioService {
             args.add(likeValue);
             args.add(query.trim());
             args.add(likeValue);
+        }
+        if (openNow) {
+            // The salon's own clock, from its published week. A day with no row, or one
+            // switched off, is closed — an absent row is not an invitation.
+            //
+            // A closing time before the opening time is a shift that runs past midnight,
+            // which is how a late salon records Friday night; both halves of it count.
+            sql.append(" AND EXISTS (SELECT 1 FROM business_hours h"
+                    + "   WHERE h.business_id = b.id"
+                    + "     AND COALESCE(h.is_enabled, TRUE)"
+                    + "     AND h.start_time IS NOT NULL AND h.end_time IS NOT NULL"
+                    + "     AND UPPER(h.day_of_week) = TRIM(UPPER(TO_CHAR(NOW(), 'DAY')))"
+                    + "     AND ((h.start_time <= h.end_time"
+                    + "           AND LOCALTIME BETWEEN h.start_time AND h.end_time)"
+                    + "          OR (h.start_time > h.end_time"
+                    + "              AND (LOCALTIME >= h.start_time OR LOCALTIME <= h.end_time))))");
         }
         if (minLat != null) {
             sql.append(" AND b.latitude >= ?");

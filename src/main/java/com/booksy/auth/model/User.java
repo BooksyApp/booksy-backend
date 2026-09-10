@@ -78,6 +78,16 @@ public class User {
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    /**
+     * When the customer closed this account, if they did.
+     *
+     * The row survives deletion because a past appointment is the salon's record of work
+     * it did; the person is unlinked from it rather than erased. This stamp is what every
+     * later query reads as "gone".
+     */
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
