@@ -22,7 +22,7 @@
         <resilience4j.version>2.4.0</resilience4j.version>
         <jjwt.version>0.13.0</jjwt.version>
         <postgres-socket-factory.version>1.13.1</postgres-socket-factory.version>
-        <lombok.version>1.18.46</lombok.version>
+        <lombok.version>1.18.48</lombok.version>
         <archunit.version>1.5.0</archunit.version>
         <bucket4j.version>8.10.1</bucket4j.version>
         <spotless.version>2.44.5</spotless.version>
