@@ -158,6 +158,11 @@ public class CustomerBookingService {
             row.put("promoDiscount", promoDiscount);
             row.put("priceAfterDiscount", a.getPrice() == null
                     ? null : a.getPrice().subtract(promoDiscount).max(java.math.BigDecimal.ZERO));
+            // #114: what the service cost before the salon's offer, stored at booking time
+            // and null when there was no offer. Without it the app can show a total but not
+            // the saving, and a discount nobody can see is one the customer assumes was
+            // never applied.
+            row.put("listPrice", a.getListPrice());
 
             Map<String, Object> review = reviews.get(a.getId());
             row.put("reviewRating", review == null ? null : review.get("rating"));
@@ -542,7 +547,15 @@ public class CustomerBookingService {
         if (appt.getPrice() != null) {
             BigDecimal depositPct = businessPolicyApi.depositPercent(appt.getBusinessId(), appt.getServiceId());
             if (depositPct != null && depositPct.signum() > 0) {
-                appt.setDepositAmount(appt.getPrice()
+                // #113: on the discounted price, not the list price.
+                //
+                // The promo code was applied at the till and nowhere else, so a customer
+                // with 20% off still paid a deposit calculated on the full amount — and on
+                // a big enough discount the "deposit" could exceed what was actually owed.
+                // The code is already on the appointment by this point (set above), so the
+                // discount is knowable here; it was simply never asked for.
+                BigDecimal payable = appt.getPrice().subtract(promoDiscountFor(appt)).max(BigDecimal.ZERO);
+                appt.setDepositAmount(payable
                         .multiply(depositPct)
                         .divide(new BigDecimal(100), 2, java.math.RoundingMode.HALF_UP));
             }

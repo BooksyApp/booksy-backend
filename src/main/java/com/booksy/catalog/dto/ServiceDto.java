@@ -31,5 +31,20 @@ public record ServiceDto(
     LocalDate availableTo,
     Long resourceTypeId,   // #282
     Boolean isClass,
-    Integer maxParticipants
+    Integer maxParticipants,
+    // #114: the salon's offer, on the endpoint the booking flow actually reads.
+    //
+    // The public studio payload has priced services with the offer applied since V99, but
+    // /api/public/{salons,studios}/{id}/services — the first thing the customer app asks,
+    // and the list the whole booking flow is built from — returned the list price with no
+    // hint an offer existed. A salon that put 50% off an 80 service saw it on its profile
+    // and then watched the app charge 80 from the first screen to the last.
+    //
+    // `price` above is the payable one on these endpoints. These four say what it was and
+    // why, and are null on the management endpoints, where the salon is editing the list
+    // price and a discounted number would be the wrong thing to put in the box.
+    BigDecimal originalPrice,
+    BigDecimal discountPercent,
+    String discountLabel,
+    LocalDate discountEndsOn
 ) {}

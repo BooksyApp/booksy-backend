@@ -27,6 +27,7 @@ import com.booksy.catalog.repository.*;
 public class ServiceCatalogService {
 
     private final ServiceRepository serviceRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // #114: offers, unmapped by the entity
     private final CategoryRepository categoryRepository;
     private final ServiceStaffAssignmentRepository assignmentRepository;
     private final AddonRepository addonRepository;
@@ -53,11 +54,11 @@ public class ServiceCatalogService {
     @Transactional(readOnly = true)
     public List<ServiceDto> getPublicServicesByBusiness(Long businessId) {
         java.time.LocalDate today = java.time.LocalDate.now();
-        return toDtos(serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId).stream()
+        return withOffers(businessId, toDtos(serviceRepository.findByBusinessIdAndIsActiveTrueAndIsVisibleTrue(businessId).stream()
             // #277: hide a service that is outside its seasonal date window.
             .filter(s -> (s.getAvailableFrom() == null || !today.isBefore(s.getAvailableFrom()))
                       && (s.getAvailableTo() == null || !today.isAfter(s.getAvailableTo())))
-            .toList());
+            .toList()));
     }
 
     @Transactional(readOnly = true)
@@ -517,7 +518,67 @@ public class ServiceCatalogService {
             s.getMobileService(), s.getVirtualAppointment(),
             s.getBookingInterval(), s.getPaddingBefore(), s.getPaddingAfter(),
             s.getProcessingDuring(), s.getProcessingAfter(),
-            s.getAvailableFrom(), s.getAvailableTo(), s.getResourceTypeId(), s.getIsClass(), s.getMaxParticipants()
+            s.getAvailableFrom(), s.getAvailableTo(), s.getResourceTypeId(), s.getIsClass(), s.getMaxParticipants(),
+            // Null here on purpose: this mapper serves the salon's own endpoints, where the
+            // price in the box has to be the one the salon typed. withOffers() below adds
+            // them for the public lists.
+            null, null, null, null
         );
+    }
+
+    /**
+     * #114: apply each salon offer to a public list of services.
+     *
+     * <p>One query for the whole list rather than a column on {@link ServiceEntity}: the
+     * discount columns (V99) are not mapped by the entity, and mapping them would put a
+     * discounted price in front of the salon's own edit form, which is the opposite
+     * mistake. Public callers get the payable price; management callers never call this.
+     *
+     * <p>Rounded to whole units, and the window checked in SQL, so this agrees exactly with
+     * {@code ServicePricing.PAYABLE_PRICE} — the expression the booking is priced with. The
+     * two disagreeing is how a customer is shown one number and charged another.
+     */
+    private List<ServiceDto> withOffers(Long businessId, List<ServiceDto> dtos) {
+        if (dtos.isEmpty()) return dtos;
+        Map<Long, Map<String, Object>> offers = new HashMap<>();
+        try {
+            jdbc.queryForList(
+                    "SELECT id, discount_percent, discount_label, discount_ends_on FROM services "
+                    + "WHERE business_id = ? AND discount_percent IS NOT NULL "
+                    + "AND (discount_starts_on IS NULL OR discount_starts_on <= CURRENT_DATE) "
+                    + "AND (discount_ends_on   IS NULL OR discount_ends_on   >= CURRENT_DATE)",
+                    businessId)
+                    .forEach(row -> offers.put(((Number) row.get("id")).longValue(), row));
+        } catch (Exception e) {
+            // An unreadable offer must not empty the menu: the list price is wrong-ish,
+            // a blank booking screen is unusable.
+            log.warn("Could not read offers for business {}: {}", businessId, e.getMessage());
+            return dtos;
+        }
+        if (offers.isEmpty()) return dtos;
+
+        return dtos.stream().map(dto -> {
+            Map<String, Object> offer = offers.get(dto.id());
+            if (offer == null || dto.price() == null) return dto;
+            BigDecimal off = (BigDecimal) offer.get("discount_percent");
+            if (off == null || off.signum() <= 0) return dto;
+            BigDecimal payable = dto.price()
+                    .multiply(new BigDecimal(100).subtract(off))
+                    .divide(new BigDecimal(100), 0, java.math.RoundingMode.HALF_UP);
+            java.sql.Date ends = (java.sql.Date) offer.get("discount_ends_on");
+            return new ServiceDto(
+                dto.id(), dto.businessId(), dto.categoryId(), dto.categoryName(),
+                dto.name(), dto.description(), dto.durationMinutes(), payable,
+                dto.serviceType(), dto.isActive(), dto.isVisible(),
+                dto.color(), dto.imageUrl(), dto.priceType(), dto.staffIds(),
+                dto.mobileService(), dto.virtualAppointment(),
+                dto.bookingInterval(), dto.paddingBefore(), dto.paddingAfter(),
+                dto.processingDuring(), dto.processingAfter(),
+                dto.availableFrom(), dto.availableTo(), dto.resourceTypeId(),
+                dto.isClass(), dto.maxParticipants(),
+                dto.price(), off, (String) offer.get("discount_label"),
+                ends == null ? null : ends.toLocalDate()
+            );
+        }).toList();
     }
 }

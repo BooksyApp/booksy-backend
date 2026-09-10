@@ -381,13 +381,16 @@ public class SavedCardService {
                     .putMetadata("userId", String.valueOf(userId))
                     .putMetadata("source", "booqi-customer-app");
             String name = fullName(who);
+            if (name == null) name = nameFromBookings(email);
             if (name != null) params.setName(name);
             String phone = str(who.get("phone"));
             if (phone != null) params.setPhone(phone);
 
             // The line Stripe shows under the customer's name in its own list. Without it
             // the list is a column of email addresses.
-            params.setDescription("booqi customer" + (name != null ? " · " + name : "") + " · #" + userId);
+            final String customerLabel = name;
+            params.setDescription("booqi customer"
+                    + (customerLabel != null ? " · " + customerLabel : "") + " · #" + userId);
             String created = str(who.get("created_at"));
             if (created != null) params.putMetadata("accountCreatedAt", created);
             String role = str(who.get("role"));
@@ -407,6 +410,27 @@ public class SavedCardService {
             return jdbc.queryForMap("SELECT first_name, last_name, phone, role, created_at FROM users WHERE id = ?", userId);
         } catch (Exception e) {
             return Map.of();
+        }
+    }
+
+    /**
+     * The name the customer last gave a salon.
+     *
+     * <p>Stripe shows a customer's email wherever it has no name, which is how a dashboard
+     * ends up being a column of addresses. {@code users.first_name} is the right source and
+     * it is empty for anyone who signed up through a route that never asked — so the name
+     * typed onto a booking is the fallback, because it is a real name a person chose to
+     * give rather than something inferred from an address.
+     */
+    private String nameFromBookings(String email) {
+        if (email == null || email.isBlank()) return null;
+        try {
+            return jdbc.query(
+                    "SELECT client_name FROM appointments WHERE LOWER(client_email) = LOWER(?) "
+                    + "AND client_name IS NOT NULL AND client_name <> '' ORDER BY id DESC LIMIT 1",
+                    rs -> rs.next() ? rs.getString(1) : null, email);
+        } catch (Exception e) {
+            return null;
         }
     }
 
