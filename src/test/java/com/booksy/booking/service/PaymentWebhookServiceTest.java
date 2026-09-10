@@ -34,7 +34,9 @@ class PaymentWebhookServiceTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         payments = mock(PaymentService.class);
-        svc = new PaymentWebhookService(jdbc, payments, mock(CommissionApi.class));
+        svc = new PaymentWebhookService(jdbc, payments, mock(CommissionApi.class),
+                mock(com.booksy.booking.service.PaymentRecoveryService.class),
+                mock(com.booksy.payment.api.StripeConnectApi.class));
     }
 
     @Test
@@ -78,7 +80,9 @@ class PaymentWebhookServiceTest {
         when(jdbc.queryForMap(contains("FROM appointments WHERE id = ?"), eq(55L))).thenReturn(appt);
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class))).thenReturn(42L);
         com.booksy.payment.api.CommissionApi commissions = mock(com.booksy.payment.api.CommissionApi.class);
-        svc = new PaymentWebhookService(jdbc, payments, commissions);
+        svc = new PaymentWebhookService(jdbc, payments, commissions,
+                mock(com.booksy.booking.service.PaymentRecoveryService.class),
+                mock(com.booksy.payment.api.StripeConnectApi.class));
 
         svc.recordSaleForStripePayment(55L);
 

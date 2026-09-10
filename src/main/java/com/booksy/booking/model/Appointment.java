@@ -104,6 +104,27 @@ public class Appointment {
     @Column(name = "cancellation_fee")   // #308
     private BigDecimal cancellationFee;
 
+    /**
+     * Why it was cancelled. The salon saw that somebody had cancelled and never why,
+     * which is the half worth having: three "too expensive" in a week is a pricing
+     * problem, three "booked somewhere else" is a competitor, and three "I picked the
+     * wrong time" is a problem with the app.
+     *
+     * A short code the client picks from, plus whatever they chose to type.
+     */
+    @Column(name = "cancellation_reason")
+    private String cancellationReason;
+
+    @Column(name = "cancellation_note")
+    private String cancellationNote;
+
+    /** CUSTOMER, SALON or SYSTEM. A salon cancelling on a customer is not the same event. */
+    @Column(name = "cancelled_by")
+    private String cancelledBy;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     // #244: these columns have existed since V41 (deposit_amount DECIMAL NOT NULL
     // DEFAULT 0, deposit_paid BOOLEAN NOT NULL DEFAULT false) — the entity never had
     // Java fields for them, so nothing could ever read or write either one.
@@ -173,6 +194,10 @@ public class Appointment {
     public void setNotes(String notes) { this.notes = notes; }
     public void setPrice(BigDecimal price) { this.price = price; }
     public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
+    public void setCancellationReason(String cancellationReason) { this.cancellationReason = cancellationReason; }
+    public void setCancellationNote(String cancellationNote) { this.cancellationNote = cancellationNote; }
+    public void setCancelledBy(String cancelledBy) { this.cancelledBy = cancelledBy; }
+    public void setCancelledAt(LocalDateTime cancelledAt) { this.cancelledAt = cancelledAt; }
     public void setDepositAmount(BigDecimal depositAmount) { this.depositAmount = depositAmount; }
     public void setDepositPaid(boolean depositPaid) { this.depositPaid = depositPaid; }
     public void setDepositRequestedAt(LocalDateTime depositRequestedAt) { this.depositRequestedAt = depositRequestedAt; }
@@ -210,6 +235,10 @@ public class Appointment {
     public String getNotes() { return notes; }
     public BigDecimal getPrice() { return price; }
     public BigDecimal getCancellationFee() { return cancellationFee; }
+    public String getCancellationReason() { return cancellationReason; }
+    public String getCancellationNote() { return cancellationNote; }
+    public String getCancelledBy() { return cancelledBy; }
+    public LocalDateTime getCancelledAt() { return cancelledAt; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public boolean isDepositPaid() { return depositPaid; }
     public LocalDateTime getDepositRequestedAt() { return depositRequestedAt; }

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.payment.api.CommissionApi;
+import com.booksy.platform.money.TaxService;
 import com.booksy.util.MoneyUtils;
 
 /**
@@ -41,6 +42,7 @@ public class PaymentConfirmationService {
     private final JdbcTemplate jdbc;
     private final CommissionApi commissionApi;
     private final WalkInAppointmentLinker appointmentLinker;   // #38
+    private final com.booksy.platform.money.TaxService taxService;
 
     private final com.booksy.growth.api.PromoApi promoApi;   // #303
     private final com.booksy.growth.api.StoredValueApi storedValue;   // gift cards, packages
@@ -49,7 +51,9 @@ public class PaymentConfirmationService {
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
             WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
             com.booksy.growth.api.StoredValueApi storedValue,
-            com.booksy.growth.api.LoyaltyApi loyaltyApi) {
+            com.booksy.growth.api.LoyaltyApi loyaltyApi,
+            com.booksy.platform.money.TaxService taxService) {
+        this.taxService = taxService;
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
         this.appointmentLinker = appointmentLinker;
@@ -175,13 +179,26 @@ public class PaymentConfirmationService {
 
         // sales / sale_items are Flyway-managed (V1__baseline.sql).
         Long saleId;
+        // VAT, frozen onto the sale, and the drawer this cash belongs to. Same treatment as
+        // the walk-in till: the two paths that create a sale must not disagree about what
+        // was charged.
+        TaxService.TaxProfile confirmProfile = taxService.profileFor(businessId);
+        TaxService.TaxSplit confirmTax = TaxService.split(
+                total.subtract(tipAmount != null ? tipAmount : java.math.BigDecimal.ZERO),
+                confirmProfile.ratePercent(), confirmProfile.pricesIncludeTax());
+        Long drawerSessionId = jdbc.query(
+                "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
+                + "ORDER BY opened_at DESC LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId);
+
         try {
             saleId = jdbc.queryForObject(
                     "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                     "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
                     "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                    "status, notes, bill_number, bill_id, created_at, updated_at, appointment_id) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id",
+                    "status, notes, bill_number, bill_id, created_at, updated_at, appointment_id, " +
+                    "tax_amount, tax_rate, drawer_session_id) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?,?,?,?) RETURNING id",
                     Long.class,
                     businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
                     body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
@@ -193,13 +210,28 @@ public class PaymentConfirmationService {
                     MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
                     body.get("notes"),
                     "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
-                    Timestamp.valueOf(now), Timestamp.valueOf(now), linkedAppointmentId);
+                    Timestamp.valueOf(now), Timestamp.valueOf(now), linkedAppointmentId,
+                    confirmTax.tax(), confirmTax.ratePercent(), drawerSessionId);
         } catch (Exception e) {
             log.error("Failed to record sale", e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
         }
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
+
+        // The tip belongs to whoever did the work, not to the salon. A cash tip is already
+        // in their hand out of the drawer, so it is settled on the spot; a card tip arrived
+        // with the payment and is owed at payroll.
+        Long tipStaffId = toLongOrNull(body.get("staffId"));
+        if (tipAmount != null && tipAmount.signum() > 0 && tipStaffId != null) {
+            String tender = String.valueOf(body.getOrDefault("paymentMethod", "CASH"));
+            boolean cashTip = "CASH".equalsIgnoreCase(tender);
+            jdbc.update(
+                    "INSERT INTO sale_tips (business_id, sale_id, booking_id, staff_id, amount, method, paid_out, paid_out_at) "
+                    + "VALUES (?,?,?,?,?,?,?, CASE WHEN ? THEN NOW() ELSE NULL END)",
+                    businessId, saleId, linkedAppointmentId, tipStaffId, tipAmount,
+                    cashTip ? "CASH" : "CARD", cashTip, cashTip);
+        }
 
         // Insert line items (using the server-resolved unit price, not the client's).
         for (Map<String, Object> item : items) {

@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.payment.api.CommissionApi;
+import com.booksy.payment.api.StripeConnectApi;
 
 /**
  * #72: the DB side of the Stripe payment flow that used to sit inline in
@@ -32,16 +33,21 @@ import com.booksy.payment.api.CommissionApi;
 public class PaymentWebhookService {
 
     private final JdbcTemplate jdbc;
+    private final PaymentRecoveryService paymentRecovery;
     private final PaymentService paymentService;
     private final CommissionApi commissionApi;   // #240
+    private final StripeConnectApi stripeConnect;   // #106
 
     // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi) {
+    public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi,
+            PaymentRecoveryService paymentRecovery, StripeConnectApi stripeConnect) {
+        this.paymentRecovery = paymentRecovery;
         this.jdbc = jdbc;
         this.paymentService = paymentService;
         this.commissionApi = commissionApi;
+        this.stripeConnect = stripeConnect;
     }
 
     /**
@@ -162,6 +168,10 @@ public class PaymentWebhookService {
                         log.info("Marked booking {} deposit as PAID via Stripe webhook {}", bookingId, eventId);
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
+                        // A booking that had a declined card and has now paid is no longer
+                        // waiting on anything — close the hold before it can expire and
+                        // cancel a booking that is paid for.
+                        paymentRecovery.markRecovered(bookingId);
                         // #240: marking payment_status=PAID here used to be the ONLY effect —
                         // POS/manual confirmation (PaymentConfirmationService) always creates a
                         // `sales` row (+ commissions), but this webhook never did, so a Stripe-
@@ -182,6 +192,42 @@ public class PaymentWebhookService {
                     }
                 }
             }
+            // A declined card, or a checkout the customer walked away from. Both used to
+            // land here and be ignored, which is why a failed payment silently ended the
+            // booking: nothing held the slot and nothing told anybody.
+            if ("payment_intent.payment_failed".equals(eventType)
+                    || "charge.failed".equals(eventType)
+                    || "checkout.session.expired".equals(eventType)) {
+                JsonNode object = root.path("data").path("object");
+                Long bookingId = bookingIdOf(object);
+                if (bookingId != null) {
+                    JsonNode error = object.path("last_payment_error");
+                    String code = error.path("code").asText(
+                            "checkout.session.expired".equals(eventType) ? "session_expired" : "card_declined");
+                    String message = error.path("message").asText(null);
+                    paymentRecovery.recordFailure(bookingId, code, message);
+                } else {
+                    log.warn("Stripe {} event {} carried no bookingId", eventType, eventId);
+                }
+            }
+
+            // #106: a salon finished (or lost) Stripe onboarding. The panel refreshes this
+            // itself when the salon lands back on it, but that only covers a salon still
+            // sitting at the screen — Stripe can clear an account hours later, after it
+            // has reviewed a document, and until this lands every booking for that salon
+            // pays onto the platform account instead of theirs.
+            if ("account.updated".equals(eventType)) {
+                JsonNode account = root.path("data").path("object");
+                String accountId = account.path("id").asText(null);
+                if (accountId != null) {
+                    stripeConnect.applyAccountCapabilities(accountId,
+                            account.path("charges_enabled").asBoolean(false),
+                            account.path("payouts_enabled").asBoolean(false));
+                } else {
+                    log.warn("Stripe account.updated event {} carried no account id", eventId);
+                }
+            }
+
             // "received" only after the DB work has committed.
             return "received";
         } catch (Exception ex) {
@@ -191,6 +237,27 @@ public class PaymentWebhookService {
             // the redelivery re-runs from scratch.
             log.error("Error processing Stripe webhook {} — will 500 for redelivery", safeEventId(payload), ex);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Webhook processing failed");
+        }
+    }
+
+    /**
+     * The booking a Stripe object belongs to. A PaymentIntent carries the metadata we set
+     * on the session; a Session carries it directly, and older ones only have
+     * client_reference_id.
+     */
+    private static Long bookingIdOf(JsonNode object) {
+        JsonNode metadata = object.path("metadata");
+        String value = metadata.path("bookingId").asText(null);
+        if (value == null || value.isBlank()) {
+            value = object.path("client_reference_id").asText(null);
+        }
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

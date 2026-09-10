@@ -84,6 +84,21 @@ public class EmailTemplateService {
                 e.clientName(), e.businessName(), e.serviceName(), e.appointmentDate());
     }
 
+    public String paymentFailedSubject(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "payment.failed.subject", e.businessName());
+    }
+
+    public String paymentFailedBody(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "payment.failed.body",
+                e.clientName(),
+                e.serviceName(),
+                e.businessName(),
+                e.appointmentDate(),
+                e.startTime());
+    }
+
     public String bookingReminderBody(BookingNotificationEvent e) {
         Locale l = locale(e);
         return msg(l, "booking.reminder.body",

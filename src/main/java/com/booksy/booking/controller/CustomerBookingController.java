@@ -106,13 +106,21 @@ public class CustomerBookingController {
         return ResponseEntity.ok(customerBookings.depositCheckout(auth.getName(), id));
     }
 
-    /** POST /api/customer/bookings/{id}/cancel — cancel the caller's own booking. */
+    /**
+     * POST /api/customer/bookings/{id}/cancel — cancel the caller's own booking.
+     *
+     * The body is optional and carries why. A salon could see that somebody had cancelled
+     * and never why, which is the half that tells them anything.
+     */
     @PostMapping("/bookings/{id}/cancel")
-    public ResponseEntity<Map<String, Object>> cancelMyBooking(Authentication auth, @PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> cancelMyBooking(
+            Authentication auth, @PathVariable Long id,
+            @RequestBody(required = false) CancelRequest body) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(customerBookings.cancel(auth.getName(), id));
+        return ResponseEntity.ok(customerBookings.cancel(auth.getName(), id,
+                body != null ? body.reason() : null, body != null ? body.note() : null));
     }
 
     /** PUT /api/customer/bookings/{id} — reschedule the caller's own booking. */
@@ -124,4 +132,7 @@ public class CustomerBookingController {
         }
         return ResponseEntity.ok(customerBookings.reschedule(auth.getName(), id, body));
     }
+
+    /** Both optional: a customer who does not want to say why still gets to cancel. */
+    public record CancelRequest(String reason, String note) {}
 }

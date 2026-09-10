@@ -53,6 +53,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
 
     @Override
     @Async
+    public void paymentFailed(BookingNotification n) {
+        send(n, "PAYMENT_FAILED");
+    }
+
+    @Override
+    @Async
     public void waitlistSlotOpened(com.booksy.notification.api.WaitlistNotification n) {
         try {
             notificationService.sendWaitlistNotification(n);

@@ -34,7 +34,8 @@ class PaymentConfirmationSaleTotalTest {
                 new com.booksy.booking.service.PaymentConfirmationService(jdbc, commissionApi, mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
                         mock(com.booksy.growth.api.PromoApi.class),
                         mock(com.booksy.growth.api.StoredValueApi.class),
-                        mock(com.booksy.growth.api.LoyaltyApi.class)));
+                        mock(com.booksy.growth.api.LoyaltyApi.class),
+                        new com.booksy.platform.money.TaxService(jdbc)));
 
         when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("30.00"));

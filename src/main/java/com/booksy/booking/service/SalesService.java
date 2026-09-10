@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.booksy.booking.dto.SaleItemRequest;
 import com.booksy.booking.dto.SaleRequest;
 import com.booksy.catalog.api.ProductApi;
+import com.booksy.platform.money.TaxService;
 import com.booksy.platform.web.IdempotencyGuard;
 import com.booksy.platform.web.PageBounds;
 import com.booksy.staff.api.StaffDirectoryApi;
@@ -44,10 +45,13 @@ public class SalesService {
     private final ProductApi productApi;   // #290
     private final StaffDirectoryApi staffDirectory;   // #289: staffName on sales responses
     private final com.booksy.payment.api.CommissionApi commissionApi;   // #29
+    private final TaxService taxService;
 
     public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
             WalkInAppointmentLinker appointmentLinker, ProductApi productApi,
-            StaffDirectoryApi staffDirectory, com.booksy.payment.api.CommissionApi commissionApi) {
+            StaffDirectoryApi staffDirectory, com.booksy.payment.api.CommissionApi commissionApi,
+            TaxService taxService) {
+        this.taxService = taxService;
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.refundService = refundService;
@@ -212,14 +216,30 @@ public class SalesService {
             }
         }
 
+        // VAT. Frozen onto the sale at the moment it is rung up: a salon that changes its
+        // rate next month must not rewrite what an invoice from today says. A tip is not a
+        // taxable supply, so it comes out of the base before the split.
+        TaxService.TaxProfile taxProfile = taxService.profileFor(businessId);
+        BigDecimal taxable = total.subtract(tipAmount != null ? tipAmount : BigDecimal.ZERO);
+        TaxService.TaxSplit taxSplit = TaxService.split(
+                taxable, taxProfile.ratePercent(), taxProfile.pricesIncludeTax());
+
+        // Which drawer this sale belongs to, so closing it can total the cash. Null when
+        // the salon has not opened one, which is every salon that does not handle cash.
+        Long drawerSessionId = jdbc.query(
+                "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
+                + "ORDER BY opened_at DESC LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId);
+
         Long saleId = jdbc.queryForObject(
                 "INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                 "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
                 "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                "status, notes, bill_number, bill_id, appointment_id, created_at, updated_at) " +
+                "status, notes, bill_number, bill_id, appointment_id, tax_amount, tax_rate, drawer_session_id, " +
+                "created_at, updated_at) " +
                 // sale_date/sale_time are passed as 'yyyy-MM-dd' / 'HH:mm' strings — Postgres
                 // won't implicitly bind a varchar param to a date/time column, so cast here.
-                "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id",
+                "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?,?,?,?) RETURNING id",
                 Long.class,
                 businessId, toIntOrNull(req.staffId()), toIntOrNull(req.clientId()),
                 req.clientName(), req.clientPhone(), req.clientEmail(),
@@ -232,10 +252,74 @@ public class SalesService {
                 req.notes(),
                 "BILL-" + System.currentTimeMillis(), UUID.randomUUID().toString(),
                 finalAppointmentIdForSale,
+                taxSplit.tax(), taxSplit.ratePercent(), drawerSessionId,
                 Timestamp.valueOf(now), Timestamp.valueOf(now));
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create sale");
         idempotency.record("sale", idemKey, saleId);   // #160
+
+        // The tenders. A bill settled half on a card and half in notes is one sale with two
+        // rows here — which is also what lets the cash drawer count only the notes.
+        List<SaleRequest.SalePaymentRequest> tenders = req.payments() != null ? req.payments() : List.of();
+        if (!tenders.isEmpty()) {
+            List<Object[]> tenderRows = new ArrayList<>(tenders.size());
+            for (SaleRequest.SalePaymentRequest tender : tenders) {
+                BigDecimal amount = MoneyUtils.toBigDecimal(tender.amount());
+                if (amount.signum() <= 0) {
+                    continue;
+                }
+                tenderRows.add(new Object[]{
+                        saleId,
+                        tender.method() != null ? tender.method().toUpperCase() : "CASH",
+                        amount,
+                        tender.reference()});
+            }
+            if (!tenderRows.isEmpty()) {
+                jdbc.batchUpdate(
+                        "INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?,?,?,?)",
+                        tenderRows);
+            }
+        } else if (MoneyUtils.toBigDecimal(req.splitCashAmount()).signum() > 0
+                || MoneyUtils.toBigDecimal(req.splitCardAmount()).signum() > 0) {
+            // The old two-column split, written into the same table so everything
+            // downstream reads one shape rather than two.
+            List<Object[]> legacy = new ArrayList<>(2);
+            BigDecimal cash = MoneyUtils.toBigDecimal(req.splitCashAmount());
+            BigDecimal card = MoneyUtils.toBigDecimal(req.splitCardAmount());
+            if (cash.signum() > 0) legacy.add(new Object[]{saleId, "CASH", cash, null});
+            if (card.signum() > 0) legacy.add(new Object[]{saleId, "CARD_TERMINAL", card, null});
+            jdbc.batchUpdate("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?,?,?,?)", legacy);
+        }
+
+        // The tip, and who it belongs to. A tip recorded only on the sale is revenue for
+        // the salon; the person who earned it needs their own row, and a cash tip is
+        // already in their hand so it is marked settled on the spot.
+        List<SaleRequest.SaleTipRequest> tipLines = req.tips() != null ? req.tips() : List.of();
+        if (!tipLines.isEmpty()) {
+            for (SaleRequest.SaleTipRequest tip : tipLines) {
+                BigDecimal amount = MoneyUtils.toBigDecimal(tip.amount());
+                if (amount.signum() <= 0) {
+                    continue;
+                }
+                String method = tip.method() != null ? tip.method().toUpperCase() : "CARD";
+                boolean cashTip = "CASH".equals(method);
+                jdbc.update(
+                        "INSERT INTO sale_tips (business_id, sale_id, staff_id, amount, method, paid_out, paid_out_at) "
+                        + "VALUES (?,?,?,?,?,?, CASE WHEN ? THEN NOW() ELSE NULL END)",
+                        businessId, saleId,
+                        tip.staffId() != null ? tip.staffId() : (req.staffId() == null ? null : req.staffId().longValue()),
+                        amount, method, cashTip, cashTip);
+            }
+        } else if (tipAmount != null && tipAmount.signum() > 0 && req.staffId() != null) {
+            // No breakdown given: the whole tip goes to whoever did the work, which is
+            // what a single-chair salon means when it types a tip in.
+            boolean cashTip = "CASH".equalsIgnoreCase(paymentMethod);
+            jdbc.update(
+                    "INSERT INTO sale_tips (business_id, sale_id, staff_id, amount, method, paid_out, paid_out_at) "
+                    + "VALUES (?,?,?,?,?,?, CASE WHEN ? THEN NOW() ELSE NULL END)",
+                    businessId, saleId, req.staffId().longValue(), tipAmount,
+                    cashTip ? "CASH" : "CARD", cashTip, cashTip);
+        }
 
         // Insert items — #144: one batchUpdate instead of a jdbc.update per row.
         if (!items.isEmpty()) {
@@ -244,15 +328,22 @@ public class SalesService {
                 BigDecimal unitPrice = MoneyUtils.toBigDecimal(item.unitPrice());
                 int qty = Math.max(1, toInt(item.quantity()));
                 BigDecimal totalPrice = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+                // Per line, because a salon selling treatments at one rate and retail at
+                // another has to show both on the same invoice.
+                BigDecimal lineRate = taxService.rateForService(taxProfile, item.serviceId() == null
+                        ? null : item.serviceId().longValue());
+                TaxService.TaxSplit lineTax = TaxService.split(
+                        totalPrice, lineRate, taxProfile.pricesIncludeTax());
                 itemRows.add(new Object[]{
                         saleId, toIntOrNull(item.serviceId()),
                         item.serviceName(), item.serviceType() != null ? item.serviceType() : "SERVICE",
                         qty, unitPrice, totalPrice,
-                        item.duration(), item.notes()});
+                        item.duration(), item.notes(),
+                        lineRate, lineTax.tax()});
             }
             jdbc.batchUpdate(
-                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, unit_price, total_price, duration, notes, tax_rate, tax_amount) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     itemRows);
 
             // #290: a PRODUCT-type line item's `serviceId` is a product id (sale_items
@@ -265,6 +356,11 @@ public class SalesService {
                     productApi.decrementStock(item.serviceId(), Math.max(1, toInt(item.quantity())));
                 }
             }
+
+            // The other half: a bottle sold over the counter came off stock, and the 60ml
+            // of tube stock a colour gets through came off nothing — which is most of what
+            // a salon actually consumes, so the figure drifted away from the shelf.
+            productApi.consumeForSale(businessId, saleId);
         }
 
         // #29: only the POS-confirm and Stripe-webhook paths recorded commissions, so a

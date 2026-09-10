@@ -139,6 +139,12 @@ tenant:
 stripe:
   secret-key: ${STRIPE_SECRET_KEY:}
   enabled: ${STRIPE_ENABLED:false}
+  # #106: the app's half of the key pair. Publishable by design — it identifies the
+  # account to Stripe's SDK and can do nothing on its own — but it still differs per
+  # environment, so it is served from /api/public/platform rather than built into the
+  # app. Shipping it inside the binary means a TestFlight build pinned to whichever
+  # account it was compiled against.
+  publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
   billing:
     # #295: platform subscription/billing scaffold — off by default, honest-disabled
     # like every other unconfigured integration in this file. `plans` maps a plan key

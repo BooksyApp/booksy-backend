@@ -35,7 +35,8 @@ class PaymentConfirmationIdempotencyTest {
                         mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
                         mock(com.booksy.growth.api.PromoApi.class),
                         mock(com.booksy.growth.api.StoredValueApi.class),
-                        mock(com.booksy.growth.api.LoyaltyApi.class)));
+                        mock(com.booksy.growth.api.LoyaltyApi.class),
+                        new com.booksy.platform.money.TaxService(jdbc)));
         when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), any(), any()))
                 .thenReturn(new BigDecimal("20.00"));
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))

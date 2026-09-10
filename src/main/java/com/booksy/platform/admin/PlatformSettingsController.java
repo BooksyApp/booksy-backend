@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +27,22 @@ public class PlatformSettingsController {
 
     private final JdbcTemplate jdbc;
     private final FeatureFlagService flags;
+
+    /**
+     * #106: the app needs this to talk to Stripe's card sheet, and it differs per
+     * environment. Field-injected rather than constructor-injected because this class
+     * builds its constructor with Lombok, which does not copy {@code @Value} onto the
+     * generated parameter without a lombok.config this project does not have.
+     *
+     * <p>Safe to publish: a publishable key identifies the account and can create nothing
+     * but tokens against it. The secret key is what must never leave the server, and it
+     * is a different value that this endpoint never reads.
+     */
+    @Value("${stripe.publishable-key:}")
+    private String stripePublishableKey;
+
+    @Value("${stripe.enabled:false}")
+    private boolean stripeEnabled;
 
     /**
      * @param businessId optional — when a client is looking at one salon, the flags come
@@ -72,6 +89,13 @@ public class PlatformSettingsController {
             countries = List.of();
         }
         out.put("countries", countries);
+
+        // Blank when this deployment has no Stripe configured, which is the app's cue to
+        // hide card payments entirely rather than open a card sheet that cannot work.
+        Map<String, Object> stripe = new LinkedHashMap<>();
+        stripe.put("enabled", stripeEnabled && !stripePublishableKey.isBlank());
+        stripe.put("publishableKey", stripePublishableKey);
+        out.put("stripe", stripe);
 
         // What is switched on for whoever is asking. Flat key -> boolean, because a client
         // wants `flags.memberships`, not a rule trace.

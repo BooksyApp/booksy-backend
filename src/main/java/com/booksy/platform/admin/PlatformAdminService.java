@@ -1,5 +1,6 @@
 package com.booksy.platform.admin;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,17 +47,27 @@ public class PlatformAdminService {
         if (currency == null || currency.length() != 3) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A three-letter currency code is required");
         }
+        // #106: the platform's all-in cut in this country. Absent means "leave it alone" —
+        // an edit form that posts only the timezone must not silently zero the fee and
+        // hand every salon in the country a free month.
+        BigDecimal feePercent = fee(body.get("platformFeePercent"), "platformFeePercent", ONE_HUNDRED);
+        BigDecimal feeFixed = fee(body.get("platformFeeFixed"), "platformFeeFixed", null);
+
         jdbc.update(
                 "INSERT INTO supported_countries (code, name, currency, currency_symbol, dial_code, "
-                + "default_locale, default_timezone, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "default_locale, default_timezone, active, platform_fee_percent, platform_fee_fixed) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0)) "
                 + "ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, currency = EXCLUDED.currency, "
                 + "currency_symbol = EXCLUDED.currency_symbol, dial_code = EXCLUDED.dial_code, "
                 + "default_locale = EXCLUDED.default_locale, default_timezone = EXCLUDED.default_timezone, "
-                + "active = EXCLUDED.active",
+                + "active = EXCLUDED.active, "
+                + "platform_fee_percent = COALESCE(?, supported_countries.platform_fee_percent), "
+                + "platform_fee_fixed = COALESCE(?, supported_countries.platform_fee_fixed)",
                 code.toUpperCase(), str(body.get("name")), currency.toUpperCase(),
                 str(body.get("currencySymbol")), str(body.get("dialCode")),
                 str(body.get("defaultLocale")), str(body.get("defaultTimezone")),
-                body.get("active") == null || Boolean.TRUE.equals(body.get("active")));
+                body.get("active") == null || Boolean.TRUE.equals(body.get("active")),
+                feePercent, feeFixed, feePercent, feeFixed);
         return jdbc.queryForMap("SELECT * FROM supported_countries WHERE code = ?", code.toUpperCase());
     }
 
@@ -509,5 +520,34 @@ public class PlatformAdminService {
         if (o == null) return null;
         String v = String.valueOf(o).trim();
         return v.isEmpty() ? null : v;
+    }
+
+    private static final BigDecimal ONE_HUNDRED = new BigDecimal("100");
+
+    /**
+     * A money rate off a JSON body: null when the caller did not send one (the SQL then
+     * keeps whatever is stored), a validated non-negative decimal otherwise.
+     *
+     * <p>Rejects rather than clamps. A fee is the one number on this screen where being
+     * quietly corrected is worse than being refused — "-5" or "1200" is a typo or a
+     * percent/fraction mix-up, and either way the admin needs to see it, not discover it
+     * in a payout report.
+     */
+    private static BigDecimal fee(Object raw, String field, BigDecimal max) {
+        String v = str(raw);
+        if (v == null) return null;
+        BigDecimal d;
+        try {
+            d = new BigDecimal(v);
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " must be a number");
+        }
+        if (d.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " cannot be negative");
+        }
+        if (max != null && d.compareTo(max) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, field + " cannot exceed " + max);
+        }
+        return d;
     }
 }

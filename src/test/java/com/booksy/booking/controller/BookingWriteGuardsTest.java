@@ -36,7 +36,8 @@ class BookingWriteGuardsTest {
         controller = new BookingController(mock(SimpMessagingTemplate.class), mock(BookingNotificationApi.class),
                 mock(org.springframework.jdbc.core.JdbcTemplate.class),
                 mock(com.booksy.booking.service.WaitlistService.class),
-                mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts);
+                mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts,
+                mock(com.booksy.business.api.BusinessPolicyApi.class));
     }
 
     private static BookingController.BookingRequest req(int businessId, int serviceId) {

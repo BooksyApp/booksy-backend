@@ -61,6 +61,7 @@ class SalesControllerTest {
                 null, null, null, null,                    // discountAmount, discountPercent, tipAmount, tipPercent
                 null, null, null, null,                    // paymentAmount, changeAmount, splitCash, splitCard
                 "CASH", null,                              // paymentMethod, notes
+                null, null,                                // payments, tips
                 List.of(
                         new SaleItemRequest(null, "Cut", null, 1, new BigDecimal("30.00"), null, null),
                         new SaleItemRequest(null, "Wash", null, 1, new BigDecimal("20.00"), null, null)));

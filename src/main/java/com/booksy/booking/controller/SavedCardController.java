@@ -1,0 +1,71 @@
+package com.booksy.booking.controller;
+
+import java.util.List;
+import java.util.Map;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import com.booksy.booking.service.SavedCardService;
+
+/**
+ * The customer's saved cards. Under {@code /api/customer}, so the tenant filter leaves it
+ * alone and every route is scoped by the caller's own JWT instead — a card belongs to a
+ * person, not to a salon.
+ */
+@RestController
+@RequestMapping("/api/customer/payment-methods")
+@RequiredArgsConstructor
+public class SavedCardController {
+
+    private final SavedCardService cards;
+
+    @GetMapping
+    public ResponseEntity<List<Map<String, Object>>> list(Authentication auth) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(cards.list(auth.getName()));
+    }
+
+    /** Step one: a client secret the app hands to Stripe's card sheet. */
+    @PostMapping("/setup")
+    public ResponseEntity<Map<String, Object>> beginSetup(Authentication auth) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(cards.beginSetup(auth.getName()));
+    }
+
+    /** Step two: the card sheet succeeded, save what came back. */
+    @PostMapping
+    public ResponseEntity<Map<String, Object>> confirmSetup(Authentication auth, @RequestBody SaveCardRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(cards.confirmSetup(auth.getName(), body.paymentMethodId(), body.makeDefault()));
+    }
+
+    public record SaveCardRequest(String paymentMethodId, boolean makeDefault) {}
+
+    @PutMapping("/{id}/default")
+    public ResponseEntity<Void> makeDefault(Authentication auth, @PathVariable long id) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        cards.makeDefault(auth.getName(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> forget(Authentication auth, @PathVariable long id) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        cards.forget(auth.getName(), id);
+        return ResponseEntity.noContent().build();
+    }
+}

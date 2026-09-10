@@ -36,5 +36,32 @@ public record SaleRequest(
         BigDecimal splitCardAmount,
         @Size(max = 50) String paymentMethod,
         String notes,
+        /**
+         * The tenders this bill was settled with. splitCashAmount/splitCardAmount could
+         * only ever describe one shape of split — half cash, half card — so "60 on a gift
+         * card, 40 in notes" had to be rung up as two sales, and "this service is on the
+         * membership, that one is paid for" could not be rung up at all.
+         *
+         * <p>Empty or absent keeps the old behaviour: one tender, named by paymentMethod.
+         */
+        @Valid List<SalePaymentRequest> payments,
+        /** Who each part of the tip belongs to. Absent means the whole tip goes to whoever did the work. */
+        @Valid List<SaleTipRequest> tips,
         @Valid List<SaleItemRequest> items
-) {}
+) {
+
+    /** One tender against the bill. */
+    public record SalePaymentRequest(
+            @Size(max = 24) String method,
+            BigDecimal amount,
+            /** The gift card code, the membership id, the terminal's reference. */
+            @Size(max = 64) String reference
+    ) {}
+
+    /** A tip, and the person it belongs to. */
+    public record SaleTipRequest(
+            Long staffId,
+            BigDecimal amount,
+            @Size(max = 20) String method
+    ) {}
+}

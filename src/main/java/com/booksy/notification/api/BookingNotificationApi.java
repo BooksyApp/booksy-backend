@@ -24,4 +24,10 @@ public interface BookingNotificationApi {
 
     /** salon-hub: ask a customer who has been and paid to review the visit. */
     void reviewRequested(BookingNotification notification);
+
+    /**
+     * The card was declined and the slot is being held. One message, with what to do
+     * about it — a customer whose payment failed does not need telling twice.
+     */
+    void paymentFailed(BookingNotification notification);
 }

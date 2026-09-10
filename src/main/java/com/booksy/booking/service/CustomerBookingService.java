@@ -232,7 +232,7 @@ public class CustomerBookingService {
         List<Long> failedIds = new ArrayList<>();
         for (Appointment occurrence : remaining) {
             try {
-                cancel(email, occurrence.getId());
+                cancel(email, occurrence.getId(), "SERIES_CANCELLED", null);
                 cancelledIds.add(occurrence.getId());
             } catch (ResponseStatusException e) {
                 failedIds.add(occurrence.getId());
@@ -763,6 +763,20 @@ public class CustomerBookingService {
      * customer can never cancel someone else's booking.
      */
     public Map<String, Object> cancel(String email, Long id) {
+        return cancel(email, id, null, null);
+    }
+
+    /**
+     * Cancel, and record why.
+     *
+     * <p>The salon could see that somebody had cancelled and never why, which is the half
+     * that tells them anything: three "too expensive" in a week is a pricing problem,
+     * three "booked somewhere else" is a competitor, and three "I picked the wrong time"
+     * is a problem with the app itself.
+     *
+     * <p>Both arguments are optional — a customer who does not want to say still cancels.
+     */
+    public Map<String, Object> cancel(String email, Long id, String reason, String note) {
         Appointment appt = appointmentRepository
                 .findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
@@ -785,6 +799,14 @@ public class CustomerBookingService {
         }
 
         appt.setStatus("CANCELLED");
+        appt.setCancelledAt(LocalDateTime.now());
+        appt.setCancelledBy("CUSTOMER");
+        if (reason != null && !reason.isBlank()) {
+            appt.setCancellationReason(trimTo(reason, 40));
+        }
+        if (note != null && !note.isBlank()) {
+            appt.setCancellationNote(trimTo(note, 500));
+        }
         Appointment saved = appointmentRepository.save(appt);
         log.info("Customer booking id={} cancelled by {}{}", saved.getId(), email,
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
@@ -799,7 +821,14 @@ public class CustomerBookingService {
         resp.put("id", saved.getId());
         resp.put("status", saved.getStatus());
         resp.put("cancellationFee", fee);
+        resp.put("cancellationReason", saved.getCancellationReason());
         return resp;
+    }
+
+    /** Client-supplied text goes in a sized column; truncate rather than 500 on a long note. */
+    private static String trimTo(String value, int max) {
+        String trimmed = value.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
     }
 
     /**

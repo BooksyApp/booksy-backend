@@ -36,7 +36,9 @@ class SalesServiceTest {
     private final WalkInAppointmentLinker appointmentLinker = mock(WalkInAppointmentLinker.class);
     private final ProductApi productApi = mock(ProductApi.class);
     private final StaffDirectoryApi staffDirectory = mock(StaffDirectoryApi.class);
-    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi, staffDirectory, mock(com.booksy.payment.api.CommissionApi.class));
+    private final SalesService svc = new SalesService(jdbc, idem, refunds, appointmentLinker, productApi,
+            staffDirectory, mock(com.booksy.payment.api.CommissionApi.class),
+            new com.booksy.platform.money.TaxService(jdbc));
 
     private static SaleItemRequest item(String name, String unit, int qty) {
         return new SaleItemRequest(null, name, null, qty, new BigDecimal(unit), null, null);
@@ -45,14 +47,15 @@ class SalesServiceTest {
     private static SaleRequest sale(BigDecimal subtotal, BigDecimal discount, String method,
                                     BigDecimal splitCash, BigDecimal splitCard, List<SaleItemRequest> items) {
         return new SaleRequest(1, null, null, null, "C", null, null, null, null,
-                subtotal, discount, null, null, null, null, null, splitCash, splitCard, method, null, items);
+                subtotal, discount, null, null, null, null, null, splitCash, splitCard, method, null,
+                null, null, items);
     }
 
     @Test
     void missingBusinessIdIs400() {
         when(idem.lookup(eq("sale"), any())).thenReturn(Optional.empty());
         SaleRequest r = new SaleRequest(0, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, "CASH", null, List.of());
+                null, null, null, null, null, null, null, null, null, "CASH", null, null, null, List.of());
         assertThatThrownBy(() -> svc.create(r, null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
     }
@@ -175,7 +178,7 @@ class SalesServiceTest {
 
         SaleRequest r = new SaleRequest(1, 5, null, null, "C", null, null, null, null,
                 new BigDecimal("30.00"), null, null, null, null, null, null, null, null, "CASH", null,
-                List.of(item("Cut", "30.00", 1)));
+                null, null, List.of(item("Cut", "30.00", 1)));
 
         Map<String, Object> out = svc.create(r, "key-conflict");
 
@@ -196,7 +199,7 @@ class SalesServiceTest {
 
         SaleRequest r = new SaleRequest(1, 5, null, null, "C", null, null, null, null,
                 new BigDecimal("30.00"), null, null, null, null, null, null, null, null, "CASH", null,
-                List.of(item("Cut", "30.00", 1)));
+                null, null, List.of(item("Cut", "30.00", 1)));
 
         Map<String, Object> out = svc.create(r, "key-noconflict");
 

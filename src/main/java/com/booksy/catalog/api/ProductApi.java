@@ -13,4 +13,14 @@ public interface ProductApi {
      * inventory bookkeeping has a hiccup.
      */
     void decrementStock(long productId, int quantity);
+
+    /**
+     * Take out the product a sale's <em>services</em> consumed — the 60ml of tube stock a
+     * colour gets through, as opposed to the bottle sold over the counter, which
+     * {@link #decrementStock} already covered.
+     *
+     * <p>Same contract as above: never throws, never fails the caller. Stock going a
+     * little stale is a nuisance; refusing a customer's money is a lost sale.
+     */
+    void consumeForSale(long businessId, long saleId);
 }

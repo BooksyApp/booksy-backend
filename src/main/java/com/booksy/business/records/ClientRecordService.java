@@ -1,0 +1,138 @@
+package com.booksy.business.records;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * What the salon knows about a client, kept between visits.
+ *
+ * <p>{@code clients.notes} has been one TEXT box since the first migration, which is
+ * where a colour formula goes to be overwritten by whoever types in it next. A formula, an
+ * allergy and "she likes it shorter than she says" have three different lifetimes and one
+ * of them is a safety matter, so they are three kinds of note rather than one paragraph.
+ */
+@Service
+public class ClientRecordService {
+
+    private final JdbcTemplate jdbc;
+
+    public ClientRecordService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** Everything a stylist should see before this client sits down. */
+    public Map<String, Object> record(long businessId, long clientId) {
+        assertOwned(businessId, clientId);
+        Map<String, Object> out = new LinkedHashMap<>();
+
+        out.put("notes", jdbc.queryForList(
+                "SELECT id, kind, body, pinned, appointment_id, author_name, created_at, updated_at "
+                + "FROM client_notes WHERE client_id = ? "
+                // Allergies first whatever else is pinned: it is the one that matters
+                // before anybody touches anything.
+                + "ORDER BY (kind = 'ALLERGY') DESC, pinned DESC, created_at DESC LIMIT 200", clientId));
+
+        out.put("photos", jdbc.queryForList(
+                "SELECT id, url, kind, caption, taken_on, appointment_id FROM client_photos "
+                + "WHERE client_id = ? ORDER BY taken_on DESC, id DESC LIMIT 100", clientId));
+
+        out.put("visits", jdbc.queryForList(
+                "SELECT a.id, a.appointment_date, a.start_time, a.service_name, a.price, a.status, "
+                + "s.name AS staff_name FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
+                + "WHERE a.business_id = ? AND a.client_id = ? "
+                + "ORDER BY a.appointment_date DESC LIMIT 50", businessId, clientId));
+
+        return out;
+    }
+
+    /** The few a stylist needs at the chair: allergies and anything pinned. */
+    public List<Map<String, Object>> alerts(long businessId, long clientId) {
+        return jdbc.queryForList(
+                "SELECT id, kind, body FROM client_notes WHERE business_id = ? AND client_id = ? "
+                + "AND (kind = 'ALLERGY' OR pinned) ORDER BY (kind = 'ALLERGY') DESC, created_at DESC LIMIT 10",
+                businessId, clientId);
+    }
+
+    @Transactional
+    public Map<String, Object> addNote(long businessId, long clientId, String kind, String body,
+                                       boolean pinned, Long appointmentId, Long authorId, String authorName) {
+        assertOwned(businessId, clientId);
+        if (body == null || body.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A note needs something in it");
+        }
+        String type = kind != null && !kind.isBlank() ? kind.toUpperCase() : "NOTE";
+        if (!List.of("NOTE", "FORMULA", "ALLERGY", "PREFERENCE", "VISIT").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown note kind: " + kind);
+        }
+        // An allergy is always pinned. Nobody should be able to file one where it will not
+        // be seen.
+        boolean stick = pinned || "ALLERGY".equals(type);
+
+        Long id = jdbc.queryForObject(
+                "INSERT INTO client_notes (business_id, client_id, kind, body, pinned, appointment_id, "
+                + "author_id, author_name) VALUES (?,?,?,?,?,?,?,?) RETURNING id",
+                Long.class, businessId, clientId, type, body.trim(), stick, appointmentId, authorId, authorName);
+        return jdbc.queryForMap("SELECT * FROM client_notes WHERE id = ?", id);
+    }
+
+    @Transactional
+    public Map<String, Object> updateNote(long businessId, long noteId, String body, Boolean pinned) {
+        int rows = jdbc.update(
+                "UPDATE client_notes SET body = COALESCE(?, body), pinned = COALESCE(?, pinned), "
+                + "updated_at = NOW() WHERE id = ? AND business_id = ?",
+                body, pinned, noteId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such note");
+        }
+        return jdbc.queryForMap("SELECT * FROM client_notes WHERE id = ?", noteId);
+    }
+
+    @Transactional
+    public void deleteNote(long businessId, long noteId) {
+        int rows = jdbc.update("DELETE FROM client_notes WHERE id = ? AND business_id = ?", noteId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such note");
+        }
+    }
+
+    // ----- photos -----
+
+    @Transactional
+    public Map<String, Object> addPhoto(long businessId, long clientId, String url, String kind,
+                                        String caption, Long appointmentId) {
+        assertOwned(businessId, clientId);
+        if (url == null || url.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A photo needs a link");
+        }
+        String type = "BEFORE".equalsIgnoreCase(kind) ? "BEFORE" : "AFTER";
+        Long id = jdbc.queryForObject(
+                "INSERT INTO client_photos (business_id, client_id, appointment_id, url, kind, caption) "
+                + "VALUES (?,?,?,?,?,?) RETURNING id",
+                Long.class, businessId, clientId, appointmentId, url.trim(), type, caption);
+        return jdbc.queryForMap("SELECT * FROM client_photos WHERE id = ?", id);
+    }
+
+    @Transactional
+    public void deletePhoto(long businessId, long photoId) {
+        int rows = jdbc.update("DELETE FROM client_photos WHERE id = ? AND business_id = ?", photoId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such photo");
+        }
+    }
+
+    private void assertOwned(long businessId, long clientId) {
+        Integer owned = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clients WHERE id = ? AND business_id = ?",
+                Integer.class, clientId, businessId);
+        if (owned == null || owned == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such client");
+        }
+    }
+}

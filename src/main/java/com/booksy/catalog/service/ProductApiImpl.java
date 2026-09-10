@@ -12,6 +12,7 @@ import com.booksy.catalog.api.ProductApi;
 public class ProductApiImpl implements ProductApi {
 
     private final ProductService productService;
+    private final com.booksy.catalog.stock.StockService stockService;
 
     @Override
     public void decrementStock(long productId, int quantity) {
@@ -19,6 +20,15 @@ public class ProductApiImpl implements ProductApi {
             productService.decrementStock(productId, quantity);
         } catch (Exception e) {
             log.warn("Failed to decrement stock for product {}: {}", productId, e.toString());
+        }
+    }
+
+    @Override
+    public void consumeForSale(long businessId, long saleId) {
+        try {
+            stockService.consumeForSale(businessId, saleId);
+        } catch (Exception e) {
+            log.warn("Failed to deduct service stock for sale {}: {}", saleId, e.toString());
         }
     }
 }

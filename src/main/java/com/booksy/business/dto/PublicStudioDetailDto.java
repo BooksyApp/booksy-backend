@@ -37,6 +37,16 @@ public record PublicStudioDetailDto(
          * customer deciding whether to trust a salon is on this page, not the card.
          */
         boolean verified,
+        /**
+         * The salon's own currency. The column has existed since V17 and no public payload
+         * ever carried it, so every price in the app and on the site was rendered in a
+         * currency the client had guessed. A salon in Warsaw and one in London both read
+         * as whatever the app was compiled with.
+         */
+        String currency,
+        /** Whether to offer a tip at checkout, and the percentages to offer. */
+        Boolean tipsEnabled,
+        String tipPresets,
         List<PublicServiceDto> services,
         List<PublicStaffDto> staff,
         List<ReviewDto> reviews

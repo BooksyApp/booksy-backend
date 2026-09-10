@@ -272,7 +272,7 @@ public class PublicStudioService {
                 "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
                         + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, "
                         + "online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, "
-                        + "verification_status "
+                        + "verification_status, currency, tips_enabled, tip_presets "
                         + "FROM businesses WHERE id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
@@ -295,7 +295,10 @@ public class PublicStudioService {
                         (Boolean) rs.getObject("online_booking_enabled"),
                         (Integer) rs.getObject("min_booking_notice_minutes"),
                         (Integer) rs.getObject("max_booking_days_ahead"),
-                        rs.getString("verification_status")),
+                        rs.getString("verification_status"),
+                        rs.getString("currency"),
+                        (Boolean) rs.getObject("tips_enabled"),
+                        rs.getString("tip_presets")),
                 studioId);
 
         if (rows.isEmpty()) {
@@ -330,6 +333,9 @@ public class PublicStudioService {
                 row.minBookingNoticeMinutes(),
                 row.maxBookingDaysAhead(),
                 "VERIFIED".equalsIgnoreCase(row.verificationStatus()),
+                row.currency(),
+                row.tipsEnabled(),
+                row.tipPresets(),
                 services,
                 staff,
                 reviews));
@@ -495,6 +501,9 @@ public class PublicStudioService {
             Boolean onlineBookingEnabled,
             Integer minBookingNoticeMinutes,
             Integer maxBookingDaysAhead,
-            String verificationStatus
+            String verificationStatus,
+            String currency,
+            Boolean tipsEnabled,
+            String tipPresets
     ) {}
 }

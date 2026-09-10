@@ -1,0 +1,336 @@
+package com.booksy.booking.service;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.stripe.exception.StripeException;
+import com.stripe.model.Customer;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.PaymentMethod;
+import com.stripe.model.SetupIntent;
+import com.stripe.model.StripeError;
+import com.stripe.param.CustomerCreateParams;
+import com.stripe.param.PaymentIntentCreateParams;
+import com.stripe.param.SetupIntentCreateParams;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * A card the customer does not have to type in again.
+ *
+ * <p>Every deposit was a fresh Checkout session, including for somebody who had paid the
+ * same way four times. On a phone, re-entering a card is the most annoying thing the app
+ * asks anybody to do, and it sits at the exact moment the customer has already decided to
+ * book.
+ *
+ * <p>No card number touches this database. Stripe holds the card and gives back two
+ * opaque ids, which is all that is stored — the brand and last four digits are kept only
+ * so the app can say "Visa ending 4242" instead of showing nothing.
+ */
+@Service
+@Slf4j
+public class SavedCardService {
+
+    private final JdbcTemplate jdbc;
+    private final PaymentService payments;
+    private final PaymentSplitService splits;
+
+    public SavedCardService(JdbcTemplate jdbc, PaymentService payments, PaymentSplitService splits) {
+        this.jdbc = jdbc;
+        this.payments = payments;
+        this.splits = splits;
+    }
+
+    /** The cards this customer has saved. */
+    public List<Map<String, Object>> list(String email) {
+        long userId = userId(email);
+        return jdbc.queryForList(
+                "SELECT id, brand, last4, exp_month, exp_year, is_default, created_at "
+                + "FROM customer_payment_methods WHERE user_id = ? ORDER BY is_default DESC, id DESC", userId);
+    }
+
+    /**
+     * Start saving one. The app takes the returned client secret into Stripe's own card
+     * sheet, so the card details go from the phone to Stripe without passing through here.
+     */
+    public Map<String, Object> beginSetup(String email) {
+        long userId = userId(email);
+        if (!payments.isStripeEnabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Card payments are not switched on for this deployment");
+        }
+        String customerId = stripeCustomerId(userId, email);
+        try {
+            SetupIntent intent = SetupIntent.create(SetupIntentCreateParams.builder()
+                    .setCustomer(customerId)
+                    .setUsage(SetupIntentCreateParams.Usage.OFF_SESSION)
+                    .build());
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("clientSecret", intent.getClientSecret());
+            out.put("customerId", customerId);
+            return out;
+        } catch (StripeException e) {
+            log.error("Could not start card setup for user {}: {}", userId, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Finish saving one, after the app's card sheet succeeds. The brand and last four are
+     * read back from Stripe rather than taken from the client, so a caller cannot label
+     * somebody else's card as their own.
+     */
+    @Transactional
+    public Map<String, Object> confirmSetup(String email, String paymentMethodId, boolean makeDefault) {
+        long userId = userId(email);
+        if (paymentMethodId == null || paymentMethodId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No payment method given");
+        }
+        String customerId = stripeCustomerId(userId, email);
+
+        String brand = null;
+        String last4 = null;
+        Long expMonth = null;
+        Long expYear = null;
+        if (payments.isStripeEnabled()) {
+            try {
+                PaymentMethod method = PaymentMethod.retrieve(paymentMethodId);
+                if (method.getCustomer() != null && !method.getCustomer().equals(customerId)) {
+                    // The method belongs to somebody else's Stripe customer. Saving it would
+                    // let one account charge another's card.
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "That card is not yours to save");
+                }
+                if (method.getCustomer() == null) {
+                    method.attach(Map.of("customer", customerId));
+                }
+                if (method.getCard() != null) {
+                    brand = method.getCard().getBrand();
+                    last4 = method.getCard().getLast4();
+                    expMonth = method.getCard().getExpMonth();
+                    expYear = method.getCard().getExpYear();
+                }
+            } catch (StripeException e) {
+                log.error("Could not read payment method {}: {}", paymentMethodId, e.getMessage());
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+            }
+        }
+
+        boolean first = count(userId) == 0;
+        boolean isDefault = makeDefault || first;
+        if (isDefault) {
+            jdbc.update("UPDATE customer_payment_methods SET is_default = FALSE WHERE user_id = ?", userId);
+        }
+        jdbc.update(
+                "INSERT INTO customer_payment_methods (user_id, stripe_customer_id, stripe_method_id, brand, last4, "
+                + "exp_month, exp_year, is_default) VALUES (?,?,?,?,?,?,?,?) "
+                + "ON CONFLICT (stripe_method_id) DO UPDATE SET is_default = EXCLUDED.is_default",
+                userId, customerId, paymentMethodId, brand, last4,
+                expMonth != null ? expMonth.intValue() : null,
+                expYear != null ? expYear.intValue() : null, isDefault);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("brand", brand);
+        out.put("last4", last4);
+        out.put("isDefault", isDefault);
+        return out;
+    }
+
+    @Transactional
+    public void forget(String email, long methodId) {
+        long userId = userId(email);
+        String stripeId = jdbc.query(
+                "SELECT stripe_method_id FROM customer_payment_methods WHERE id = ? AND user_id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, methodId, userId);
+        if (stripeId == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such card");
+        }
+        jdbc.update("DELETE FROM customer_payment_methods WHERE id = ? AND user_id = ?", methodId, userId);
+        // Detaching at Stripe is best-effort: the row is gone either way, and a card left
+        // attached there is invisible to this customer.
+        if (payments.isStripeEnabled()) {
+            try {
+                PaymentMethod.retrieve(stripeId).detach();
+            } catch (StripeException e) {
+                log.warn("Could not detach payment method {}: {}", stripeId, e.getMessage());
+            }
+        }
+        // Never leave an account with cards but no default.
+        Integer remaining = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM customer_payment_methods WHERE user_id = ? AND is_default", Integer.class, userId);
+        if (remaining != null && remaining == 0) {
+            jdbc.update("UPDATE customer_payment_methods SET is_default = TRUE WHERE id = ("
+                    + "SELECT id FROM customer_payment_methods WHERE user_id = ? ORDER BY id DESC LIMIT 1)", userId);
+        }
+    }
+
+    @Transactional
+    public void makeDefault(String email, long methodId) {
+        long userId = userId(email);
+        int rows = jdbc.update(
+                "UPDATE customer_payment_methods SET is_default = FALSE WHERE user_id = ?", userId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No cards saved");
+        }
+        int set = jdbc.update(
+                "UPDATE customer_payment_methods SET is_default = TRUE WHERE id = ? AND user_id = ?", methodId, userId);
+        if (set == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such card");
+        }
+    }
+
+    /**
+     * Charge the saved card without the customer present — what makes the whole thing
+     * worth having, because it turns a deposit from a checkout page into one tap.
+     *
+     * <p>Returns whether it went through. A card that needs the bank's approval comes back
+     * needing action, and the caller falls back to a full checkout rather than pretending
+     * the money moved.
+     */
+    public Map<String, Object> chargeSaved(String email, long bookingId, BigDecimal amount, String currency) {
+        long userId = userId(email);
+        Map<String, Object> card;
+        try {
+            card = jdbc.queryForMap(
+                    "SELECT stripe_customer_id, stripe_method_id FROM customer_payment_methods "
+                    + "WHERE user_id = ? ORDER BY is_default DESC, id DESC LIMIT 1", userId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No card saved");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!payments.isStripeEnabled()) {
+            out.put("status", "unavailable");
+            return out;
+        }
+
+        // #106: where the money goes and what booqi keeps. The currency argument is now
+        // only a hint — the salon's country decides, because a caller guessing "pln" for a
+        // London salon produced a charge in the wrong money that still succeeded.
+        Long businessId = businessIdOf(bookingId);
+        PaymentSplitService.Split split = splits.resolve(businessId, amount);
+        if (currency != null && !currency.equalsIgnoreCase(split.currency())) {
+            log.warn("Booking {} was charged in {} (the salon's country), not the requested {}",
+                    bookingId, split.currency(), currency);
+        }
+
+        try {
+            PaymentIntentCreateParams.Builder params = PaymentIntentCreateParams.builder()
+                    .setAmount(PaymentService.toCents(amount))
+                    .setCurrency(split.currency().toLowerCase())
+                    .setCustomer((String) card.get("stripe_customer_id"))
+                    .setPaymentMethod((String) card.get("stripe_method_id"))
+                    .setOffSession(true)
+                    .setConfirm(true)
+                    .putMetadata("bookingId", String.valueOf(bookingId));
+
+            if (businessId != null) params.putMetadata("businessId", String.valueOf(businessId));
+
+            if (split.destination() != null) {
+                // A destination charge: the payment is made on the platform account and
+                // Stripe moves the salon's share across in the same operation. Stripe's own
+                // fee comes off the platform, not the salon — that is what lets the salon be
+                // quoted one all-in rate it can predict.
+                params.setTransferData(PaymentIntentCreateParams.TransferData.builder()
+                        .setDestination(split.destination())
+                        .build());
+                if (split.feeCents() > 0) params.setApplicationFeeAmount(split.feeCents());
+            }
+
+            PaymentIntent intent = PaymentIntent.create(params.build());
+            out.put("status", intent.getStatus());
+            out.put("paid", "succeeded".equals(intent.getStatus()));
+            out.put("paymentIntentId", intent.getId());
+            out.put("currency", split.currency());
+            // The caller cannot see the split, but reconciliation has to: this is the flag
+            // that says the salon's share is sitting on the platform account awaiting a
+            // manual transfer because it had not finished onboarding.
+            out.put("platformOnly", split.platformOnly());
+            return out;
+        } catch (StripeException e) {
+            // Not a 502: a declined card is a normal outcome, and the caller's answer to it
+            // is to offer a checkout page, not to fail the request.
+            log.info("Off-session charge for booking {} did not go through: {}", bookingId, e.getMessage());
+            out.put("status", "failed");
+            out.put("paid", false);
+            out.put("message", e.getMessage());
+
+            // The one failure that is not a failure. Under PSD2 a bank may insist the
+            // customer authenticates even for a card they have already approved for
+            // off-session use; Stripe hands back the intent it got that answer on, and
+            // confirming it on-session in the app rescues the payment. Dropping the
+            // client secret here — as this did before — turned a recoverable 3-D Secure
+            // prompt into a lost booking.
+            StripeError error = e.getStripeError();
+            if (error != null && "authentication_required".equals(error.getCode())) {
+                PaymentIntent pending = error.getPaymentIntent();
+                out.put("status", "authentication_required");
+                out.put("requiresAction", true);
+                if (pending != null) {
+                    out.put("paymentIntentId", pending.getId());
+                    out.put("clientSecret", pending.getClientSecret());
+                }
+            }
+            return out;
+        }
+    }
+
+    /**
+     * The salon behind a booking. Null when the booking is gone or was never there — the
+     * charge then lands on the platform account rather than being refused, which is a
+     * reconciliation task rather than a customer-facing failure.
+     */
+    private Long businessIdOf(long bookingId) {
+        try {
+            return jdbc.queryForObject(
+                    "SELECT business_id FROM appointments WHERE id = ?", Long.class, bookingId);
+        } catch (Exception e) {
+            log.warn("No appointment {} when charging a saved card", bookingId);
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+
+    private int count(long userId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM customer_payment_methods WHERE user_id = ?", Integer.class, userId);
+        return n != null ? n : 0;
+    }
+
+    /** One Stripe customer per account, created the first time a card is saved. */
+    private String stripeCustomerId(long userId, String email) {
+        String existing = jdbc.query(
+                "SELECT stripe_customer_id FROM customer_payment_methods WHERE user_id = ? LIMIT 1",
+                rs -> rs.next() ? rs.getString(1) : null, userId);
+        if (existing != null) {
+            return existing;
+        }
+        if (!payments.isStripeEnabled()) {
+            return "mock-customer-" + userId;
+        }
+        try {
+            Customer customer = Customer.create(CustomerCreateParams.builder()
+                    .setEmail(email)
+                    .putMetadata("userId", String.valueOf(userId))
+                    .build());
+            return customer.getId();
+        } catch (StripeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    private long userId(String email) {
+        Long id = jdbc.query("SELECT id FROM users WHERE LOWER(email) = LOWER(?)",
+                rs -> rs.next() ? rs.getLong(1) : null, email);
+        if (id == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown account");
+        }
+        return id;
+    }
+}

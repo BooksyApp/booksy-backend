@@ -34,7 +34,11 @@ public class NotificationSettingsService implements NotificationSettingsApi {
             "BOOKING_RESCHEDULED", "email_reschedule",
             "BOOKING_UPDATED", "email_reschedule",
             "WAITLIST_SLOT", "email_waitlist",
-            "REVIEW_REQUEST", "email_review_request");
+            "REVIEW_REQUEST", "email_review_request",
+            // A salon cannot switch this one off. "Your payment did not go through and
+            // your slot is being held" is not marketing; it is the only thing standing
+            // between the customer and losing the appointment.
+            "PAYMENT_FAILED", "email_confirmation");
 
     private final JdbcTemplate jdbc;
 
