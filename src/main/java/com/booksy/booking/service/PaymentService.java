@@ -3,9 +3,6 @@ package com.booksy.booking.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
-import jakarta.annotation.PostConstruct;
-
-import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
@@ -13,39 +10,35 @@ import com.stripe.net.Webhook;
 import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.platform.payments.StripeGate;
 
 @Service
 @Slf4j
 public class PaymentService {
 
-    @Value("${stripe.secret-key:}")
-    private String stripeSecretKey;
+    private final StripeGate stripe;
 
-    @Value("${stripe.enabled:false}")
-    private boolean stripeEnabled;
+    public PaymentService(StripeGate stripe) {
+        this.stripe = stripe;
+    }
 
     /**
      * #302: whether a real payment provider is configured. The booking flow uses this to
      * decide whether a required deposit can actually be collected up front — with Stripe
      * disabled the deposit is still computed and recorded (#244), but the booking is not
      * flipped to PENDING_DEPOSIT and nothing is auto-cancelled for non-payment.
+     *
+     * <p>#107: asked of the gate rather than of this object's own configuration, because
+     * the key can now be set from the back office and this answer has to change with it
+     * rather than at the next restart. The gate also owns pushing the key into the Stripe
+     * SDK's static field, which is why nothing here initialises it any more.
      */
     public boolean isStripeEnabled() {
-        return stripeEnabled && !stripeSecretKey.isBlank();
-    }
-
-    @PostConstruct
-    public void init() {
-        if (isStripeEnabled()) {
-            Stripe.apiKey = stripeSecretKey;
-            log.info("Stripe initialized");
-        } else {
-            log.info("Stripe disabled (stripe.enabled=false or no key configured)");
-        }
+        return stripe.isStripeEnabled();
     }
 
     // package-private for PaymentServiceTest (rounding is the fiddly bit worth pinning)
@@ -66,7 +59,7 @@ public class PaymentService {
      */
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail, String paymentType) {
-        if (!stripeEnabled || stripeSecretKey.isBlank()) {
+        if (!stripe.isStripeEnabled()) {
             log.info("Stripe disabled - returning mock session for booking {}", bookingId);
             return "mock-session-" + bookingId;
         }
@@ -114,7 +107,7 @@ public class PaymentService {
      * @param amount null → full refund of the intent; otherwise a partial amount.
      */
     public String refund(String paymentIntentId, BigDecimal amount, String reason) {
-        if (!stripeEnabled || stripeSecretKey.isBlank() || paymentIntentId == null || paymentIntentId.isBlank()) {
+        if (!stripe.isStripeEnabled() || paymentIntentId == null || paymentIntentId.isBlank()) {
             log.info("Stripe disabled / no intent — recording refund without a provider call (reason: {})", reason);
             return "mock-refund-" + System.currentTimeMillis();
         }
@@ -143,13 +136,16 @@ public class PaymentService {
      * reject rather than trust an unauthenticated caller.
      */
     public boolean verifyWebhookEvent(String payload, String sigHeader) {
-        if (!stripeEnabled || stripeSecretKey.isBlank()) {
+        if (!stripe.isStripeEnabled()) {
             log.warn("Rejecting webhook: Stripe is disabled");
             return false;
         }
-        String webhookSecret = System.getenv("STRIPE_WEBHOOK_SECRET");
+        // #107: the back office can set this too, so it is read through the gate rather
+        // than straight off the environment — a secret typed into the panel has to be the
+        // one a signature is checked against.
+        String webhookSecret = stripe.webhookSecret();
         if (webhookSecret == null || webhookSecret.isBlank()) {
-            log.warn("Rejecting webhook: STRIPE_WEBHOOK_SECRET is not set");
+            log.warn("Rejecting webhook: no Stripe webhook secret is configured");
             return false;
         }
         try {

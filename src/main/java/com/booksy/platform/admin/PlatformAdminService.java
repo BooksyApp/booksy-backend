@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.platform.payments.StripeGate;
 
 /**
  * The platform's own back office.
@@ -28,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class PlatformAdminService {
 
     private final JdbcTemplate jdbc;
+    private final StripeGate stripeGate;   // #107
 
     // ----- countries and currency -----
 
@@ -210,25 +214,72 @@ public class PlatformAdminService {
 
     // ----- settings, categories, and what the apps are allowed to show -----
 
+    /**
+     * #107: the keys that can move money, which this endpoint must never hand back.
+     *
+     * <p>Stripe's secret key authorises charges and refunds; the webhook secret lets
+     * anything that holds it forge a "this booking is paid" callback. Both are writable
+     * from the panel and neither is readable from it — what comes back is a hint
+     * ({@code "test ····UtDf"}), which is enough to confirm a key is present and to tell
+     * test mode from live, and useless to anyone who intercepts it.
+     */
+    private static final Set<String> WRITE_ONLY_SETTINGS =
+            Set.of("stripe.secret_key", "stripe.webhook_secret");
+
     public Map<String, Object> settings() {
         Map<String, Object> out = new LinkedHashMap<>();
         jdbc.queryForList("SELECT key, value FROM platform_settings ORDER BY key")
-                .forEach(row -> out.put(String.valueOf(row.get("key")), row.get("value")));
+                .forEach(row -> {
+                    String key = String.valueOf(row.get("key"));
+                    Object value = row.get("value");
+                    out.put(key, WRITE_ONLY_SETTINGS.contains(key)
+                            ? StripeGate.hint(value == null ? null : String.valueOf(value))
+                            : value);
+                });
         return out;
     }
 
     /** Only keys that already exist: a typo should not create a setting nothing reads. */
     @Transactional
     public void saveSettings(String actor, Map<String, Object> body) {
+        boolean touchedStripe = false;
         for (Map.Entry<String, Object> entry : body.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue() == null ? "" : String.valueOf(entry.getValue());
+
+            // #107: the panel reads these back as a mask, so a plain "load the form, save
+            // the form" round trip posts "test ····UtDf" as the new secret key and locks
+            // the platform out of Stripe. Only something shaped like a real credential is
+            // allowed to replace one; anything else — the mask, a blank field the admin
+            // never touched — leaves the stored value alone.
+            if (WRITE_ONLY_SETTINGS.contains(key) && !looksLikeCredential(key, value)) continue;
+
             int rows = jdbc.update(
                     "UPDATE platform_settings SET value = ?, updated_at = now(), updated_by = ? WHERE key = ?",
-                    entry.getValue() == null ? "" : String.valueOf(entry.getValue()), actor, entry.getKey());
+                    value, actor, key);
             if (rows > 0) {
-                audit(actor, "settings.update", "setting", entry.getKey(),
-                        entry.getValue() == null ? "" : String.valueOf(entry.getValue()));
+                // Never audit the value of a secret: the audit log is readable from the
+                // panel, which would put back exactly what the masking took out.
+                audit(actor, "settings.update", "setting", key,
+                        WRITE_ONLY_SETTINGS.contains(key) ? StripeGate.hint(value) : value);
+                if (key.startsWith("stripe.")) touchedStripe = true;
             }
         }
+        // The gate caches for ten seconds; an admin who saves a key and reloads should not
+        // have to wait out a cache they cannot see.
+        if (touchedStripe) stripeGate.invalidate();
+    }
+
+    /**
+     * Whether a posted secret is a real one rather than the mask this endpoint returned.
+     *
+     * <p>Prefix-matched against what Stripe actually issues. Deliberately not a blank
+     * check: blank is the common case (an admin editing an unrelated setting) and must
+     * mean "unchanged", so clearing a key is done by replacing it, not by emptying it.
+     */
+    private static boolean looksLikeCredential(String key, String value) {
+        if (value == null || value.isBlank()) return false;
+        return "stripe.webhook_secret".equals(key) ? value.startsWith("whsec_") : value.startsWith("sk_");
     }
 
     public List<Map<String, Object>> categories() {

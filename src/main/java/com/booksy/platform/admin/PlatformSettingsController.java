@@ -5,10 +5,11 @@ import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import com.booksy.platform.payments.StripeGate;
 
 /**
  * What the apps need to know before they show anything.
@@ -29,20 +30,17 @@ public class PlatformSettingsController {
     private final FeatureFlagService flags;
 
     /**
-     * #106: the app needs this to talk to Stripe's card sheet, and it differs per
-     * environment. Field-injected rather than constructor-injected because this class
-     * builds its constructor with Lombok, which does not copy {@code @Value} onto the
-     * generated parameter without a lombok.config this project does not have.
+     * #106/#107: the app needs this to open Stripe's card sheet.
      *
-     * <p>Safe to publish: a publishable key identifies the account and can create nothing
-     * but tokens against it. The secret key is what must never leave the server, and it
-     * is a different value that this endpoint never reads.
+     * <p>Read through the gate rather than off the configuration, so a key set from the
+     * back office reaches the apps without a redeploy — which is the whole point of it
+     * being settable there.
+     *
+     * <p>Only the publishable half is ever exposed here: it identifies the account and can
+     * create nothing but tokens against it. The secret key is a different value that this
+     * endpoint never reads.
      */
-    @Value("${stripe.publishable-key:}")
-    private String stripePublishableKey;
-
-    @Value("${stripe.enabled:false}")
-    private boolean stripeEnabled;
+    private final StripeGate stripe;
 
     /**
      * @param businessId optional — when a client is looking at one salon, the flags come
@@ -92,10 +90,13 @@ public class PlatformSettingsController {
 
         // Blank when this deployment has no Stripe configured, which is the app's cue to
         // hide card payments entirely rather than open a card sheet that cannot work.
-        Map<String, Object> stripe = new LinkedHashMap<>();
-        stripe.put("enabled", stripeEnabled && !stripePublishableKey.isBlank());
-        stripe.put("publishableKey", stripePublishableKey);
-        out.put("stripe", stripe);
+        Map<String, Object> stripeOut = new LinkedHashMap<>();
+        String publishableKey = stripe.publishableKey();
+        // Both halves have to be true for the app to get anywhere: the account has to be
+        // switched on, and the app needs a key to talk to it with.
+        stripeOut.put("enabled", stripe.isStripeEnabled() && !publishableKey.isBlank());
+        stripeOut.put("publishableKey", publishableKey);
+        out.put("stripe", stripeOut);
 
         // What is switched on for whoever is asking. Flat key -> boolean, because a client
         // wants `flags.memberships`, not a rule trace.
