@@ -305,13 +305,29 @@ public class SavedCardService {
 
     /** One Stripe customer per account, created the first time a card is saved. */
     private String stripeCustomerId(long userId, String email) {
-        String existing = jdbc.query(
+        // #108: users first, because this has to answer before any card exists. It used to
+        // read only customer_payment_methods — which is empty until a card is saved — so
+        // beginSetup minted a customer, dropped it, and confirmSetup minted a second one.
+        // The card then belonged to the first and was rejected as "not yours to save",
+        // which made saving a FIRST card impossible for every account.
+        String stored = jdbc.query(
+                "SELECT stripe_customer_id FROM users WHERE id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, userId);
+        if (stored != null && !stored.isBlank()) {
+            return stored;
+        }
+        // Anyone who saved a card before the column existed. The migration backfills these,
+        // but a row written between the migration and this deploy would still land here.
+        String fromCards = jdbc.query(
                 "SELECT stripe_customer_id FROM customer_payment_methods WHERE user_id = ? LIMIT 1",
                 rs -> rs.next() ? rs.getString(1) : null, userId);
-        if (existing != null) {
-            return existing;
+        if (fromCards != null && !fromCards.isBlank()) {
+            remember(userId, fromCards);
+            return fromCards;
         }
         if (!payments.isStripeEnabled()) {
+            // Not persisted: a placeholder from a deployment with no Stripe must not become
+            // the id a real one later trusts.
             return "mock-customer-" + userId;
         }
         try {
@@ -319,9 +335,28 @@ public class SavedCardService {
                     .setEmail(email)
                     .putMetadata("userId", String.valueOf(userId))
                     .build());
+            remember(userId, customer.getId());
             return customer.getId();
         } catch (StripeException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Store the Stripe customer against the user, once.
+     *
+     * <p>The write is conditional so two requests racing to save a first card cannot
+     * overwrite each other: whichever loses keeps the winner's id rather than pointing the
+     * account at an orphaned customer. Best-effort — failing to record it must not fail the
+     * card the customer is in the middle of saving, and the next call mints a fresh one.
+     */
+    private void remember(long userId, String customerId) {
+        try {
+            jdbc.update(
+                    "UPDATE users SET stripe_customer_id = ? WHERE id = ? AND stripe_customer_id IS NULL",
+                    customerId, userId);
+        } catch (Exception e) {
+            log.warn("Could not store the Stripe customer for user {}: {}", userId, e.getMessage());
         }
     }
 
