@@ -23,12 +23,12 @@ public class MoneyController {
     private final PayoutService payouts;
     private final TipService tips;
     private final CashDrawerService drawer;
-    private final InvoiceService invoices;
+    private final IssuedInvoiceService invoices;
     private final DepositForfeitService forfeits;
     private final MoneySettingsService settings;
 
     public MoneyController(PayoutService payouts, TipService tips, CashDrawerService drawer,
-                           InvoiceService invoices, DepositForfeitService forfeits,
+                           IssuedInvoiceService invoices, DepositForfeitService forfeits,
                            MoneySettingsService settings) {
         this.settings = settings;
         this.payouts = payouts;
@@ -164,7 +164,7 @@ public class MoneyController {
     @PostMapping("/invoices")
     public Map<String, Object> issueInvoice(@PathVariable long businessId, @RequestBody InvoiceRequest body) {
         return invoices.issueForSale(businessId, body.saleId(),
-                new InvoiceService.BuyerDetails(body.buyerName(), body.buyerAddress(),
+                new IssuedInvoiceService.BuyerDetails(body.buyerName(), body.buyerAddress(),
                         body.buyerTaxNumber(), body.buyerEmail()));
     }
 

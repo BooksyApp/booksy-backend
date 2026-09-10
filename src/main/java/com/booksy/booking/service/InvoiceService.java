@@ -25,6 +25,10 @@ import com.booksy.util.MoneyUtils;
  * line is computed from the business's <em>current</em> {@code tax_rate} against the
  * discounted subtotal and shown for transparency (a sale recorded before a tax rate
  * existed will show {@code tax = 0}).
+ *
+ * <p>This renders a receipt for a sale. It is not the numbered, stored document a
+ * business customer expenses — that is {@code payment.money.IssuedInvoiceService}, which
+ * freezes a snapshot and burns a number from a gapless per-year sequence.
  */
 @Service
 public class InvoiceService {
@@ -96,7 +100,10 @@ public class InvoiceService {
         BigDecimal tip = money(s.get("tip_amount"));
         BigDecimal total = money(s.get("total"));
         BigDecimal taxable = subtotal.subtract(discount).max(BigDecimal.ZERO);
-        BigDecimal tax = taxable.multiply(taxRate).setScale(MoneyUtils.SCALE, RoundingMode.HALF_UP);
+        // tax_rate is a PERCENT since V104 — it was a fraction before, and this line
+        // multiplied by it directly. Left as it was, a 23% rate would bill 23x the sale.
+        BigDecimal tax = taxable.multiply(taxRate)
+                .divide(new BigDecimal("100"), MoneyUtils.SCALE, RoundingMode.HALF_UP);
 
         List<Map<String, Object>> lineItems = new ArrayList<>();
         for (Map<String, Object> r : rows) {

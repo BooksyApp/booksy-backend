@@ -19,6 +19,10 @@ import com.booksy.platform.money.TaxService;
 /**
  * A numbered invoice.
  *
+ * <p>Named apart from {@code booking.service.InvoiceService}, which renders a receipt for
+ * a sale on the fly. This one issues a document: a number off a gapless sequence, and a
+ * snapshot that does not move when the salon's details do.
+ *
  * <p>The app could share a receipt — a line of text with a total on it. A customer
  * expensing a haircut needs a document with a number, the salon's tax number, and the
  * tax shown separately, and the numbering has to be gapless per salon per year or the
@@ -29,13 +33,13 @@ import com.booksy.platform.money.TaxService;
  * joins back to {@code businesses} at read time.
  */
 @Service
-public class InvoiceService {
+public class IssuedInvoiceService {
 
     private final JdbcTemplate jdbc;
     private final TaxService tax;
     private final ObjectMapper json = new ObjectMapper();
 
-    public InvoiceService(JdbcTemplate jdbc, TaxService tax) {
+    public IssuedInvoiceService(JdbcTemplate jdbc, TaxService tax) {
         this.jdbc = jdbc;
         this.tax = tax;
     }
