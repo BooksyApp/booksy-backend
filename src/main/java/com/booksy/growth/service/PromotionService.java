@@ -204,9 +204,15 @@ public class PromotionService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Promoted placement is not on sale right now");
         }
-        if (currentFor(businessId) != null) {
+        Map<String, Object> current = currentFor(businessId);
+        if (current != null) {
+            // #144: which of the two it is matters. A salon told "you are already
+            // advertising" when what it actually has is an unpaid reservation has no idea
+            // it is one button away from being able to continue.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "This salon is already promoted. Wait for the current run to end.");
+                    "PENDING".equals(String.valueOf(current.get("status")))
+                            ? "You have a campaign waiting to be paid for. Finish or cancel it first."
+                            : "This salon is already advertising. Pause it, or wait for the run to end.");
         }
 
         BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
@@ -454,6 +460,25 @@ public class PromotionService {
         } catch (Exception e) {
             log.debug("Could not record promotion {}: {}", column, e.getMessage());
         }
+    }
+
+    /**
+     * Drop a reservation that was never paid for.
+     *
+     * <p>The salon's own way out of a checkout it abandoned, or one whose payment never
+     * confirmed. Only PENDING: a campaign that has been paid for is not cancelled by a
+     * button, it is paused.
+     */
+    @Transactional
+    public void discard(long businessId, long promotionId) {
+        int rows = jdbc.update(
+                "UPDATE salon_promotions SET status = 'CANCELLED' "
+                + "WHERE id = ? AND business_id = ? AND status = 'PENDING'", promotionId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "That reservation is not waiting to be paid for");
+        }
+        log.info("Promotion {} reservation discarded by business {}", promotionId, businessId);
     }
 
     /**

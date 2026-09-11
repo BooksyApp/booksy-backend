@@ -89,6 +89,13 @@ public class PromotionController {
         return Map.of("checkoutUrl", url);
     }
 
+    /** Drop a reservation that was never paid for, so a new one can be started. */
+    @PostMapping("/{promotionId}/discard")
+    public Map<String, Object> discard(@PathVariable long businessId, @PathVariable long promotionId) {
+        promotions.discard(businessId, promotionId);
+        return promotions.quote(businessId, null, 7);
+    }
+
     /** Stop delivering. The paused days are added back to the end when it resumes. */
     @PostMapping("/{promotionId}/pause")
     public Map<String, Object> pause(@PathVariable long businessId, @PathVariable long promotionId) {
