@@ -89,7 +89,11 @@ public class SecurityConfig {
                         // A customer who cannot sign in is the only one who needs these,
                         // so they cannot sit behind a token.
                         "/api/public/auth/password/forgot",
-                        "/api/public/auth/password/reset").permitAll()
+                        "/api/public/auth/password/reset",
+                        // #143: a promoted salon was opened. Browsing is anonymous, so a
+                        // click rate counting only signed-in taps would understate what the
+                        // salon paid for. Kept in lock-step with PublicRoutes.
+                        "/api/public/promotions/*/click").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 // salon-hub #56: address autocomplete runs on the signup wizard, before
                 // the user has an account. Kept in lock-step with PublicRoutes.

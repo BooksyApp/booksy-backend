@@ -22,7 +22,8 @@ class PublicStudioServiceTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final ReviewService reviews = mock(ReviewService.class);
-    private final PublicStudioService service = new PublicStudioService(jdbc, reviews);
+    private final PublicStudioService service = new PublicStudioService(jdbc, reviews,
+            mock(com.booksy.growth.api.PromotionApi.class));
 
     @Test
     void emptyBusinessListShortCircuitsWithNoFurtherQueries() {

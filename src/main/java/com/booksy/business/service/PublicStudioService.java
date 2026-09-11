@@ -28,10 +28,13 @@ public class PublicStudioService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ReviewService reviewService;
+    private final com.booksy.growth.api.PromotionApi promotions;   // #128
 
-    public PublicStudioService(JdbcTemplate jdbcTemplate, ReviewService reviewService) {
+    public PublicStudioService(JdbcTemplate jdbcTemplate, ReviewService reviewService,
+                               com.booksy.growth.api.PromotionApi promotions) {
         this.jdbcTemplate = jdbcTemplate;
         this.reviewService = reviewService;
+        this.promotions = promotions;
     }
 
     // -------------------------------------------------------------------------
@@ -136,9 +139,12 @@ public class PublicStudioService {
             args.add(maxLng);
         }
 
-        // Featured salons first, and only while their promotion is still running. Newest
-        // after that, which is what the list did before.
-        sql.append(" ORDER BY (b.featured_until IS NOT NULL AND b.featured_until > now()) DESC, b.id DESC");
+        // #128: no longer "featured first" in SQL. Sorting every promoted salon to the top
+        // is unbounded — sell ten and the first ten results are all adverts — and it is
+        // stable, so the same salon takes the top place on every request while the others
+        // pay for a placement they never get. Ordered plainly here; the promoted ones are
+        // lifted, capped and rotated below.
+        sql.append(" ORDER BY b.id DESC");
         int safeLimit = (limit != null && limit > 0 && limit <= 200) ? limit : 100;
         sql.append(" LIMIT ?");
         args.add(safeLimit);
@@ -149,6 +155,8 @@ public class PublicStudioService {
         if (rows.isEmpty()) {
             return List.of();
         }
+
+        rows = liftPromoted(rows);
 
         // Step 2: Collect IDs for batch fetch.
         // IDs originate from our own DB query result, not from user input,
@@ -483,6 +491,55 @@ public class PublicStudioService {
     // -------------------------------------------------------------------------
     // Internal intermediate records (not exposed in the API).
     // -------------------------------------------------------------------------
+
+    /**
+     * #128: move the promoted salons to the top — a few of them, in a fair order.
+     *
+     * <p>Replaces an unbounded {@code ORDER BY featured DESC}. Two things were wrong with
+     * that: it had no cap, so selling ten promotions filled the first ten results with
+     * adverts and the organic list started below the fold; and it was stable, so whichever
+     * salon sorted first took the top place on every single request while the rest paid the
+     * same price for nothing.
+     *
+     * <p>The cap and the order are decided by the growth module, which is the only thing
+     * that knows what has already been delivered today. Everything not lifted keeps its
+     * place in the ordinary list rather than being dropped — a salon that paid is still a
+     * salon, and the overflow is not hidden.
+     *
+     * <p>The impression is counted here, on the rows actually returned, which is the only
+     * place that knows what was shown.
+     */
+    private List<StudioRow> liftPromoted(List<StudioRow> rows) {
+        java.time.Instant now = java.time.Instant.now();
+        List<Long> promoted = rows.stream()
+                .filter(r -> r.featuredUntil() != null && r.featuredUntil().toInstant().isAfter(now))
+                .map(StudioRow::id)
+                .toList();
+        if (promoted.isEmpty()) return rows;
+
+        List<Long> lifted;
+        try {
+            lifted = promotions.rankPromoted(promoted, promotions.maxPerList());
+        } catch (Exception e) {
+            // The list is the product; the advert is not. Fall back to plain order.
+            log.debug("Could not rank promotions: {}", e.toString());
+            return rows;
+        }
+        if (lifted.isEmpty()) return rows;
+
+        List<StudioRow> out = new java.util.ArrayList<>(rows.size());
+        for (Long id : lifted) {
+            rows.stream().filter(r -> r.id() == id).findFirst().ifPresent(out::add);
+        }
+        for (StudioRow row : rows) {
+            if (!lifted.contains(row.id())) out.add(row);
+        }
+
+        // Fire-and-forget, and only for the ones that reached the top — an impression is
+        // "it was seen", and a promoted salon sitting at position forty was not.
+        promotions.recordImpressions(lifted, "list");
+        return out;
+    }
 
     private record StudioRow(
             long id,

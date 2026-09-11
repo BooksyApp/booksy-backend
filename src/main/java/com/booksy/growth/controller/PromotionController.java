@@ -28,26 +28,33 @@ public class PromotionController {
     private final PromotionService promotions;
 
     /**
-     * The price, the period, and whether there is a place left to sell.
+     * What a daily budget is likely to buy.
      *
-     * <p>Read before showing the buy button: a salon told the price and then refused at
-     * checkout because the country is sold out has been wasted twice.
+     * <p>Re-read as the salon moves the slider: the whole point of a budget model is that
+     * the answer changes with the number, and a quote that only appears after committing is
+     * not a quote.
      */
     @GetMapping
-    public Map<String, Object> availability(@PathVariable long businessId) {
-        return promotions.availability(businessId);
+    public Map<String, Object> quote(@PathVariable long businessId,
+                                     @org.springframework.web.bind.annotation.RequestParam(required = false)
+                                     java.math.BigDecimal dailyBudget,
+                                     @org.springframework.web.bind.annotation.RequestParam(defaultValue = "7")
+                                     int days) {
+        return promotions.quote(businessId, dailyBudget, days);
     }
 
     /**
-     * Reserve a placement.
+     * Reserve a run at a daily rate.
      *
-     * <p>Returns it PENDING with the amount to charge. Placement does not begin until the
+     * <p>Returns it PENDING with the total to charge. Placement does not begin until the
      * money is confirmed — a declined card must not buy a week at the top of the list.
      */
     @PostMapping
     public Map<String, Object> buy(@PathVariable long businessId,
+                                   @RequestBody BuyRequest body,
                                    java.security.Principal principal) {
-        return promotions.buy(businessId, principal == null ? null : principal.getName());
+        return promotions.buy(businessId, body.dailyBudget(), body.days(),
+                principal == null ? null : principal.getName());
     }
 
     /**
@@ -61,7 +68,44 @@ public class PromotionController {
                                         @PathVariable long promotionId,
                                         @RequestBody(required = false) ActivateRequest body) {
         promotions.activate(promotionId, body == null ? null : body.paymentIntentId());
-        return promotions.availability(businessId);
+        return promotions.quote(businessId, null, 7);
+    }
+
+    /**
+     * The Stripe page that pays for a reserved promotion.
+     *
+     * <p>Separate from {@code buy} so the reservation exists before the customer is sent to
+     * Stripe: a session created for nothing leaves no record when the salon abandons it.
+     */
+    @PostMapping("/{promotionId}/checkout")
+    public Map<String, Object> checkout(@PathVariable long businessId,
+                                        @PathVariable long promotionId,
+                                        @RequestBody(required = false) CheckoutRequest body,
+                                        java.security.Principal principal) {
+        String url = promotions.checkoutUrl(businessId, promotionId,
+                principal == null ? null : principal.getName(),
+                body == null ? null : body.successUrl(),
+                body == null ? null : body.cancelUrl());
+        return Map.of("checkoutUrl", url);
+    }
+
+    /** Stop delivering. The paused days are added back to the end when it resumes. */
+    @PostMapping("/{promotionId}/pause")
+    public Map<String, Object> pause(@PathVariable long businessId, @PathVariable long promotionId) {
+        return promotions.pause(businessId, promotionId);
+    }
+
+    @PostMapping("/{promotionId}/resume")
+    public Map<String, Object> resume(@PathVariable long businessId, @PathVariable long promotionId) {
+        return promotions.resume(businessId, promotionId);
+    }
+
+    /** Change the daily rate of a campaign that is already running. */
+    @PostMapping("/{promotionId}/budget")
+    public Map<String, Object> budget(@PathVariable long businessId,
+                                      @PathVariable long promotionId,
+                                      @RequestBody BuyRequest body) {
+        return promotions.changeBudget(businessId, promotionId, body.dailyBudget());
     }
 
     /** What this salon has bought, and what each one returned. */
@@ -77,5 +121,11 @@ public class PromotionController {
         return promotions.daily(businessId, promotionId);
     }
 
+    /** The rate and the window, both chosen by the salon. */
+    public record BuyRequest(java.math.BigDecimal dailyBudget, int days) {}
+
     public record ActivateRequest(String paymentIntentId) {}
+
+    /** Both URLs are allow-list checked before Stripe is given them. */
+    public record CheckoutRequest(String successUrl, String cancelUrl) {}
 }

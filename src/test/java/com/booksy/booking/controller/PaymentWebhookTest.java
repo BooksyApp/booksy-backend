@@ -56,7 +56,8 @@ class PaymentWebhookTest {
                 new com.booksy.booking.service.PaymentWebhookService(jdbc, payments,
                         mock(com.booksy.payment.api.CommissionApi.class),
                         mock(com.booksy.booking.service.PaymentRecoveryService.class),
-                        mock(com.booksy.payment.api.StripeConnectApi.class)),
+                        mock(com.booksy.payment.api.StripeConnectApi.class),
+                        mock(com.booksy.growth.api.PromotionApi.class)),
                 mock(com.booksy.booking.service.RefundService.class),
                 mock(RedirectUrlValidator.class));
         when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);

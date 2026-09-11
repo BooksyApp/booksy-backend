@@ -25,7 +25,11 @@ public final class PublicRoutes {
                 ("POST".equalsIgnoreCase(method) && (
                         path.equals("/api/public/auth/register")
                      || path.equals("/api/public/auth/register/customer")
-                     || path.equals("/api/public/auth/login")))
+                     || path.equals("/api/public/auth/login")
+                     // #143: a promoted salon was opened. Browsing is anonymous, so a click
+                     // rate that counted only signed-in taps would understate what the
+                     // salon paid for. It writes one counter and reads nothing.
+                     || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))))
              || ("GET".equalsIgnoreCase(method) && (
                         path.equals("/api/public/studios")
                      || path.startsWith("/api/public/studios/")

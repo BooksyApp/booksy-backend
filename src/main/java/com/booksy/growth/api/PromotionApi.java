@@ -1,0 +1,55 @@
+package com.booksy.growth.api;
+
+/**
+ * Published surface of the growth module for paid placement (#128).
+ *
+ * <p>Exists for one caller: the booking module's Stripe webhook. Every Stripe event for
+ * this platform arrives at one endpoint with one signature to verify, so a promotion that
+ * has just been paid for is announced in the same place a booking deposit is — and the
+ * webhook cannot reach into another module's services to act on it.
+ */
+public interface PromotionApi {
+
+    /**
+     * Start a promotion whose Checkout session has completed.
+     *
+     * <p>Never throws, and does nothing for an id it does not recognise: a webhook that
+     * 500s is a webhook Stripe retries for three days, and the salon's placement is not
+     * worth holding the whole event pipeline open for.
+     *
+     * @return true when a promotion was actually turned on
+     */
+    boolean activatePaidPromotion(long promotionId, String paymentIntentId);
+
+    /**
+     * Order promoted salons for one list, fairest first, and cap how many appear.
+     *
+     * <p>Given the promoted salons that would have been shown anyway — the caller has
+     * already filtered by area — this decides which of them go to the top and in what
+     * order. Least delivered today goes first, so more buyers than places does not mean one
+     * salon taking every impression.
+     *
+     * <p>Never throws and falls back to the input order: an advert is not worth failing a
+     * salon list for.
+     *
+     * @param limit ignored when higher than the platform's own cap
+     * @return a prefix of the promoted ids, at most {@code limit} long
+     */
+    java.util.List<Long> rankPromoted(java.util.List<Long> promotedBusinessIds, int limit);
+
+    /** How many promoted salons one list may carry, as the back office has it. */
+    int maxPerList();
+
+    /**
+     * Count that these salons were shown.
+     *
+     * <p>Fire-and-forget: the salon's chart is worth less than the list the customer is
+     * waiting for, so this never blocks and never throws.
+     *
+     * @param surface "home", "list" or "search"
+     */
+    void recordImpressions(java.util.List<Long> businessIds, String surface);
+
+    /** Count that a promoted salon was opened. */
+    void recordClick(long businessId, String surface);
+}

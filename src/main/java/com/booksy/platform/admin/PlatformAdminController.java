@@ -252,6 +252,12 @@ public class PlatformAdminController {
         return out;
     }
 
+    /** #141: who is advertising, what they are spending, and what it delivered. */
+    @GetMapping("/promotions")
+    public List<Map<String, Object>> promotions(@RequestParam(required = false) String status) {
+        return payments.promotions(status);
+    }
+
     @GetMapping("/settings")
     public Map<String, Object> settings() {
         return admin.settings();

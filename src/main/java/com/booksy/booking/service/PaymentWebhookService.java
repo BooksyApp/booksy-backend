@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.growth.api.PromotionApi;
 import com.booksy.payment.api.CommissionApi;
 import com.booksy.payment.api.StripeConnectApi;
 
@@ -37,17 +38,20 @@ public class PaymentWebhookService {
     private final PaymentService paymentService;
     private final CommissionApi commissionApi;   // #240
     private final StripeConnectApi stripeConnect;   // #106
+    private final PromotionApi promotionApi;   // #128
 
     // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi,
-            PaymentRecoveryService paymentRecovery, StripeConnectApi stripeConnect) {
+            PaymentRecoveryService paymentRecovery, StripeConnectApi stripeConnect,
+            PromotionApi promotionApi) {
         this.paymentRecovery = paymentRecovery;
         this.jdbc = jdbc;
         this.paymentService = paymentService;
         this.commissionApi = commissionApi;
         this.stripeConnect = stripeConnect;
+        this.promotionApi = promotionApi;
     }
 
     /**
@@ -122,6 +126,23 @@ public class PaymentWebhookService {
             if ("checkout.session.completed".equals(eventType)) {
                 JsonNode object = root.path("data").path("object");
                 JsonNode metadata = object.path("metadata");
+
+                // #128: a salon paying for promoted placement, not a customer paying for a
+                // booking. Handled first and returned on, because everything below this
+                // point is written for an appointment and there is no appointment here —
+                // falling through would log a warning about a booking id that was never
+                // meant to exist.
+                if ("promotion".equals(metadata.path("paymentType").asText(null))) {
+                    String promotionIdStr = metadata.path("promotionId").asText(null);
+                    if (promotionIdStr != null) {
+                        promotionApi.activatePaidPromotion(Long.parseLong(promotionIdStr),
+                                object.path("payment_intent").asText(null));
+                    } else {
+                        log.warn("Stripe promotion event {} carried no promotionId", eventId);
+                    }
+                    return "received";
+                }
+
                 String bookingIdStr = metadata.path("bookingId").asText(null);
                 if (bookingIdStr == null) {
                     bookingIdStr = object.path("client_reference_id").asText(null);

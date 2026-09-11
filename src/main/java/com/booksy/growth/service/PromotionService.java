@@ -24,21 +24,27 @@ import org.springframework.web.server.ResponseStatusException;
  * what the salon got. This owns that half, and keeps the column in step so every existing
  * read stays correct without knowing this exists.
  *
- * <h2>Why the inventory is capped</h2>
- * Placement sold without a limit is worth nothing, and the salon that paid first is the one
- * who works that out. A country sells a fixed number of slots per period; when they are
- * gone the next salon is told the period is sold out rather than sold something it will not
- * get. That is also what makes a fixed price defensible.
+ * <h2>Sold by the day, not by the slot</h2>
+ * A salon sets a daily budget and a window. There is no inventory to run out of, so nobody
+ * is ever turned away — what a rate buys simply depends on what everybody else is spending
+ * that day, which the forecast says out loud before the salon commits.
  *
- * <h2>Why the winners rotate, and how</h2>
- * More salons are promoted than there are places to show them, so which ones appear has to
- * change from request to request — any stable order gives one salon every impression while
- * the rest pay the same price for none.
+ * <p>That is the only shape in which "pay more, get more" is true. A flat fee buys a place
+ * in a queue and doubling it buys the same place.
  *
- * <p>Rotation is by <em>least delivered</em> rather than at random. Random is fair on
- * average and unfair over a morning: one salon can win the toss repeatedly and take the top
- * place all day. Ordering by the impressions actually served today makes it a queue, which
- * converges on equal delivery instead of relying on it.
+ * <h2>How delivery is shared</h2>
+ * More salons run than there are places to show them, so which ones appear changes from
+ * request to request — any stable order gives one salon every impression while the rest pay
+ * for none.
+ *
+ * <p>The order is by impressions <em>served per unit of budget</em>, lowest first: whoever
+ * is furthest behind on what they paid for goes next. A salon on twice the rate reaches the
+ * same ratio half as often, so it is picked about twice as much — which is what buying more
+ * is supposed to mean. Ranking by raw impressions instead would serve everybody equally and
+ * make the budget decorative.
+ *
+ * <p>Measured per day, because a budget is per day: yesterday's over-delivery is not
+ * deducted from today.
  */
 @Service
 @RequiredArgsConstructor
@@ -46,6 +52,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class PromotionService {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.payments.StripeGate stripe;
+    private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
 
     /** Surfaces a promotion can be shown on. Anything else is rejected rather than counted. */
     private static final List<String> SURFACES = List.of("home", "list", "search");
@@ -63,78 +71,175 @@ public class PromotionService {
             log.warn("Could not read promotion settings: {}", e.getMessage());
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("enabled", Boolean.parseBoolean(raw.getOrDefault("promotions.enabled", "false")));
-        out.put("price", decimal(raw.get("promotions.price"), BigDecimal.ZERO));
-        out.put("periodDays", integer(raw.get("promotions.period_days"), 7));
-        out.put("slots", integer(raw.get("promotions.slots"), 5));
+        // #142: on/off is a feature flag now, resolved per salon — see enabledFor.
+        // Settings keep only the limits, which are the same for everybody.
+        out.put("minDaily", decimal(raw.get("promotions.min_daily"), new BigDecimal("5")));
+        out.put("maxDays", integer(raw.get("promotions.max_days"), 90));
         out.put("maxPerList", integer(raw.get("promotions.max_per_list"), 5));
         return out;
     }
 
     /**
-     * What a salon sees before buying: the price, and whether there is anything left.
+     * Whether this salon may buy promotion, by feature flag.
      *
-     * <p>{@code slotsLeft} counts promotions that overlap the period being sold, not
-     * promotions that exist — a period that ends tomorrow is not occupying next month.
+     * <p>Resolved the way every other flag is: the salon's own setting wins, then its
+     * country's, then the global one. That is what makes it possible to open promotion to
+     * one market, or to one salon being onboarded, without opening it to everybody — which
+     * a single {@code promotions.enabled} boolean could not do.
+     *
+     * <p>Closed on failure. A flag that cannot be read is not permission to start charging.
      */
-    public Map<String, Object> availability(long businessId) {
-        Map<String, Object> settings = settings();
-        String country = countryOf(businessId);
-        int slots = (int) settings.get("slots");
-        int periodDays = (int) settings.get("periodDays");
+    public boolean enabledFor(long businessId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT f.scope_type, f.enabled FROM feature_flags f "
+                    + "WHERE f.flag_key = 'promotions' AND ("
+                    + "  (f.scope_type = 'business' AND f.scope_id = ?::text) "
+                    + "  OR (f.scope_type = 'country' AND f.scope_id = "
+                    + "        (SELECT b.country_code FROM businesses b WHERE b.id = ?)) "
+                    + "  OR f.scope_type = 'global')",
+                    businessId, businessId);
+            Boolean business = null;
+            Boolean country = null;
+            Boolean global = null;
+            for (Map<String, Object> row : rows) {
+                boolean on = Boolean.TRUE.equals(row.get("enabled"));
+                switch (String.valueOf(row.get("scope_type"))) {
+                    case "business" -> business = on;
+                    case "country" -> country = on;
+                    default -> global = on;
+                }
+            }
+            if (business != null) return business;
+            if (country != null) return country;
+            return Boolean.TRUE.equals(global);
+        } catch (Exception e) {
+            log.warn("Could not resolve the promotions flag for {}: {}", businessId, e.getMessage());
+            return false;
+        }
+    }
 
-        LocalDateTime from = LocalDateTime.now();
-        LocalDateTime to = from.plusDays(periodDays);
-        int taken = activeCount(country, from, to);
+    /**
+     * What a daily budget is likely to buy, before the salon commits to it.
+     *
+     * <p>This replaces "is there a slot left". With budgets nobody is refused, so the
+     * honest thing to show is not availability but expectation: at this rate, against what
+     * the other salons here are spending today, roughly this many people see you a day.
+     *
+     * <p>The estimate is measured, not invented. It is yesterday's impressions in this
+     * country divided by yesterday's total daily budget — what one unit of currency
+     * actually bought — multiplied by the rate being quoted. With no history there is no
+     * honest number, and {@code forecastKnown} is false rather than a made-up one: a
+     * salon that is quoted a figure and gets a fifth of it does not buy a second period.
+     */
+    public Map<String, Object> quote(long businessId, BigDecimal dailyBudget, int days) {
+        Map<String, Object> settings = settings();
+        settings.put("enabled", enabledFor(businessId));
+        String country = countryOf(businessId);
+        BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
+        BigDecimal rate = dailyBudget == null || dailyBudget.signum() <= 0 ? minDaily : dailyBudget;
+        int safeDays = days <= 0 ? 7 : Math.min(days, (int) settings.get("maxDays"));
 
         Map<String, Object> out = new LinkedHashMap<>(settings);
         out.put("countryCode", country);
-        out.put("slotsLeft", Math.max(0, slots - taken));
         out.put("currency", currencyOf(country));
+        out.put("dailyBudget", rate);
+        out.put("days", safeDays);
+        out.put("total", rate.multiply(BigDecimal.valueOf(safeDays)));
+        out.put("endsOn", LocalDateTime.now().plusDays(safeDays).toLocalDate().toString());
         out.put("alreadyRunning", currentFor(businessId) != null);
+
+        Map<String, Object> forecast = forecast(country, rate);
+        out.putAll(forecast);
         return out;
     }
 
     /**
-     * Record a purchase.
+     * Impressions a day, at this rate, judged by what money bought here yesterday.
+     *
+     * <p>Yesterday rather than today: today is half-served and would under-quote every
+     * morning. Never throws — a missing forecast is a softer failure than a missing page.
+     */
+    private Map<String, Object> forecast(String country, BigDecimal dailyBudget) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("forecastKnown", false);
+        out.put("forecastPerDay", 0L);
+        if (country == null) return out;
+        try {
+            Map<String, Object> row = jdbc.queryForMap(
+                    "SELECT COALESCE(SUM(s.impressions), 0) AS impressions, "
+                    + "COALESCE(SUM(DISTINCT p.daily_budget), 0) AS budget "
+                    + "FROM salon_promotions p "
+                    + "JOIN promotion_stats s ON s.promotion_id = p.id "
+                    + "WHERE p.country_code = ? AND s.on_date = CURRENT_DATE - 1", country);
+            BigDecimal impressions = new BigDecimal(String.valueOf(row.get("impressions")));
+            BigDecimal budget = new BigDecimal(String.valueOf(row.get("budget")));
+            if (impressions.signum() <= 0 || budget.signum() <= 0) return out;
+
+            // Impressions per unit of currency, then per this salon's rate.
+            BigDecimal perUnit = impressions.divide(budget, 4, java.math.RoundingMode.HALF_UP);
+            out.put("forecastKnown", true);
+            out.put("forecastPerDay", perUnit.multiply(dailyBudget).setScale(0, java.math.RoundingMode.HALF_UP)
+                    .longValueExact());
+        } catch (Exception e) {
+            log.debug("No forecast for {}: {}", country, e.getMessage());
+        }
+        return out;
+    }
+
+    /**
+     * Reserve a run at a daily rate.
      *
      * <p>Created PENDING: placement starts when the money is confirmed, so a declined card
-     * cannot buy a week at the top of the list. The caller charges, then calls
-     * {@link #activate}.
+     * cannot buy a week at the top of the list. The caller sends the salon to Checkout,
+     * and the webhook calls {@link #activate}.
+     *
+     * <p>Nothing is refused for being oversubscribed — there is no slot count. What the
+     * rate actually buys is the forecast's job to say, before this is called.
      */
     @Transactional
-    public Map<String, Object> buy(long businessId, String actor) {
+    public Map<String, Object> buy(long businessId, BigDecimal dailyBudget, int days, String actor) {
         Map<String, Object> settings = settings();
-        if (!Boolean.TRUE.equals(settings.get("enabled"))) {
+        if (!enabledFor(businessId)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Promoted placement is not on sale right now");
         }
         if (currentFor(businessId) != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "This salon is already promoted. Wait for the current period to end.");
+                    "This salon is already promoted. Wait for the current run to end.");
+        }
+
+        BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
+        if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
+            // The floor exists so the marketplace cannot fill with rates too small to
+            // serve — a hundred salons at a penny a day is a hundred salons that each get
+            // nothing and all feel cheated.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "The smallest daily budget is " + minDaily);
+        }
+        int maxDays = (int) settings.get("maxDays");
+        if (days <= 0 || days > maxDays) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Choose between 1 and " + maxDays + " days");
         }
 
         String country = countryOf(businessId);
-        int periodDays = (int) settings.get("periodDays");
         LocalDateTime from = LocalDateTime.now();
-        LocalDateTime to = from.plusDays(periodDays);
+        LocalDateTime to = from.plusDays(days);
+        BigDecimal total = dailyBudget.multiply(BigDecimal.valueOf(days));
 
-        // Checked inside the transaction, so two salons buying the last slot at the same
-        // moment cannot both be sold it.
-        if (activeCount(country, from, to) >= (int) settings.get("slots")) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Every promoted place for this period is taken. Try again when one ends.");
-        }
-
-        BigDecimal price = (BigDecimal) settings.get("price");
         Long id = jdbc.queryForObject(
                 "INSERT INTO salon_promotions (business_id, country_code, starts_at, ends_at, "
-                + "amount, currency, status, created_by) VALUES (?,?,?,?,?,?, 'PENDING', ?) RETURNING id",
-                Long.class, businessId, country, from, to, price, currencyOf(country), actor);
+                + "daily_budget, days, amount, currency, status, created_by) "
+                + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?) RETURNING id",
+                Long.class, businessId, country, from, to,
+                dailyBudget, days, total, currencyOf(country), actor);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
-        out.put("amount", price);
+        out.put("dailyBudget", dailyBudget);
+        out.put("days", days);
+        out.put("amount", total);
         out.put("currency", currencyOf(country));
         out.put("startsAt", from);
         out.put("endsAt", to);
@@ -166,6 +271,72 @@ public class PromotionService {
         jdbc.update("UPDATE businesses SET featured_until = GREATEST(COALESCE(featured_until, ?), ?) "
                 + "WHERE id = ?", row.get("ends_at"), row.get("ends_at"), row.get("business_id"));
         log.info("Promotion {} activated for business {}", promotionId, row.get("business_id"));
+    }
+
+    /**
+     * A Stripe Checkout page for a reserved promotion.
+     *
+     * <p>Checkout rather than an off-session charge: this is the salon paying the platform,
+     * and the salon's own card is not on file here — {@code customer_payment_methods} is the
+     * customer app's, keyed to the person who books. The subscription flow already bills
+     * salons this way, so this is the same road with a one-off amount instead of a price id.
+     *
+     * <p>The promotion id travels in the session metadata, which is what lets the webhook
+     * turn the placement on without the salon having to come back to the app for it to
+     * happen.
+     */
+    public String checkoutUrl(long businessId, long promotionId, String email,
+                              String successUrl, String cancelUrl) {
+        Map<String, Object> row;
+        try {
+            row = jdbc.queryForMap(
+                    "SELECT amount, currency, ends_at FROM salon_promotions "
+                    + "WHERE id = ? AND business_id = ? AND status = 'PENDING'",
+                    promotionId, businessId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No promotion waiting to be paid for");
+        }
+        if (!stripe.isStripeEnabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
+        }
+
+        BigDecimal amount = (BigDecimal) row.get("amount");
+        String currency = row.get("currency") == null ? "pln" : String.valueOf(row.get("currency")).toLowerCase();
+        try {
+            com.stripe.param.checkout.SessionCreateParams params =
+                    com.stripe.param.checkout.SessionCreateParams.builder()
+                    .setMode(com.stripe.param.checkout.SessionCreateParams.Mode.PAYMENT)
+                    .setCustomerEmail(email)
+                    .setSuccessUrl(redirectUrls.sanitize(successUrl) + "?session_id={CHECKOUT_SESSION_ID}")
+                    .setCancelUrl(redirectUrls.sanitize(cancelUrl))
+                    // What the webhook keys on. "paymentType" separates this from a booking
+                    // deposit, which arrives through the same endpoint.
+                    .putMetadata("paymentType", "promotion")
+                    .putMetadata("promotionId", String.valueOf(promotionId))
+                    .putMetadata("businessId", String.valueOf(businessId))
+                    .addLineItem(com.stripe.param.checkout.SessionCreateParams.LineItem.builder()
+                            .setQuantity(1L)
+                            .setPriceData(com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData.builder()
+                                    .setCurrency(currency)
+                                    .setUnitAmount(amount.movePointRight(2)
+                                            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact())
+                                    .setProductData(com.stripe.param.checkout.SessionCreateParams
+                                            .LineItem.PriceData.ProductData.builder()
+                                            .setName("Promoted placement on booqi, until "
+                                                    + String.valueOf(row.get("ends_at")).substring(0, 10))
+                                            .build())
+                                    .build())
+                            .build())
+                    .build();
+            com.stripe.model.checkout.Session session = com.stripe.model.checkout.Session.create(params);
+            log.info("Promotion {} checkout session {} created for business {}",
+                    promotionId, session.getId(), businessId);
+            return session.getUrl();
+        } catch (com.stripe.exception.StripeException e) {
+            log.error("Could not create promotion checkout for {}: {}", promotionId, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Payment provider error: " + e.getMessage());
+        }
     }
 
     // ----- who to show -----
@@ -201,8 +372,13 @@ public class PromotionService {
                     + "AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = p.business_id "
                     + "            AND b.suspended_at IS NULL "
                     + "            AND COALESCE(b.online_booking_enabled, true) = true) "
-                    + "GROUP BY p.id, p.business_id "
-                    + "ORDER BY COALESCE(SUM(s.impressions), 0) ASC, random()",
+                    + "GROUP BY p.id, p.business_id, p.daily_budget "
+                    // Impressions served today per unit of daily budget, lowest first. A
+                    // salon on twice the rate is owed twice the impressions, so it reaches
+                    // the same ratio half as often and is picked twice as much. Ordering by
+                    // raw impressions would serve everyone equally and make paying more
+                    // buy nothing.
+                    + "ORDER BY COALESCE(SUM(s.impressions), 0) / p.daily_budget ASC, random()",
                     Long.class, countryCode.toUpperCase());
 
             List<Long> pool = new ArrayList<>(candidates);
@@ -214,6 +390,37 @@ public class PromotionService {
             log.warn("Could not pick promotions for {}: {}", countryCode, e.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * Order a known set of promoted salons, fairest first.
+     *
+     * <p>The caller has already worked out which promoted salons belong in this list —
+     * by area, by search term — so this only decides the order among them and how many
+     * survive the cap. Same rule as {@link #pick}: whoever has been shown least today goes
+     * first.
+     */
+    public List<Long> rank(List<Long> promotedBusinessIds, int limit) {
+        int cap = Math.min(limit <= 0 ? maxPerList() : limit, maxPerList());
+        if (cap <= 0 || promotedBusinessIds.isEmpty()) return List.of();
+        List<Long> ordered = jdbc.queryForList(
+                "SELECT p.business_id FROM salon_promotions p "
+                + "LEFT JOIN promotion_stats s ON s.promotion_id = p.id AND s.on_date = CURRENT_DATE "
+                + "WHERE p.status = 'ACTIVE' AND p.starts_at <= now() AND p.ends_at > now() "
+                + "AND p.business_id = ANY (?) "
+                + "GROUP BY p.id, p.business_id, p.daily_budget "
+                // See pick(): share owed is proportional to the rate paid.
+                + "ORDER BY COALESCE(SUM(s.impressions), 0) / p.daily_budget ASC, random()",
+                Long.class,
+                (Object) promotedBusinessIds.toArray(new Long[0]));
+        // A salon that is featured without a promotion row behind it — an administrator
+        // granted it by hand, which V72 has always allowed — has no impressions to rank by.
+        // It goes after the paying ones rather than being dropped.
+        List<Long> out = new ArrayList<>(ordered);
+        for (Long id : promotedBusinessIds) {
+            if (!out.contains(id)) out.add(id);
+        }
+        return out.subList(0, Math.min(cap, out.size()));
     }
 
     /** How many promoted salons one list may carry. */
@@ -249,10 +456,79 @@ public class PromotionService {
         }
     }
 
+    /**
+     * Stop delivering, without ending the campaign.
+     *
+     * <p>The salon paid for a number of days of delivery, so the days it is paused are
+     * given back rather than burnt: {@code ends_at} is pushed out by however long it stayed
+     * paused when it resumes. Anything else charges for a week in which nothing was shown.
+     *
+     * <p>{@code featured_until} is cleared at the same time, because that is the column
+     * every list actually reads — leaving it would pause the ledger and nothing else.
+     */
+    @Transactional
+    public Map<String, Object> pause(long businessId, long promotionId) {
+        int rows = jdbc.update(
+                "UPDATE salon_promotions SET status = 'PAUSED', paused_at = now() "
+                + "WHERE id = ? AND business_id = ? AND status = 'ACTIVE'", promotionId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign is not running");
+        }
+        jdbc.update("UPDATE businesses SET featured_until = NULL WHERE id = ?", businessId);
+        log.info("Promotion {} paused by business {}", promotionId, businessId);
+        return currentFor(businessId) == null ? Map.of("status", "PAUSED") : currentFor(businessId);
+    }
+
+    /** Start delivering again, with the paused days added back to the end. */
+    @Transactional
+    public Map<String, Object> resume(long businessId, long promotionId) {
+        int rows = jdbc.update(
+                "UPDATE salon_promotions SET status = 'ACTIVE', "
+                // The days it stood still are added to the end, so the campaign delivers
+                // the number of days that were paid for rather than the number that elapsed.
+                + "ends_at = ends_at + (now() - COALESCE(paused_at, now())), "
+                + "paused_at = NULL "
+                + "WHERE id = ? AND business_id = ? AND status = 'PAUSED'", promotionId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign is not paused");
+        }
+        jdbc.update(
+                "UPDATE businesses b SET featured_until = p.ends_at "
+                + "FROM salon_promotions p WHERE p.id = ? AND b.id = ?", promotionId, businessId);
+        log.info("Promotion {} resumed by business {}", promotionId, businessId);
+        return currentFor(businessId);
+    }
+
+    /**
+     * Change what a running campaign spends a day.
+     *
+     * <p>Only the rate, and only forward: what has already been delivered was delivered at
+     * the old rate and re-pricing it would rewrite what the salon was charged. The
+     * remaining days are re-totalled, which is what the salon is actually agreeing to.
+     */
+    @Transactional
+    public Map<String, Object> changeBudget(long businessId, long promotionId, BigDecimal dailyBudget) {
+        BigDecimal minDaily = (BigDecimal) settings().get("minDaily");
+        if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "The smallest daily budget is " + minDaily);
+        }
+        int rows = jdbc.update(
+                "UPDATE salon_promotions SET daily_budget = ? "
+                + "WHERE id = ? AND business_id = ? AND status IN ('ACTIVE', 'PAUSED')",
+                dailyBudget, promotionId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign cannot be changed");
+        }
+        log.info("Promotion {} rate changed to {} by business {}", promotionId, dailyBudget, businessId);
+        return currentFor(businessId);
+    }
+
     /** What a salon bought and what it returned, newest first. */
     public List<Map<String, Object>> history(long businessId) {
         return jdbc.queryForList(
                 "SELECT p.id, p.starts_at AS \"startsAt\", p.ends_at AS \"endsAt\", p.amount, "
+                + "p.daily_budget AS \"dailyBudget\", p.days, "
                 + "p.currency, p.status, p.country_code AS \"countryCode\", "
                 + "COALESCE(SUM(s.impressions), 0) AS impressions, "
                 + "COALESCE(SUM(s.clicks), 0) AS clicks "
@@ -279,7 +555,10 @@ public class PromotionService {
     @Transactional
     public int expire() {
         int rows = jdbc.update(
-                "UPDATE salon_promotions SET status = 'ENDED' WHERE status = 'ACTIVE' AND ends_at <= now()");
+                "UPDATE salon_promotions SET status = 'ENDED' "
+                // A paused campaign expires too: its window still runs out, it is simply
+                // not delivering while it waits.
+                + "WHERE status IN ('ACTIVE', 'PAUSED') AND ends_at <= now()");
         if (rows > 0) log.info("Promotions ended: {}", rows);
         return rows;
     }
@@ -290,18 +569,9 @@ public class PromotionService {
     public Map<String, Object> currentFor(long businessId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, starts_at AS \"startsAt\", ends_at AS \"endsAt\", status "
-                + "FROM salon_promotions WHERE business_id = ? AND status IN ('PENDING', 'ACTIVE') "
+                + "FROM salon_promotions WHERE business_id = ? AND status IN ('PENDING', 'ACTIVE', 'PAUSED') "
                 + "AND ends_at > now() ORDER BY ends_at DESC LIMIT 1", businessId);
         return rows.isEmpty() ? null : rows.get(0);
-    }
-
-    private int activeCount(String country, LocalDateTime from, LocalDateTime to) {
-        if (country == null) return 0;
-        Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM salon_promotions WHERE country_code = ? "
-                + "AND status IN ('PENDING', 'ACTIVE') AND starts_at < ? AND ends_at > ?",
-                Integer.class, country, to, from);
-        return n == null ? 0 : n;
     }
 
     private String countryOf(long businessId) {

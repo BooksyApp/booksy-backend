@@ -1,5 +1,6 @@
 package com.booksy.business.controller;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,7 +34,8 @@ class PublicStudioControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new PublicStudioController(new PublicStudioService(jdbcTemplate, reviewService));
+        controller = new PublicStudioController(new PublicStudioService(jdbcTemplate, reviewService,
+                mock(com.booksy.growth.api.PromotionApi.class)));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
@@ -58,7 +60,11 @@ class PublicStudioControllerTest {
     void testGetStudio_WithRealReviews() throws Exception {
         // Given: Mock database returns a studio detail
         when(jdbcTemplate.query(
-                org.mockito.ArgumentMatchers.startsWith("SELECT id, name, address"),
+                // #119: this query aliases its table now — it joins supported_countries for
+                // the salon's currency — so every column is prefixed and the old
+                // startsWith no longer matches. Matched on the join, which is the part
+                // that makes it the studio lookup and will not move when a column is added.
+                org.mockito.ArgumentMatchers.contains("FROM businesses b LEFT JOIN supported_countries"),
                 org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any(),
                 (Object[]) org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of());
