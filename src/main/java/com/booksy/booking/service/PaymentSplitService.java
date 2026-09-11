@@ -26,6 +26,11 @@ import org.springframework.stereotype.Service;
  * variance between an EU card and a non-EU one, which is the price of being able to quote
  * a number a salon can predict.
  *
+ * <h2>Whose rate</h2>
+ * The salon's own {@code platform_fee_percent} when it has one, the country's otherwise —
+ * the same precedence {@code PayoutService} applies, so a negotiated rate cannot mean one
+ * thing on a card payment and another on a payout.
+ *
  * <p>Reads {@code businesses} and {@code supported_countries} through SQL rather than
  * calling the modules that own them: it needs four columns on the booking hot path, and
  * the alternative is a cross-module API round-trip per charge for data that is, in
@@ -71,7 +76,14 @@ public class PaymentSplitService {
 
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT b.stripe_account_id, b.stripe_charges_enabled, b.currency AS business_currency, "
-                + "c.currency AS country_currency, c.platform_fee_percent, c.platform_fee_fixed "
+                + "c.currency AS country_currency, "
+                // #120: the salon's negotiated rate beats the country's, matching what
+                // PayoutService has done since V104 and what that migration's own comment
+                // promises. Read as a separate column rather than COALESCEd in SQL so that
+                // "no rate agreed" and "agreed zero" stay distinguishable — a salon on 0%
+                // is a real arrangement, not a missing one.
+                + "b.platform_fee_percent AS salon_fee_percent, "
+                + "c.platform_fee_percent AS country_fee_percent, c.platform_fee_fixed "
                 + "FROM businesses b LEFT JOIN supported_countries c ON c.code = b.country_code "
                 + "WHERE b.id = ?", businessId);
         if (rows.isEmpty()) {
@@ -113,7 +125,11 @@ public class PaymentSplitService {
      */
     private long feeCents(BigDecimal amount, Map<String, Object> row) {
         if (amount == null || amount.signum() <= 0) return 0L;
-        BigDecimal percent = dec(row.get("platform_fee_percent"));
+        // A salon rate of zero is an agreement, so only a NULL falls through to the country.
+        Object salonRate = row.get("salon_fee_percent");
+        BigDecimal percent = salonRate != null ? dec(salonRate) : dec(row.get("country_fee_percent"));
+        // The fixed component stays the country's: it exists to absorb the card network's
+        // own per-transaction charge, which does not change because a rate was negotiated.
         BigDecimal fixed = dec(row.get("platform_fee_fixed"));
         if (percent.signum() <= 0 && fixed.signum() <= 0) return 0L;
 

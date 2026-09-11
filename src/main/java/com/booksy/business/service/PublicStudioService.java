@@ -269,11 +269,25 @@ public class PublicStudioService {
     // -------------------------------------------------------------------------
     public Optional<PublicStudioDetailDto> findStudio(long studioId) {
         String sql =
-                "SELECT id, name, address, latitude, longitude, description, phone, website, category, "
-                        + "deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, "
-                        + "online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, "
-                        + "verification_status, currency, tips_enabled, tip_presets "
-                        + "FROM businesses WHERE id = ? LIMIT 1";
+                "SELECT b.id, b.name, b.address, b.latitude, b.longitude, b.description, b.phone, "
+                        + "b.website, b.category, "
+                        + "b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, "
+                        + "b.cover_image_url, "
+                        + "b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, "
+                        + "b.verification_status, b.tips_enabled, b.tip_presets, "
+                        // #119: the country decides the money, with businesses.currency as
+                        // the fallback.
+                        //
+                        // Reading the column alone returned "USD" for salons in Warsaw and
+                        // London alike — V17 gave it a DEFAULT 'USD' and it is only ever
+                        // written when an admin sets the salon's country, so every salon
+                        // created another way kept the default and the app priced it in
+                        // dollars. supported_countries (V93) is the authority; the column
+                        // stays as the answer for a salon whose country is not set yet.
+                        + "COALESCE(c.currency, b.currency) AS currency "
+                        + "FROM businesses b "
+                        + "LEFT JOIN supported_countries c ON c.code = b.country_code "
+                        + "WHERE b.id = ? LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
         List<StudioDetailRow> rows = jdbcTemplate.query(
