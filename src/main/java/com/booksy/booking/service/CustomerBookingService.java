@@ -213,10 +213,19 @@ public class CustomerBookingService {
                     HttpStatus.CONFLICT, "No occurrences could be booked for the requested recurrence");
         }
 
+        // #115: one deposit for the series, not one per week.
+        List<Long> seriesIds = created.stream()
+                .map(row -> ((Number) row.get("id")).longValue())
+                .toList();
+        String depositCheckoutUrl = collectGroupDeposit(seriesIds, email, null, null);
+
         Map<String, Object> resp = new HashMap<>();
         resp.put("seriesId", seriesId.toString());
         resp.put("created", created);
         resp.put("skippedDates", skipped);
+        if (depositCheckoutUrl != null) {
+            resp.put("depositCheckoutUrl", depositCheckoutUrl);
+        }
         return resp;
     }
 
@@ -296,7 +305,13 @@ public class CustomerBookingService {
             nextStart = TimeParsing.parseTime((String) result.get("endTime"), "endTime");
         }
 
+        // #115: one deposit for the visit, not one per service.
+        String depositCheckoutUrl = collectGroupDeposit(createdIds, email, null, null);
+
         Map<String, Object> resp = new HashMap<>();
+        if (depositCheckoutUrl != null) {
+            resp.put("depositCheckoutUrl", depositCheckoutUrl);
+        }
         resp.put("visitId", visitId.toString());
         resp.put("items", createdItems);
         return resp;
@@ -720,9 +735,21 @@ public class CustomerBookingService {
         platformReferrals.qualifyOnFirstBooking(email, req.businessId());
         // #302/#111: a required deposit is taken now — from the saved card if there is one,
         // and otherwise through a checkout session the app opens immediately.
+        // #115: one occurrence of a group does not collect its own deposit.
+        //
+        // createCart and the recurring-series builder both call this in a loop, and each
+        // call used to take a deposit of its own — so a two-service visit produced two
+        // separate charges on two appointment ids, and a twelve-week series produced
+        // twelve. With a saved card every one of them went through silently, and the app,
+        // which reports the FIRST appointment, named an id that did not match the charge
+        // the customer could see in their statement.
+        //
+        // The group's caller collects once, for the total, against the first appointment —
+        // see collectGroupDeposit.
+        boolean grouped = visitId != null || seriesId != null;
         String depositCheckoutUrl = null;
         boolean depositDue = saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0;
-        if (depositDue) {
+        if (depositDue && !grouped) {
             depositCheckoutUrl = createDepositCheckout(saved, req.depositSuccessUrl(), req.depositCancelUrl(), email);
         }
 
@@ -737,8 +764,19 @@ public class CustomerBookingService {
         // Only when the deposit was actually requested (PENDING_DEPOSIT). With no payment
         // provider configured, createDepositCheckout collects nothing — and a booking held
         // hostage for a payment the platform cannot take would never confirm at all.
-        if (depositDue && !saved.isDepositPaid() && "PENDING_DEPOSIT".equals(saved.getPaymentStatus())) {
+        boolean heldForDeposit = depositDue
+                && !saved.isDepositPaid()
+                && ("PENDING_DEPOSIT".equals(saved.getPaymentStatus()) || grouped);
+        if (heldForDeposit) {
             saved.setStatus("PENDING");
+            // A grouped occurrence has not been asked for money yet — the group asks once,
+            // after every item exists. Stamping it here starts the enforcement clock at the
+            // right moment: the sweep measures from depositRequestedAt, and a booking that
+            // is never stamped is never released.
+            if (grouped) {
+                saved.setPaymentStatus("PENDING_DEPOSIT");
+                saved.setDepositRequestedAt(LocalDateTime.now());
+            }
             saved = appointmentRepository.save(saved);
         }
 
@@ -1060,6 +1098,74 @@ public class CustomerBookingService {
             log.warn("Saved-card deposit for booking {} failed, falling back to checkout: {}",
                     saved.getId(), e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * #115: one deposit for a whole visit or series.
+     *
+     * <p>Charged against the first appointment — the one the app reports back and the one
+     * the customer will quote — for the sum of every item's deposit. What used to happen
+     * instead was a charge per item: two services meant two PaymentIntents on two ids, a
+     * twelve-week series meant twelve, and since a saved card is charged without a prompt,
+     * nobody found out until they read a statement.
+     *
+     * <p>When it succeeds, every appointment in the group is marked paid — they were all
+     * held at PENDING and DepositEnforcementService would otherwise cancel the siblings
+     * minutes after the money arrived.
+     *
+     * <p>When it does not, one checkout session covers the same total, and the group id
+     * travels in the session metadata so the webhook can release the whole group at once.
+     *
+     * @return the checkout URL when the customer still has to pay, null when it is settled
+     *         or when there is nothing to collect
+     */
+    private String collectGroupDeposit(List<Long> appointmentIds, String email,
+                                       String successUrl, String cancelUrl) {
+        if (appointmentIds.isEmpty()) return null;
+        List<Appointment> group = appointmentRepository.findAllById(appointmentIds);
+        BigDecimal total = group.stream()
+                .map(a -> a.getDepositAmount() == null ? BigDecimal.ZERO : a.getDepositAmount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.signum() <= 0) return null;
+
+        Appointment first = group.stream()
+                .filter(a -> a.getId().equals(appointmentIds.get(0)))
+                .findFirst()
+                .orElse(group.get(0));
+
+        // The charge is for the group, so the first appointment temporarily carries the
+        // whole amount: chargeStoredCard and createDepositCheckout both read
+        // depositAmount, and asking for one item's share would collect a fraction of what
+        // is owed. Its own share is restored below, whatever the outcome.
+        BigDecimal ownShare = first.getDepositAmount();
+        first.setDepositAmount(total);
+        try {
+            if (chargeStoredCard(first, email)) {
+                markGroupDepositPaid(appointmentIds);
+                return null;
+            }
+            return createDepositCheckout(first, successUrl, cancelUrl, email);
+        } finally {
+            // Re-read: chargeStoredCard and createDepositCheckout both save it, so the
+            // in-memory object is stale and writing the old amount back over the top would
+            // undo their status changes.
+            appointmentRepository.findById(first.getId()).ifPresent(fresh -> {
+                fresh.setDepositAmount(ownShare);
+                appointmentRepository.save(fresh);
+            });
+        }
+    }
+
+    /** Every appointment in a group, settled together. */
+    private void markGroupDepositPaid(List<Long> appointmentIds) {
+        for (Appointment a : appointmentRepository.findAllById(appointmentIds)) {
+            a.setDepositPaid(true);
+            a.setPaymentStatus("PENDING");
+            if ("PENDING".equals(a.getStatus())) {
+                a.setStatus("CONFIRMED");
+            }
+            appointmentRepository.save(a);
         }
     }
 

@@ -1,5 +1,19 @@
 package com.booksy.catalog.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
 import com.booksy.catalog.dto.ServiceDto;
 import com.booksy.catalog.model.Category;
 import com.booksy.catalog.model.ServiceEntity;
@@ -9,19 +23,6 @@ import com.booksy.catalog.repository.CategoryRepository;
 import com.booksy.catalog.repository.QuickSaleItemRepository;
 import com.booksy.catalog.repository.ServiceRepository;
 import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /** #209: listing a business's services must not fire 1 + 2N queries. */
 class ServiceCatalogListBatchingTest {
@@ -36,7 +37,8 @@ class ServiceCatalogListBatchingTest {
         services = mock(ServiceRepository.class);
         categories = mock(CategoryRepository.class);
         assignments = mock(ServiceStaffAssignmentRepository.class);
-        svc = new ServiceCatalogService(services, categories, assignments,
+        svc = new ServiceCatalogService(services,
+                mock(org.springframework.jdbc.core.JdbcTemplate.class), categories, assignments,
                 mock(AddonRepository.class), mock(QuickSaleItemRepository.class),
                 mock(com.booksy.staff.api.StaffDirectoryApi.class));
     }

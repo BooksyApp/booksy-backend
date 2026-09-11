@@ -43,7 +43,8 @@ class ServiceCatalogTenantValidationTest {
         categories = mock(CategoryRepository.class);
         quickSale = mock(QuickSaleItemRepository.class);
         addons = mock(AddonRepository.class);
-        svc = new ServiceCatalogService(services, categories,
+        svc = new ServiceCatalogService(services,
+                mock(org.springframework.jdbc.core.JdbcTemplate.class), categories,
                 mock(ServiceStaffAssignmentRepository.class), addons, quickSale,
                 mock(com.booksy.staff.api.StaffDirectoryApi.class));
         lenient().when(addons.save(any())).thenAnswer(i -> i.getArgument(0));
