@@ -73,7 +73,7 @@ jobs:
       # once — a later change to either (like adding the frontend's static mount)
       # never reached the VPS. Sync the current deploy/ config there on every deploy.
       - name: sync deploy/ config to the VPS
-        uses: burnett01/rsync-deployments@7.0.2
+        uses: burnett01/rsync-deployments@9.0.2
         with:
           switches: -avz --include=docker-compose.prod.yml --include=Caddyfile --include=backup.sh --exclude=*
           path: deploy/
