@@ -1,12 +1,18 @@
 package com.booksy.platform.security;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import javax.crypto.SecretKey;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,10 +20,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import javax.crypto.SecretKey;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Edge authentication — the servlet replacement for the api-gateway's
@@ -62,34 +64,35 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
     // stop working before its 24h expiry. Re-check users.is_active on every request,
     // cached briefly so it costs one small query per user per minute, not per request.
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-    private final com.github.benmanes.caffeine.cache.Cache<Long, Boolean> activeCache =
-            com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
-                    .expireAfterWrite(java.time.Duration.ofSeconds(60))
-                    .maximumSize(50_000)
-                    .build();
-
     private final AccessTokenDenylist denylist;   // #75/#77
 
-    public EdgeAuthenticationFilter(org.springframework.jdbc.core.JdbcTemplate jdbc, AccessTokenDenylist denylist) {
+    private final UserSessionState sessions;
+
+    public EdgeAuthenticationFilter(org.springframework.jdbc.core.JdbcTemplate jdbc, AccessTokenDenylist denylist,
+                                    UserSessionState sessions) {
         this.jdbc = jdbc;
         this.denylist = denylist;
+        this.sessions = sessions;
     }
 
-    private boolean isActive(long userId) {
-        Boolean cached = activeCache.getIfPresent(userId);
-        if (cached != null) return cached;
-        boolean active;
+    /** Null when the token is fine; otherwise why it is refused. */
+    private String refusal(long userId, java.util.Date issuedAt) {
+        UserSessionState.State st;
         try {
-            Boolean v = jdbc.query("SELECT is_active FROM users WHERE id = ?",
-                    rs -> rs.next() ? rs.getBoolean(1) : Boolean.FALSE, userId);
-            active = Boolean.TRUE.equals(v);
+            st = sessions.of(userId);
         } catch (Exception e) {
-            // DB blip — fail open on availability (don't lock everyone out), don't cache.
-            log.warn("is_active check failed for user {} — allowing this request: {}", userId, e.toString());
-            return true;
+            log.warn("session check failed for user {} — allowing this request: {}", userId, e.toString());
+            return null;
         }
-        activeCache.put(userId, active);
-        return active;
+        if (!st.active()) return "User account is not active";
+        // "End all sessions": a token issued at or before the cut-off is dead. JWT iat has
+        // whole-second precision, hence the comparison in seconds.
+        // A token with no issue time cannot show it is newer than the cut-off, so it goes too.
+        if (st.validAfter() != null && (issuedAt == null
+                || issuedAt.toInstant().getEpochSecond() <= st.validAfter().getEpochSecond())) {
+            return "Session ended";
+        }
+        return null;
     }
 
     private SecretKey signingKey() {
@@ -166,8 +169,9 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
                 unauthorized(response, path, "Malformed identity in token");
                 return;
             }
-            if (!isActive(uid)) {
-                unauthorized(response, path, "User account is not active");
+            String refused = refusal(uid, claims.getIssuedAt());
+            if (refused != null) {
+                unauthorized(response, path, refused);
                 return;
             }
         }

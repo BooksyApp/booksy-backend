@@ -68,5 +68,7 @@ public record PublicStudioDto(
         /** ISO 4217 — the salon's, so a card in a list prices in its own money. */
         String currency,
         /** The public reference used in URLs: "krakow-cuts_482913" (V118). */
-        String slug
+        String slug,
+        /** The salon's logo (businesses.logo_url), null when it has none. */
+        String logoUrl
 ) {}

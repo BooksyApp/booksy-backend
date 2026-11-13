@@ -38,6 +38,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 public class PlatformSupportService {
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.security.UserSessionState sessionState;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionState(com.booksy.platform.security.UserSessionState sessionState) {
+        this.sessionState = sessionState;
+    }
+
     /** Columns support is allowed to correct. Anything not listed here is not editable. */
     private static final Map<String, String> BUSINESS_FIELDS = Map.ofEntries(
             Map.entry("name", "name"),
@@ -205,6 +213,7 @@ public class PlatformSupportService {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That account does not exist");
         }
+        if (sessionState != null) sessionState.revokeAll(userId);
         String temporary = temporaryPassword();
         jdbc.update(
                 "UPDATE users SET password_hash = ?, failed_login_count = 0, locked_until = NULL, "

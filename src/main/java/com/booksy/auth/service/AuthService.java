@@ -16,18 +16,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.booksy.platform.security.BlocklistGuard;
-
 import com.booksy.auth.dto.*;
 import com.booksy.auth.model.RefreshToken;
 import com.booksy.auth.model.User;
 import com.booksy.auth.repository.RefreshTokenRepository;
 import com.booksy.auth.repository.UserRepository;
+import com.booksy.platform.security.BlocklistGuard;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.settings.SignupGate signupGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSignupGate(com.booksy.platform.settings.SignupGate signupGate) {
+        this.signupGate = signupGate;
+    }
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -99,6 +106,13 @@ public class AuthService {
         } else {
             log.warn("Registration rejected — invalid role [{}] for [{}]", request.role(), maskEmail(email));
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role. Allowed values: CUSTOMER, BUSINESS_OWNER");
+        }
+        // The admin's "sign-ups closed" switch, enforced here and not only shown in the apps.
+        if (signupGate != null && !signupGate.isOpen(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "BUSINESS_OWNER".equals(role)
+                            ? "New salon sign-ups are paused right now. Please try again later."
+                            : "New sign-ups are paused right now. Please try again later.");
         }
 
         User user = User.builder()

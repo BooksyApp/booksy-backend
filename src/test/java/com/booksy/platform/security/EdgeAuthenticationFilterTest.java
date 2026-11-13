@@ -1,8 +1,16 @@
 package com.booksy.platform.security;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+
+import javax.crypto.SecretKey;
+
+import jakarta.servlet.http.HttpServletRequest;
+
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,12 +20,6 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
-import java.util.Date;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The whole tenant-authorization model rests on X-User-* headers being unforgeable:
@@ -41,10 +43,11 @@ class EdgeAuthenticationFilterTest {
         // Default: every user is active (#25 check). Individual tests override.
         org.mockito.Mockito.lenient().when(jdbc.query(
                         org.mockito.ArgumentMatchers.contains("is_active"),
-                        org.mockito.ArgumentMatchers.<ResultSetExtractor<Boolean>>any(),
+                        org.mockito.ArgumentMatchers.<ResultSetExtractor<UserSessionState.State>>any(),
                         org.mockito.ArgumentMatchers.any()))
-                .thenReturn(Boolean.TRUE);
-        filter = new EdgeAuthenticationFilter(jdbc, org.mockito.Mockito.mock(com.booksy.platform.security.AccessTokenDenylist.class));
+                .thenReturn(new UserSessionState.State(true, null));
+        filter = new EdgeAuthenticationFilter(jdbc, org.mockito.Mockito.mock(com.booksy.platform.security.AccessTokenDenylist.class),
+                new UserSessionState(jdbc));
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
         ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
     }
@@ -228,9 +231,9 @@ class EdgeAuthenticationFilterTest {
     void deactivatedUserTokenIsRejected() throws Exception {
         org.mockito.Mockito.when(jdbc.query(
                         org.mockito.ArgumentMatchers.contains("is_active"),
-                        org.mockito.ArgumentMatchers.<ResultSetExtractor<Boolean>>any(),
+                        org.mockito.ArgumentMatchers.<ResultSetExtractor<UserSessionState.State>>any(),
                         org.mockito.ArgumentMatchers.any()))
-                .thenReturn(Boolean.FALSE);
+                .thenReturn(new UserSessionState.State(false, null));
 
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
         req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
@@ -251,5 +254,22 @@ class EdgeAuthenticationFilterTest {
             assertThat(r.response().getStatus()).as("GET %s must require auth", path).isEqualTo(401);
             assertThat(r.forwarded()).as("GET %s must not reach the chain", path).isNull();
         }
+    }
+
+    @Test
+    @DisplayName("End sessions: a token issued before the cut-off is refused, one issued after works")
+    void tokensFromBeforeEndSessionsAreRefused() throws Exception {
+        String before = token(42L, "CUSTOMER", "customer@app.test");
+        org.mockito.Mockito.when(jdbc.query(
+                        org.mockito.ArgumentMatchers.contains("is_active"),
+                        org.mockito.ArgumentMatchers.<ResultSetExtractor<UserSessionState.State>>any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new UserSessionState.State(true, java.time.Instant.now().plusSeconds(1)));
+
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/customer/bookings");
+        req.addHeader("Authorization", "Bearer " + before);
+        Result r = run(req);
+        assertThat(r.response().getStatus()).isEqualTo(401);
+        assertThat(r.forwarded()).isNull();
     }
 }

@@ -53,5 +53,7 @@ public record PublicStudioDetailDto(
         /** The public reference used in URLs: "krakow-cuts_482913" (V118). */
         String slug,
         /** The salon's gallery (/api/public/uploads/<id>.jpg), in its chosen order. */
-        List<String> photos
+        List<String> photos,
+        /** The salon's logo (businesses.logo_url), null when it has none. */
+        String logoUrl
 ) {}

@@ -45,6 +45,21 @@ public class PublicStudioService {
         this.salonSlugs = salonSlugs;
     }
 
+    private Map<Long, String> logosOf(java.util.Collection<Long> ids) {
+        Map<Long, String> out = new java.util.HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        Long[] arr = ids.toArray(new Long[0]);
+        jdbcTemplate.query(con -> {
+            var ps = con.prepareStatement(
+                    "SELECT id, NULLIF(logo_url, '') FROM businesses WHERE id = ANY(?) AND logo_url IS NOT NULL");
+            ps.setArray(1, con.createArrayOf("bigint", arr));
+            return ps;
+        }, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            if (rs.getString(2) != null) out.put(rs.getLong(1), rs.getString(2));
+        });
+        return out;
+    }
+
     private Map<Long, String> slugsOf(java.util.Collection<Long> ids) {
         return salonSlugs == null ? Map.of() : salonSlugs.slugsFor(ids);
     }
@@ -240,6 +255,7 @@ public class PublicStudioService {
 
         // Step 6: Enrich each studio row into the final DTO.
         Map<Long, String> slugById = slugsOf(rows.stream().map(StudioRow::id).toList());
+        Map<Long, String> logoById = logosOf(rows.stream().map(StudioRow::id).toList());
         return rows.stream().map(row -> {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
@@ -298,7 +314,8 @@ public class PublicStudioService {
                     bestDiscount,
                     bestEndsOn,
                     row.currency(),
-                    slugById.get(row.id()));
+                    slugById.get(row.id()),
+                    logoById.get(row.id()));
         }).toList();
     }
 
@@ -398,7 +415,8 @@ public class PublicStudioService {
                 slugsOf(List.of(row.id())).get(row.id()),
                 jdbcTemplate.queryForList("SELECT upload_id FROM business_photos WHERE business_id = ? ORDER BY position, id",
                                 java.util.UUID.class, studioId).stream()
-                        .map(com.booksy.platform.storage.ImageStorage::urlOf).toList()));
+                        .map(com.booksy.platform.storage.ImageStorage::urlOf).toList(),
+                logosOf(List.of(row.id())).get(row.id())));
     }
 
     // -------------------------------------------------------------------------

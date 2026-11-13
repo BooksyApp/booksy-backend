@@ -30,6 +30,14 @@ import com.booksy.platform.payments.StripeGate;
 @Slf4j
 public class PlatformAdminService {
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.security.UserSessionState sessionState;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionState(com.booksy.platform.security.UserSessionState sessionState) {
+        this.sessionState = sessionState;
+    }
+
     private final JdbcTemplate jdbc;
     private final StripeGate stripeGate;   // #107
 
@@ -209,6 +217,7 @@ public class PlatformAdminService {
         int rows = jdbc.update("UPDATE users SET is_active = ? WHERE id = ? AND role = 'CUSTOMER'",
                 active, userId);
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found");
+        if (sessionState != null) sessionState.forget(userId);   // effective now, not in a minute
         audit(actor, active ? "customer.unblock" : "customer.block", "user", String.valueOf(userId), null);
         log.info("Customer {} {} by platform admin", userId, active ? "unblocked" : "blocked");
     }

@@ -29,6 +29,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 public class AbuseCaseService {
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.security.UserSessionState sessionState;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionState(com.booksy.platform.security.UserSessionState sessionState) {
+        this.sessionState = sessionState;
+    }
+
     private final JdbcTemplate jdbc;
     private final PlatformAdminService admin;
 
@@ -253,6 +261,7 @@ public class AbuseCaseService {
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That account does not exist");
         try {
             jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
+            if (sessionState != null) sessionState.revokeAll(userId);
         } catch (Exception e) {
             log.warn("Could not end sessions for blocked user {}: {}", userId, e.toString());
         }

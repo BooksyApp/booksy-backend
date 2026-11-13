@@ -40,6 +40,14 @@ import com.booksy.notification.api.PlatformMessageApi;
 @RequiredArgsConstructor
 public class PasswordResetService {
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.security.UserSessionState sessionState;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionState(com.booksy.platform.security.UserSessionState sessionState) {
+        this.sessionState = sessionState;
+    }
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
@@ -140,6 +148,8 @@ public class PasswordResetService {
 
         jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() WHERE token_hash = ?", sha256(token));
         refreshTokenRepository.deleteByUserId(user.getId());
+        // Someone who had the account keeps nothing: their access token is refused too.
+        if (sessionState != null) sessionState.revokeAll(user.getId());
         log.info("Password reset completed for user {}", user.getId());
     }
 

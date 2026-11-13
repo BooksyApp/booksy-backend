@@ -27,6 +27,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 public class PlatformOperationsService {
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.platform.security.UserSessionState sessionState;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSessionState(com.booksy.platform.security.UserSessionState sessionState) {
+        this.sessionState = sessionState;
+    }
+
     private final JdbcTemplate jdbc;
     private final PlatformAdminService admin;
 
@@ -304,6 +312,8 @@ public class PlatformOperationsService {
     @Transactional
     public void endSessions(String actor, long userId) {
         int rows = jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
+        // The access tokens already out there die too, not in 24 hours.
+        if (sessionState != null) sessionState.revokeAll(userId);
         admin.audit(actor, "user.sessions_ended", "user", String.valueOf(userId), rows + " sessions");
     }
 
