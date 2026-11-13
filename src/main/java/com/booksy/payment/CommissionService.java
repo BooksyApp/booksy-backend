@@ -78,10 +78,25 @@ public class CommissionService {
             businessId, staffId);
     }
 
+    private void requireOwnedBy(String table, Long id, Long businessId, String notFound) {
+        if (id == null || businessId == null) return;
+        // table is one of two constants above, never user input.
+        Long owner = jdbc.query("SELECT business_id FROM " + table + " WHERE id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, id);
+        if (owner == null || !owner.equals(businessId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, notFound);
+        }
+    }
+
     public Map<String, Object> createRule(CommissionRuleRequest req) {
         String type = req.type() != null ? req.type() : "PERCENTAGE";
         BigDecimal value = req.value() != null ? req.value() : BigDecimal.ZERO;
         validateRuleValue(type, value);   // #180
+        // The staff member and service must be this salon's: the tenant check sees only
+        // businessId, so a rule could be written against another salon's stylist.
+        requireOwnedBy("staff", req.staffId(), req.businessId(), "Staff member not found");
+        requireOwnedBy("services", req.serviceId(), req.businessId(), "Service not found");
         Long id = jdbc.queryForObject(
             "INSERT INTO commission_rules (business_id, staff_id, service_id, category, type, value, description, is_active) " +
             "VALUES (?,?,?,?,?,?,?,?) RETURNING id",

@@ -23,6 +23,11 @@ public class ReviewService {
 
     private final ReviewRepository reviewRepository;
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final com.booksy.platform.storage.ImageStorage images;
+
+    /** Most photos a customer can attach to one review. */
+    static final int MAX_REVIEW_PHOTOS = 3;
 
     /** Aggregate rating for a business or a staff member. */
     public record RatingSummary(long count, Double average) {}
@@ -72,6 +77,19 @@ public class ReviewService {
     @Transactional
     public ReviewDto submitReview(Long businessId, long appointmentId, Long staffId,
                                   Integer rating, String comment, String callerEmail) {
+        return submitReview(businessId, appointmentId, staffId, rating, comment, callerEmail, List.of());
+    }
+
+    /**
+     * As above, with up to three photos the customer uploaded for it (POST /api/uploads,
+     * purpose REVIEW). Each must be their own upload; anything else fails the review.
+     */
+    public ReviewDto submitReview(Long businessId, long appointmentId, Long staffId,
+                                  Integer rating, String comment, String callerEmail, List<String> photos) {
+        if (photos != null && photos.size() > MAX_REVIEW_PHOTOS) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A review can have at most " + MAX_REVIEW_PHOTOS + " photos.");
+        }
         Map<String, Object> appt;
         try {
             appt = jdbc.queryForMap(
@@ -116,6 +134,10 @@ public class ReviewService {
             log.warn("Could not resolve reviewer for {}: {}", callerEmail, e.toString());
         }
 
+        // Checked before anything is saved: a photo that is not theirs fails the whole review.
+        List<java.util.UUID> photoIds = photos == null || photos.isEmpty() || images == null
+                ? List.of()
+                : images.requireOwned(userId, com.booksy.platform.storage.ImageStorage.Purpose.REVIEW, photos);
         Review review = Review.builder()
                 .businessId(businessId)
                 .userId(userId)
@@ -125,6 +147,13 @@ public class ReviewService {
                 .comment(comment)
                 .build();
         review = reviewRepository.save(review);
+        if (!photoIds.isEmpty()) {
+            List<java.util.UUID> ids = photoIds;
+            for (int i = 0; i < ids.size(); i++) {
+                jdbc.update("INSERT INTO review_photos (review_id, upload_id, position) VALUES (?,?,?) "
+                        + "ON CONFLICT DO NOTHING", review.getId(), ids.get(i), i);
+            }
+        }
         log.info("Review {} submitted for appointment {} (business {}, staff {})",
                 review.getId(), appointmentId, businessId, resolvedStaff);
         return toDto(review);
@@ -205,9 +234,18 @@ public class ReviewService {
 
     private ReviewDto toDto(Review r) {
         return new ReviewDto(r.getId(), r.getBusinessId(), r.getUserId(), r.getStaffId(),
-                r.getAppointmentId(), r.getRating(), r.getComment(), r.getCreatedAt(),
+                r.getAppointmentId() == null ? null : bookingRefs.publicIdOf(r.getAppointmentId()), r.getRating(), r.getComment(), r.getCreatedAt(),
                 authorNameOf(r.getUserId()), r.getReply(), r.getRepliedAt(),
-                serviceNameOf(r.getAppointmentId()), staffNameOf(r.getStaffId()));
+                serviceNameOf(r.getAppointmentId()), staffNameOf(r.getStaffId()), photosOf(r.getId()),
+                staffAvatarOf(r.getStaffId()));
+    }
+
+    /** The review's photo URLs, in the order the customer added them. */
+    private List<String> photosOf(Long reviewId) {
+        if (reviewId == null) return List.of();
+        return jdbc.queryForList("SELECT upload_id FROM review_photos WHERE review_id = ? ORDER BY position",
+                        java.util.UUID.class, reviewId).stream()
+                .map(com.booksy.platform.storage.ImageStorage::urlOf).toList();
     }
 
     /** First name only — enough to make a review a person, not a published identity. */
@@ -236,6 +274,17 @@ public class ReviewService {
     }
 
     /** Who did the work. */
+    private String staffAvatarOf(Long staffId) {
+        if (staffId == null || staffId <= 0) return null;
+        try {
+            List<String> urls = jdbc.queryForList(
+                    "SELECT NULLIF(avatar_url, '') FROM staff WHERE id = ?", String.class, staffId);
+            return urls.isEmpty() ? null : urls.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private String staffNameOf(Long staffId) {
         if (staffId == null || staffId <= 0) return null;
         try {

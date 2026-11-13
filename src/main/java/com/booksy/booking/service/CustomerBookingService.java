@@ -60,6 +60,24 @@ public class CustomerBookingService {
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;   // #302
     private final ClientService clientService;   // customer-app: link the booking to a client
     private final com.booksy.growth.api.PromoApi promoApi;   // customer-app: promo code at booking
+    private final com.booksy.growth.api.StoredValueApi storedValue;   // gift card / wallet paid at booking
+    private final AvailabilityCalculationService availability;   // the same slots the apps are shown
+
+    /**
+     * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
+     * under this transient name, which the group-deposit and rollback paths need. It is
+     * removed (publicResult) before anything is returned to a client.
+     */
+    private static final String INTERNAL_ID = "__internalId";
+
+    private static long internalIdOf(Map<String, Object> occurrence) {
+        return ((Number) occurrence.get(INTERNAL_ID)).longValue();
+    }
+
+    private static Map<String, Object> publicResult(Map<String, Object> occurrence) {
+        occurrence.remove(INTERNAL_ID);
+        return occurrence;
+    }
 
     /** Rows for a set of ids, keyed by id. Empty in, empty out — an IN () is a syntax error. */
     private Map<Long, Map<String, Object>> lookupById(List<Long> ids, String sqlTemplate) {
@@ -93,7 +111,7 @@ public class CustomerBookingService {
         // in hand, rather than a join per row.
         Map<Long, Map<String, Object>> businesses = lookupById(appts.stream()
                 .map(Appointment::getBusinessId).filter(id -> id > 0).distinct().toList(),
-                "SELECT id, name, address, cover_image_url, phone, latitude, longitude "
+                "SELECT id, name, address, cover_image_url, phone, latitude, longitude, currency "
                 + "FROM businesses WHERE id IN (%s)");
         // staffId is 0 for "no preference", which is a real answer and not a staff row.
         Map<Long, Map<String, Object>> staff = lookupById(appts.stream()
@@ -109,7 +127,7 @@ public class CustomerBookingService {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
             Map<String, Object> row = new HashMap<>();
-            row.put("id", a.getId());
+            row.put("id", a.getPublicId());
             row.put("businessId", a.getBusinessId());
             row.put("serviceId", a.getServiceId());
             row.put("staffId", a.getStaffId());
@@ -122,6 +140,7 @@ public class CustomerBookingService {
             // #302: surface the deposit/payment state so the customer app can show "deposit
             // due — pay now" (and the enforcement-cancel explanation) without another round-trip.
             row.put("depositAmount", a.getDepositAmount() != null ? a.getDepositAmount() : BigDecimal.ZERO);
+            row.put("prepaidAmount", a.getPrepaidAmount());
             row.put("depositPaid", a.isDepositPaid());
             row.put("paymentStatus", a.getPaymentStatus() != null ? a.getPaymentStatus() : "PENDING");
             row.put("clientName", a.getClientName() != null ? a.getClientName() : "");
@@ -137,6 +156,8 @@ public class CustomerBookingService {
             row.put("businessName", biz == null ? null : biz.get("name"));
             row.put("businessAddress", biz == null ? null : biz.get("address"));
             row.put("businessPhone", biz == null ? null : biz.get("phone"));
+            // The salon's currency: a customer's bookings can span salons in different countries.
+            row.put("currency", biz == null ? null : biz.get("currency"));
             row.put("coverImageUrl", biz == null ? null : biz.get("cover_image_url"));
             // Where the salon actually is. Without these the app pinned every booking to a
             // fixed point in Krakow and sent directions there — to a place the customer
@@ -174,7 +195,7 @@ public class CustomerBookingService {
 
     /** Create a booking for the authenticated customer; clientEmail comes from the JWT. */
     public Map<String, Object> create(String email, CustomerBookingCreateRequest req) {
-        return createOccurrence(email, req, null, null);
+        return publicResult(createOccurrence(email, req, null, null));
     }
 
     private static final int RECURRING_OCCURRENCE_COUNT = 12; // #278: fixed per-series count (v1 scope)
@@ -215,12 +236,13 @@ public class CustomerBookingService {
 
         // #115: one deposit for the series, not one per week.
         List<Long> seriesIds = created.stream()
-                .map(row -> ((Number) row.get("id")).longValue())
+                .map(CustomerBookingService::internalIdOf)
                 .toList();
         String depositCheckoutUrl = collectGroupDeposit(seriesIds, email, null, null);
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("seriesId", seriesId.toString());
+        created.forEach(CustomerBookingService::publicResult);
         resp.put("created", created);
         resp.put("skippedDates", skipped);
         if (depositCheckoutUrl != null) {
@@ -300,7 +322,7 @@ public class CustomerBookingService {
                         "Service " + (i + 1) + " of " + req.items().size() + " could not be scheduled: "
                                 + e.getReason());
             }
-            createdIds.add(((Number) result.get("id")).longValue());
+            createdIds.add(internalIdOf(result));
             createdItems.add(result);
             nextStart = TimeParsing.parseTime((String) result.get("endTime"), "endTime");
         }
@@ -313,18 +335,76 @@ public class CustomerBookingService {
             resp.put("depositCheckoutUrl", depositCheckoutUrl);
         }
         resp.put("visitId", visitId.toString());
+        createdItems.forEach(CustomerBookingService::publicResult);
         resp.put("items", createdItems);
         return resp;
     }
 
     /** Zero when there is no code, or when it has since stopped applying. */
+    /**
+     * Take what this booking costs (after any promo) from the customer's gift card — the one
+     * they named, or for "My wallet" their own cards at this salon, soonest-expiring first —
+     * and record each card's share so a cancellation can put it back (V114's trigger).
+     *
+     * @return the total taken; what is left is paid at the salon
+     */
+    private BigDecimal prepayFromGiftCards(Appointment saved, String email) {
+        String pref = saved.getPaymentPreference();
+        if (!"GIFT_CARD".equals(pref) && !"WALLET".equals(pref)) return BigDecimal.ZERO;
+        if (saved.getPrice() == null) return BigDecimal.ZERO;
+        BigDecimal due = saved.getPrice().subtract(promoDiscountFor(saved)).max(BigDecimal.ZERO);
+        List<String> cards = "GIFT_CARD".equals(pref)
+                ? List.of(saved.getGiftCardCode())
+                : storedValue.spendableGiftCards(saved.getBusinessId(), email);
+        BigDecimal taken = BigDecimal.ZERO;
+        for (String code : cards) {
+            if (due.signum() <= 0) break;
+            BigDecimal t = storedValue.chargeGiftCardUpTo(saved.getBusinessId(), code, due);
+            if (t.signum() > 0) {
+                jdbcTemplate.update("INSERT INTO appointment_prepayments (appointment_id, gift_card_code, amount) "
+                        + "VALUES (?,?,?)", saved.getId(), code, t);
+                taken = taken.add(t);
+                due = due.subtract(t);
+            }
+        }
+        log.info("Booking {} prepaid {} from gift cards ({}), {} left to pay at the salon",
+                saved.getId(), taken, pref, due);
+        return taken;
+    }
+
+    private void requireOfferedSlot(Appointment appt) {
+        if (appt.getAppointmentDate() == null || appt.getStartTime() == null
+                || appt.getBusinessId() <= 0 || appt.getServiceId() <= 0) {
+            return;
+        }
+        Integer staff = appt.getStaffId() <= 0 ? null : (int) appt.getStaffId();
+        com.booksy.booking.dto.DailySlots offered;
+        try {
+            offered = availability.calculateDailySlots((int) appt.getBusinessId(),
+                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff);
+        } catch (Exception e) {
+            // Cannot tell — do not turn our own failure into a refused booking.
+            log.warn("Slot check failed for business {}: {}", appt.getBusinessId(), e.toString());
+            return;
+        }
+        if (offered == null || offered.getAvailableSlots() == null) return;
+        String start = appt.getStartTime().toString().substring(0, 5);
+        if (!offered.getAvailableSlots().contains(start)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "That time is not available — the salon is closed then, or the stylist is not working. "
+                            + "Please pick one of the times offered.");
+        }
+    }
+
     private java.math.BigDecimal promoDiscountFor(Appointment appt) {
         if (appt.getPromoCode() == null || appt.getPromoCode().isBlank()
                 || appt.getPrice() == null || appt.getBusinessId() <= 0) {
             return java.math.BigDecimal.ZERO;
         }
         try {
-            return promoApi.discountFor(appt.getBusinessId(), appt.getPromoCode(), appt.getPrice());
+            // The booking holds a use of the code: show the price it was promised, even once
+            // the code has since run out for everyone else.
+            return promoApi.discountForReserved(appt.getBusinessId(), appt.getPromoCode(), appt.getPrice());
         } catch (Exception e) {
             // A code that expired between booking and now is worth nothing, and saying so
             // is better than failing the read it appears in.
@@ -439,6 +519,18 @@ public class CustomerBookingService {
         }
         if (req.giftCardCode() != null && !req.giftCardCode().isBlank()) {
             appt.setGiftCardCode(req.giftCardCode().trim().toUpperCase());
+        }
+        // Checked now, before the slot is taken: a made-up code used to be accepted here
+        // and only failed at the till, after the customer had made the trip.
+        if ("GIFT_CARD".equals(appt.getPaymentPreference())) {
+            if (appt.getGiftCardCode() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter the gift card code to pay with it.");
+            }
+            storedValue.requireUsableGiftCard(req.businessId(), appt.getGiftCardCode());
+        } else if ("WALLET".equals(appt.getPaymentPreference())
+                && storedValue.spendableGiftCards(req.businessId(), email).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "There is no gift card balance in your wallet for this salon. Choose to pay at the salon.");
         }
         appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(
                 preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale())); // #306
@@ -721,6 +813,16 @@ public class CustomerBookingService {
             if (clientId != null) appt.setClientId(clientId);
         }
 
+        // A customer may only take a time the salon actually offers: within opening hours,
+        // inside the stylist's shift, not on their day off, not inside the notice window.
+        // Only the overlap with other bookings was enforced here (by the database), so a
+        // request for 03:00, or for a stylist on holiday, was accepted. Checked against the
+        // very slots the apps show, so the two cannot disagree. A multi-service visit's
+        // later items start where the previous one ends and are placed by createCart.
+        if (visitId == null) {
+            requireOfferedSlot(appt);
+        }
+
         Appointment saved;
         try {
             saved = appointmentRepository.save(appt);
@@ -728,6 +830,33 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
         }
         log.info("Customer booking created id={} for {}", saved.getId(), email);
+
+        // The code's use is taken now, with the booking. Counting it only at the till let
+        // any number of customers book with a 5-use code, and the sixth payment was then
+        // refused at the counter. A code used up in the meantime undoes the booking.
+        if (saved.getPromoCode() != null && !saved.getPromoCode().isBlank()) {
+            if (!promoApi.reserve(saved.getBusinessId(), saved.getPromoCode())) {
+                appointmentRepository.delete(saved);
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This promo code has just been used up. Book without it or try another code.");
+            }
+            jdbcTemplate.update("UPDATE appointments SET promo_reserved = TRUE WHERE id = ?", saved.getId());
+        }
+
+        // Gift card / wallet: the money is taken now, while the slot is held, not at the
+        // till. A recurring series is the exception — twelve future visits are not charged
+        // up front; each one is settled when it happens.
+        BigDecimal prepaid = BigDecimal.ZERO;
+        if (seriesId == null) {
+            prepaid = prepayFromGiftCards(saved, email);
+            if (prepaid.signum() > 0 && saved.getDepositAmount() != null
+                    && saved.getDepositAmount().signum() > 0
+                    && prepaid.compareTo(saved.getDepositAmount()) >= 0) {
+                // The card already covers the deposit: asking for it again by card is a double charge.
+                saved.setDepositPaid(true);
+                saved = appointmentRepository.save(saved);
+            }
+        }
 
         // A referral pays out when the invited person actually books, not when they sign
         // up: a registration that never becomes a customer is not worth rewarding. This is
@@ -748,7 +877,8 @@ public class CustomerBookingService {
         // see collectGroupDeposit.
         boolean grouped = visitId != null || seriesId != null;
         String depositCheckoutUrl = null;
-        boolean depositDue = saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0;
+        boolean depositDue = saved.getDepositAmount() != null && saved.getDepositAmount().signum() > 0
+                && !saved.isDepositPaid();
         if (depositDue && !grouped) {
             depositCheckoutUrl = createDepositCheckout(saved, req.depositSuccessUrl(), req.depositCancelUrl(), email);
         }
@@ -766,7 +896,11 @@ public class CustomerBookingService {
         // hostage for a payment the platform cannot take would never confirm at all.
         boolean heldForDeposit = depositDue
                 && !saved.isDepositPaid()
-                && ("PENDING_DEPOSIT".equals(saved.getPaymentStatus()) || grouped);
+                // A group is held for the deposit the group asks for once, after every item
+                // exists — but only when a provider can take it. Without one, a two-service
+                // visit or a weekly series was held PENDING and the sweep cancelled it.
+                && ("PENDING_DEPOSIT".equals(saved.getPaymentStatus())
+                        || (grouped && paymentService.isStripeEnabled()));
         if (heldForDeposit) {
             saved.setStatus("PENDING");
             // A grouped occurrence has not been asked for money yet — the group asks once,
@@ -795,7 +929,8 @@ public class CustomerBookingService {
         }
 
         Map<String, Object> resp = new HashMap<>();
-        resp.put("id", saved.getId());
+        resp.put("id", saved.getPublicId());
+        resp.put(INTERNAL_ID, saved.getId());
         resp.put("businessId", saved.getBusinessId());
         resp.put("serviceId", saved.getServiceId());
         resp.put("appointmentDate", saved.getAppointmentDate() != null ? saved.getAppointmentDate().toString() : "");
@@ -812,6 +947,8 @@ public class CustomerBookingService {
         resp.put("priceAfterDiscount", saved.getPrice() == null
                 ? null : saved.getPrice().subtract(discount).max(java.math.BigDecimal.ZERO));
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
+        // Taken from the customer's gift card just now; the rest is paid at the salon.
+        resp.put("prepaidAmount", prepaid);
         resp.put("depositPaid", saved.isDepositPaid());
         if (depositCheckoutUrl != null) {
             resp.put("depositCheckoutUrl", depositCheckoutUrl); // #302
@@ -886,7 +1023,7 @@ public class CustomerBookingService {
         waitlistService.notifyWaitingClients(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate());
 
         Map<String, Object> resp = new HashMap<>();
-        resp.put("id", saved.getId());
+        resp.put("id", saved.getPublicId());
         resp.put("status", saved.getStatus());
         resp.put("cancellationFee", fee);
         resp.put("cancellationReason", saved.getCancellationReason());
@@ -940,6 +1077,18 @@ public class CustomerBookingService {
             }
         }
 
+        // The new time has to be one the salon offers, exactly as for a new booking —
+        // otherwise moving a booking to 03:00 or onto the stylist's day off went through.
+        if (newDate != null && newStart != null) {
+            Appointment probe = new Appointment();
+            probe.setBusinessId(appt.getBusinessId());
+            probe.setServiceId(appt.getServiceId());
+            probe.setStaffId(appt.getStaffId());
+            probe.setAppointmentDate(newDate);
+            probe.setStartTime(newStart);
+            requireOfferedSlot(probe);
+        }
+
         // Conflict check — exclude THIS appointment so moving within its own window is fine.
         if (appt.getStaffId() > 0 && newDate != null && newStart != null && newEnd != null) {
             Integer conflicts = jdbcTemplate.queryForObject(
@@ -974,7 +1123,7 @@ public class CustomerBookingService {
         notifyCustomer(saved, "RESCHEDULED"); // #266: a reschedule notice, not a fresh confirmation
 
         Map<String, Object> resp = new HashMap<>();
-        resp.put("id", saved.getId());
+        resp.put("id", saved.getPublicId());
         resp.put("appointmentDate", saved.getAppointmentDate() != null ? saved.getAppointmentDate().toString() : "");
         resp.put("startTime", saved.getStartTime() != null ? saved.getStartTime().toString() : "");
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
@@ -1023,7 +1172,7 @@ public class CustomerBookingService {
         }
         String url = createDepositCheckout(appt, null, null, email);
         Map<String, Object> out = new HashMap<>();
-        out.put("bookingId", appt.getId());
+        out.put("bookingId", appt.getPublicId());
         out.put("depositAmount", appt.getDepositAmount());
         // #109: no URL and a paid deposit means the saved card covered it — the customer
         // asked for a payment page and does not need one. Answering 503 here, as this did

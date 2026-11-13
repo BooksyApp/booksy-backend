@@ -1,10 +1,11 @@
 package com.booksy.notification.repository;
 
-import com.booksy.notification.model.NotificationLog;
+import java.util.List;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
+import com.booksy.notification.model.NotificationLog;
 
 @Repository
 public interface NotificationLogRepository extends JpaRepository<NotificationLog, Long> {
@@ -16,6 +17,10 @@ public interface NotificationLogRepository extends JpaRepository<NotificationLog
     // #212: FAILED entries still eligible for a retry — under the attempt cap and not too old.
     List<NotificationLog> findByStatusAndAttemptsLessThanAndCreatedAtAfter(
             String status, int maxAttempts, java.time.LocalDateTime notBefore);
+
+    // PENDING rows whose send never ran (the async task was lost) — picked up by the retry job.
+    List<NotificationLog> findByStatusAndCreatedAtBetween(
+            String status, java.time.LocalDateTime from, java.time.LocalDateTime to);
 
     // #211: has an equivalent notification for this booking already been sent recently?
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(n) FROM NotificationLog n " +

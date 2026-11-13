@@ -35,8 +35,23 @@ public class WaitlistService {
     private final JdbcTemplate jdbc;
     private final BookingNotificationApi bookingNotifications;
 
+    /** table is one of two constants passed by join(), never user input. */
+    private void requireOfBusiness(String table, Long id, Long businessId, String message) {
+        if (id == null || businessId == null) return;
+        Long owner = jdbc.query("SELECT business_id FROM " + table + " WHERE id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, id);
+        if (owner == null || !owner.equals(businessId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, message);
+        }
+    }
+
     @Transactional
     public WaitlistEntry join(String clientEmail, WaitlistRequest req) {
+        // The stylist and service asked for must be this salon's; another salon's ids made an
+        // entry the salon could see but never place.
+        requireOfBusiness("staff", req.staffId(), req.businessId(), "Unknown staff member for this salon");
+        requireOfBusiness("services", req.serviceId(), req.businessId(), "Unknown service for this salon");
         WaitlistEntry entry = new WaitlistEntry();
         entry.setBusinessId(req.businessId());
         entry.setStaffId(req.staffId());

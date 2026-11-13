@@ -90,7 +90,7 @@ public class PayoutService {
         }
         Map<String, Object> out = new LinkedHashMap<>(batch);
         out.put("items", jdbc.queryForList(
-                "SELECT id, booking_id, refund_id, kind, description, amount, occurred_on "
+                "SELECT id, (SELECT ap.public_id FROM appointments ap WHERE ap.id = payout_items.booking_id) AS booking_id, refund_id, kind, description, amount, occurred_on "
                 + "FROM payout_items WHERE batch_id = ? ORDER BY occurred_on, id", batchId));
         return out;
     }
@@ -199,8 +199,8 @@ public class PayoutService {
         jdbc.update(
                 "INSERT INTO payout_items (batch_id, booking_id, kind, description, amount, occurred_on) "
                 + "SELECT ?, a.id, 'SALE', "
-                + "  CASE WHEN a.payment_status = 'PAID' THEN 'Booking #' || a.id "
-                + "       ELSE 'Deposit on booking #' || a.id END, "
+                + "  CASE WHEN a.payment_status = 'PAID' THEN 'Booking ' || LEFT(a.public_id::text, 8) "
+                + "       ELSE 'Deposit on booking ' || LEFT(a.public_id::text, 8) END, "
                 + "  CASE WHEN a.payment_status = 'PAID' THEN COALESCE(a.price, 0) ELSE COALESCE(a.deposit_amount, 0) END, "
                 + "  a.appointment_date "
                 + "FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "

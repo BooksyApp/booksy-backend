@@ -29,13 +29,17 @@ class BookingWriteGuardsTest {
 
     private BookingAppointmentService appts;
     private BookingController controller;
+    private com.booksy.booking.api.BookingRefs refs;
+    private static final String PUBLIC_7 = "11111111-1111-1111-1111-111111111111";
 
     @BeforeEach
     void setUp() {
         appts = mock(BookingAppointmentService.class);
+        refs = mock(com.booksy.booking.api.BookingRefs.class);
+        when(refs.resolve(PUBLIC_7)).thenReturn(7L);
         controller = new BookingController(mock(SimpMessagingTemplate.class), mock(BookingNotificationApi.class),
                 mock(org.springframework.jdbc.core.JdbcTemplate.class),
-                mock(com.booksy.booking.service.WaitlistService.class),
+                mock(com.booksy.booking.service.WaitlistService.class), refs,
                 mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts,
                 mock(com.booksy.business.api.BusinessPolicyApi.class));
     }
@@ -72,7 +76,7 @@ class BookingWriteGuardsTest {
         when(appts.findById(7L)).thenReturn(appt(7, 1, 5));
         when(appts.serviceSnapshot(anyLong(), anyLong())).thenReturn(new ServiceSnapshot("Cut", null));
 
-        controller.updateBooking(7L, req(999, 5)); // body says business 999
+        controller.updateBooking(PUBLIC_7, req(999, 5)); // body says business 999
 
         ArgumentCaptor<Appointment> saved = ArgumentCaptor.forClass(Appointment.class);
         verify(appts).updateIfSlotFree(eqLong(7L), saved.capture(), any());
@@ -82,7 +86,7 @@ class BookingWriteGuardsTest {
     @Test
     void deleteIsASoftCancelNotAHardDelete() {
         when(appts.findById(7L)).thenReturn(appt(7, 1, 5));
-        controller.deleteBooking(7L);
+        controller.deleteBooking(PUBLIC_7);
         verify(appts).cancelById(7L); // #254
     }
 

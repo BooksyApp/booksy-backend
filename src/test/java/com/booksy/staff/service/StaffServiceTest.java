@@ -42,7 +42,7 @@ class StaffServiceTest {
     void setUp() {
         staffRepo = mock(StaffRepository.class);
         hoursRepo = mock(StaffWorkingHoursRepository.class);
-        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class), mock(com.booksy.invitation.api.InvitationApi.class));
+        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class), mock(StaffInviteService.class));
 
         lenient().when(staffRepo.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(hoursRepo.saveAll(any()))

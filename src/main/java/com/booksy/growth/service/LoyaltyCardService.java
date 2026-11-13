@@ -110,10 +110,25 @@ public class LoyaltyCardService {
         jdbc.update("UPDATE loyalty_cards SET active = false WHERE id = ?", cardId);
     }
 
+    /**
+     * The client must be this salon's. Only the card was checked, so a salon could put
+     * another salon's client on its card — and then read their name and email in the
+     * holders list.
+     */
+    private void requireClientOf(long businessId, long clientId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clients WHERE id = ? AND business_id = ?", Integer.class, clientId, businessId);
+        if (n == null || n == 0) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "Client not found");
+        }
+    }
+
     /** Puts one client on a card they were not on — a new client, or one who was missed. */
     @Transactional
     public void addHolder(long businessId, long cardId, long clientId) {
         requireOwned(businessId, cardId);
+        requireClientOf(businessId, clientId);
         jdbc.update("INSERT INTO client_loyalty_cards (card_id, client_id) VALUES (?, ?) "
                 + "ON CONFLICT DO NOTHING", cardId, clientId);
     }
@@ -126,6 +141,7 @@ public class LoyaltyCardService {
     @Transactional
     public Map<String, Object> stamp(long businessId, long cardId, long clientId, int delta) {
         requireOwned(businessId, cardId);
+        requireClientOf(businessId, clientId);
         if (delta > 0) {
             addStamps(cardId, clientId, delta);
         } else if (delta < 0) {

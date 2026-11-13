@@ -25,9 +25,11 @@ import com.booksy.payment.dto.CommissionRuleRequest;
 public class CommissionController {
 
     private final CommissionService commissions;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
-    public CommissionController(CommissionService commissions) {
+    public CommissionController(CommissionService commissions, com.booksy.booking.api.BookingRefs bookingRefs) {
         this.commissions = commissions;
+        this.bookingRefs = bookingRefs;
     }
 
     // ── COMMISSION RULES ─────────────────────────────────────────────────────
@@ -103,7 +105,7 @@ public class CommissionController {
     }
 
     @PutMapping("/api/commissions/appointment/{appointmentId}/cancel")
-    public Map<String, Object> cancelCommissionByAppointment(@PathVariable Long appointmentId) {
-        return commissions.cancelCommissionByAppointment(appointmentId);
+    public Map<String, Object> cancelCommissionByAppointment(@PathVariable("appointmentId") String appointmentRef) {
+        return commissions.cancelCommissionByAppointment(bookingRefs.resolve(appointmentRef));
     }
 }

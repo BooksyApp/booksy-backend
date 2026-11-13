@@ -1,13 +1,5 @@
 package com.booksy.booking.service;
 
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.server.ResponseStatusException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -15,6 +7,14 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /** #294: invoice assembly — line items, computed tax, currency, invoice number. */
 class InvoiceServiceTest {
@@ -58,7 +58,7 @@ class InvoiceServiceTest {
         bizRow.put("address", "1 St");
         bizRow.put("phone", "555");
         bizRow.put("currency", "EUR");
-        bizRow.put("tax_rate", new BigDecimal("0.2000"));
+        bizRow.put("tax_rate", new BigDecimal("20.0000")); // a PERCENT since V104
         when(jdbc.queryForMap(contains("FROM businesses"), eq(3L))).thenReturn(bizRow);
 
         Map<String, Object> inv = svc.forSale(7L);

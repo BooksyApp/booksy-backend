@@ -129,10 +129,12 @@ class SalesServiceTest {
         verify(jdbc).queryForObject(eq("INSERT INTO sales (business_id, staff_id, client_id, client_name, client_phone, client_email, " +
                 "sale_date, sale_time, subtotal, discount_amount, discount_percent, tip_amount, tip_percent, " +
                 "total, payment_method, payment_amount, change_amount, split_cash_amount, split_card_amount, " +
-                "status, notes, bill_number, bill_id, appointment_id, created_at, updated_at) " +
-                "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?) RETURNING id"),
+                "status, notes, bill_number, bill_id, appointment_id, tax_amount, tax_rate, drawer_session_id, " +
+                "created_at, updated_at) " +
+                "VALUES (?,?,?,?,?,?,?::date,?::time,?,?,?,?,?,?,?,?,?,?,?,'COMPLETED',?,?,?,?,?,?,?,?,?) RETURNING id"),
                 eq(Long.class), args.capture());
-        assertThat(args.getValue()[args.getValue().length - 3]).isEqualTo(99L);
+        // appointment_id is followed by tax_amount, tax_rate, drawer_session_id, created_at, updated_at.
+        assertThat(args.getValue()[args.getValue().length - 6]).isEqualTo(99L);
     }
 
     @Test
@@ -180,9 +182,14 @@ class SalesServiceTest {
                 new BigDecimal("30.00"), null, null, null, null, null, null, null, null, "CASH", null,
                 null, null, List.of(item("Cut", "30.00", 1)));
 
+        java.util.UUID ref77 = java.util.UUID.fromString("6f1c2a3b-0000-4000-8000-000000000077");
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT public_id FROM appointments"),
+                        org.mockito.ArgumentMatchers.eq(java.util.UUID.class), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(ref77));
         Map<String, Object> out = svc.create(r, "key-conflict");
 
-        assertThat(out).containsEntry("staffConflict", true).containsEntry("conflictingAppointmentId", 77);
+        // The conflicting booking goes out as its public UUID, never the numeric id (V119).
+        assertThat(out).containsEntry("staffConflict", true).containsEntry("conflictingAppointmentId", ref77);
     }
 
     @Test

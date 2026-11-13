@@ -66,6 +66,33 @@ public class PromoService {
     /** The discount {@code code} applies to {@code subtotal} right now, or a 4xx. */
     @Transactional(readOnly = true)
     public BigDecimal validate(long businessId, String code, BigDecimal subtotal) {
+        return discount(businessId, code, subtotal, true);
+    }
+
+    /**
+     * The discount a booking was promised when it reserved a use of the code. Its use is
+     * already counted, so neither the limit nor the dates are checked again — the customer
+     * was quoted this price.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal discountForReserved(long businessId, String code, BigDecimal subtotal) {
+        return discount(businessId, code, subtotal, false);
+    }
+
+    /**
+     * Takes one use of the code for a booking, atomically: it fails once the limit is
+     * reached. Uses used to be counted only at the till, so any number of customers could
+     * book with a 5-use code and the sixth one's payment was then refused at the till.
+     */
+    @Transactional
+    public boolean reserve(long businessId, String code) {
+        return jdbc.update("UPDATE promo_codes SET uses = uses + 1, updated_at = NOW() "
+                + "WHERE business_id = ? AND code = ? AND active "
+                + "AND (max_uses IS NULL OR uses < max_uses)", businessId,
+                code == null ? "" : code.trim().toUpperCase()) == 1;
+    }
+
+    private BigDecimal discount(long businessId, String code, BigDecimal subtotal, boolean enforce) {
         Map<String, Object> row;
         try {
             row = jdbc.queryForMap(
@@ -74,19 +101,19 @@ public class PromoService {
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown promo code");
         }
-        if (!Boolean.TRUE.equals(row.get("active"))) {
+        if (enforce && !Boolean.TRUE.equals(row.get("active"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code is not active");
         }
         LocalDateTime now = LocalDateTime.now();
-        if (ts(row.get("valid_from")) != null && now.isBefore(ts(row.get("valid_from")))) {
+        if (enforce && ts(row.get("valid_from")) != null && now.isBefore(ts(row.get("valid_from")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code is not valid yet");
         }
-        if (ts(row.get("valid_to")) != null && now.isAfter(ts(row.get("valid_to")))) {
+        if (enforce && ts(row.get("valid_to")) != null && now.isAfter(ts(row.get("valid_to")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code has expired");
         }
         Integer maxUses = (Integer) row.get("max_uses");
         Integer uses = (Integer) row.get("uses");
-        if (maxUses != null && uses != null && uses >= maxUses) {
+        if (enforce && maxUses != null && uses != null && uses >= maxUses) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code has been fully used");
         }
         BigDecimal base = subtotal == null ? BigDecimal.ZERO : subtotal;

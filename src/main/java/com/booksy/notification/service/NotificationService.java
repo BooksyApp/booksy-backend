@@ -235,8 +235,12 @@ public class NotificationService {
     public void retryFailedDeliveries() {
         if (!emailEnabled) return;
         java.time.LocalDateTime notBefore = java.time.LocalDateTime.now().minusHours(retryMaxAgeHours);
-        var pending = logRepository.findByStatusAndAttemptsLessThanAndCreatedAtAfter(
-                "FAILED", retryMaxAttempts, notBefore);
+        var pending = new java.util.ArrayList<>(logRepository.findByStatusAndAttemptsLessThanAndCreatedAtAfter(
+                "FAILED", retryMaxAttempts, notBefore));
+        // Also PENDING rows left for more than two minutes: their send never ran (the async
+        // task failed before it started), and nothing else would ever pick them up.
+        pending.addAll(logRepository.findByStatusAndCreatedAtBetween(
+                "PENDING", notBefore, java.time.LocalDateTime.now().minusMinutes(2)));
         if (pending.isEmpty()) return;
         log.info("Retrying {} failed notification(s)", pending.size());
         for (NotificationLog entry : pending) {

@@ -49,5 +49,9 @@ public record PublicStudioDetailDto(
         String tipPresets,
         List<PublicServiceDto> services,
         List<PublicStaffDto> staff,
-        List<ReviewDto> reviews
+        List<ReviewDto> reviews,
+        /** The public reference used in URLs: "krakow-cuts_482913" (V118). */
+        String slug,
+        /** The salon's gallery (/api/public/uploads/<id>.jpg), in its chosen order. */
+        List<String> photos
 ) {}

@@ -1,5 +1,12 @@
 package com.booksy.business.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,13 +19,6 @@ import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.model.Review;
 import com.booksy.business.repository.ReviewRepository;
 
-import java.time.LocalDateTime;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 @ExtendWith(MockitoExtension.class)
 class ReviewServiceTest {
 
@@ -27,6 +27,11 @@ class ReviewServiceTest {
 
     @Mock
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Mock
+    private com.booksy.booking.api.BookingRefs bookingRefs;
+
+    private static final java.util.UUID REF_9 = java.util.UUID.fromString("6f1c2a3b-0000-4000-8000-000000000009");
 
     @InjectMocks
     private ReviewService reviewService;
@@ -181,11 +186,13 @@ class ReviewServiceTest {
         when(reviewRepository.save(org.mockito.ArgumentMatchers.any(Review.class)))
                 .thenAnswer(i -> { Review r = i.getArgument(0); r.setId(5L); return r; });
 
+        org.mockito.Mockito.when(bookingRefs.publicIdOf(9L)).thenReturn(REF_9);
         ReviewDto out = reviewService.submitReview(1L, 9L, null, 4, "solid", "ME@x.test");
 
         assertThat(out.id()).isEqualTo(5L);
         assertThat(out.staffId()).isEqualTo(7L);
-        assertThat(out.appointmentId()).isEqualTo(9L);
+        // The review names its booking by the public UUID, not the numeric id (V119).
+        assertThat(out.appointmentId()).isEqualTo(REF_9);
         assertThat(out.rating()).isEqualTo(4);
     }
 }

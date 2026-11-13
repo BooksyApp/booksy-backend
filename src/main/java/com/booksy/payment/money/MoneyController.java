@@ -26,11 +26,13 @@ public class MoneyController {
     private final IssuedInvoiceService invoices;
     private final DepositForfeitService forfeits;
     private final MoneySettingsService settings;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     public MoneyController(PayoutService payouts, TipService tips, CashDrawerService drawer,
                            IssuedInvoiceService invoices, DepositForfeitService forfeits,
-                           MoneySettingsService settings) {
+                           MoneySettingsService settings, com.booksy.booking.api.BookingRefs bookingRefs) {
         this.settings = settings;
+        this.bookingRefs = bookingRefs;
         this.payouts = payouts;
         this.tips = tips;
         this.drawer = drawer;
@@ -98,11 +100,11 @@ public class MoneyController {
 
     @PostMapping("/tips")
     public Map<String, Object> recordTip(@PathVariable long businessId, @RequestBody TipRequest body) {
-        return tips.record(businessId, body.saleId(), body.bookingId(), body.staffId(),
+        return tips.record(businessId, body.saleId(), bookingRefs.resolveOrNull(body.bookingId()), body.staffId(),
                 body.amount(), body.method());
     }
 
-    public record TipRequest(Long saleId, Long bookingId, Long staffId, BigDecimal amount, String method) {}
+    public record TipRequest(Long saleId, String bookingId, Long staffId, BigDecimal amount, String method) {}
 
     @PostMapping("/tips/payout")
     public Map<String, Object> payTips(@PathVariable long businessId, @RequestBody TipPayoutRequest body) {
@@ -194,13 +196,13 @@ public class MoneyController {
     }
 
     @PostMapping("/deposit-forfeits/{bookingId}")
-    public Map<String, Object> keepDeposit(@PathVariable long businessId, @PathVariable long bookingId,
+    public Map<String, Object> keepDeposit(@PathVariable long businessId, @PathVariable("bookingId") String bookingRef,
                                             @RequestBody(required = false) VoidRequest body) {
-        return forfeits.forfeit(businessId, bookingId, body != null ? body.reason() : null);
+        return forfeits.forfeit(businessId, bookingRefs.resolve(bookingRef), body != null ? body.reason() : null);
     }
 
     @DeleteMapping("/deposit-forfeits/{bookingId}")
-    public Map<String, Object> releaseDeposit(@PathVariable long businessId, @PathVariable long bookingId) {
-        return forfeits.release(businessId, bookingId);
+    public Map<String, Object> releaseDeposit(@PathVariable long businessId, @PathVariable("bookingId") String bookingRef) {
+        return forfeits.release(businessId, bookingRefs.resolve(bookingRef));
     }
 }

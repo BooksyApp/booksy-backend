@@ -30,7 +30,7 @@ class AnalyticsServiceTest {
 
     @Test
     void overviewAssemblesTheExpectedKeysAndPctChange() {
-        when(jdbc.queryForMap(contains("LEFT JOIN sales s ON s.appointment_id"), any(Object[].class)))
+        when(jdbc.queryForMap(contains("AS total_revenue"), any(Object[].class)))
                 .thenReturn(row("total_revenue", 200, "total_bookings", 4, "new_clients", 3, "average_ticket", 50))   // current
                 .thenReturn(row("total_revenue", 0, "total_bookings", 0, "new_clients", 0, "average_ticket", 0));      // prev
         when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of());

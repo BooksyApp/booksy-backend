@@ -37,6 +37,35 @@ public class PublicStudioService {
         this.promotions = promotions;
     }
 
+    // Setter-injected so the unit tests that build this by hand need not supply it.
+    private com.booksy.business.api.SalonSlugs salonSlugs;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSalonSlugs(com.booksy.business.api.SalonSlugs salonSlugs) {
+        this.salonSlugs = salonSlugs;
+    }
+
+    private Map<Long, String> slugsOf(java.util.Collection<Long> ids) {
+        return salonSlugs == null ? Map.of() : salonSlugs.slugsFor(ids);
+    }
+
+    // Optional so the unit tests that build this by hand need not; always present in the app.
+    private com.booksy.platform.payments.StripeGate stripeGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStripeGate(com.booksy.platform.payments.StripeGate stripeGate) {
+        this.stripeGate = stripeGate;
+    }
+
+    /**
+     * With no payment provider the deposit is recorded but never taken (createDepositCheckout
+     * returns early), so telling a customer "this salon asks for a 30% deposit, your booking
+     * is held until it is paid" was untrue. Not advertised when it cannot be collected.
+     */
+    private java.math.BigDecimal advertisedDeposit(java.math.BigDecimal percent) {
+        return stripeGate != null && !stripeGate.isStripeEnabled() ? null : percent;
+    }
+
     // -------------------------------------------------------------------------
     // List — batch-fetch services and staff to avoid N+1 queries.
     // For N businesses this used to fire 1 + N + N queries; now it fires 3.
@@ -66,7 +95,7 @@ public class PublicStudioService {
         // permanently polluting the directory, which is what made cleanup pointless.
         StringBuilder sql = new StringBuilder(
                 "SELECT id, name, address, latitude, longitude, status, cover_image_url, created_at, category,"
-                + " online_booking_enabled, verification_status, featured_until FROM businesses b"
+                + " online_booking_enabled, verification_status, featured_until, currency FROM businesses b"
                 // A salon the platform has suspended, or one in a country that has been
                 // switched off, is not listed and cannot be booked. Both are decisions the
                 // back office makes and the apps have to honour, or a customer books into
@@ -210,6 +239,7 @@ public class PublicStudioService {
                 .collect(Collectors.groupingBy(r -> ((Number) r.get("business_id")).longValue()));
 
         // Step 6: Enrich each studio row into the final DTO.
+        Map<Long, String> slugById = slugsOf(rows.stream().map(StudioRow::id).toList());
         return rows.stream().map(row -> {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
@@ -266,7 +296,9 @@ public class PublicStudioService {
                     // without anybody having to remember to switch it off.
                     row.featuredUntil() != null && row.featuredUntil().toInstant().isAfter(java.time.Instant.now()),
                     bestDiscount,
-                    bestEndsOn);
+                    bestEndsOn,
+                    row.currency(),
+                    slugById.get(row.id()));
         }).toList();
     }
 
@@ -295,7 +327,9 @@ public class PublicStudioService {
                         + "COALESCE(c.currency, b.currency) AS currency "
                         + "FROM businesses b "
                         + "LEFT JOIN supported_countries c ON c.code = b.country_code "
-                        + "WHERE b.id = ? LIMIT 1";
+                        // A suspended salon is gone from the directory; its page must not
+                        // still open from an old link or a shared URL.
+                        + "WHERE b.id = ? AND b.suspended_at IS NULL LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
         List<StudioDetailRow> rows = jdbcTemplate.query(
@@ -347,7 +381,7 @@ public class PublicStudioService {
                 row.phone(),
                 row.website(),
                 row.category(),
-                row.depositPercent(),
+                advertisedDeposit(row.depositPercent()),
                 row.cancellationWindowHours(),
                 row.lateCancellationFee(),
                 row.coverImageUrl(),
@@ -360,7 +394,11 @@ public class PublicStudioService {
                 row.tipPresets(),
                 services,
                 staff,
-                reviews));
+                reviews,
+                slugsOf(List.of(row.id())).get(row.id()),
+                jdbcTemplate.queryForList("SELECT upload_id FROM business_photos WHERE business_id = ? ORDER BY position, id",
+                                java.util.UUID.class, studioId).stream()
+                        .map(com.booksy.platform.storage.ImageStorage::urlOf).toList()));
     }
 
     // -------------------------------------------------------------------------
@@ -379,7 +417,8 @@ public class PublicStudioService {
                 rs.getString("category"),
                 (Boolean) rs.getObject("online_booking_enabled"),
                 rs.getString("verification_status"),
-                rs.getTimestamp("featured_until"));
+                rs.getTimestamp("featured_until"),
+                rs.getString("currency"));
     }
 
     /** An aggregate that fails must not take the directory down with it. */
@@ -467,14 +506,28 @@ public class PublicStudioService {
 
     private List<PublicStaffDto> fetchStaff(long studioId) {
         String sql =
-                "SELECT id, name, position FROM staff "
+                "SELECT id, name, position, avatar_url FROM staff "
                         + "WHERE business_id = ? AND COALESCE(is_active, true) = true ORDER BY id ASC";
+        Map<Long, List<Long>> servicesByStaff = new java.util.HashMap<>();
+        jdbcTemplate.query(
+                "SELECT st.id AS staff_id, v.id AS service_id FROM staff st "
+                        + "JOIN services v ON v.business_id = st.business_id "
+                        + "WHERE st.business_id = ? AND (EXISTS (SELECT 1 FROM service_staff_assignments a "
+                        + "WHERE a.service_id = v.id AND a.staff_id = st.id) "
+                        + "OR NOT EXISTS (SELECT 1 FROM service_staff_assignments a WHERE a.service_id = v.id)) "
+                        + "ORDER BY v.id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> servicesByStaff
+                        .computeIfAbsent(rs.getLong("staff_id"), k -> new java.util.ArrayList<>())
+                        .add(rs.getLong("service_id")),
+                studioId);
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new PublicStaffDto(
                         rs.getLong("id"),
                         rs.getString("name"),
-                        rs.getString("position")),
+                        rs.getString("position"),
+                        rs.getString("avatar_url"),
+                        servicesByStaff.getOrDefault(rs.getLong("id"), List.of())),
                 studioId);
     }
 
@@ -552,7 +605,8 @@ public class PublicStudioService {
             String category,
             Boolean onlineBookingEnabled,
             String verificationStatus,
-            java.sql.Timestamp featuredUntil
+            java.sql.Timestamp featuredUntil,
+            String currency
     ) {}
 
     private record StudioDetailRow(

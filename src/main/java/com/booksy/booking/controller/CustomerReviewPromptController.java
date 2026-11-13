@@ -36,12 +36,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class CustomerReviewPromptController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     @GetMapping("/pending")
     public List<Map<String, Object>> pending(Authentication auth) {
         String email = requireEmail(auth);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT a.id, a.business_id, a.staff_id, a.appointment_date, a.start_time, a.price, "
+                "SELECT a.id, a.public_id, a.business_id, a.staff_id, a.appointment_date, a.start_time, a.price, "
                 + "b.name AS business_name, b.cover_image_url, s.name AS service_name, st.name AS staff_name, "
                 + "sa.total AS paid_total "
                 + "FROM appointments a "
@@ -64,7 +65,7 @@ public class CustomerReviewPromptController {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> r : rows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("appointmentId", r.get("id"));
+            row.put("appointmentId", r.get("public_id"));
             row.put("businessId", r.get("business_id"));
             row.put("businessName", r.get("business_name"));
             row.put("coverImageUrl", r.get("cover_image_url"));
@@ -86,8 +87,9 @@ public class CustomerReviewPromptController {
      * the next, and a rating of 0 keeps it out of the salon's averages.
      */
     @PostMapping("/{appointmentId}/skip")
-    public Map<String, Object> skip(Authentication auth, @PathVariable long appointmentId) {
+    public Map<String, Object> skip(Authentication auth, @PathVariable("appointmentId") String appointmentRef) {
         String email = requireEmail(auth);
+        long appointmentId = bookingRefs.resolve(appointmentRef);
         Integer mine = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM appointments WHERE id = ? AND LOWER(client_email) = LOWER(?)",
                 Integer.class, appointmentId, email);
@@ -98,7 +100,7 @@ public class CustomerReviewPromptController {
                 "INSERT INTO review_prompt_dismissals (appointment_id, client_email) VALUES (?, ?) "
                 + "ON CONFLICT (appointment_id) DO NOTHING",
                 appointmentId, email);
-        return Map.of("appointmentId", appointmentId, "dismissed", true);
+        return Map.of("appointmentId", appointmentRef.trim(), "dismissed", true);
     }
 
     private static String str(Object o) {

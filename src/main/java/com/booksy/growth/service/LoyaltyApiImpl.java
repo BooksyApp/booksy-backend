@@ -39,4 +39,9 @@ public class LoyaltyApiImpl implements LoyaltyApi {
     public boolean consumeVisitReward(long businessId, long clientId) {
         return cards.consumeReward(businessId, clientId) || loyalty.consumeVisitReward(businessId, clientId);
     }
+
+    @Override
+    public BigDecimal redeemPoints(long businessId, long clientId, long points) {
+        return loyalty.redeem(businessId, clientId, points);
+    }
 }

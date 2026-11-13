@@ -38,7 +38,7 @@ import com.booksy.booking.model.Appointment;
 public class BookingAppointmentService {
 
     private static final String APPOINTMENT_SELECT =
-        "SELECT id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, "
+        "SELECT id, public_id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, "
         + "appointment_date, start_time, end_time, status, payment_status, "
         + "service_name, client_name, client_email, client_phone, price, color, notes, "
         // #35: the deposit columns have existed since V41/V71 — without them every
@@ -50,7 +50,16 @@ public class BookingAppointmentService {
         + "list_price, "
         // #308: the late-cancellation fee is computed and stored when a customer cancels,
         // and nothing ever read it back — the salon was owed money it could not see.
-        + "cancellation_fee";
+        + "cancellation_fee, "
+        // What the customer chose to pay with, and what was already taken from their gift
+        // card at booking (V114). The calendar read neither, so a gift-card booking showed
+        // "Paying with: At the salon" and the till asked for the full price.
+        + "payment_preference, gift_card_code, promo_code, "
+        + "(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
+        + " WHERE p.appointment_id = appointments.id AND p.refunded_at IS NULL "
+        + " AND p.settled_sale_id IS NULL) AS prepaid_amount, "
+        + "(SELECT SUM(COALESCE(s.total, 0) - COALESCE(s.tip_amount, 0)) FROM sales s "
+        + " WHERE s.appointment_id = appointments.id AND s.status = 'COMPLETED') AS paid_amount";
 
     private final JdbcTemplate jdbc;
 
@@ -65,6 +74,7 @@ public class BookingAppointmentService {
         public Appointment mapRow(ResultSet rs, int rowNum) throws SQLException {
             Appointment a = new Appointment();
             a.setId(rs.getLong("id"));
+            a.setPublicId(rs.getObject("public_id", java.util.UUID.class));
             a.setBusinessId(rs.getLong("business_id"));
             a.setStaffId(rs.getLong("staff_id")); // SQL NULL -> 0 == "unassigned"
             a.setClientId(rs.getObject("client_id", Long.class)); // #126: nullable-safe
@@ -88,6 +98,12 @@ public class BookingAppointmentService {
             a.setDepositPaid(rs.getBoolean("deposit_paid"));
             java.sql.Timestamp requestedAt = rs.getTimestamp("deposit_requested_at");
             a.setDepositRequestedAt(requestedAt != null ? requestedAt.toLocalDateTime() : null);
+            a.setPaymentPreference(rs.getString("payment_preference"));
+            a.setGiftCardCode(rs.getString("gift_card_code"));
+            // The till has to show the discount the customer was promised when they booked.
+            a.setPromoCode(rs.getString("promo_code"));
+            a.setPrepaidAmount(rs.getBigDecimal("prepaid_amount"));
+            a.setPaidAmount(rs.getBigDecimal("paid_amount"));
             return a;
         }
     };
@@ -270,6 +286,12 @@ public class BookingAppointmentService {
         if (id == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
         }
+        // The row got its public_id from the column default; carry it on the entity the caller returns.
+        try {
+            List<java.util.UUID> pub = jdbc.queryForList(
+                    "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, id.longValue());
+            if (!pub.isEmpty()) a.setPublicId(pub.get(0));
+        } catch (RuntimeException ignored) { /* the booking is saved; the id is looked up on read */ }
         return id.longValue();
     }
 

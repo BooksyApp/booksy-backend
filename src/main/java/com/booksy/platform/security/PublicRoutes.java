@@ -11,10 +11,19 @@ public final class PublicRoutes {
 
     private PublicRoutes() {}
 
+    private static final java.util.regex.Pattern FREE_TIMES = java.util.regex.Pattern.compile(
+            "^/api/public/(studios|salons)/[^/]+(/services/[^/]+)?/(slots|availability)$");
+
     public static boolean isPublic(String method, String path) {
         // The /api/public/bookings alias for the admin BookingController was removed (#36):
         // nothing under it should be reachable, and definitely not anonymously.
         if (path.equals("/api/public/bookings") || path.startsWith("/api/public/bookings/")) {
+            return false;
+        }
+        // Free times are for signed-in customers (product decision 2026-11-13; web and app
+        // ask the customer to sign in before showing them). The salon, its services and
+        // which team members are working that day stay public.
+        if (FREE_TIMES.matcher(path).matches()) {
             return false;
         }
         // #111: enumerate exactly what is reachable under /api/public/** instead of a
@@ -26,13 +35,22 @@ public final class PublicRoutes {
                         path.equals("/api/public/auth/register")
                      || path.equals("/api/public/auth/register/customer")
                      || path.equals("/api/public/auth/login")
+                     // Allowed in SecurityConfig but missing here, so the edge filter
+                     // answered 401 and nobody who had forgotten a password could reset it.
+                     || path.equals("/api/public/auth/password/forgot")
+                     || path.equals("/api/public/auth/password/reset")
+                     // A team member setting up the account a salon invited them to.
+                     || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))
                      // #143: a promoted salon was opened. Browsing is anonymous, so a click
                      // rate that counted only signed-in taps would understate what the
                      // salon paid for. It writes one counter and reads nothing.
                      || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))))
              || ("GET".equalsIgnoreCase(method) && (
                         path.equals("/api/public/studios")
+                     || path.startsWith("/api/public/staff-invites/")
                      || path.startsWith("/api/public/studios/")
+                     // Uploaded photos shown on public pages (random-id file names).
+                     || path.startsWith("/api/public/uploads/")
                      || path.startsWith("/api/public/salons/")
                      // salon-hub #56: address autocomplete on the signup wizard, which
                      // runs before the user has an account.

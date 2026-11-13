@@ -23,26 +23,41 @@ public class BusinessClientDirectory {
 
     private final JdbcTemplate jdbc;
 
+    /**
+     * Who a row belongs to. Statistics used to be partitioned by the client's NAME alone, so
+     * two different people called "Anna" each showed both their visits, spend, cancellations
+     * and no-shows. The account link is the identity when there is one, then the email, then
+     * the phone; the name only for a walk-in with nothing else.
+     */
+    private static final String CLIENT_KEY =
+            "COALESCE('c:' || NULLIF(client_id, 0)::text, 'e:' || LOWER(NULLIF(TRIM(client_email), '')), "
+            + "'p:' || NULLIF(TRIM(client_phone), ''), 'n:' || LOWER(COALESCE(client_name, '')))";
+
+    private static final String W = " OVER (PARTITION BY " + CLIENT_KEY + ")";
+
     private static final String LIST_SQL =
-            "SELECT DISTINCT ON (LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, '')) " +
+            "SELECT * FROM (" +
+            "SELECT DISTINCT ON (" + CLIENT_KEY + ") " +
             "COALESCE(client_id, 0) AS client_id, client_name, client_phone, client_email, business_id, " +
             // #36: total_spent/total_visits are revenue metrics — count only money actually
             // collected (COMPLETED), not no-shows or cancelled bookings that never happened.
-            // The per-status counters below still count every row in the window.
-            "COUNT(*) FILTER (WHERE status = 'COMPLETED') OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_visits, " +
-            "SUM(price) FILTER (WHERE status = 'COMPLETED') OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS total_spent, " +
-            "MAX(appointment_date) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS last_visit_date, " +
-            "SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS pending_appointments, " +
-            "SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS confirmed_appointments, " +
-            "SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS completed_appointments, " +
-            "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS cancelled_appointments, " +
-            // #36: there was no NO_SHOW counter, so a client who repeatedly failed to turn
-            // up read as all-zeros across every status while their no-shows still counted
-            // toward nothing visible. The one status a salon most needs to see was the one
-            // it could not.
-            "SUM(CASE WHEN status = 'NO_SHOW' THEN 1 ELSE 0 END) OVER (PARTITION BY LOWER(COALESCE(client_name, ''))) AS no_show_appointments " +
+            "COUNT(*) FILTER (WHERE status = 'COMPLETED')" + W + " AS total_visits, " +
+            // What the till actually took for the visit (after a discount), not the list price.
+            "SUM(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM sales s WHERE s.appointment_id = appointments.id), price)) "
+            + "FILTER (WHERE status = 'COMPLETED')" + W + " AS total_spent, " +
+            // A visit that has happened: a future booking is not the client's last visit.
+            "MAX(appointment_date) FILTER (WHERE status NOT IN ('CANCELLED', 'NO_SHOW') "
+            + "AND appointment_date <= CURRENT_DATE)" + W + " AS last_visit_date, " +
+            "SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END)" + W + " AS pending_appointments, " +
+            "SUM(CASE WHEN status = 'CONFIRMED' THEN 1 ELSE 0 END)" + W + " AS confirmed_appointments, " +
+            "SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END)" + W + " AS completed_appointments, " +
+            "SUM(CASE WHEN status = 'CANCELLED' THEN 1 ELSE 0 END)" + W + " AS cancelled_appointments, " +
+            // #36: the one status a salon most needs to see.
+            "SUM(CASE WHEN status = 'NO_SHOW' THEN 1 ELSE 0 END)" + W + " AS no_show_appointments " +
             "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
-            "ORDER BY LOWER(COALESCE(client_name, '')), COALESCE(client_phone, ''), COALESCE(client_email, ''), appointment_date DESC " +
+            // Latest row per client wins, so the name and phone shown are the current ones.
+            "ORDER BY " + CLIENT_KEY + ", appointment_date DESC" +
+            ") per_client ORDER BY LOWER(COALESCE(client_name, '')), client_email " +
             "LIMIT ? OFFSET ?";   // #157
 
     /** Every distinct client seen in this business's appointment history, with visit stats. */

@@ -33,22 +33,34 @@ public class ClientRecordService {
         Map<String, Object> out = new LinkedHashMap<>();
 
         out.put("notes", jdbc.queryForList(
-                "SELECT id, kind, body, pinned, appointment_id, author_name, created_at, updated_at "
+                "SELECT id, kind, body, pinned, (SELECT ap.public_id FROM appointments ap WHERE ap.id = client_notes.appointment_id) AS appointment_id, author_name, created_at, updated_at "
                 + "FROM client_notes WHERE client_id = ? "
                 // Allergies first whatever else is pinned: it is the one that matters
                 // before anybody touches anything.
                 + "ORDER BY (kind = 'ALLERGY') DESC, pinned DESC, created_at DESC LIMIT 200", clientId));
 
         out.put("photos", jdbc.queryForList(
-                "SELECT id, url, kind, caption, taken_on, appointment_id FROM client_photos "
+                "SELECT id, url, kind, caption, taken_on, (SELECT ap.public_id FROM appointments ap WHERE ap.id = client_photos.appointment_id) AS appointment_id FROM client_photos "
                 + "WHERE client_id = ? ORDER BY taken_on DESC, id DESC LIMIT 100", clientId));
 
         out.put("visits", jdbc.queryForList(
-                "SELECT a.id, a.appointment_date, a.start_time, a.service_name, a.price, a.status, "
+                "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.service_name, a.price, a.status, "
                 + "s.name AS staff_name FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
                 + "WHERE a.business_id = ? AND a.client_id = ? "
                 + "ORDER BY a.appointment_date DESC LIMIT 50", businessId, clientId));
 
+        return out;
+    }
+
+    /** The row's numeric appointment_id never leaves the API: swap it for the booking's public UUID. */
+    private Map<String, Object> withPublicAppointment(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>(row);
+        Object apptId = out.get("appointment_id");
+        if (apptId instanceof Number n) {
+            List<java.util.UUID> ids = jdbc.queryForList(
+                    "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, n.longValue());
+            out.put("appointment_id", ids.isEmpty() ? null : ids.get(0));
+        }
         return out;
     }
 
@@ -79,7 +91,7 @@ public class ClientRecordService {
                 "INSERT INTO client_notes (business_id, client_id, kind, body, pinned, appointment_id, "
                 + "author_id, author_name) VALUES (?,?,?,?,?,?,?,?) RETURNING id",
                 Long.class, businessId, clientId, type, body.trim(), stick, appointmentId, authorId, authorName);
-        return jdbc.queryForMap("SELECT * FROM client_notes WHERE id = ?", id);
+        return withPublicAppointment(jdbc.queryForMap("SELECT * FROM client_notes WHERE id = ?", id));
     }
 
     @Transactional
@@ -116,7 +128,7 @@ public class ClientRecordService {
                 "INSERT INTO client_photos (business_id, client_id, appointment_id, url, kind, caption) "
                 + "VALUES (?,?,?,?,?,?) RETURNING id",
                 Long.class, businessId, clientId, appointmentId, url.trim(), type, caption);
-        return jdbc.queryForMap("SELECT * FROM client_photos WHERE id = ?", id);
+        return withPublicAppointment(jdbc.queryForMap("SELECT * FROM client_photos WHERE id = ?", id));
     }
 
     @Transactional

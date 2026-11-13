@@ -152,7 +152,15 @@ public class CashDrawerService {
                 + "- COALESCE(SUM(amount) FILTER (WHERE direction = 'OUT'), 0) "
                 + "FROM cash_drawer_movements WHERE session_id = ?", BigDecimal.class, sessionId);
 
-        return nz(opening).add(nz(takings)).add(nz(in));
+        // A cash tip is rung up with the sale but handed to the stylist on the spot — TipService
+        // records it as paid out the moment it is taken. Counting it as still in the drawer
+        // made every closing day with a cash tip show a shortfall of exactly the tips.
+        BigDecimal cashTipsHandedOver = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(t.amount), 0) FROM sale_tips t JOIN sales s ON s.id = t.sale_id "
+                + "WHERE s.drawer_session_id = ? AND s.status = 'COMPLETED' AND t.method = 'CASH' AND t.paid_out",
+                BigDecimal.class, sessionId);
+
+        return nz(opening).add(nz(takings)).add(nz(in)).subtract(nz(cashTipsHandedOver));
     }
 
     private List<Map<String, Object>> movements(long sessionId) {

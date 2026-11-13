@@ -2,6 +2,7 @@ package com.booksy.booking.config;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -169,10 +170,42 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         if ("ADMIN".equalsIgnoreCase(String.valueOf(role))) return;
 
         Object uid = attrs == null ? null : attrs.get("userId");
-        if (!(uid instanceof Long) || !ownsBusiness((Long) uid, businessId)) {
-            log.debug("WS SUBSCRIBE denied: user={} not owner of business for {}", uid, dest);
+        if (!(uid instanceof Long) || !maySubscribe((Long) uid, businessId, dest)) {
+            log.debug("WS SUBSCRIBE denied: user={} has no access to {}", uid, dest);
             throw new MessagingException("Not authorized to subscribe to " + dest);
         }
+    }
+
+    /**
+     * The owner, or a team member by their role. Owner-only, this refused every invited
+     * team member, so their calendar never updated live. A member who sees only their own
+     * calendar gets only their own column's topic; the till's sales topic needs the till.
+     */
+    private boolean maySubscribe(long userId, long businessId, String dest) {
+        if (ownsBusiness(userId, businessId)) return true;
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT s.id, r.is_owner, r.permissions FROM staff s LEFT JOIN business_roles r ON r.id = s.role_id "
+                + "WHERE s.business_id = ? AND s.user_id = ? AND s.is_active = TRUE", businessId, userId);
+        if (rows.isEmpty()) return false;
+        Map<String, Object> row = rows.get(0);
+        if (Boolean.TRUE.equals(row.get("is_owner"))) return true;
+        java.util.Set<String> perms = new java.util.HashSet<>();
+        try {
+            if (row.get("permissions") instanceof java.sql.Array a) {
+                for (Object o : (Object[]) a.getArray()) perms.add(String.valueOf(o));
+            }
+        } catch (java.sql.SQLException e) {
+            return false;
+        }
+        long staffId = ((Number) row.get("id")).longValue();
+        Matcher own = BIZ_STAFF_TOPIC.matcher(dest);
+        if (own.matches() && Long.parseLong(own.group(2)) == staffId) return true;
+        if (dest.startsWith("/topic/sales/")) return perms.contains("TILL") || perms.contains("SALES_VIEW");
+        // Time off already shows on everyone's calendar as blocked time. Refusing it was
+        // worse than useless: a refused SUBSCRIBE makes STOMP drop the whole connection,
+        // so the member's own updates were lost in a reconnect loop.
+        if (dest.startsWith("/topic/time-off/")) return true;
+        return perms.contains("CALENDAR_ALL");
     }
 
     Long businessIdForDestination(String dest) {

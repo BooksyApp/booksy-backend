@@ -116,9 +116,12 @@ public class PasswordResetService {
         Long userId;
         try {
             userId = jdbc.queryForObject(
+                    // Compared against the same clock that wrote expires_at (Java's), not the
+                    // database's NOW(): with the JVM and the DB session in different zones a
+                    // fresh link read as already expired.
                     "SELECT user_id FROM password_reset_tokens "
-                            + "WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW()",
-                    Long.class, sha256(token));
+                            + "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                    Long.class, sha256(token), LocalDateTime.now());
         } catch (Exception noRow) {
             userId = null;
         }

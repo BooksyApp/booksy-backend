@@ -20,6 +20,7 @@ import com.booksy.staff.service.StaffService;
 public class StaffController {
 
     private final StaffService staffService;
+    private final com.booksy.staff.service.BusinessRoleService roles;
 
     /**
      * GET /api/staff/{staffId}
@@ -125,9 +126,15 @@ public class StaffController {
      * MANAGER/STAFF gating waits on staff login.
      */
     @PutMapping("/{id}/role")
-    public ResponseEntity<StaffDto> setRole(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+    public ResponseEntity<java.util.Map<String, Object>> setRole(@PathVariable Long id,
+                                                                 @RequestBody java.util.Map<String, Object> body) {
         log.info("PUT /api/staff/{}/role", id);
-        return ResponseEntity.ok(staffService.setRole(id, body.get("role")));
+        // One of the salon's roles by id; an old tier name (OWNER / MANAGER / STAFF) still works.
+        Object roleId = body.get("roleId");
+        long rid = roleId instanceof Number n ? n.longValue()
+                : roleId != null ? Long.parseLong(String.valueOf(roleId))
+                : roles.roleIdForTier(id, body.get("role") == null ? null : String.valueOf(body.get("role")));
+        return ResponseEntity.ok(roles.assign(id, rid));
     }
 
     @PutMapping("/{id}")

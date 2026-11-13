@@ -133,6 +133,16 @@ public class AvailabilityCalculationService {
         return java.time.ZoneId.systemDefault();
     }
 
+    private Integer maxDaysAhead(int studioId) {
+        try {
+            List<Integer> rows = jdbcTemplate.queryForList(
+                    "SELECT max_booking_days_ahead FROM businesses WHERE id = ?", Integer.class, studioId);
+            return rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private int minNoticeMinutes(int studioId) {
         try {
             List<Integer> rows = jdbcTemplate.queryForList(
@@ -195,12 +205,23 @@ public class AvailabilityCalculationService {
         // means two in the afternoon at the salon — and the server runs UTC, so filtering
         // against the server clock left past slots on offer for as long as the offset.
         java.time.ZoneId zone = zoneOf(studioId);
-        java.time.LocalDate today = java.time.LocalDate.now(zone);
-        if (date.equals(today)) {
-            // The salon's own minimum notice (Setup > Booking policy). Thirty minutes is
-            // wrong for both a barber who can take a walk-in and a spa that needs a day.
-            LocalTime earliest = LocalTime.now(zone).plusMinutes(minNoticeMinutes(studioId));
-            slots.headSet(earliest).clear();
+        // The salon's own minimum notice (Setup > Booking policy). Thirty minutes is
+        // wrong for both a barber who can take a walk-in and a spa that needs a day.
+        // Applied as a point in time, not only to today: a 24-hour notice at 10:00 closes
+        // tomorrow before 10:00 too. It used to be checked for today alone, so those
+        // times were offered and then refused at the last step.
+        java.time.LocalDateTime earliest =
+                java.time.LocalDateTime.now(zone).plusMinutes(minNoticeMinutes(studioId));
+        if (date.isBefore(earliest.toLocalDate())) {
+            slots.clear();
+        } else if (date.equals(earliest.toLocalDate())) {
+            slots.headSet(earliest.toLocalTime()).clear();
+        }
+        // And the far end of the window, which the booking endpoint enforces but the
+        // slots did not — a date past it showed a full day of times that all failed.
+        Integer maxDays = maxDaysAhead(studioId);
+        if (maxDays != null && date.isAfter(java.time.LocalDate.now(zone).plusDays(maxDays))) {
+            slots.clear();
         }
 
         List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
@@ -363,6 +384,13 @@ public class AvailabilityCalculationService {
     // ── data access via in-process module apis ──────────────────────────────
 
     private List<AvailableMaster> resolveServiceStaff(int studioId, int serviceId) {
+        // Another salon's service is nobody's here. /studios/1/services/2 used to answer with
+        // salon 1's whole team and their free times for salon 2's service.
+        java.util.Optional<ServiceInfo> service = serviceCatalogApi.findService(serviceId);
+        if (service.isPresent() && service.get().businessId() != null
+                && service.get().businessId().longValue() != studioId) {
+            return List.of();
+        }
         List<Long> ids = serviceCatalogApi.assignedStaffIds(serviceId);
         List<AvailableMaster> masters = new ArrayList<>();
         for (Long id : ids) {

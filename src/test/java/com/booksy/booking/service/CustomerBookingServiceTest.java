@@ -66,7 +66,8 @@ class CustomerBookingServiceTest {
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
                 paymentService, mock(SavedCardService.class),
                 org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, mock(ClientService.class),
-                mock(com.booksy.growth.api.PromoApi.class));
+                mock(com.booksy.growth.api.PromoApi.class), mock(com.booksy.growth.api.StoredValueApi.class),
+                mock(AvailabilityCalculationService.class));
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {

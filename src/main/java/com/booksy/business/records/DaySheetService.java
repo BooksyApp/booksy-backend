@@ -31,7 +31,7 @@ public class DaySheetService {
                 "SELECT name, address, phone FROM businesses WHERE id = ?", businessId));
 
         out.put("appointments", jdbc.queryForList(
-                "SELECT a.id, a.start_time, a.end_time, a.service_name, a.client_name, a.client_phone, "
+                "SELECT a.public_id AS id, a.start_time, a.end_time, a.service_name, a.client_name, a.client_phone, "
                 + "a.price, a.status, a.payment_status, a.deposit_paid, a.deposit_amount, a.notes, "
                 + "s.name AS staff_name, "
                 // The one note that must reach the person holding the paper.

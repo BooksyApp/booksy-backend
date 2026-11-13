@@ -31,10 +31,16 @@ public class DepositForfeitService {
         this.jdbc = jdbc;
     }
 
+    private java.util.UUID publicIdOf(long bookingId) {
+        List<java.util.UUID> ids = jdbc.queryForList(
+                "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, bookingId);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
     /** Bookings whose deposit is sitting there unclaimed, waiting on a decision. */
     public List<Map<String, Object>> eligible(long businessId) {
         return jdbc.queryForList(
-                "SELECT a.id, a.appointment_date, a.start_time, a.status, a.deposit_amount, "
+                "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.status, a.deposit_amount, "
                 + "a.client_name, a.client_phone, s.name AS staff_name "
                 + "FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
                 + "WHERE a.business_id = ? AND a.deposit_paid = TRUE AND a.deposit_forfeited_at IS NULL "
@@ -72,7 +78,7 @@ public class DepositForfeitService {
                 amount, reason, bookingId);
 
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("bookingId", bookingId);
+        out.put("bookingId", publicIdOf(bookingId));
         out.put("amount", amount);
         out.put("reason", reason);
         return out;
@@ -89,7 +95,7 @@ public class DepositForfeitService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That deposit is not recorded as kept");
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("bookingId", bookingId);
+        out.put("bookingId", publicIdOf(bookingId));
         out.put("released", true);
         return out;
     }
@@ -115,7 +121,7 @@ public class DepositForfeitService {
                 businessId, from, from, to, to));
 
         out.put("kept", jdbc.queryForList(
-                "SELECT a.id, a.appointment_date, a.client_name, a.deposit_forfeited_amount AS amount, "
+                "SELECT a.public_id AS id, a.appointment_date, a.client_name, a.deposit_forfeited_amount AS amount, "
                 + "a.deposit_forfeit_reason AS reason, a.deposit_forfeited_at "
                 + "FROM appointments a WHERE a.business_id = ? AND a.deposit_forfeited_at IS NOT NULL "
                 + "AND (?::date IS NULL OR a.deposit_forfeited_at::date >= ?::date) "

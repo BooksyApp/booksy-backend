@@ -17,4 +17,10 @@ public interface PromoApi {
 
     /** Increment the code's usage counter (call once the sale that used it is committed). */
     void markUsed(long businessId, String code);
+
+    /** Discount for a booking that already reserved its use (no limit/date re-check). */
+    BigDecimal discountForReserved(long businessId, String code, BigDecimal subtotal);
+
+    /** Atomically takes one use for a booking; false when the code is used up or inactive. */
+    boolean reserve(long businessId, String code);
 }

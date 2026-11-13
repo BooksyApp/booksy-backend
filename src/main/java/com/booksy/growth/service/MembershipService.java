@@ -91,7 +91,10 @@ public class MembershipService {
     public List<Map<String, Object>> membersOf(long businessId) {
         return jdbc.queryForList(
                 "SELECT cm.id, cm.status, cm.started_at, cm.renews_at, cm.sessions_remaining, "
-                + "m.name AS membership_name, m.price, c.name AS client_name, c.email AS client_email "
+                + "m.name AS membership_name, m.price, "
+                // clients has first_name / last_name; there is no name column, so the
+                // members list answered 500 and the Memberships page showed nobody.
+                + "TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client_name, c.email AS client_email "
                 + "FROM client_memberships cm "
                 + "JOIN memberships m ON m.id = cm.membership_id "
                 + "JOIN clients c ON c.id = cm.client_id "

@@ -26,14 +26,15 @@ public class PaymentController {
     private final PaymentWebhookService paymentWebhook;
     private final RefundService refundService;
     private final RedirectUrlValidator redirectUrls;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     @PostMapping("/checkout/{bookingId}")
     public Map<String, String> createCheckout(
-            @PathVariable long bookingId,
+            @PathVariable("bookingId") String bookingRef,
             @RequestParam(defaultValue = "http://localhost:5173/calendar") String successUrl,
             @RequestParam(defaultValue = "http://localhost:5173/calendar") String cancelUrl) {
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
-        return paymentWebhook.createCheckout(bookingId,
+        return paymentWebhook.createCheckout(bookingRefs.resolve(bookingRef),
                 redirectUrls.sanitize(successUrl), redirectUrls.sanitize(cancelUrl));
     }
 
@@ -43,11 +44,11 @@ public class PaymentController {
      * {@code /api/payments/refund} → {@code appointments} mapping in tenant.mappings.
      */
     @PostMapping("/refund/{bookingId}")
-    public Map<String, Object> refund(@PathVariable long bookingId,
+    public Map<String, Object> refund(@PathVariable("bookingId") String bookingRef,
                                       @RequestBody(required = false) RefundRequest body) {
         BigDecimal amount = body != null ? body.amount() : null;
         String reason = body != null ? body.reason() : null;
-        return refundService.refundBooking(bookingId, amount, reason);
+        return refundService.refundBooking(bookingRefs.resolve(bookingRef), amount, reason);
     }
 
     public record RefundRequest(BigDecimal amount, String reason) {}

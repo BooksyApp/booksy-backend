@@ -2,9 +2,7 @@ package com.booksy.booking.service;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,6 +46,14 @@ public class PaymentConfirmationService {
     private final com.booksy.growth.api.StoredValueApi storedValue;   // gift cards, packages
     private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // points and the stamp card
 
+    // Optional so the tests that build this by hand need not pass it; present in the app.
+    private com.booksy.catalog.api.ProductApi productApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setProductApi(com.booksy.catalog.api.ProductApi productApi) {
+        this.productApi = productApi;
+    }
+
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
             WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
             com.booksy.growth.api.StoredValueApi storedValue,
@@ -62,8 +68,27 @@ public class PaymentConfirmationService {
         this.loyaltyApi = loyaltyApi;
     }
 
+    /** table is one of two constants passed above, never user input. */
+    private void requireOwned(String table, Integer id, int businessId, String notFound) {
+        if (id == null || id <= 0) return;
+        Integer owner = jdbc.query("SELECT business_id FROM " + table + " WHERE id = ?",
+                rs -> rs.next() ? (Integer) rs.getInt(1) : null, id);
+        if (owner == null || owner != businessId) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, notFound);
+        }
+    }
+
     @Transactional
-    public Map<String, Object> confirmPayment(Map<String, Object> body, String idempotencyKeyHeader) {
+    public Map<String, Object> confirmPayment(Map<String, Object> rawBody, String idempotencyKeyHeader) {
+        // The client sends the booking's public UUID; resolve it ONCE and work with the
+        // internal id below. A missing/blank value stays absent, as before.
+        Map<String, Object> body = new java.util.HashMap<>(rawBody);
+        Object rawRef = rawBody.get("appointmentId");
+        if (rawRef == null || rawRef.toString().isBlank()) {
+            body.remove("appointmentId");
+        } else {
+            body.put("appointmentId", new BookingRefsImpl(jdbc).resolve(rawRef.toString()));
+        }
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
@@ -71,6 +96,35 @@ public class PaymentConfirmationService {
         // confirmPayment would record another sale and double-charge. Idempotency-key
         // replays are handled separately below (#61); this catches a fresh call.
         Integer apptId = toIntOrNull(body.get("appointmentId"));
+        // The stylist credited and the client named on the sale must be this salon's too:
+        // otherwise a sale could pay commission to another salon's stylist or earn loyalty
+        // points for another salon's client.
+        requireOwned("staff", toIntOrNull(body.get("staffId")), businessId, "Staff member not found");
+        requireOwned("clients", toIntOrNull(body.get("clientId")), businessId, "Client not found");
+        // The booking must belong to the salon taking the money. The tenant check sees only
+        // businessId, so a salon could ring up another salon's booking under its own id and
+        // book revenue (and stylist commission) against a visit that was never theirs.
+        if (apptId != null) {
+            Integer owner = jdbc.query("SELECT business_id FROM appointments WHERE id = ?",
+                    rs -> rs.next() ? (Integer) rs.getInt(1) : null, apptId);
+            if (owner == null || owner != businessId) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found");
+            }
+        }
+        // A visit that has not happened yet cannot be checked out: it marked the booking
+        // COMPLETED weeks ahead, so the customer saw "Completed" (and could review it) for a
+        // visit they had not had. Product decision 2026-11-13: take payment on the day; until
+        // then the salon can reschedule or cancel.
+        if (apptId != null) {
+            java.time.LocalDate visitDay = jdbc.query("SELECT appointment_date FROM appointments WHERE id = ?",
+                    rs -> rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null, apptId);
+            java.time.LocalDate salonToday = java.time.LocalDate.now(salonZone(businessId));
+            if (visitDay != null && visitDay.isAfter(salonToday)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This visit is on " + visitDay + ". Take payment on the day of the visit, "
+                                + "or reschedule or cancel it.");
+            }
+        }
         if (apptId != null) {
             String status = jdbc.query(
                     "SELECT payment_status FROM appointments WHERE id = ? AND business_id = ?",
@@ -130,10 +184,25 @@ public class PaymentConfirmationService {
         // usage counter never moved. A code sent with the payment wins over a manual
         // discountAmount: it is the specific, auditable one.
         String promoCode = body.get("promoCode") == null ? null : String.valueOf(body.get("promoCode")).trim();
+        // The code the customer booked with. The till never sent it, so a booking the
+        // customer saw at 42.50 was charged 50.00 and the code never counted as used.
+        String[] booked = toIntOrNull(body.get("appointmentId")) == null ? null : jdbc.query(
+                "SELECT promo_code, promo_reserved FROM appointments WHERE id = ? AND business_id = ?",
+                rs -> rs.next() ? new String[] {rs.getString(1), String.valueOf(rs.getBoolean(2))} : null,
+                toIntOrNull(body.get("appointmentId")), businessId);
+        if ((promoCode == null || promoCode.isEmpty()) && booked != null) {
+            promoCode = booked[0];
+        }
+        // The booking already holds a use of this code (taken when it was made): apply the
+        // promised discount without checking the limit again, and do not count it twice.
+        final boolean promoReservedByBooking = promoCode != null && booked != null
+                && "true".equals(booked[1]) && promoCode.equalsIgnoreCase(booked[0]);
         if (promoCode != null && !promoCode.isEmpty()) {
             // An invalid code must fail the payment rather than silently charge full price:
             // the customer was told the code applies, and the salon needs to know it did not.
-            discountAmount = promoApi.discountFor(businessId, promoCode, subtotal);
+            discountAmount = promoReservedByBooking
+                    ? promoApi.discountForReserved(businessId, promoCode, subtotal)
+                    : promoApi.discountFor(businessId, promoCode, subtotal);
         }
 
         if (discountAmount.compareTo(subtotal) > 0) discountAmount = subtotal;
@@ -144,9 +213,26 @@ public class PaymentConfirmationService {
         BigDecimal netSale = subtotal.subtract(discountAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
         BigDecimal total = netSale.add(tipAmount).setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
 
+        // A free service earned on a loyalty card brings in no money, so it is recorded as a
+        // discount and the sale's total leaves it out — it showed as 50.00 of revenue that
+        // was never taken. The stylist's commission still follows the service (netSale and
+        // the commission lines below are unchanged).
+        BigDecimal rewardCovered = BigDecimal.ZERO;
+        for (Map<String, Object> item : items) {
+            if ("VISIT_REWARD".equals(String.valueOf(item.get("coveredBy")))) {
+                int q = Math.max(1, toInt(item.get("quantity")));
+                rewardCovered = rewardCovered.add(((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q)));
+            }
+        }
+        BigDecimal recordedDiscount = discountAmount.add(rewardCovered);
+        BigDecimal recordedTotal = total.subtract(rewardCovered).max(BigDecimal.ZERO);
+
         LocalDateTime now = LocalDateTime.now();
-        java.sql.Date saleDate = java.sql.Date.valueOf(LocalDate.now());
-        java.sql.Time saleTime = java.sql.Time.valueOf(LocalTime.now());
+        // The salon's own clock: the server runs UTC, so a sale rung up at 10:30 in Warsaw
+        // was listed at 09:30, and one at 01:00 in Baku landed on the previous day's takings.
+        java.time.LocalDateTime salonNow = LocalDateTime.now(salonZone(businessId));
+        java.sql.Date saleDate = java.sql.Date.valueOf(salonNow.toLocalDate());
+        java.sql.Time saleTime = java.sql.Time.valueOf(salonNow.toLocalTime().withNano(0));
 
         // #38: the sales row had no appointment_id at all, so every POS checkout wrote
         // NULL and the dashboard's Overview revenue tile — which reads sales joined to
@@ -202,10 +288,10 @@ public class PaymentConfirmationService {
                     Long.class,
                     businessId, toIntOrNull(body.get("staffId")), toIntOrNull(body.get("clientId")),
                     body.get("clientName"), body.get("clientPhone"), body.get("clientEmail"),
-                    saleDate, saleTime, subtotal, discountAmount,
+                    saleDate, saleTime, subtotal, recordedDiscount,
                     MoneyUtils.toBigDecimal(body.get("discountPercent")), tipAmount,
-                    MoneyUtils.toBigDecimal(body.get("tipPercent")), total,
-                    body.getOrDefault("paymentMethod", "CASH").toString(),
+                    MoneyUtils.toBigDecimal(body.get("tipPercent")), recordedTotal,
+                    headlineMethod(body, total),
                     MoneyUtils.toBigDecimalOrNull(body.get("paymentAmount")), MoneyUtils.toBigDecimalOrNull(body.get("changeAmount")),
                     MoneyUtils.toBigDecimalOrNull(body.get("splitCashAmount")), MoneyUtils.toBigDecimalOrNull(body.get("splitCardAmount")),
                     body.get("notes"),
@@ -261,7 +347,7 @@ public class PaymentConfirmationService {
                 : toIntOrNull(body.get("appointmentId")).longValue();
         Long saleStaffId = toIntOrNull(body.get("staffId")) == null ? null
                 : toIntOrNull(body.get("staffId")).longValue();
-        if (promoCode != null && !promoCode.isEmpty()) {
+        if (promoCode != null && !promoCode.isEmpty() && !promoReservedByBooking) {
             promoApi.markUsed(businessId, promoCode);
         }
 
@@ -311,7 +397,31 @@ public class PaymentConfirmationService {
         // Tenders. A bill is rarely one method: 20 left on a gift card and 80 in cash is
         // two rows, and the sum has to be the total or the till is out.
         List<Map<String, Object>> tenders = readTenders(body, total);
+        // Paid online from a gift card when the booking was made (V114). It has to be on
+        // this bill — otherwise the till charges the client a second time for the same visit.
+        Integer prepaidApptId = toIntOrNull(body.get("appointmentId"));
+        BigDecimal prepaidQueried = prepaidApptId == null ? BigDecimal.ZERO : jdbc.queryForObject(
+                "SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
+                        + "JOIN appointments a ON a.id = p.appointment_id "
+                        + "WHERE p.appointment_id = ? AND a.business_id = ? "
+                        + "AND p.refunded_at IS NULL AND p.settled_sale_id IS NULL",
+                BigDecimal.class, prepaidApptId, businessId);
+        BigDecimal prepaidAvailable = prepaidQueried == null ? BigDecimal.ZERO : prepaidQueried;
+        BigDecimal prepaidTendered = tenders.stream()
+                .filter(t -> "PREPAID".equals(String.valueOf(t.get("method"))))
+                .map(t -> MoneyUtils.toBigDecimal(t.get("amount")))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (prepaidAvailable.signum() > 0 && prepaidTendered.signum() == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was already paid "
+                    + prepaidAvailable + " online by gift card — take only the rest.");
+        }
+        if (prepaidTendered.compareTo(prepaidAvailable) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Only " + prepaidAvailable + " was paid online for this booking.");
+        }
         BigDecimal tendered = BigDecimal.ZERO;
+        // Money actually paid, for earning points: what was settled in points earns none.
+        BigDecimal paidInPoints = BigDecimal.ZERO;
         for (Map<String, Object> tender : tenders) {
             String tMethod = String.valueOf(tender.getOrDefault("method", "CASH"));
             BigDecimal amount = MoneyUtils.toBigDecimal(tender.get("amount"));
@@ -331,6 +441,9 @@ public class PaymentConfirmationService {
                 BigDecimal left = storedValue.redeemGiftCard(businessId, String.valueOf(code).trim(), amount);
                 reference = String.valueOf(code).trim();
                 log.info("Sale {} took {} from gift card, {} left", saleId, amount, left);
+            } else if ("PREPAID".equals(tMethod)) {
+                settlePrepayments(prepaidApptId.longValue(), saleId, amount);
+                reference = "Paid online by gift card";
             } else if ("POINTS".equals(tMethod)) {
                 if (clientIdForBenefits == null) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -338,8 +451,17 @@ public class PaymentConfirmationService {
                 }
                 long points = tender.get("points") == null ? 0L
                         : Long.parseLong(String.valueOf(tender.get("points")).trim());
-                loyaltyApi.creditPoints(businessId, clientIdForBenefits, -points, "Spent at the till");
+                // creditPoints ignores a negative amount, so spending used to take nothing off
+                // the balance — the same points could pay again and again. redeem checks the
+                // balance and records the spend; and the money they cover is the server's
+                // rate, not whatever amount the till sent with them.
+                BigDecimal worth = loyaltyApi.redeemPoints(businessId, clientIdForBenefits, points);
+                if (amount.compareTo(worth) > 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            points + " points are worth " + worth + ", not " + amount);
+                }
                 reference = points + " points";
+                paidInPoints = paidInPoints.add(amount);
             }
             tendered = tendered.add(amount);
 
@@ -405,8 +527,26 @@ public class PaymentConfirmationService {
             }
         }
 
-        // The stamp card: this visit counts, and it counts once, after the sale is real.
-        if (clientIdForBenefits != null) {
+        // Points: LoyaltyApi.earnForSale existed and nothing called it, so no client ever
+        // earned a point while the apps told them they would. Earned on what was paid in
+        // money (points spent on this bill earn nothing), once the sale is real.
+        Long earner = clientIdForBenefits != null ? Long.valueOf(clientIdForBenefits)
+                : linkedClientId(toIntOrNull(body.get("appointmentId")), businessId);
+        if (earner != null && earner > 0) {
+            try {
+                long earned = loyaltyApi.earnForSale(businessId, earner, tendered.subtract(paidInPoints), saleId,
+                        toIntOrNull(body.get("appointmentId")) == null ? null
+                                : toIntOrNull(body.get("appointmentId")).longValue());
+                if (earned > 0) log.info("Sale {} earned client {} {} points", saleId, earner, earned);
+            } catch (Exception e) {
+                log.warn("Could not award loyalty points for sale {}: {}", saleId, e.toString());
+            }
+        }
+
+        // The stamp card: this visit counts, and it counts once, after the sale is real — and
+        // only when something was paid. The free visit a card gave used to stamp the card
+        // again, so it paid out a third of the next reward on its own.
+        if (clientIdForBenefits != null && tendered.signum() > 0) {
             try {
                 loyaltyApi.recordVisit(businessId, clientIdForBenefits);
             } catch (Exception e) {
@@ -451,11 +591,31 @@ public class PaymentConfirmationService {
                     Objects.toString(item.get("serviceType"), null),
                     ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q))));
         }
+        // Selling a gift card earns nothing: the stylist is paid when the card is spent on a
+        // service. Commissioning both paid twice on the same money. Dropped after prorating
+        // so the other lines keep exactly the share of the discount they had.
         List<CommissionApi.SaleLine> commissionLines =
-                SaleCommissionLines.prorate(grossLines, subtotal, netSale);
+                SaleCommissionLines.prorate(grossLines, subtotal, netSale).stream()
+                        .filter(l -> !"GIFT_CARD".equalsIgnoreCase(l.category()))
+                        .toList();
         int commissionsWritten = 0;
         try { commissionsWritten = commissionApi.recordSaleCommissions(businessId, saleId, apptIdForCommission, commissionLines); }
         catch (Exception e) { log.warn("Commission recording failed for sale {}: {}", saleId, e.toString()); }
+
+        // Retail lines come off the shelf. Inventory said "selling a product decrements its
+        // stock", but the till never offered products and this path never touched stock.
+        if (productApi != null) {
+            for (Map<String, Object> item : items) {
+                Integer pid = toIntOrNull(item.get("productId"));
+                if (pid != null) {
+                    try {
+                        productApi.decrementStock(pid.longValue(), Math.max(1, toInt(item.get("quantity"))));
+                    } catch (Exception e) {
+                        log.warn("Stock not decremented for product {} on sale {}: {}", pid, saleId, e.toString());
+                    }
+                }
+            }
+        }
 
         // If appointmentId provided, update appointment payment_status to PAID
         boolean appointmentUpdated = false;
@@ -478,7 +638,7 @@ public class PaymentConfirmationService {
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("saleId", saleId);
         response.put("businessId", businessId);
-        response.put("totalAmount", total);
+        response.put("totalAmount", recordedTotal);
         response.put("commissions", Map.of("count", commissionsWritten));
         response.put("appointmentUpdated", appointmentUpdated);
         response.put("message", "Payment processed successfully");
@@ -493,6 +653,19 @@ public class PaymentConfirmationService {
 
     /** Authoritative unit price for a line item: the catalog price when it names a service. */
     private BigDecimal resolveUnitPrice(int businessId, Map<String, Object> item) {
+        // A retail product: priced from the salon's own catalogue, never from what the till
+        // sent — the same rule services follow (#56).
+        Integer productId = toIntOrNull(item.get("productId"));
+        if (productId != null) {
+            BigDecimal productPrice = jdbc.query(
+                    "SELECT price FROM products WHERE id = ? AND business_id = ? AND COALESCE(is_active, true)",
+                    rs -> rs.next() ? rs.getBigDecimal(1) : null, productId, businessId);
+            if (productPrice == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Product " + productId + " is not sold by this salon");
+            }
+            return productPrice.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+        }
         Integer serviceId = toIntOrNull(item.get("serviceId"));
         if (serviceId != null) {
             try {
@@ -557,6 +730,87 @@ public class PaymentConfirmationService {
      * single {@code paymentMethod} with an optional cash/card split, and those tills are
      * still in the field — so that shape is translated here rather than broken.
      */
+    /**
+     * The sale takes {@code amount} of what was paid online for this booking. Rows are
+     * consumed oldest first; if the bill came out lower than what was paid (a discount at
+     * the till), the part not used goes back on the card it came from.
+     */
+    private void settlePrepayments(long appointmentId, long saleId, BigDecimal amount) {
+        BigDecimal left = amount;
+        for (Map<String, Object> row : jdbc.queryForList(
+                "SELECT id, gift_card_code, amount FROM appointment_prepayments "
+                        + "WHERE appointment_id = ? AND refunded_at IS NULL AND settled_sale_id IS NULL "
+                        + "ORDER BY id FOR UPDATE", appointmentId)) {
+            long id = ((Number) row.get("id")).longValue();
+            BigDecimal rowAmount = (BigDecimal) row.get("amount");
+            String code = String.valueOf(row.get("gift_card_code"));
+            if (left.compareTo(rowAmount) >= 0) {
+                jdbc.update("UPDATE appointment_prepayments SET settled_sale_id = ? WHERE id = ?", saleId, id);
+                left = left.subtract(rowAmount);
+            } else {
+                BigDecimal unused = rowAmount.subtract(left);
+                if (left.signum() > 0) {
+                    jdbc.update("UPDATE appointment_prepayments SET amount = ?, settled_sale_id = ? WHERE id = ?",
+                            left, saleId, id);
+                    jdbc.update("INSERT INTO appointment_prepayments (appointment_id, gift_card_code, amount, refunded_at) "
+                            + "VALUES (?,?,?,NOW())", appointmentId, code, unused);
+                } else {
+                    jdbc.update("UPDATE appointment_prepayments SET refunded_at = NOW() WHERE id = ?", id);
+                }
+                storedValue.refundGiftCard(code, unused);
+                left = BigDecimal.ZERO;
+            }
+        }
+    }
+
+    /** The client on the booking this sale settles, when the till did not pick one. */
+    private Long linkedClientId(Integer appointmentId, int businessId) {
+        if (appointmentId == null) return null;
+        return jdbc.query("SELECT client_id FROM appointments WHERE id = ? AND business_id = ?",
+                rs -> rs.next() && rs.getObject(1) != null ? rs.getLong(1) : null, appointmentId, businessId);
+    }
+
+    private java.time.ZoneId salonZone(int businessId) {
+        try {
+            String tz = jdbc.query("SELECT timezone FROM businesses WHERE id = ?",
+                    rs -> rs.next() ? rs.getString(1) : null, businessId);
+            return tz == null || tz.isBlank() ? java.time.ZoneId.of("UTC") : java.time.ZoneId.of(tz);
+        } catch (Exception e) {
+            return java.time.ZoneId.of("UTC");
+        }
+    }
+
+    /**
+     * The one method a sale is listed under. It was whatever the till's mode said — "cash"
+     * — even when the bill was settled from a gift card online plus cash, so the day's
+     * "Cash" total included money that never went near the drawer. Taken from the tenders:
+     * one method is that method, more than one is SPLIT.
+     */
+    private String headlineMethod(Map<String, Object> body, BigDecimal total) {
+        String fallback = String.valueOf(normaliseMethod(body.getOrDefault("paymentMethod", "CASH")));
+        try {
+            java.util.Set<String> methods = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> t : readTenders(body, total)) {
+                if (MoneyUtils.toBigDecimal(t.get("amount")).signum() > 0) {
+                    methods.add(String.valueOf(t.getOrDefault("method", "CASH")));
+                }
+            }
+            if (methods.size() == 1) return methods.iterator().next();
+            if (methods.size() > 1) return "SPLIT";
+        } catch (Exception ignored) {
+            // Fall back to what the till said.
+        }
+        return fallback;
+    }
+
+    /**
+     * "CARD" is what a caller naturally sends for a card payment, but the ledger knows it as
+     * CARD_TERMINAL; it used to fail the whole sale with "data integrity violation".
+     */
+    private static Object normaliseMethod(Object method) {
+        return method != null && "CARD".equalsIgnoreCase(String.valueOf(method).trim()) ? "CARD_TERMINAL" : method;
+    }
+
     private List<Map<String, Object>> readTenders(Map<String, Object> body, BigDecimal total) {
         Object raw = body.get("payments");
         if (raw instanceof List<?> list && !list.isEmpty()) {
@@ -565,13 +819,14 @@ public class PaymentConfirmationService {
                 if (entry instanceof Map<?, ?> m) {
                     Map<String, Object> row = new java.util.LinkedHashMap<>();
                     m.forEach((k, v) -> row.put(String.valueOf(k), v));
+                    row.put("method", normaliseMethod(row.get("method")));
                     out.add(row);
                 }
             }
             return out;
         }
 
-        String method = String.valueOf(body.getOrDefault("paymentMethod", "CASH"));
+        String method = String.valueOf(normaliseMethod(body.getOrDefault("paymentMethod", "CASH")));
         List<Map<String, Object>> out = new ArrayList<>();
         if ("SPLIT".equals(method)) {
             BigDecimal cash = MoneyUtils.toBigDecimal(body.get("splitCashAmount"));
@@ -584,9 +839,27 @@ public class PaymentConfirmationService {
         // the caller marked no line, so treat the bill as covered and take no money.
         if ("PACKAGE".equals(method) || "MEMBERSHIP".equals(method)) return out;
 
+        // One method for what is left once the benefits have covered their lines. It took
+        // the whole total, so a haircut marked "Free (earned)" was refused with "Payments add
+        // up to 50.00 but 0.00 is due" — and a fully covered bill takes no money at all.
+        BigDecimal covered = BigDecimal.ZERO;
+        Object rawItems = body.get("items");
+        if (rawItems instanceof List<?> lines) {
+            for (Object o : lines) {
+                if (o instanceof Map<?, ?> line && line.get("coveredBy") != null
+                        && !String.valueOf(line.get("coveredBy")).isBlank()
+                        && line.get("_resolvedUnitPrice") instanceof BigDecimal unit) {
+                    int q = Math.max(1, toInt(line.get("quantity")));
+                    covered = covered.add(unit.multiply(BigDecimal.valueOf(q)));
+                }
+            }
+        }
+        BigDecimal remaining = total.subtract(covered).max(BigDecimal.ZERO);
+        if (remaining.signum() == 0) return out;
+
         Map<String, Object> single = new java.util.LinkedHashMap<>();
         single.put("method", method);
-        single.put("amount", total);
+        single.put("amount", remaining);
         if (body.get("giftCardCode") != null) single.put("giftCardCode", body.get("giftCardCode"));
         out.add(single);
         return out;

@@ -24,4 +24,14 @@ public class PromoApiImpl implements PromoApi {
     public void markUsed(long businessId, String code) {
         promos.consume(businessId, code);
     }
+
+    @Override
+    public BigDecimal discountForReserved(long businessId, String code, BigDecimal subtotal) {
+        return promos.discountForReserved(businessId, code, subtotal);
+    }
+
+    @Override
+    public boolean reserve(long businessId, String code) {
+        return promos.reserve(businessId, code);
+    }
 }

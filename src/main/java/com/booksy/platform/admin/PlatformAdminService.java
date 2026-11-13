@@ -152,16 +152,17 @@ public class PlatformAdminService {
         log.info("Business {} {} by platform admin", id, suspended ? "suspended" : "restored");
     }
 
-    /** Moving a salon to a country also moves it to that country's money. */
+    /** Moving a salon to a country also moves it to that country's money and clock. */
     @Transactional
     public void setBusinessCountry(String actor, long id, String code) {
         List<Map<String, Object>> country = jdbc.queryForList(
-                "SELECT currency FROM supported_countries WHERE code = ?", code.toUpperCase());
+                "SELECT currency, default_timezone FROM supported_countries WHERE code = ?", code.toUpperCase());
         if (country.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That country is not supported");
         }
-        jdbc.update("UPDATE businesses SET country_code = ?, currency = ? WHERE id = ?",
-                code.toUpperCase(), country.get(0).get("currency"), id);
+        jdbc.update("UPDATE businesses SET country_code = ?, currency = ?, "
+                        + "timezone = COALESCE(?, timezone) WHERE id = ?",
+                code.toUpperCase(), country.get(0).get("currency"), country.get(0).get("default_timezone"), id);
         audit(actor, "business.country", "business", String.valueOf(id), code.toUpperCase());
     }
 
@@ -402,7 +403,7 @@ public class PlatformAdminService {
      */
     public List<Map<String, Object>> bookings(String query, String status, Long businessId, String from, String to) {
         StringBuilder sql = new StringBuilder(
-                "SELECT a.id, a.appointment_date, a.start_time, a.end_time, a.status, a.payment_status, "
+                "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.end_time, a.status, a.payment_status, "
                 + "a.price, a.client_name, a.client_email, a.created_at, "
                 + "b.id AS business_id, b.name AS business_name, s.name AS service_name, st.name AS staff_name "
                 + "FROM appointments a "

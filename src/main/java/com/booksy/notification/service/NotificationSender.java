@@ -5,11 +5,9 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.booksy.notification.model.NotificationLog;
 import com.booksy.notification.repository.NotificationLogRepository;
@@ -71,9 +69,13 @@ public class NotificationSender {
     /**
      * Send the email for one {@link NotificationLog} row and record the outcome
      * (SENT / FAILED) plus an incremented attempt count.
+     *
+     * Not @Transactional: that held a database connection for the whole SMTP exchange (a
+     * second or two with Gmail), so a burst of bookings drained the pool and new bookings
+     * then failed to get a connection — and their own confirmation emails were lost. The
+     * read and the save are each their own short transaction.
      */
     @Async
-    @Transactional
     public void deliver(Long logId) {
         NotificationLog entry = logRepository.findById(logId).orElse(null);
         if (entry == null) {
@@ -81,11 +83,20 @@ public class NotificationSender {
         }
         entry.setAttempts(entry.getAttempts() + 1);
         try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromEmail);
-            message.setTo(entry.getRecipientEmail());
-            message.setSubject(entry.getSubject());
-            message.setText(entry.getBody());
+            // HTML with the plain text as the alternative part: it used to be bare text with
+            // long raw links. Sender shown as "booqi" rather than a bare address.
+            jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+            org.springframework.mail.javamail.MimeMessageHelper helper =
+                    new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(fromEmail, "booqi");
+            helper.setTo(entry.getRecipientEmail());
+            helper.setSubject(entry.getSubject());
+            EmailTemplate.Kind kind = EmailTemplate.kindOf(entry.getSubject(), entry.getBody());
+            helper.setText(entry.getBody(), EmailTemplate.html(entry.getSubject(), entry.getBody(), kind));
+            // The illustration travels inside the message (cid:), so it shows even where
+            // remote images are blocked by default.
+            helper.addInline(EmailTemplate.HERO_CID,
+                    new org.springframework.core.io.ClassPathResource("email/" + kind.image + ".png"), "image/png");
             mailSender.send(message);
             entry.setStatus("SENT");
             entry.setErrorMessage(null);

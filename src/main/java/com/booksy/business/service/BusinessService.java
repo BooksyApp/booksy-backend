@@ -3,6 +3,7 @@ package com.booksy.business.service;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,7 @@ import com.booksy.business.dto.BusinessUpdateRequest;
 public class BusinessService {
 
     private final JdbcTemplate jdbc;
+    private final BusinessCountryResolver countries;
 
     /**
      * Creates a new business with the given details.
@@ -46,12 +48,17 @@ public class BusinessService {
                 ? req.address() + ", " + req.city() + (req.country() != null ? ", " + req.country() : "")
                 : req.address();
 
+        Optional<BusinessCountryResolver.Country> country =
+                countries.resolve(req.country(), req.latitude(), req.longitude());
+
         // Use RETURNING id — PostgreSQL native, avoids KeyHolder issues
         Long businessId = jdbc.queryForObject(
                 "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE') RETURNING id",
                 Long.class,
                 name, ownerId, req.category(), fullAddress, req.latitude(), req.longitude(), req.phone());
+
+        country.ifPresent(c -> applyCountry(businessId, c));
 
         log.info("Created business id={} name='{}' ownerId={}", businessId, name, ownerId);
 
@@ -67,12 +74,23 @@ public class BusinessService {
     }
 
     /**
+     * The country decides the currency and the clock. Every salon defaulted to
+     * Europe/Warsaw, so one in Baku (3h ahead) had its free slots, notice window and
+     * no-show sweep three hours out. A country with no default zone keeps the salon's.
+     */
+    private void applyCountry(long businessId, BusinessCountryResolver.Country c) {
+        jdbc.update("UPDATE businesses SET country_code = ?, currency = ?, "
+                        + "timezone = COALESCE(?, timezone) WHERE id = ?",
+                c.code(), c.currency(), c.timezone(), businessId);
+    }
+
+    /**
      * Retrieves a business by ID.
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -86,9 +104,45 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
-        return rows.stream().map(this::toDto).toList();
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> dto = new java.util.LinkedHashMap<>(toDto(r));
+            dto.put("myRole", "OWNER");
+            dto.put("isOwner", true);
+            dto.put("myPermissions", List.of());
+            out.add(dto);
+        }
+        // Salons this account works at as an invited team member, with the role the salon
+        // gave them — the manager app opens these the same way, and limits by myRole.
+        List<Map<String, Object>> team = jdbc.queryForList(
+                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, "
+                        + "s.id AS my_staff_id, r.name AS my_role, r.is_owner AS my_is_owner, r.permissions AS my_permissions "
+                        + "FROM staff s JOIN businesses b ON b.id = s.business_id "
+                        + "LEFT JOIN business_roles r ON r.id = s.role_id "
+                        + "WHERE s.user_id = ? AND s.is_active = TRUE AND b.owner_id <> ? ORDER BY b.created_at DESC",
+                ownerId, ownerId);
+        for (Map<String, Object> r : team) {
+            // toDto copies every column; the raw role columns (one is a JDBC array, which
+            // cannot be serialised) are turned into myRole / myPermissions below instead.
+            Map<String, Object> base = new java.util.LinkedHashMap<>(r);
+            base.keySet().removeIf(k -> k.startsWith("my_"));
+            Map<String, Object> dto = new java.util.LinkedHashMap<>(toDto(base));
+            boolean owner = Boolean.TRUE.equals(r.get("my_is_owner"));
+            dto.put("myRole", r.get("my_role") == null ? "Staff" : r.get("my_role"));
+            dto.put("isOwner", owner);
+            List<Object> perms = new java.util.ArrayList<>();
+            try {
+                if (r.get("my_permissions") instanceof java.sql.Array a) perms.addAll(java.util.Arrays.asList((Object[]) a.getArray()));
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+            dto.put("myPermissions", perms);
+            dto.put("myStaffId", r.get("my_staff_id"));
+            out.add(dto);
+        }
+        return out;
     }
 
     /**
@@ -96,6 +150,9 @@ public class BusinessService {
      */
     @Transactional
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
+        // Before anything is written: an unsupported country refuses the whole update.
+        Optional<BusinessCountryResolver.Country> country =
+                countries.resolve(req.country(), req.latitude(), req.longitude());
         // #6 (salon-hub): fold city/country into the single address column, same as
         // createBusiness() — only when an address is actually present in this request,
         // so a bare city/country with no address can't clobber a previously-set address
@@ -118,7 +175,10 @@ public class BusinessService {
                         // customer-app #4: '' clears the photo; null (field absent) leaves it.
                         "cover_image_url=NULLIF(COALESCE(?,cover_image_url),''), " +
                         // #215: read back since forever, settable only now.
-                        "currency=COALESCE(?,currency), tax_rate=COALESCE(?,tax_rate), " +
+                        // Once a salon has a country its currency is that country's (set
+                        // below and by the admin app); a hand-typed one no longer wins.
+                        "currency=CASE WHEN country_code IS NULL THEN COALESCE(?,currency) ELSE currency END, "
+                        + "tax_rate=COALESCE(?,tax_rate), " +
                         "logo_url=NULLIF(COALESCE(?,logo_url),''), " +
                         "brand_color=NULLIF(COALESCE(?,brand_color),''), " +
                         "receipt_footer=NULLIF(COALESCE(?,receipt_footer),''), " +
@@ -134,6 +194,8 @@ public class BusinessService {
                 req.logoUrl(), req.brandColor(), req.receiptFooter(),
                 req.onlineBookingEnabled(), req.minBookingNoticeMinutes(),
                 req.maxBookingDaysAhead(), req.acceptedPaymentMethods(), id);
+
+        country.ifPresent(c -> applyCountry(id, c));
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);
@@ -193,6 +255,11 @@ public class BusinessService {
         Map<String, Object> dto = new HashMap<>(row);
         // camelCase aliases for frontend compatibility
         dto.put("ownerId", row.get("owner_id"));
+        // V118: the public link is /salon/<slug>, not /salon/<id>.
+        if (row.get("public_code") != null) {
+            dto.put("slug", com.booksy.business.api.SalonSlugs.slug(
+                    (String) row.get("name"), String.valueOf(row.get("public_code"))));
+        }
         dto.put("createdAt", row.get("created_at"));
         dto.put("taxRate", row.get("tax_rate"));   // #215
         // #244/#308: deposit + cancellation policy (only present on the full-column reads)

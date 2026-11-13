@@ -58,14 +58,24 @@ public class AnalyticsService {
         // error must surface, not be masked by a second query against appointments.price.
         // #169: period-over-period totals must come from the SAME source, so
         // revenueChange / averageTicketChange compare like with like.
+        // Money and bookings are counted from their own tables. Revenue was sales joined to
+        // the appointments dated in the window: it left out every sale without a booking
+        // (walk-ins, products, gift cards), put a payment taken today under next month's
+        // appointment date, and kept refunded sales — so Overview said 480 while the
+        // Revenue tab, from the same sales, said 882.50. Both now read completed sales by
+        // the day they were made.
         final String periodTotalsSql =
-            "SELECT COALESCE(SUM(s.total),0) AS total_revenue, " +
-            "COUNT(DISTINCT a.id) AS total_bookings, " +
-            "COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients, " +
-            "COALESCE(AVG(s.total),0) AS average_ticket " +
-            "FROM appointments a " +
-            "LEFT JOIN sales s ON s.appointment_id = a.id " +
-            "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED'";
+            "SELECT (SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)),0) FROM sales s WHERE s.business_id = a0.bid "
+            + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS total_revenue, "
+            + "     (SELECT COALESCE(AVG(s.total - COALESCE(s.tip_amount, 0)),0) FROM sales s WHERE s.business_id = a0.bid "
+            + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS average_ticket, "
+            + "     COUNT(DISTINCT a.id) AS total_bookings, "
+            + "     COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) "
+            + "       FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients "
+            + "FROM (SELECT ?::bigint AS bid, ?::date AS d1, ?::date AS d2) a0 "
+            + "LEFT JOIN appointments a ON a.business_id = a0.bid AND a.appointment_date BETWEEN a0.d1 AND a0.d2 "
+            + "     AND a.status != 'CANCELLED' "
+            + "GROUP BY a0.bid, a0.d1, a0.d2";
 
         Map<String, Object> current = jdbc.queryForMap(periodTotalsSql, businessId, start, end);
         Map<String, Object> prev = jdbc.queryForMap(periodTotalsSql, businessId, prevStart, prevEnd);
@@ -141,25 +151,26 @@ public class AnalyticsService {
         // it comes from completed sales. This also makes /revenue agree with /overview,
         // which already reads sales; the two used to contradict each other.
         //
-        // sales.total is the collected amount (net of discount, tip included), keyed on
-        // sale_date rather than appointment_date — the day the money arrived.
+        // Revenue is sales.total less the tip: the tip is the stylist's money (reported on
+        // its own under Money → Tips), so counting it here overstated what the salon earned.
+        // Keyed on sale_date rather than appointment_date — the day the money arrived.
         String salesWindow = "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status = 'COMPLETED' ";
 
         // Per-DAY figures have to aggregate by day first. The old query averaged the
         // price of individual appointments and called the result avg_daily_revenue.
         Map<String, Object> totals = jdbc.queryForMap(
-                "WITH d AS (SELECT sale_date, SUM(total) AS revenue " + salesWindow + "GROUP BY sale_date) " +
+                "WITH d AS (SELECT sale_date, SUM(total - COALESCE(tip_amount, 0)) AS revenue " + salesWindow + "GROUP BY sale_date) " +
                 "SELECT COALESCE(SUM(revenue),0) AS total_revenue, COALESCE(AVG(revenue),0) AS avg_daily_revenue, " +
                 "COALESCE(MAX(revenue),0) AS peak_day_revenue, COALESCE(MIN(revenue),0) AS lowest_day_revenue FROM d",
                 businessId, start, end);
 
         List<Map<String, Object>> byDay = jdbc.queryForList(
-                "SELECT sale_date AS date, COALESCE(SUM(total),0) AS revenue, COUNT(*) AS bookings " +
+                "SELECT sale_date AS date, COALESCE(SUM(total - COALESCE(tip_amount, 0)),0) AS revenue, COUNT(*) AS bookings " +
                 salesWindow + "GROUP BY sale_date ORDER BY sale_date",
                 businessId, start, end);
 
         List<Map<String, Object>> byHour = jdbc.queryForList(
-                "SELECT EXTRACT(HOUR FROM sale_time)::int AS hour, COALESCE(SUM(total),0) AS revenue, COUNT(*) AS bookings " +
+                "SELECT EXTRACT(HOUR FROM sale_time)::int AS hour, COALESCE(SUM(total - COALESCE(tip_amount, 0)),0) AS revenue, COUNT(*) AS bookings " +
                 salesWindow + "GROUP BY hour ORDER BY hour",
                 businessId, start, end);
 
@@ -168,7 +179,7 @@ public class AnalyticsService {
         // lives on sales.payment_method and this endpoint never touched it.
         List<Map<String, Object>> byPaymentMethod = jdbc.queryForList(
                 "SELECT COALESCE(payment_method, 'UNKNOWN') AS \"paymentMethod\", COUNT(*) AS transactions, " +
-                "COALESCE(SUM(total),0) AS revenue, 0.0 AS percentage " +
+                "COALESCE(SUM(total - COALESCE(tip_amount, 0)),0) AS revenue, 0.0 AS percentage " +
                 salesWindow + "GROUP BY payment_method ORDER BY revenue DESC",
                 businessId, start, end);
 
@@ -279,10 +290,22 @@ public class AnalyticsService {
                 Long.class, businessId, start, end, businessId, start));
 
         List<Map<String, Object>> topClients = jdbc.queryForList(
-                "SELECT 0 AS \"clientId\", client_name AS \"clientName\", COUNT(*) AS \"totalBookings\", " +
-                "COALESCE(SUM(price),0) AS \"totalSpent\", 0 AS \"lastVisitDaysAgo\", COALESCE(AVG(price),0) AS \"averageTicket\" " +
+                // One row per person, not per name: grouping by client_name merged every
+                // "Anna" into one top client. Spent is what the till took for visits that
+                // happened (a future booking has not been paid for), and the last visit is
+                // a real number of days instead of the constant 0 it used to be.
+                "SELECT MAX(COALESCE(client_id, 0)) AS \"clientId\", MAX(client_name) AS \"clientName\", "
+                + "COUNT(*) AS \"totalBookings\", "
+                + "COALESCE(SUM(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM sales s WHERE s.appointment_id = appointments.id), price)) "
+                + "  FILTER (WHERE status = 'COMPLETED'), 0) AS \"totalSpent\", "
+                + "COALESCE(CURRENT_DATE - MAX(appointment_date) FILTER (WHERE status = 'COMPLETED' "
+                + "  AND appointment_date <= CURRENT_DATE), 0) AS \"lastVisitDaysAgo\", "
+                + "COALESCE(AVG(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM sales s WHERE s.appointment_id = appointments.id), price)) "
+                + "  FILTER (WHERE status = 'COMPLETED'), 0) AS \"averageTicket\" " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND client_name IS NOT NULL " +
-                "GROUP BY client_name ORDER BY \"totalSpent\" DESC LIMIT 10",
+                "GROUP BY COALESCE('c:' || NULLIF(client_id, 0)::text, 'e:' || LOWER(NULLIF(TRIM(client_email), '')), "
+                + "'p:' || NULLIF(TRIM(client_phone), ''), 'n:' || LOWER(client_name)) "
+                + "ORDER BY \"totalSpent\" DESC LIMIT 10",
                 businessId, start, end);
 
         long returning = Math.min(total, returningBase);
@@ -420,7 +443,7 @@ public class AnalyticsService {
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT COALESCE(payment_method, 'UNKNOWN') AS method, COUNT(*) AS transactions, "
-                + "COALESCE(SUM(total), 0) AS revenue "
+                + "COALESCE(SUM(total - COALESCE(tip_amount, 0)), 0) AS revenue "
                 + "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status <> 'CANCELLED' "
                 + "GROUP BY payment_method ORDER BY revenue DESC",
                 businessId, start, end);
@@ -729,7 +752,7 @@ public class AnalyticsService {
                 businessId, start, end));
 
         out.put("recent", rows(
-                "SELECT id, appointment_date, start_time, status, service_name, client_name, "
+                "SELECT public_id AS id, appointment_date, start_time, status, service_name, client_name, "
                 + "price, cancellation_fee "
                 + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "AND status IN ('NO_SHOW', 'CANCELLED') "

@@ -10,8 +10,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -29,7 +32,18 @@ public class Appointment {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @JsonIgnore
     private Long id;
+
+    /** Opaque identifier exposed to clients (JSON "id"); the numeric id never leaves the API. */
+    @Column(name = "public_id", nullable = false, updatable = false)
+    @JsonIgnore
+    private java.util.UUID publicId;
+
+    @PrePersist
+    void assignPublicId() {
+        if (publicId == null) publicId = java.util.UUID.randomUUID();
+    }
 
     // #116 / #127: BIGINT keys with real FKs (V18), consistent with every other module.
     // staff_id / service_id are nullable at the DB level (unassigned booking / removed
@@ -88,6 +102,19 @@ public class Appointment {
 
     @Column(name = "gift_card_code")
     private String giftCardCode;
+
+    // Taken from gift cards when the booking was made (V114) and not put back. Read-only:
+    // written through appointment_prepayments, never through this entity.
+    @org.hibernate.annotations.Formula("(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
+            + "WHERE p.appointment_id = id AND p.refunded_at IS NULL)")
+    private BigDecimal prepaidAmount;
+
+    public BigDecimal getPrepaidAmount() { return prepaidAmount == null ? BigDecimal.ZERO : prepaidAmount; }
+
+    // What the till took for this visit, net of tip — filled by the manager-app reads so a
+    // refund offers what was paid (a promo makes it less than the price). Not a column.
+    @jakarta.persistence.Transient
+    private BigDecimal paidAmount;
 
     private BigDecimal price;
 
@@ -209,7 +236,14 @@ public class Appointment {
     public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
     public void setIsClass(boolean isClass) { this.isClass = isClass; }
 
+    @JsonIgnore
     public Long getId() { return id; }
+
+    @JsonIgnore
+    public java.util.UUID getPublicId() { return publicId; }
+
+    @JsonProperty(value = "id", access = JsonProperty.Access.READ_ONLY)
+    public java.util.UUID getPublicIdJson() { return publicId; }
     public long getBusinessId() { return businessId; }
     public long getStaffId() {
         return staffId;

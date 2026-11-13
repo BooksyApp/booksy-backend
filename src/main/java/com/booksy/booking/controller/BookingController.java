@@ -59,11 +59,13 @@ public class BookingController {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // salon/staff names for the email
     private final com.booksy.business.api.BusinessPolicyApi businessPolicyApi;
     private final com.booksy.booking.service.WaitlistService waitlist;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     public BookingController(SimpMessagingTemplate messagingTemplate,
                              BookingNotificationApi bookingNotifications,
                              org.springframework.jdbc.core.JdbcTemplate jdbc,
                              com.booksy.booking.service.WaitlistService waitlist,
+                             com.booksy.booking.api.BookingRefs bookingRefs,
                              BookingScheduleValidator scheduleValidator,
                              BusinessClientDirectory businessClients,
                              BookingAppointmentService appointments,
@@ -72,6 +74,7 @@ public class BookingController {
         this.bookingNotifications = bookingNotifications;
         this.jdbc = jdbc;
         this.waitlist = waitlist;
+        this.bookingRefs = bookingRefs;
         this.scheduleValidator = scheduleValidator;
         this.businessClients = businessClients;
         this.appointments = appointments;
@@ -85,8 +88,17 @@ public class BookingController {
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer offset,
+            @org.springframework.web.bind.annotation.RequestAttribute(
+                    name = com.booksy.platform.security.TenantAuthorizationFilter.STAFF_SCOPE_ATTR,
+                    required = false) Long staffScope) {
         var p = PageBounds.of(limit, offset); // #157
+        if (staffScope != null) {
+            // A team member signed in with the STAFF role sees their own column only.
+            return appointments.listByStaff(staffScope,
+                    date != null ? date : startDate, date != null ? date : endDate,
+                    p.limit(), p.offset());
+        }
         return appointments.listByBusiness(businessId,
                 date != null ? date : startDate, date != null ? date : endDate,
                 p.limit(), p.offset());
@@ -126,7 +138,8 @@ public class BookingController {
     // handler the request had no mapping and surfaced as a 500. Tenant ownership
     // is already enforced by TenantAuthorizationFilter for this path.
     @GetMapping("/{bookingId}")
-    public Appointment getBookingById(@PathVariable long bookingId) {
+    public Appointment getBookingById(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         return appointments.getOrThrow(bookingId);
     }
 
@@ -203,8 +216,9 @@ public class BookingController {
 
     @PutMapping("/{bookingId}")
     @Transactional
-    public Appointment updateBooking(@PathVariable long bookingId,
+    public Appointment updateBooking(@PathVariable("bookingId") String bookingRef,
                                      @jakarta.validation.Valid @RequestBody BookingRequest request) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = appointments.findById(bookingId);
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
@@ -251,7 +265,8 @@ public class BookingController {
 
     @PutMapping("/{bookingId}/confirm")
     @Transactional
-    public Appointment confirmBooking(@PathVariable long bookingId) {
+    public Appointment confirmBooking(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = requireBooking(bookingId);
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CONFIRMED"); // #187
         appointments.markStatus(bookingId, "CONFIRMED");
@@ -270,9 +285,28 @@ public class BookingController {
      */
     @PutMapping("/{bookingId}/no-show")
     @Transactional
-    public Appointment markNoShow(@PathVariable long bookingId) {
+    public Appointment markNoShow(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = requireBooking(bookingId);
         requireNotPaid(existing, "mark as a no-show");
+        // Not before it has started, in the salon's own clock. A booking next week could be
+        // marked a no-show — which can carry a fee and counts against the client's
+        // eligibility to book again.
+        if (existing.getAppointmentDate() != null && existing.getStartTime() != null) {
+            String tz = jdbc.query("SELECT timezone FROM businesses WHERE id = ?",
+                    rs -> rs.next() ? rs.getString(1) : null, existing.getBusinessId());
+            java.time.ZoneId zone;
+            try {
+                zone = tz == null || tz.isBlank() ? java.time.ZoneId.of("UTC") : java.time.ZoneId.of(tz);
+            } catch (Exception e) {
+                zone = java.time.ZoneId.of("UTC");
+            }
+            if (java.time.LocalDateTime.of(existing.getAppointmentDate(), existing.getStartTime())
+                    .isAfter(java.time.LocalDateTime.now(zone))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This appointment has not started yet — a no-show can only be recorded once it has.");
+            }
+        }
         BookingStateMachine.assertCanTransition(existing.getStatus(), "NO_SHOW");
         appointments.markStatus(bookingId, "NO_SHOW");
         existing.setStatus("NO_SHOW");
@@ -310,7 +344,8 @@ public class BookingController {
     @PutMapping("/{bookingId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void cancelBooking(@PathVariable long bookingId) {
+    public void cancelBooking(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = requireBooking(bookingId);
         requireNotPaid(existing, "cancel");
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CANCELLED"); // #187
@@ -330,7 +365,8 @@ public class BookingController {
     @DeleteMapping("/{bookingId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void deleteBooking(@PathVariable long bookingId) {
+    public void deleteBooking(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
         Appointment removed = requireBooking(bookingId);
         appointments.cancelById(bookingId); // #254: soft-delete — the row stays for the audit trail
         removed.setStatus("CANCELLED"); // keep the websocket contract to remove it from realtime UIs

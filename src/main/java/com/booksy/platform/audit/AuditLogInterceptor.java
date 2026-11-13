@@ -25,7 +25,7 @@ public class AuditLogInterceptor implements HandlerInterceptor {
     private static final Set<String> METHODS = Set.of("POST", "PUT", "DELETE", "PATCH");
 
     // /api/{entity}/{maybe-id}/...
-    private static final Pattern PATH = Pattern.compile("^/api/([a-z-]+)(?:/(\\d+))?");
+    private static final Pattern PATH = Pattern.compile("^/api/([a-z-]+)(?:/(\\d+|[0-9a-fA-F-]{36}))?");
 
     private static final Set<String> AUDITED = Set.of(
             "bookings", "appointments", "staff", "services", "categories", "addons",

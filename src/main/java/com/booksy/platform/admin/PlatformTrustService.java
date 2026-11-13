@@ -199,7 +199,7 @@ public class PlatformTrustService {
         // salon, so comparing them to one server clock is close enough for a live view
         // and wrong enough that it must not be used for anything that charges money.
         out.put("inProgress", rows(
-                "SELECT a.id, a.start_time, a.end_time, a.service_name, a.client_name, "
+                "SELECT a.public_id AS id, a.start_time, a.end_time, a.service_name, a.client_name, "
                 + "b.name AS business_name, b.timezone "
                 + "FROM appointments a JOIN businesses b ON b.id = a.business_id "
                 + "WHERE a.appointment_date = CURRENT_DATE AND a.status IN ('CONFIRMED', 'PENDING') "
@@ -214,7 +214,7 @@ public class PlatformTrustService {
                 + "GROUP BY b.id, b.name, b.country_code ORDER BY bookings DESC LIMIT 15"));
 
         out.put("latestBookings", rows(
-                "SELECT a.id, a.created_at, a.appointment_date, a.start_time, a.service_name, "
+                "SELECT a.public_id AS id, a.created_at, a.appointment_date, a.start_time, a.service_name, "
                 + "a.client_name, a.price, b.name AS business_name, b.country_code "
                 + "FROM appointments a LEFT JOIN businesses b ON b.id = a.business_id "
                 + "ORDER BY a.created_at DESC LIMIT 25"));

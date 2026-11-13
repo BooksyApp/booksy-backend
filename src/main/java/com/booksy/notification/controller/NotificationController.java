@@ -1,15 +1,15 @@
 package com.booksy.notification.controller;
 
-import com.booksy.notification.dto.BookingNotificationEvent;
-import com.booksy.notification.dto.NotificationResult;
-import com.booksy.notification.model.NotificationLog;
-import com.booksy.notification.repository.NotificationLogRepository;
-import com.booksy.notification.service.NotificationService;
+import java.util.List;
+import java.util.Map;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
+import com.booksy.notification.dto.BookingNotificationEvent;
+import com.booksy.notification.dto.NotificationResult;
+import com.booksy.notification.repository.NotificationLogRepository;
+import com.booksy.notification.service.NotificationService;
 
 @RestController
 @RequestMapping("/api/notifications")
@@ -18,6 +18,8 @@ public class NotificationController {
 
     private final NotificationService notificationService;
     private final NotificationLogRepository logRepository;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     @PostMapping("/booking-event")
     public NotificationResult handleBookingEvent(@RequestBody BookingNotificationEvent event) {
@@ -25,8 +27,15 @@ public class NotificationController {
     }
 
     @GetMapping("/booking/{bookingId}")
-    public List<NotificationLog> getByBooking(@PathVariable Long bookingId) {
-        return logRepository.findByBookingId(bookingId);
+    public List<Map<String, Object>> getByBooking(@PathVariable("bookingId") String bookingRef) {
+        long internalId = bookingRefs.resolve(bookingRef);
+        java.util.UUID publicId = bookingRefs.publicIdOf(internalId);
+        return logRepository.findByBookingId(internalId).stream().map(log -> {
+            Map<String, Object> row = new java.util.LinkedHashMap<>(objectMapper.convertValue(log,
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
+            row.put("bookingId", publicId);
+            return row;
+        }).toList();
     }
 
     @GetMapping("/health")

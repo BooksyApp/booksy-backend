@@ -71,7 +71,7 @@ public class PlatformPaymentsService {
     public List<Map<String, Object>> payments(String state, String query, Long businessId,
                                               String from, String to) {
         StringBuilder sql = new StringBuilder(
-                "SELECT a.id, a.business_id, b.name AS \"businessName\", "
+                "SELECT a.public_id AS id, a.business_id, b.name AS \"businessName\", "
                 + "b.country_code AS \"countryCode\", "
                 + "COALESCE(c.currency, b.currency) AS currency, "
                 + "b.stripe_account_id AS \"stripeAccountId\", "

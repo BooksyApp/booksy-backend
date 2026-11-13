@@ -1,5 +1,10 @@
 package com.booksy.platform.web;
 
+import java.util.Arrays;
+import java.util.List;
+
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -8,9 +13,6 @@ import org.springframework.core.Ordered;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
-
-import java.util.Arrays;
-import java.util.List;
 
 /**
  * Replaces spring.cloud.gateway.globalcors. Origins, methods, headers, credentials and
@@ -67,7 +69,20 @@ public class CorsConfig {
         c.setAllowedHeaders(split(allowedHeaders));
         c.setAllowCredentials(allowCredentials);
         c.setMaxAge(maxAge);
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // /ws/** is left to SockJS, which answers its own CORS from the same origin list
+        // (WebSocketConfig). Handling it here as well stamped the response first without
+        // Allow-Credentials, SockJS then stepped aside, and the browser refused /ws/info —
+        // so a cross-origin manager app never got live calendar updates.
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource() {
+            @Override
+            public CorsConfiguration getCorsConfiguration(HttpServletRequest request) {
+                String path = request.getRequestURI();
+                if (path.equals("/ws") || path.startsWith("/ws/")) {
+                    return null;
+                }
+                return super.getCorsConfiguration(request);
+            }
+        };
         source.registerCorsConfiguration("/**", c);
         return source;
     }

@@ -80,6 +80,10 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-booksy}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       TZ: UTC
+      UPLOADS_DIR: /app/uploads
+    # Uploaded photos live here; a volume so they survive every redeploy. Back it up with pgdata.
+    volumes:
+      - uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,5 +146,6 @@ networks:
 
 volumes:
   pgdata:
+  uploads:
   caddy_data:
   caddy_config:

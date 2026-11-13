@@ -18,9 +18,11 @@ public class CalendarFeedController {
     private static final MediaType ICS = MediaType.parseMediaType("text/calendar;charset=UTF-8");
 
     private final CalendarFeedService calendarFeedService;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
-    public CalendarFeedController(CalendarFeedService calendarFeedService) {
+    public CalendarFeedController(CalendarFeedService calendarFeedService, com.booksy.booking.api.BookingRefs bookingRefs) {
         this.calendarFeedService = calendarFeedService;
+        this.bookingRefs = bookingRefs;
     }
 
     /** GET /api/calendar/staff/{staffId}/token — the subscribable feed URL (auth required to view it). */
@@ -48,14 +50,14 @@ public class CalendarFeedController {
 
     /** GET /api/customer/bookings/{id}/ics — "add to my calendar" for the customer's own booking. */
     @GetMapping(value = "/customer/bookings/{id}/ics", produces = "text/calendar;charset=UTF-8")
-    public ResponseEntity<String> customerBookingIcs(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<String> customerBookingIcs(Authentication auth, @PathVariable String id) {
         if (auth == null) {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
-        String ics = calendarFeedService.icsForCustomerAppointment(id, auth.getName());
+        String ics = calendarFeedService.icsForCustomerAppointment(bookingRefs.resolve(id), auth.getName());
         return ResponseEntity.ok()
                 .contentType(ICS)
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"appointment-" + id + ".ics\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"appointment-" + id.trim() + ".ics\"")
                 .body(ics);
     }
 }

@@ -29,7 +29,8 @@ class BusinessServiceTest {
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        svc = new BusinessService(jdbc);
+        // No location in these requests' sense of the word: the resolver says "cannot tell".
+        svc = new BusinessService(jdbc, org.mockito.Mockito.mock(BusinessCountryResolver.class));
         // getBusinessById(...) at the end of the create/update paths
         when(jdbc.queryForList(contains("FROM businesses WHERE id = ?"), anyLong()))
                 .thenReturn(List.of(Map.of("id", 5L, "name", "X")));

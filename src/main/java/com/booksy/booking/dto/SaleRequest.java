@@ -19,7 +19,7 @@ public record SaleRequest(
         Integer businessId,
         Integer staffId,
         Integer clientId,
-        Long appointmentId,
+        String appointmentId,
         @Size(max = 255) String clientName,
         @Size(max = 50) String clientPhone,
         @Size(max = 255) String clientEmail,

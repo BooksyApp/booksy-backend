@@ -261,7 +261,7 @@ public class PlatformOperationsService {
         // Payment intents that were started and never confirmed: money the customer thinks
         // they have paid and the salon has not received.
         out.put("danglingPayments", rows(
-                "SELECT a.id, a.appointment_date, a.payment_status, a.stripe_payment_intent, b.name AS business_name "
+                "SELECT a.public_id AS id, a.appointment_date, a.payment_status, a.stripe_payment_intent, b.name AS business_name "
                 + "FROM appointments a LEFT JOIN businesses b ON b.id = a.business_id "
                 + "WHERE a.stripe_payment_intent IS NOT NULL AND a.payment_status <> 'PAID' "
                 + "AND a.appointment_date >= CURRENT_DATE - 30 "

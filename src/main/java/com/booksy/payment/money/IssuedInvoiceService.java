@@ -54,7 +54,7 @@ public class IssuedInvoiceService {
         List<Map<String, Object>> existing = jdbc.queryForList(
                 "SELECT * FROM invoices WHERE sale_id = ? AND status = 'ISSUED' ORDER BY id DESC LIMIT 1", saleId);
         if (!existing.isEmpty()) {
-            return existing.get(0);
+            return publicBooking(existing.get(0));
         }
 
         Map<String, Object> sale;
@@ -131,7 +131,18 @@ public class IssuedInvoiceService {
                 buyer != null ? buyer.taxNumber() : null, buyerEmail(buyer, sale),
                 string(business.get("currency")), net, taxAmount, gross, rate, writeLines(lines));
 
-        return jdbc.queryForMap("SELECT * FROM invoices WHERE business_id = ? AND number = ?", businessId, number);
+        return publicBooking(jdbc.queryForMap("SELECT * FROM invoices WHERE business_id = ? AND number = ?", businessId, number));
+    }
+
+    /** The numeric booking_id never leaves the API: swap it for the booking's public UUID. */
+    private Map<String, Object> publicBooking(Map<String, Object> row) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(row);
+        if (out.get("booking_id") instanceof Number n) {
+            List<java.util.UUID> ids = jdbc.queryForList(
+                    "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, n.longValue());
+            out.put("booking_id", ids.isEmpty() ? null : ids.get(0));
+        }
+        return out;
     }
 
     public List<Map<String, Object>> list(long businessId, String from, String to) {
@@ -146,7 +157,7 @@ public class IssuedInvoiceService {
 
     public Map<String, Object> get(long businessId, long invoiceId) {
         try {
-            return jdbc.queryForMap("SELECT * FROM invoices WHERE id = ? AND business_id = ?", invoiceId, businessId);
+            return publicBooking(jdbc.queryForMap("SELECT * FROM invoices WHERE id = ? AND business_id = ?", invoiceId, businessId));
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found: " + invoiceId);
         }

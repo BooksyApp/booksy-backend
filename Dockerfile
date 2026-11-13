@@ -27,7 +27,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Non-root.
-RUN groupadd --system booksy && useradd --system --gid booksy --home /app booksy
+RUN groupadd --system booksy && useradd --system --gid booksy --home /app booksy \
+    && mkdir -p /app/uploads && chown booksy:booksy /app/uploads
+# Uploaded photos (platform/storage). A named volume mounted here starts with this ownership.
+VOLUME /app/uploads
 USER booksy
 
 COPY --from=build --chown=booksy:booksy /app/app.jar ./app.jar

@@ -25,7 +25,7 @@ class StaffDeactivateTest {
     void setUp() {
         staffRepo = mock(StaffRepository.class);
         bookingAppointments = mock(StaffAppointmentsApi.class);
-        svc = new StaffService(staffRepo, mock(StaffWorkingHoursRepository.class), bookingAppointments, mock(com.booksy.invitation.api.InvitationApi.class));
+        svc = new StaffService(staffRepo, mock(StaffWorkingHoursRepository.class), bookingAppointments, mock(StaffInviteService.class));
     }
 
     @Test

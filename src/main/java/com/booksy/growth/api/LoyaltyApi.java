@@ -36,4 +36,11 @@ public interface LoyaltyApi {
 
     /** Spends one earned free service. Returns false when none was available. */
     boolean consumeVisitReward(long businessId, long clientId);
+
+    /**
+     * Spend points at the till. 409 when the client does not have them.
+     *
+     * @return what they are worth in money
+     */
+    BigDecimal redeemPoints(long businessId, long clientId, long points);
 }

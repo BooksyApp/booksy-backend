@@ -1,6 +1,7 @@
 package com.booksy.growth.service;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,8 +86,19 @@ public class ReferralService {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 CODE_SELECT + "WHERE business_id = ? AND type = 'UNIVERSAL' AND status = 'ACTIVE' "
                 + "ORDER BY created_at DESC LIMIT 1", businessId);
-        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No universal code for this business");
-        return toCodeDto(rows.get(0));
+        if (!rows.isEmpty()) return toCodeDto(rows.get(0));
+
+        // The referral page promised "created automatically when you register", but nothing
+        // ever created one, so every salon got a 404 here. Create it on first ask instead —
+        // this also covers every salon registered before now.
+        Long ownerId = jdbc.query("SELECT owner_id FROM businesses WHERE id = ?",
+                rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, businessId);
+        if (ownerId == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such business");
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", businessId);
+        body.put("ownerId", ownerId);
+        body.put("type", "UNIVERSAL");
+        return createCode(body);
     }
 
     @Transactional

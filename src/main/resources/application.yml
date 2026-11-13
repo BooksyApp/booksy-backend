@@ -9,6 +9,10 @@
 spring:
   application:
     name: booksy-backend
+  servlet:
+    multipart:                    # photo uploads (platform/storage): 8 MB image + form overhead
+      max-file-size: 9MB
+      max-request-size: 10MB
   lifecycle:
     timeout-per-shutdown-phase: 20s   # #221
 
@@ -20,7 +24,8 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
     hikari:                       # #221: bounded pool + timeouts
-      maximum-pool-size: ${DB_POOL_MAX:10}
+      # 20: a burst of 20 people booking at once ran a pool of 10 dry (load test 2026-11-13).
+      maximum-pool-size: ${DB_POOL_MAX:20}
       minimum-idle: ${DB_POOL_MIN:2}
       connection-timeout: 10000
       max-lifetime: 1800000
@@ -231,3 +236,11 @@ logging:
     com.booksy.payment: INFO
     org.springframework.web: WARN
     org.hibernate.SQL: WARN
+
+# Absolute links in emails: the salon manager (staff invitations) and the public site
+# (the opt-out link in a salon's marketing email).
+app:
+  uploads:
+    dir: ${UPLOADS_DIR:./uploads}   # prod: a Docker volume (deploy/docker-compose.prod.yml)
+  hub-url: ${HUB_URL:https://srv1946733.hstgr.cloud/manage}
+  site-url: ${SITE_URL:https://srv1946733.hstgr.cloud}

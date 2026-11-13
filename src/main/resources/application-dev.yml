@@ -10,3 +10,12 @@ logging:
     com.booksy: DEBUG
     org.hibernate.SQL: DEBUG
     org.springframework.web: INFO
+
+# Links inside emails point at the local apps while developing (prod keeps the real domain
+# from application.yml). Env vars still win.
+app:
+  hub-url: ${HUB_URL:http://localhost:5173/manage}
+  site-url: ${SITE_URL:http://localhost:3000}
+auth:
+  password-reset:
+    link-base: ${PASSWORD_RESET_LINK_BASE:http://localhost:3000/reset-password}

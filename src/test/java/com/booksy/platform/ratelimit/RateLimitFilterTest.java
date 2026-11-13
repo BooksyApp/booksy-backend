@@ -1,6 +1,7 @@
 package com.booksy.platform.ratelimit;
 
-import com.booksy.platform.security.EdgeAuthenticationFilter;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,7 +11,7 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import com.booksy.platform.security.EdgeAuthenticationFilter;
 
 /**
  * #26: the API-tier limiter must key on the VERIFIED subject, which means running
@@ -45,9 +46,9 @@ class RateLimitFilterTest {
     @Test
     @DisplayName("#84: /api/public/auth/register uses the strict AUTH bucket, not PUBLIC")
     void publicAuthPathUsesAuthTier() throws Exception {
-        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(200);
-        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(200);
-        assertThat(hit(null, "10.0.0.9", "/api/public/auth/register")).isEqualTo(429); // AUTH burst = 2
+        assertThat(hit(null, "203.0.113.9", "/api/public/auth/register")).isEqualTo(200);
+        assertThat(hit(null, "203.0.113.9", "/api/public/auth/register")).isEqualTo(200);
+        assertThat(hit(null, "203.0.113.9", "/api/public/auth/register")).isEqualTo(429); // AUTH burst = 2
     }
 
     @Test
@@ -61,21 +62,39 @@ class RateLimitFilterTest {
     @Test
     @DisplayName("each verified user gets an independent bucket")
     void perUserBuckets() throws Exception {
-        assertThat(hit("7", "10.0.0.1")).isEqualTo(200);
-        assertThat(hit("7", "10.0.0.1")).isEqualTo(200);
-        assertThat(hit("7", "10.0.0.1")).isEqualTo(200);
-        assertThat(hit("7", "10.0.0.1")).isEqualTo(429);   // user 7 burst exhausted
+        assertThat(hit("7", "203.0.113.1")).isEqualTo(200);
+        assertThat(hit("7", "203.0.113.1")).isEqualTo(200);
+        assertThat(hit("7", "203.0.113.1")).isEqualTo(200);
+        assertThat(hit("7", "203.0.113.1")).isEqualTo(429);   // user 7 burst exhausted
 
-        assertThat(hit("8", "10.0.0.1")).isEqualTo(200);   // user 8 unaffected — separate key
+        assertThat(hit("8", "203.0.113.1")).isEqualTo(200);   // user 8 unaffected — separate key
     }
 
     @Test
     @DisplayName("no identity → falls back to an IP bucket")
     void ipFallback() throws Exception {
-        assertThat(hit(null, "10.0.0.2")).isEqualTo(200);
-        assertThat(hit(null, "10.0.0.2")).isEqualTo(200);
-        assertThat(hit(null, "10.0.0.2")).isEqualTo(200);
-        assertThat(hit(null, "10.0.0.2")).isEqualTo(429);
-        assertThat(hit(null, "10.0.0.3")).isEqualTo(200);   // different IP, fresh bucket
+        assertThat(hit(null, "203.0.113.2")).isEqualTo(200);
+        assertThat(hit(null, "203.0.113.2")).isEqualTo(200);
+        assertThat(hit(null, "203.0.113.2")).isEqualTo(200);
+        assertThat(hit(null, "203.0.113.2")).isEqualTo(429);
+        assertThat(hit(null, "203.0.113.3")).isEqualTo(200);   // different IP, fresh bucket
+    }
+
+    @Test
+    void theSitesOwnServerOnThePrivateNetworkGetsALargerBucket() throws Exception {
+        RateLimitProperties props = new RateLimitProperties();
+        props.setPublic(new RateLimitProperties.Bucket(1, 3)); // burst 3 for the PUBLIC tier
+        filter = new RateLimitFilter(props);
+        // Public tier burst in this test config is small; an outside IP runs out quickly...
+        int outsideOk = 0;
+        for (int i = 0; i < 20; i++) if (hit(null, "203.0.113.50", "/api/public/studios") == 200) outsideOk++;
+        // ...while the web container (private address, no X-Forwarded-For) keeps going.
+        int internalOk = 0;
+        for (int i = 0; i < 20; i++) if (hit(null, "172.18.0.5", "/api/public/studios") == 200) internalOk++;
+        assertThat(internalOk).isGreaterThan(outsideOk);
+        // Sign-in stays strict even from inside.
+        assertThat(RateLimitFilter.isInternal("172.18.0.5")).isTrue();
+        assertThat(RateLimitFilter.isInternal("203.0.113.50")).isFalse();
+        assertThat(RateLimitFilter.isInternal("example.com")).isFalse();
     }
 }

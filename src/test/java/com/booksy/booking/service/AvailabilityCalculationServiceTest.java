@@ -66,7 +66,7 @@ class AvailabilityCalculationServiceTest {
                 mock(org.springframework.jdbc.core.JdbcTemplate.class));
 
         when(catalog.findService(1)).thenReturn(java.util.Optional.of(
-                new ServiceInfo(1, 10L, "Cut", 60, 0, 0, 0, 0, 0)));
+                new ServiceInfo(1, 5L, "Cut", 60, 0, 0, 0, 0, 0))); // the studio queried below
         when(catalog.assignedStaffIds(1)).thenReturn(List.of(7L));
         when(staff.findStaff(7L)).thenReturn(java.util.Optional.of(new StaffInfo(
                 7L, 10L, "Alex",
@@ -133,5 +133,14 @@ class AvailabilityCalculationServiceTest {
 
         assertThat(svc.calculateDailySlots(5, 1, day, null).getAvailableSlots()).isEmpty();
         assertThat(svc.calculateServiceAvailability(5, 1, 3).getAvailableMasters()).isEmpty();
+    }
+
+    @Test
+    void anotherSalonsServiceHasNoTimesHere() {
+        when(catalog.findService(2)).thenReturn(java.util.Optional.of(
+                new ServiceInfo(2, 99L, "Elsewhere", 60, 0, 0, 0, 0, 0)));
+        LocalDate day = LocalDate.now().plusDays(7);
+        assertThat(svc.calculateDailySlots(5, 2, day, null).getAvailableSlots()).isEmpty();
+        assertThat(svc.staffForService(5, 2)).isEmpty();
     }
 }

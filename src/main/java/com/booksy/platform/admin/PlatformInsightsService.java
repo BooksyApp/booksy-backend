@@ -97,7 +97,7 @@ public class PlatformInsightsService {
                 + "WHERE business_id = ? ORDER BY is_active DESC, name LIMIT 100", id));
 
         out.put("recentBookings", rows(
-                "SELECT id, appointment_date, start_time, status, payment_status, service_name, "
+                "SELECT public_id AS id, appointment_date, start_time, status, payment_status, service_name, "
                 + "client_name, price FROM appointments WHERE business_id = ? "
                 + "ORDER BY appointment_date DESC, start_time DESC LIMIT 20", id));
 
@@ -165,7 +165,7 @@ public class PlatformInsightsService {
                 + "ORDER BY bookings DESC LIMIT 25", email));
 
         out.put("recentBookings", rows(
-                "SELECT a.id, a.appointment_date, a.start_time, a.status, a.payment_status, "
+                "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.status, a.payment_status, "
                 + "a.service_name, a.price, b.name AS business_name "
                 + "FROM appointments a LEFT JOIN businesses b ON b.id = a.business_id "
                 + "WHERE LOWER(a.client_email) = LOWER(?) "
@@ -431,16 +431,16 @@ public class PlatformInsightsService {
                 + "FROM staff s LEFT JOIN businesses b ON b.id = s.business_id "
                 + "WHERE LOWER(s.name) LIKE ? OR LOWER(COALESCE(s.email, '')) LIKE ? LIMIT 10", like, like));
 
-        Long bookingId = null;
+        java.util.UUID bookingId = null;
         try {
-            bookingId = Long.parseLong(query.trim());
-        } catch (NumberFormatException ignored) { /* not an id, search by name instead */ }
+            bookingId = java.util.UUID.fromString(query.trim());
+        } catch (IllegalArgumentException ignored) { /* not an id, search by name instead */ }
         out.put("bookings", bookingId != null
-                ? rows("SELECT a.id, a.appointment_date, a.start_time, a.status, a.service_name, "
+                ? rows("SELECT a.public_id AS id, a.appointment_date, a.start_time, a.status, a.service_name, "
                        + "a.client_name, a.client_email, b.name AS business_name "
                        + "FROM appointments a LEFT JOIN businesses b ON b.id = a.business_id "
-                       + "WHERE a.id = ?", bookingId)
-                : rows("SELECT a.id, a.appointment_date, a.start_time, a.status, a.service_name, "
+                       + "WHERE a.public_id = ?", bookingId)
+                : rows("SELECT a.public_id AS id, a.appointment_date, a.start_time, a.status, a.service_name, "
                        + "a.client_name, a.client_email, b.name AS business_name "
                        + "FROM appointments a LEFT JOIN businesses b ON b.id = a.business_id "
                        + "WHERE LOWER(COALESCE(a.client_email, '')) LIKE ? OR LOWER(COALESCE(a.client_name, '')) LIKE ? "

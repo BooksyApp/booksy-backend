@@ -1,23 +1,24 @@
 package com.booksy.platform.ratelimit;
 
-import com.booksy.platform.security.EdgeAuthenticationFilter;
-import io.github.bucket4j.Bandwidth;
-import io.github.bucket4j.Bucket;
-import io.github.bucket4j.Refill;
+import java.io.IOException;
+import java.time.Duration;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.Refill;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import java.io.IOException;
-import java.time.Duration;
-import java.time.Duration;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import com.booksy.platform.security.EdgeAuthenticationFilter;
 
 /**
  * Replaces the gateway's Redis-backed RequestRateLimiter.
@@ -96,6 +97,28 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return "ip:" + clientIp(request);
     }
 
+    private static final int INTERNAL_MULTIPLIER = 25;
+    private static final java.util.regex.Pattern IP_LITERAL =
+            java.util.regex.Pattern.compile("^[0-9.]+$|^[0-9a-fA-F:]+$");
+
+    private Bucket internalBucket(String key, RateLimitProperties.Bucket cfg) {
+        return buckets.get("internal|" + key, k -> Bucket.builder()
+                .addLimit(Bandwidth.classic((long) cfg.getBurst() * INTERNAL_MULTIPLIER,
+                        Refill.greedy((long) cfg.getReplenishPerSecond() * INTERNAL_MULTIPLIER, Duration.ofSeconds(1))))
+                .build());
+    }
+
+    /** Loopback or a private-network address (never resolves names: literals only). */
+    static boolean isInternal(String ip) {
+        if (ip == null || !IP_LITERAL.matcher(ip).matches()) return false;
+        try {
+            java.net.InetAddress a = java.net.InetAddress.getByName(ip);
+            return a.isLoopbackAddress() || a.isSiteLocalAddress();
+        } catch (java.net.UnknownHostException e) {
+            return false;
+        }
+    }
+
     private String clientIp(HttpServletRequest request) {
         String xff = trustForwardedFor ? request.getHeader("X-Forwarded-For") : null;
         if (xff != null && !xff.isBlank()) {
@@ -125,7 +148,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
         RateLimitProperties.Bucket cfg = configFor(tier);
         String key = tier + "|" + keyFor(tier, request);
 
-        if (bucket(key, cfg).tryConsume(1)) {
+        // The public site renders salon pages on its server and calls this API over the
+        // private network, without X-Forwarded-For, so every visitor's page render shared ONE
+        // per-IP bucket (20/s, burst 30 — about five salon pages a second for the whole
+        // site, and a search-engine crawl would exhaust it). Callers on the private network
+        // get a much larger bucket instead; sign-in/registration stay strict for everyone.
+        // The API port is not published (only Caddy and the web container reach it), and
+        // Caddy always sets X-Forwarded-For, so public traffic is never "internal".
+        boolean internal = tier != Tier.AUTH && isInternal(clientIp(request));
+        Bucket b = internal ? internalBucket(key, cfg) : bucket(key, cfg);
+
+        if (b.tryConsume(1)) {
             chain.doFilter(request, response);
             return;
         }

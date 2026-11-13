@@ -46,6 +46,11 @@ public class SmsNotificationSender {
     @Value("${notification.sms.twilio-from-number:}")
     private String fromNumber;
 
+    /** SMS is switched on and has everything it needs to reach Twilio. */
+    public boolean isConfigured() {
+        return smsEnabled && !accountSid.isBlank() && !authToken.isBlank() && !fromNumber.isBlank();
+    }
+
     /** Fire-and-forget: an SMS failure must never affect the email/push channels. */
     @Async
     public void send(String toPhone, String body) {

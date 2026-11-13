@@ -7,7 +7,7 @@ public record ReviewDto(
         Long businessId,
         Long userId,
         Long staffId,
-        Long appointmentId,
+        java.util.UUID appointmentId,
         Integer rating,
         String comment,
         LocalDateTime createdAt,
@@ -32,5 +32,9 @@ public record ReviewDto(
          * salon reading its own reviews could not tell which stylist earned one.
          */
         String serviceName,
-        String staffName
+        String staffName,
+        /** Photo URLs the customer attached (/api/public/uploads/<id>.jpg), at most three. */
+        java.util.List<String> photos,
+        /** The team member's photo (staff.avatar_url), null for initials. */
+        String staffAvatarUrl
 ) {}

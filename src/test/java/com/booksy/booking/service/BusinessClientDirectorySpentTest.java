@@ -39,7 +39,9 @@ class BusinessClientDirectorySpentTest {
 
         String sql = (String) captured.get("sql");
         assertThat(sql)
-                .contains("SUM(price) FILTER (WHERE status = 'COMPLETED')")
+                // spent: what the till took (falling back to the price), completed visits only
+                .contains("FILTER (WHERE status = 'COMPLETED')")
+                .contains("FROM sales s WHERE s.appointment_id = appointments.id")
                 .contains("COUNT(*) FILTER (WHERE status = 'COMPLETED')")
                 // the per-status counters must still count all rows
                 .contains("status = 'CANCELLED'");

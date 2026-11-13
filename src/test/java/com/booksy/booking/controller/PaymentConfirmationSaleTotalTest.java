@@ -26,9 +26,14 @@ class PaymentConfirmationSaleTotalTest {
     private PaymentConfirmationController controller;
     private Object[] salesInsertArgs;
 
+    /** Bookings cross the API as their public UUID (V119); this one is internal id 99. */
+    private static final String BOOKING_99 = "6f1c2a3b-0000-4000-8000-000000000099";
+
     @BeforeEach
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
+        lenient().when(jdbc.queryForList(contains("WHERE public_id"), eq(Long.class), any()))
+                .thenReturn(List.of(99L));
         commissionApi = mock(com.booksy.payment.api.CommissionApi.class);
         controller = new PaymentConfirmationController(
                 new com.booksy.booking.service.PaymentConfirmationService(jdbc, commissionApi, mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
@@ -104,17 +109,57 @@ class PaymentConfirmationSaleTotalTest {
     @Test
     @DisplayName("#262: confirming payment for an already-PAID appointment is a 409")
     void alreadyPaidAppointmentIsRejected() {
+        when(jdbc.query(contains("SELECT business_id FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(1);
         when(jdbc.query(contains("SELECT payment_status FROM appointments"),
                 any(org.springframework.jdbc.core.ResultSetExtractor.class), any(), any()))
                 .thenReturn("PAID");
         Map<String, Object> body = new HashMap<>();
         body.put("businessId", 1);
-        body.put("appointmentId", 99);
+        body.put("appointmentId", BOOKING_99);
         body.put("items", List.of(item(5, 1, 1)));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.confirmPayment(body, null))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("409")
                 .hasMessageContaining("already paid");
+    }
+
+    @Test
+    void anotherSalonsBookingCannotBeRungUp() {
+        // Booking 99 belongs to salon 3; salon 1 tries to take payment for it.
+        when(jdbc.query(contains("SELECT business_id FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(3);
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("appointmentId", BOOKING_99);
+        body.put("items", List.of(item(5, 1, 1)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.confirmPayment(body, null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("404");
+    }
+
+    @Test
+    void aVisitThatHasNotHappenedYetCannotBeCheckedOut() {
+        // Booking 99 is salon 1's, but it is next week: checking it out would mark it
+        // COMPLETED before the customer has been. The salon reschedules or cancels instead.
+        when(jdbc.query(contains("SELECT business_id FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(1);
+        when(jdbc.query(contains("SELECT appointment_date FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(java.time.LocalDate.now().plusDays(7));
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("appointmentId", BOOKING_99);
+        body.put("items", List.of(item(5, 1, 1)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.confirmPayment(body, null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("409")
+                .hasMessageContaining("reschedule or cancel");
     }
 }

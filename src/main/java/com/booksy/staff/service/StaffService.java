@@ -28,7 +28,7 @@ public class StaffService {
     private final StaffRepository staffRepository;
     private final StaffWorkingHoursRepository staffWorkingHoursRepository;
     private final com.booksy.booking.api.StaffAppointmentsApi bookingAppointments;  // #198
-    private final com.booksy.invitation.api.InvitationApi invitations;              // #55
+    private final StaffInviteService staffInvites; // #55
 
     /**
      * Fetch a single active staff member by ID, including their working hours.
@@ -112,9 +112,11 @@ public class StaffService {
 
         // #55: the button that triggers this reads "ADD AND SEND INVITE". Honour it.
         if (Boolean.TRUE.equals(request.inviteAndCreateAccount())) {
-            Long invitationId = invitations.inviteToBusiness(
-                    request.businessId(), request.email(), request.name(), null);
-            log.info("Staff id={} invite requested, invitationId={}", staff.getId(), invitationId);
+            // A team-member invitation with a link to set up a sign-in. This used to create a
+            // client referral invitation: nothing was emailed and nothing could accept it.
+            if (staff.getEmail() != null && !staff.getEmail().isBlank()) {
+                staffInvites.invite(staff.getId());
+            }
         }
         return toDto(staff, hours);
     }

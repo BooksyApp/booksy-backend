@@ -25,7 +25,14 @@ public class BlocklistGuard {
 
     private final JdbcTemplate jdbc;
 
-    /** True when this email or phone is blocked. Never throws: a broken check must not shut signups. */
+    /**
+     * True when this email or phone is blocked. Never throws: a broken check must not shut
+     * signups. It runs in its own transaction for the same reason — a failed statement
+     * inside the caller's transaction aborts it, and the registration then failed on its
+     * next query anyway (every sign-up without a phone number answered 500).
+     */
+    @org.springframework.transaction.annotation.Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, readOnly = true)
     public boolean isBlocked(String email, String phone) {
         try {
             String normalisedEmail = email == null ? null : email.trim().toLowerCase();
@@ -39,9 +46,11 @@ public class BlocklistGuard {
 
             List<Integer> hits = jdbc.queryForList(
                     "SELECT 1 FROM blocklist WHERE active AND ("
-                    + "  (kind = 'email'  AND LOWER(value) = ?) "
-                    + "  OR (kind = 'domain' AND LOWER(value) = ?) "
-                    + "  OR (kind = 'phone'  AND ? IS NOT NULL AND right(regexp_replace(value, '\\D', '', 'g'), 9) = right(?, 9))"
+                    + "  (kind = 'email'  AND LOWER(value) = ?::text) "
+                    + "  OR (kind = 'domain' AND LOWER(value) = ?::text) "
+                    // Typed: with no phone, an untyped NULL here was "could not determine
+                    // data type of parameter $3".
+                    + "  OR (kind = 'phone'  AND ?::text IS NOT NULL AND right(regexp_replace(value, '\\D', '', 'g'), 9) = right(?::text, 9))"
                     + ") LIMIT 1",
                     Integer.class, normalisedEmail, domain, digits, digits);
             return !hits.isEmpty();

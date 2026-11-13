@@ -7,8 +7,13 @@ import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.util.StringUtils;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -96,6 +101,21 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ProblemDetail handleNoHandler(Exception ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "No handler for this path");
+    }
+
+    /**
+     * Wrong method / media type. These already carry the right status (405, 415, 406) and
+     * headers such as {@code Allow}; the catch-all below used to turn them into a 500, which
+     * hid a client calling DELETE on a POST-only route behind "An unexpected error occurred".
+     */
+    @ExceptionHandler({
+        HttpRequestMethodNotSupportedException.class,
+        HttpMediaTypeNotSupportedException.class,
+        HttpMediaTypeNotAcceptableException.class
+    })
+    public ResponseEntity<ProblemDetail> handleSpringErrorResponse(Exception ex) {
+        ErrorResponse er = (ErrorResponse) ex;
+        return ResponseEntity.status(er.getStatusCode()).headers(er.getHeaders()).body(er.getBody());
     }
 
     @ExceptionHandler(Exception.class)

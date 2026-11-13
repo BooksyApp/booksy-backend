@@ -57,4 +57,24 @@ public class StoredValueApiImpl implements StoredValueApi {
         Map<String, Object> card = giftCards.issue(businessId, amount, email, null);
         return String.valueOf(card.get("code"));
     }
+
+    @Override
+    public BigDecimal requireUsableGiftCard(long businessId, String code) {
+        return giftCards.requireUsable(businessId, code);
+    }
+
+    @Override
+    public BigDecimal chargeGiftCardUpTo(long businessId, String code, BigDecimal max) {
+        return giftCards.chargeUpTo(businessId, code, max);
+    }
+
+    @Override
+    public void refundGiftCard(String code, BigDecimal amount) {
+        giftCards.refund(code, amount);
+    }
+
+    @Override
+    public java.util.List<String> spendableGiftCards(long businessId, String email) {
+        return giftCards.spendableCodes(businessId, email);
+    }
 }

@@ -30,6 +30,7 @@ import com.booksy.booking.service.CustomerBookingService;
 public class CustomerBookingController {
 
     private final CustomerBookingService customerBookings;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     /** GET /api/customer/bookings — all bookings for the authenticated customer. */
     @GetMapping("/bookings")
@@ -99,11 +100,11 @@ public class CustomerBookingController {
      * for non-payment with no way to prevent it.
      */
     @PostMapping("/bookings/{id}/deposit-checkout")
-    public ResponseEntity<Map<String, Object>> depositCheckout(Authentication auth, @PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> depositCheckout(Authentication auth, @PathVariable String id) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(customerBookings.depositCheckout(auth.getName(), id));
+        return ResponseEntity.ok(customerBookings.depositCheckout(auth.getName(), bookingRefs.resolve(id)));
     }
 
     /**
@@ -114,23 +115,23 @@ public class CustomerBookingController {
      */
     @PostMapping("/bookings/{id}/cancel")
     public ResponseEntity<Map<String, Object>> cancelMyBooking(
-            Authentication auth, @PathVariable Long id,
+            Authentication auth, @PathVariable String id,
             @RequestBody(required = false) CancelRequest body) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(customerBookings.cancel(auth.getName(), id,
+        return ResponseEntity.ok(customerBookings.cancel(auth.getName(), bookingRefs.resolve(id),
                 body != null ? body.reason() : null, body != null ? body.note() : null));
     }
 
     /** PUT /api/customer/bookings/{id} — reschedule the caller's own booking. */
     @PutMapping("/bookings/{id}")
     public ResponseEntity<Map<String, Object>> rescheduleMyBooking(
-            Authentication auth, @PathVariable Long id, @Valid @RequestBody CustomerBookingRescheduleRequest body) {
+            Authentication auth, @PathVariable String id, @Valid @RequestBody CustomerBookingRescheduleRequest body) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        return ResponseEntity.ok(customerBookings.reschedule(auth.getName(), id, body));
+        return ResponseEntity.ok(customerBookings.reschedule(auth.getName(), bookingRefs.resolve(id), body));
     }
 
     /** Both optional: a customer who does not want to say why still gets to cancel. */

@@ -147,13 +147,13 @@ public class ClientService {
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("profile", profile.get(0));
         out.put("appointments", jdbc.queryForList(
-                "SELECT id, business_id, staff_id, service_id, appointment_date, start_time, end_time, status, "
+                "SELECT public_id AS id, business_id, staff_id, service_id, appointment_date, start_time, end_time, status, "
                 + "payment_status, price, notes, created_at FROM appointments WHERE client_id = ? "
                 + "ORDER BY appointment_date DESC", id));
         out.put("sales", jdbc.queryForList(
                 "SELECT id, business_id, sale_date, sale_time, subtotal, total, payment_method, status, created_at "
                 + "FROM sales WHERE client_id = ? ORDER BY sale_date DESC", id));
-        out.put("reviews", safeList("SELECT id, business_id, staff_id, appointment_id, rating, comment, created_at "
+        out.put("reviews", safeList("SELECT id, business_id, staff_id, (SELECT ap.public_id FROM appointments ap WHERE ap.id = reviews.appointment_id) AS appointment_id, rating, comment, created_at "
                 + "FROM reviews WHERE user_id = ? ORDER BY created_at DESC", id));
         out.put("loyalty", safeList("SELECT la.points_balance, l.delta, l.reason, l.created_at "
                 + "FROM loyalty_accounts la LEFT JOIN loyalty_ledger l ON l.account_id = la.id "

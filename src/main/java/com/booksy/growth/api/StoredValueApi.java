@@ -47,4 +47,15 @@ public interface StoredValueApi {
      * @return the new card's code
      */
     String issueGiftCard(long businessId, Long clientId, BigDecimal amount);
+
+    /** Paying a booking from a gift card when it is made, not at the till. */
+    BigDecimal requireUsableGiftCard(long businessId, String code);
+
+    /** Takes what the card can cover, up to {@code max}; returns the amount taken. */
+    BigDecimal chargeGiftCardUpTo(long businessId, String code, BigDecimal max);
+
+    void refundGiftCard(String code, BigDecimal amount);
+
+    /** The customer's spendable cards at this salon — "My wallet". */
+    java.util.List<String> spendableGiftCards(long businessId, String email);
 }

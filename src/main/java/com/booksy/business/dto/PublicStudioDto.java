@@ -64,5 +64,9 @@ public record PublicStudioDto(
          * an expired offer, but an app that loaded the list yesterday — or was left open
          * over midnight — would go on advertising it until something forced a refresh.
          */
-        java.time.LocalDate discountEndsOn
+        java.time.LocalDate discountEndsOn,
+        /** ISO 4217 — the salon's, so a card in a list prices in its own money. */
+        String currency,
+        /** The public reference used in URLs: "krakow-cuts_482913" (V118). */
+        String slug
 ) {}

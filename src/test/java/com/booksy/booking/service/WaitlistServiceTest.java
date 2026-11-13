@@ -37,6 +37,10 @@ class WaitlistServiceTest {
     @Test
     void joinPersistsAWaitingEntry() {
         when(repo.save(any(WaitlistEntry.class))).thenAnswer(i -> i.getArgument(0));
+        // Service 5 is salon 1's.
+        when(jdbc.query(org.mockito.ArgumentMatchers.contains("SELECT business_id FROM services"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(1L);
 
         WaitlistEntry saved = svc.join("cust@x.test",
                 new WaitlistRequest(1L, null, 5L, "Cust", null, LocalDate.of(2026, 9, 21), null));
@@ -121,5 +125,15 @@ class WaitlistServiceTest {
 
         verify(notifications).waitlistSlotOpened(any(WaitlistNotification.class));
         assertThat(a.getStatus()).isEqualTo("NOTIFIED");
+    }
+
+    @Test
+    void joinRefusesAnotherSalonsService() {
+        when(jdbc.query(org.mockito.ArgumentMatchers.contains("SELECT business_id FROM services"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(3L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> svc.join("cust@x.test",
+                new WaitlistRequest(1L, null, 5L, "Cust", null, LocalDate.of(2026, 9, 21), null)))
+                .hasMessageContaining("422");
     }
 }

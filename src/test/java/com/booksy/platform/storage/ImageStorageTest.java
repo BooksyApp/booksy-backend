@@ -1,0 +1,89 @@
+package com.booksy.platform.storage;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.web.server.ResponseStatusException;
+
+class ImageStorageTest {
+
+    @TempDir
+    Path dir;
+
+    private JdbcTemplate jdbc;
+    private ImageStorage storage;
+
+    @BeforeEach
+    void setUp() {
+        jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(contains("COUNT(*) FROM uploads"), eq(Integer.class), any())).thenReturn(0);
+        storage = new ImageStorage(jdbc, dir.toString());
+    }
+
+    private static byte[] png(int w, int h) throws Exception {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", out);
+        return out.toByteArray();
+    }
+
+    @Test
+    void aPngIsStoredAsAJpegScaledToThePurposeLimit() throws Exception {
+        ImageStorage.Stored s = storage.store(7L, ImageStorage.Purpose.STAFF_AVATAR, png(2000, 1000));
+
+        assertThat(s.width()).isEqualTo(512);
+        assertThat(s.height()).isEqualTo(256);
+        assertThat(s.url()).isEqualTo("/api/public/uploads/" + s.id() + ".jpg");
+        try (var files = Files.walk(dir)) {
+            Path jpg = files.filter(p -> p.toString().endsWith(".jpg")).findFirst().orElseThrow();
+            byte[] head = Files.readAllBytes(jpg);
+            assertThat(head[0] & 0xFF).isEqualTo(0xFF);
+            assertThat(head[1] & 0xFF).isEqualTo(0xD8);
+        }
+    }
+
+    @Test
+    void somethingThatIsNotAnImageIsRefusedWhateverItIsCalled() {
+        byte[] html = "<html><script>alert(1)</script></html>".getBytes();
+        assertThatThrownBy(() -> storage.store(7L, ImageStorage.Purpose.REVIEW, html))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("JPEG and PNG");
+    }
+
+    @Test
+    void anotherPersonsUploadCannotBeAttached() {
+        UUID id = UUID.randomUUID();
+        when(jdbc.query(contains("FROM uploads WHERE id"), any(ResultSetExtractor.class), eq(id)))
+                .thenReturn(Map.of("o", 99L, "p", "REVIEW"));
+
+        assertThatThrownBy(() -> storage.requireOwned(7L, ImageStorage.Purpose.REVIEW, List.of(ImageStorage.urlOf(id))))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("not yours");
+    }
+
+    @Test
+    void aFileNameThatIsNotAnUploadIdNeverReachesTheDisk() {
+        assertThat(storage.fileFor("../../etc/passwd")).isEmpty();
+        assertThat(storage.fileFor("x.jpg")).isEmpty();
+    }
+}

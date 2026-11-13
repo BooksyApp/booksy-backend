@@ -1,0 +1,93 @@
+package com.booksy.platform.security;
+
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.springframework.lang.Nullable;
+
+/**
+ * Which permission a request to a salon needs, for a signed-in team member who is not
+ * the owner. The first matching rule decides. Reading anything no rule names is allowed
+ * (a calendar needs the services, hours and team list); changing anything no rule names
+ * is refused, so a new endpoint is closed to team members until it is listed here.
+ */
+final class TeamPermissions {
+
+    private TeamPermissions() {}
+
+    private enum On { READ, WRITE, ANY }
+
+    private record Rule(On on, Pattern path, @Nullable TeamPermission needs) {}
+
+    private static Rule r(On on, String regex, @Nullable TeamPermission needs) {
+        return new Rule(on, Pattern.compile(regex), needs);
+    }
+
+    /** Never for a team member, whatever their role. */
+    private static final List<Rule> OWNER_ONLY = List.of(
+            r(On.WRITE, "^/api/businesses/\\d+/roles(/.*)?$", null),
+            r(On.WRITE, "^/api/staff/\\d+/role$", null),
+            r(On.ANY, "^/api/businesses/\\d+/promotion(/.*)?$", null),
+            r(On.ANY, ".*/(subscription|subscriptions|billing|stripe)(/.*)?$", null),
+            r(On.WRITE, "^/api/businesses/\\d+/branches$", null));
+
+    private static final List<Rule> RULES = List.of(
+            // Allowed to every team member: their own time off, their own sign-in bits.
+            r(On.WRITE, "^/api/time-off$", null),
+            // Bookings: own ones always; others' need BOOKINGS_ALL (checked by the filter).
+            r(On.WRITE, "^/api/bookings(/(\\d+|[0-9a-fA-F-]{36})(/(cancel|confirm|no-show))?)?$", null),
+
+            r(On.ANY, "^/api/analytics(/.*)?$", TeamPermission.ANALYTICS),
+            r(On.ANY, "^/api/sales/business/\\d+/invoices$", TeamPermission.MONEY),
+            r(On.READ, "^/api/sales(/.*)?$", TeamPermission.SALES_VIEW),
+            r(On.WRITE, "^/api/payments/refund(/.*)?$", TeamPermission.REFUNDS),
+            r(On.ANY, "^/api/payment-confirmation$", TeamPermission.TILL),
+            r(On.ANY, "^/api/businesses/\\d+/cash-drawer/history$", TeamPermission.MONEY),
+            r(On.ANY, "^/api/businesses/\\d+/cash-drawer(/.*)?$", TeamPermission.TILL),
+            r(On.WRITE, "^/api/gift-cards(/.*)?$", TeamPermission.TILL),
+            r(On.ANY, "^/api/(commissions|commission-rules)(/.*)?$", TeamPermission.MONEY),
+            r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices)(/.*)?$", TeamPermission.MONEY),
+
+            r(On.READ, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_VIEW),
+            r(On.READ, "^/api/bookings/business/\\d+/clients$", TeamPermission.CLIENTS_VIEW),
+            r(On.WRITE, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_MANAGE),
+
+            r(On.ANY, "^/api/(marketing|referrals|invitations)(/.*)?$", TeamPermission.MARKETING),
+            r(On.WRITE, "^/api/promo-codes(/.*)?$", TeamPermission.MARKETING),
+            r(On.WRITE, "^/api/businesses/\\d+/(loyalty-cards|loyalty-settings|offers|review-requests)(/.*)?$", TeamPermission.MARKETING),
+            r(On.WRITE, "^/api/loyalty(/.*)?$", TeamPermission.MARKETING),
+            r(On.WRITE, "^/api/businesses/\\d+/reviews(/.*)?$", TeamPermission.REVIEWS),
+
+            r(On.WRITE, "^/api/(services|categories|addons|products|packages)(/.*)?$", TeamPermission.CATALOG),
+            r(On.WRITE, "^/api/businesses/\\d+/memberships(/.*)?$", TeamPermission.CATALOG),
+
+            r(On.WRITE, "^/api/(staff|shifts|time-off)(/.*)?$", TeamPermission.TEAM),
+            r(On.READ, "^/api/businesses/\\d+/roles(/.*)?$", TeamPermission.TEAM),
+
+            r(On.READ, "^/api/businesses/\\d+/notification-settings$", TeamPermission.SETTINGS),
+            r(On.WRITE, "^/api/businesses/\\d+(/(notification-settings|loyalty-card(/.*)?|photos(/\\d+)?))?$", TeamPermission.SETTINGS),
+            r(On.WRITE, "^/api/(business-hours|business-hours-exceptions|onboarding)(/.*)?$", TeamPermission.SETTINGS));
+
+    /** Why this request is refused for a team member with these permissions, or null when allowed. */
+    @Nullable static String denial(Set<String> perms, String method, String path) {
+        boolean read = "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+        if ("DELETE".equalsIgnoreCase(method) && path.matches("^/api/businesses/\\d+$")) {
+            return "Only the salon owner can do this";
+        }
+        for (Rule rule : OWNER_ONLY) {
+            if (applies(rule, read) && rule.path().matcher(path).matches()) return "Only the salon owner can do this";
+        }
+        for (Rule rule : RULES) {
+            if (applies(rule, read) && rule.path().matcher(path).matches()) {
+                if (rule.needs() == null || perms.contains(rule.needs().name())) return null;
+                return "Your role does not include \"" + rule.needs().label() + "\"";
+            }
+        }
+        return read ? null : "Your role does not include this";
+    }
+
+    private static boolean applies(Rule rule, boolean read) {
+        return rule.on() == On.ANY || (rule.on() == On.READ) == read;
+    }
+}

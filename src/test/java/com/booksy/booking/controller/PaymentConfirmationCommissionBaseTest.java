@@ -48,6 +48,10 @@ class PaymentConfirmationCommissionBaseTest {
         when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(5), eq(1)))
                 .thenReturn(new BigDecimal("100.00"));
 
+        // Staff 7 is salon 1's (the sale's staff must belong to the salon taking the money).
+        when(jdbc.query(contains("SELECT business_id FROM staff"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+                .thenReturn(1);
         when(jdbc.queryForObject(contains("INSERT INTO sales"), eq(Long.class), any(Object[].class)))
                 .thenReturn(42L);
     }

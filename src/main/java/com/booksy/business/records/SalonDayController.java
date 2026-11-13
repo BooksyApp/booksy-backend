@@ -17,8 +17,11 @@ public class SalonDayController {
     private final ClientRecordService clients;
     private final ExpenseService expenses;
     private final DaySheetService daySheet;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
-    public SalonDayController(ClientRecordService clients, ExpenseService expenses, DaySheetService daySheet) {
+    public SalonDayController(ClientRecordService clients, ExpenseService expenses, DaySheetService daySheet,
+                              com.booksy.booking.api.BookingRefs bookingRefs) {
+        this.bookingRefs = bookingRefs;
         this.clients = clients;
         this.expenses = expenses;
         this.daySheet = daySheet;
@@ -40,10 +43,10 @@ public class SalonDayController {
     public Map<String, Object> addNote(@PathVariable long businessId, @PathVariable long clientId,
                                        @RequestBody NoteRequest body) {
         return clients.addNote(businessId, clientId, body.kind(), body.body(),
-                Boolean.TRUE.equals(body.pinned()), body.appointmentId(), body.authorId(), body.authorName());
+                Boolean.TRUE.equals(body.pinned()), bookingRefs.resolveOrNull(body.appointmentId()), body.authorId(), body.authorName());
     }
 
-    public record NoteRequest(String kind, String body, Boolean pinned, Long appointmentId,
+    public record NoteRequest(String kind, String body, Boolean pinned, String appointmentId,
                               Long authorId, String authorName) {}
 
     @PutMapping("/client-notes/{noteId}")
@@ -62,10 +65,10 @@ public class SalonDayController {
     @PostMapping("/clients/{clientId}/photos")
     public Map<String, Object> addPhoto(@PathVariable long businessId, @PathVariable long clientId,
                                         @RequestBody PhotoRequest body) {
-        return clients.addPhoto(businessId, clientId, body.url(), body.kind(), body.caption(), body.appointmentId());
+        return clients.addPhoto(businessId, clientId, body.url(), body.kind(), body.caption(), bookingRefs.resolveOrNull(body.appointmentId()));
     }
 
-    public record PhotoRequest(String url, String kind, String caption, Long appointmentId) {}
+    public record PhotoRequest(String url, String kind, String caption, String appointmentId) {}
 
     @DeleteMapping("/client-photos/{photoId}")
     public void deletePhoto(@PathVariable long businessId, @PathVariable long photoId) {

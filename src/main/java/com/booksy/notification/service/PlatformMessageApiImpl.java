@@ -24,6 +24,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final JdbcTemplate jdbc;
     private final NotificationSender sender;
     private final PushNotificationSender pushSender;
+    private final SmsNotificationSender smsSender;
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
@@ -46,6 +47,13 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
             }
         }
         return queued;
+    }
+
+    @Override
+    public boolean sendSms(String phone, String body) {
+        if (phone == null || phone.isBlank() || !smsSender.isConfigured()) return false;
+        smsSender.send(phone.trim(), body);
+        return true;
     }
 
     @Override

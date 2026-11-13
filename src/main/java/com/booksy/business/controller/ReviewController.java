@@ -30,9 +30,11 @@ import com.booksy.business.service.ReviewService.RatingSummary;
 public class ReviewController {
 
     private final ReviewService reviews;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
-    public ReviewController(ReviewService reviews) {
+    public ReviewController(ReviewService reviews, com.booksy.booking.api.BookingRefs bookingRefs) {
         this.reviews = reviews;
+        this.bookingRefs = bookingRefs;
     }
 
     @PostMapping
@@ -41,17 +43,17 @@ public class ReviewController {
         if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        return reviews.submitReview(body.businessId(), body.appointmentId(), body.staffId(),
-                body.rating(), body.comment(), auth.getName());
+        return reviews.submitReview(body.businessId(), bookingRefs.resolve(body.appointmentId()), body.staffId(),
+                body.rating(), body.comment(), auth.getName(), body.photos());
     }
 
     /** The caller's own review of one visit, or 204 when they have not left one. */
     @GetMapping("/appointment/{appointmentId}")
-    public ResponseEntity<ReviewDto> mineForAppointment(@PathVariable long appointmentId, Authentication auth) {
+    public ResponseEntity<ReviewDto> mineForAppointment(@PathVariable("appointmentId") String appointmentRef, Authentication auth) {
         if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        return reviews.findMineForAppointment(appointmentId, auth.getName())
+        return reviews.findMineForAppointment(bookingRefs.resolve(appointmentRef), auth.getName())
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }

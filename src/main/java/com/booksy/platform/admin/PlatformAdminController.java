@@ -40,6 +40,8 @@ public class PlatformAdminController {
     private final FeatureFlagService flags;
     private final AbuseCaseService cases;
     private final PlatformPaymentsService payments;   // #110
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final PlatformMediaService media;
     private final PlatformTrustService trust;
 
     // ----- abuse cases: suspicion to decision -----
@@ -340,6 +342,23 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    // ----- photo moderation -----
+
+    /** Recent uploads, newest first, with where each one is shown. ?purpose=REVIEW etc. */
+    @GetMapping("/uploads")
+    public List<Map<String, Object>> uploads(@org.springframework.web.bind.annotation.RequestParam(required = false) String purpose,
+                                             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "60") int limit) {
+        return media.recent(purpose, limit);
+    }
+
+    /** Take a photo down everywhere it is used. */
+    @DeleteMapping("/uploads/{id}")
+    public ResponseEntity<Void> removeUpload(Authentication auth, @PathVariable java.util.UUID id,
+                                             @org.springframework.web.bind.annotation.RequestParam(required = false) String reason) {
+        media.remove(actor(auth), id, reason);
+        return ResponseEntity.noContent().build();
+    }
+
     // ----- administrators and the audit trail -----
 
     @GetMapping("/admins")
@@ -509,9 +528,9 @@ public class PlatformAdminController {
 
     /** Move a booking to the state it should have been in. */
     @PutMapping("/bookings/{id}/status")
-    public ResponseEntity<Void> setBookingStatus(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setBookingStatus(Authentication auth, @PathVariable("id") String bookingRef,
                                                  @RequestBody Map<String, Object> body) {
-        support.setBookingStatus(actor(auth), id, str(body.get("status")), str(body.get("reason")));
+        support.setBookingStatus(actor(auth), bookingRefs.resolve(bookingRef), str(body.get("status")), str(body.get("reason")));
         return ResponseEntity.noContent().build();
     }
 
@@ -519,7 +538,7 @@ public class PlatformAdminController {
     @PostMapping("/refunds")
     public ResponseEntity<Void> recordRefund(Authentication auth, @RequestBody Map<String, Object> body) {
         support.recordRefund(actor(auth),
-                body.get("bookingId") == null ? null : Long.valueOf(String.valueOf(body.get("bookingId"))),
+                bookingRefs.resolveOrNull(body.get("bookingId") == null ? null : String.valueOf(body.get("bookingId"))),
                 body.get("saleId") == null ? null : Long.valueOf(String.valueOf(body.get("saleId"))),
                 body.get("amount") == null ? 0 : Double.parseDouble(String.valueOf(body.get("amount"))),
                 str(body.get("reason")));

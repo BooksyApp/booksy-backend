@@ -32,6 +32,18 @@ public class TillBenefitsController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("points", loyalty.balance(businessId, clientId));
         out.putAll(loyalty.visitReward(businessId, clientId));
+        // Free services earned on the loyalty cards (the current scheme) as well as the old
+        // business-wide stamp count. Only the old one was reported, so a client who had
+        // filled a card showed "0 rewards" at the till and could not use what they had
+        // earned — even though spending one (consumeVisitReward) already took cards first.
+        Integer cardRewards = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(clc.rewards_available), 0) FROM client_loyalty_cards clc "
+                + "JOIN loyalty_cards lc ON lc.id = clc.card_id "
+                + "WHERE clc.client_id = ? AND lc.business_id = ? AND lc.active",
+                Integer.class, clientId, businessId);
+        Object legacy = out.get("rewardsAvailable");
+        int legacyRewards = legacy instanceof Number n ? n.intValue() : 0;
+        out.put("rewardsAvailable", legacyRewards + (cardRewards == null ? 0 : cardRewards));
 
         // Memberships, with the services each one covers, so the screen can grey out a
         // line the plan does not include instead of failing at confirm.

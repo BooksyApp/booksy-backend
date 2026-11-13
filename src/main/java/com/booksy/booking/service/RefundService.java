@@ -59,21 +59,61 @@ public class RefundService {
         }
 
         BigDecimal price = appt.get("price") instanceof BigDecimal p ? p : BigDecimal.ZERO;
-        BigDecimal refundAmount = amount != null ? amount : price;
         Long businessId = appt.get("business_id") instanceof Number n ? n.longValue() : null;
+
+        // What the customer actually paid for the visit — the till's sale, net of the tip
+        // (the tip went to the stylist) — not the list price. Refunding the list price gave
+        // back 50.00 on a visit paid 42.50 with a promo code.
+        Map<String, Object> sale = jdbc.queryForList(
+                "SELECT id, COALESCE(total, 0) - COALESCE(tip_amount, 0) AS paid, drawer_session_id, payment_method "
+                + "FROM sales WHERE appointment_id = ? AND status = 'COMPLETED' ORDER BY id DESC LIMIT 1",
+                bookingId).stream().findFirst().orElse(null);
+        BigDecimal paid = sale != null && sale.get("paid") instanceof BigDecimal b ? b : price;
+        BigDecimal refundAmount = amount != null ? amount : paid;
+        if (refundAmount.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A refund has to be more than zero");
+        }
+        if (refundAmount.compareTo(paid) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Only " + paid + " was paid for this booking — that is the most that can go back.");
+        }
         String intent = (String) appt.get("stripe_payment_intent");
         String currency = businessCurrency(businessId);
 
-        String stripeRefundId = paymentService.refund(intent, amount, reason); // 502 if the provider fails
+        // Paid online: the provider sends it back. Paid at the salon: the salon hands it
+        // back, so there is no provider refund to record — it used to be stamped with a
+        // made-up "mock-refund-…" id as if the card had been credited.
+        String stripeRefundId = intent == null || intent.isBlank()
+                ? null
+                : paymentService.refund(intent, amount, reason); // 502 if the provider fails
 
         jdbc.update("UPDATE appointments SET payment_status = 'REFUNDED', updated_at = NOW() WHERE id = ?", bookingId);
+        Long saleId = sale == null ? null : ((Number) sale.get("id")).longValue();
         jdbc.update(
-                "INSERT INTO refunds (business_id, booking_id, amount, currency, stripe_refund_id, reason, status) "
-                + "VALUES (?,?,?,?,?,?, 'COMPLETED')",
-                businessId, bookingId, refundAmount, currency, stripeRefundId, reason);
+                "INSERT INTO refunds (business_id, booking_id, sale_id, amount, currency, stripe_refund_id, reason, status) "
+                + "VALUES (?,?,?,?,?,?,?, 'COMPLETED')",
+                businessId, bookingId, saleId, refundAmount, currency, stripeRefundId, reason);
         // #59/#264: a refunded visit earns no commission.
         jdbc.update("UPDATE commissions SET status = 'CANCELLED', updated_at = NOW() "
                 + "WHERE appointment_id = ? AND status <> 'CANCELLED'", bookingId);
+        if (saleId != null) {
+            // A full refund unmakes the sale: revenue and analytics count COMPLETED sales
+            // only, so it would otherwise stay in the takings.
+            if (refundAmount.compareTo(paid) >= 0) {
+                jdbc.update("UPDATE sales SET status = 'REFUNDED', updated_at = NOW() WHERE id = ?", saleId);
+            }
+            // Cash handed back comes out of the drawer if it is open, so the count balances.
+            if (stripeRefundId == null && "CASH".equalsIgnoreCase(String.valueOf(sale.get("payment_method")))) {
+                List<Long> open = jdbc.queryForList(
+                        "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
+                        + "ORDER BY id DESC LIMIT 1", Long.class, businessId);
+                if (!open.isEmpty()) {
+                    jdbc.update("INSERT INTO cash_drawer_movements (session_id, business_id, direction, amount, reason) "
+                            + "VALUES (?, ?, 'OUT', ?, ?)", open.get(0), businessId, refundAmount,
+                            "Refund, booking #" + bookingId);
+                }
+            }
+        }
 
         return summary(bookingId, refundAmount, stripeRefundId, reason, "COMPLETED");
     }
@@ -106,10 +146,12 @@ public class RefundService {
         }
     }
 
-    private static Map<String, Object> summary(long bookingId, BigDecimal amount, String refundId,
+    private Map<String, Object> summary(long bookingId, BigDecimal amount, String refundId,
                                                String reason, String status) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("bookingId", bookingId);
+        List<java.util.UUID> pub = jdbc.queryForList(
+                "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, bookingId);
+        m.put("bookingId", pub.isEmpty() ? null : pub.get(0));
         m.put("amount", amount);
         m.put("stripeRefundId", refundId);
         m.put("reason", reason);

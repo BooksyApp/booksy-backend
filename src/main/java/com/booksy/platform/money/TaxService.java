@@ -46,13 +46,15 @@ public class TaxService {
 
     public TaxProfile profileFor(long businessId) {
         try {
-            return jdbc.queryForObject(
+            TaxProfile p = jdbc.queryForObject(
                     "SELECT tax_rate, prices_include_tax, tax_number FROM businesses WHERE id = ?",
                     (rs, n) -> new TaxProfile(
                             rs.getBigDecimal("tax_rate"),
                             rs.getBoolean("prices_include_tax"),
                             rs.getString("tax_number")),
                     businessId);
+            // Null is "could not read it" too; callers dereference the profile straight away.
+            return p != null ? p : new TaxProfile(BigDecimal.ZERO, true, null);
         } catch (Exception e) {
             // A salon that cannot be read charges no tax rather than failing the sale.
             return new TaxProfile(BigDecimal.ZERO, true, null);

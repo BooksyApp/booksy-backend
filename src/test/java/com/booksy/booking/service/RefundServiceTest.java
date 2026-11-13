@@ -1,14 +1,5 @@
 package com.booksy.booking.service;
 
-import java.math.BigDecimal;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.server.ResponseStatusException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -19,6 +10,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /** #238 / #242: refund a paid booking; provider first, books after. */
 class RefundServiceTest {
@@ -46,7 +45,8 @@ class RefundServiceTest {
 
         assertThat(out).containsEntry("status", "COMPLETED").containsEntry("stripeRefundId", "re_1");
         verify(jdbc).update(contains("payment_status = 'REFUNDED'"), eq(55L));
-        verify(jdbc).update(contains("INSERT INTO refunds"), eq(9L), eq(55L),
+        // sale_id (no sale in this fixture, so null) sits between the booking and the amount.
+        verify(jdbc).update(contains("INSERT INTO refunds"), eq(9L), eq(55L), any(),
                 eq(new BigDecimal("40.00")), any(), eq("re_1"), eq("customer changed mind"));
         verify(jdbc).update(contains("UPDATE commissions SET status = 'CANCELLED'"), eq(55L));
     }

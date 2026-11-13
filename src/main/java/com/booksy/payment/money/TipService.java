@@ -24,9 +24,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class TipService {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
-    public TipService(JdbcTemplate jdbc) {
+    public TipService(JdbcTemplate jdbc, com.booksy.booking.api.BookingRefs bookingRefs) {
         this.jdbc = jdbc;
+        this.bookingRefs = bookingRefs;
     }
 
     /**
@@ -67,7 +69,7 @@ public class TipService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("saleId", saleId);
-        out.put("bookingId", bookingId);
+        out.put("bookingId", bookingId == null ? null : bookingRefs.publicIdOf(bookingId));
         out.put("staffId", resolvedStaff);
         out.put("amount", amount);
         out.put("method", tender);
@@ -106,7 +108,7 @@ public class TipService {
 
     public List<Map<String, Object>> list(long businessId, Long staffId, String from, String to) {
         return jdbc.queryForList(
-                "SELECT t.id, t.sale_id, t.booking_id, t.staff_id, s.name AS staff_name, "
+                "SELECT t.id, t.sale_id, (SELECT ap.public_id FROM appointments ap WHERE ap.id = t.booking_id) AS booking_id, t.staff_id, s.name AS staff_name, "
                 + "t.amount, t.method, t.paid_out, t.paid_out_at, t.created_at "
                 + "FROM sale_tips t LEFT JOIN staff s ON s.id = t.staff_id "
                 + "WHERE t.business_id = ? AND (?::bigint IS NULL OR t.staff_id = ?::bigint) "

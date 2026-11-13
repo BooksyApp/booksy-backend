@@ -30,6 +30,19 @@ public class TimeOffService {
     @Autowired(required = false)
     private JdbcTemplate jdbc;
 
+    /**
+     * Time off is for the salon's own team. The tenant check sees only businessId, so one
+     * salon could put another salon's stylist on leave and empty their calendar for the day.
+     */
+    private void requireStaffOfBusiness(Long staffId, Long businessId) {
+        if (jdbc == null || staffId == null || businessId == null) return;
+        Long owner = jdbc.query("SELECT business_id FROM staff WHERE id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, staffId);
+        if (owner == null || !owner.equals(businessId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff member not found");
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<TimeOffResponseDto> getByStaffAndDateRange(Long staffId, LocalDate start, LocalDate end) {
         return repository.findByStaffIdAndEndDateGreaterThanEqualAndStartDateLessThanEqual(staffId, start, end)
@@ -62,6 +75,7 @@ public class TimeOffService {
         boolean recurring = Boolean.TRUE.equals(req.isRecurring());
         // #191: validate the window itself before anything else.
         validateWindow(req.startDate(), req.endDate(), req.startTime(), req.endTime(), fullDay);
+        requireStaffOfBusiness(req.staffId(), req.businessId());
         // Check for existing confirmed appointments that conflict with this time-off block.
         // Both services share the same booksy_platform database, so a direct JDBC query is safe.
         checkForAppointmentConflicts(req.staffId(), req.startDate(), req.endDate(),
@@ -153,6 +167,7 @@ public class TimeOffService {
     public TimeOffItemDto update(Long id, CreateTimeOffRequest req) {
         TimeOff t = repository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Time-off not found: " + id));
+        requireStaffOfBusiness(t.getStaffId(), t.getBusinessId());
         if (req.startDate() != null) t.setStartDate(req.startDate());
         if (req.endDate() != null) t.setEndDate(req.endDate());
         if (req.startTime() != null) t.setStartTime(req.startTime());

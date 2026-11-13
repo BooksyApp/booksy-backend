@@ -21,6 +21,12 @@ public interface PlatformMessageApi {
     int broadcastEmail(List<String> recipientEmails, String subject, String body);
 
     /**
+     * One text message. False when SMS is not set up (notification.sms.enabled and the
+     * Twilio credentials), so a caller can record "not sent" instead of pretending.
+     */
+    boolean sendSms(String phone, String body);
+
+    /**
      * A push to every device registered to these accounts, addressed by email because
      * that is what {@code device_tokens} is keyed by. Silently does nothing for an account
      * with no device: a customer who has never opened the app is not an error.

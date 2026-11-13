@@ -46,6 +46,7 @@ public class SalesService {
     private final StaffDirectoryApi staffDirectory;   // #289: staffName on sales responses
     private final com.booksy.payment.api.CommissionApi commissionApi;   // #29
     private final TaxService taxService;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     public SalesService(JdbcTemplate jdbc, IdempotencyGuard idempotency, RefundService refundService,
             WalkInAppointmentLinker appointmentLinker, ProductApi productApi,
@@ -53,6 +54,7 @@ public class SalesService {
             TaxService taxService) {
         this.taxService = taxService;
         this.jdbc = jdbc;
+        this.bookingRefs = new BookingRefsImpl(jdbc);
         this.idempotency = idempotency;
         this.refundService = refundService;
         this.appointmentLinker = appointmentLinker;
@@ -186,9 +188,10 @@ public class SalesService {
         // to the cashier. PM call (2026-09-05): NEVER block the sale over it — a walk-in
         // is real revenue already happening; refusing to record it because the calendar
         // disagrees is worse than a stale calendar. Just flag it in the response.
+        Long requestedAppointmentId = bookingRefs.resolveOrNull(req.appointmentId());
         Integer conflictingAppointmentId = null;
         Integer walkInStaffId = toIntOrNull(req.staffId());
-        if (req.appointmentId() == null && walkInStaffId != null) {
+        if (requestedAppointmentId == null && walkInStaffId != null) {
             try {
                 List<Integer> conflicts = jdbc.queryForList(
                         "SELECT id FROM appointments WHERE staff_id = ? AND business_id = ? AND status <> 'CANCELLED' "
@@ -206,7 +209,7 @@ public class SalesService {
         // its own REQUIRES_NEW transaction (see WalkInAppointmentLinker's javadoc for
         // why) — catch broadly here: never let this analytics-linkage nicety block a
         // real checkout, whatever goes wrong creating it.
-        Long finalAppointmentIdForSale = req.appointmentId();
+        Long finalAppointmentIdForSale = requestedAppointmentId;
         if (finalAppointmentIdForSale == null) {
             try {
                 finalAppointmentIdForSale = appointmentLinker.tryCreateLinkedAppointment(
@@ -397,7 +400,7 @@ public class SalesService {
 
         Map<String, Object> response = getById(saleId);
         response.put("staffConflict", conflictingAppointmentId != null);   // #286
-        response.put("conflictingAppointmentId", conflictingAppointmentId);
+        response.put("conflictingAppointmentId", conflictingAppointmentId == null ? null : bookingRefs.publicIdOf(conflictingAppointmentId));
         return response;
     }
 
@@ -428,6 +431,10 @@ public class SalesService {
 
     // ── response builders ────────────────────────────────────────────────
 
+    private java.util.UUID publicIdOfAppointment(Object appointmentId) {
+        return appointmentId instanceof Number n ? bookingRefs.publicIdOf(n.longValue()) : null;
+    }
+
     private Map<String, Object> buildSaleResponse(List<Map<String, Object>> rows) {
         Map<String, Object> row = rows.get(0);
         Map<String, Object> r = new LinkedHashMap<>();
@@ -437,7 +444,7 @@ public class SalesService {
         r.put("staffName", resolveStaffName(row));
         // The column is written on both sale paths (#38) and was never read back, so every
         // sale reported appointmentId null and receipts could not point at the visit.
-        r.put("appointmentId", row.get("appointment_id"));
+        r.put("appointmentId", publicIdOfAppointment(row.get("appointment_id")));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
@@ -492,7 +499,7 @@ public class SalesService {
         r.put("staffName", resolveStaffName(row));
         // The column is written on both sale paths (#38) and was never read back, so every
         // sale reported appointmentId null and receipts could not point at the visit.
-        r.put("appointmentId", row.get("appointment_id"));
+        r.put("appointmentId", publicIdOfAppointment(row.get("appointment_id")));
         r.put("clientId", row.get("client_id"));
         r.put("clientName", row.get("client_name"));
         r.put("clientPhone", row.get("client_phone"));
