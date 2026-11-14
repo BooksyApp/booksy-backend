@@ -42,6 +42,9 @@ public class PlatformSettingsController {
      */
     private final StripeGate stripe;
 
+    @org.springframework.beans.factory.annotation.Value("${app.online-payments.enabled:false}")
+    private boolean onlinePaymentsEnabled;
+
     // Sign-in client ids, comma lists; the first one is handed to the web's buttons.
     @org.springframework.beans.factory.annotation.Value("${app.oauth.google-client-ids:}")
     private String googleClientIds;
@@ -111,7 +114,9 @@ public class PlatformSettingsController {
         out.put("stripe", stripeOut);
         // Checkout redirects need only the secret key, not the publishable one, so the web
         // booking flow keys "Pay online now" off this rather than stripe.enabled.
-        out.put("onlinePayments", stripe.isStripeEnabled());
+        // Online payment is off for the first release (founder decision 2026-11-14): it takes
+        // both the deploy switch app.online-payments.enabled AND Stripe being configured.
+        out.put("onlinePayments", onlinePaymentsEnabled && stripe.isStripeEnabled());
 
         // Null = that provider is not configured, and the web hides its button.
         Map<String, Object> oauth = new LinkedHashMap<>();

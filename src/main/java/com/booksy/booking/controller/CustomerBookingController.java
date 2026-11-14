@@ -32,6 +32,9 @@ public class CustomerBookingController {
     private final CustomerBookingService customerBookings;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
 
+    @org.springframework.beans.factory.annotation.Value("${app.online-payments.enabled:false}")
+    private boolean onlinePaymentsEnabled;
+
     /** GET /api/customer/bookings — all bookings for the authenticated customer. */
     @GetMapping("/bookings")
     public ResponseEntity<List<Map<String, Object>>> getMyBookings(Authentication auth) {
@@ -116,6 +119,11 @@ public class CustomerBookingController {
             Authentication auth, @RequestBody PayOnlineRequest body) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        // First release: no online payment at all, whatever the Stripe settings say.
+        if (!onlinePaymentsEnabled) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("detail", "Online payment is not available yet. Please pay at the salon."));
         }
         if (body == null || body.bookingIds() == null || body.bookingIds().isEmpty()
                 || body.bookingIds().size() > 10) {

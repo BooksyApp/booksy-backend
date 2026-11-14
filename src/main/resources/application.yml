@@ -240,6 +240,8 @@ logging:
 # Absolute links in emails: the salon manager (staff invitations) and the public site
 # (the opt-out link in a salon's marketing email).
 app:
+  online-payments:
+    enabled: ${ONLINE_PAYMENTS_ENABLED:false}   # first release: pay at the salon only (2026-11-14)
   uploads:
     dir: ${UPLOADS_DIR:./uploads}   # prod: a Docker volume (deploy/docker-compose.prod.yml)
   hub-url: ${HUB_URL:https://srv1946733.hstgr.cloud/manage}
