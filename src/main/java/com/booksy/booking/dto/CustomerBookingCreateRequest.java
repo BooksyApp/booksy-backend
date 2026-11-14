@@ -4,6 +4,7 @@ import java.util.List;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -57,4 +58,26 @@ public record CustomerBookingCreateRequest(
          * counter that the customer meant to use points or a card they were given.
          */
         @Size(max = 16) String paymentPreference,
-        @Size(max = 32) String giftCardCode) {}
+        @Size(max = 32) String giftCardCode,
+        /** UX-2: the slot hold this booking was made from; used up by the booking. */
+        @Size(max = 64) String holdId,
+        /** UX-2: the browser's hold key; its own hold never blocks it, anyone else's does. */
+        @Size(max = 64) String holderKey,
+        /**
+         * UX-26: loyalty points to spend on this booking (100 points = 1.00 off). Checked against
+         * the balance at this salon and taken off it now; the till applies them at checkout and
+         * a cancellation gives them back.
+         */
+        @PositiveOrZero Long pointsToUse) {
+
+    /** The shape before UX-26 — every call that does not spend points. */
+    public CustomerBookingCreateRequest(
+            Long businessId, Long serviceId, Integer staffId, String clientName, String appointmentDate,
+            String startTime, String endTime, List<Long> addonIds, String locale, String depositSuccessUrl,
+            String depositCancelUrl, String promoCode, String notes, String paymentPreference,
+            String giftCardCode, String holdId, String holderKey) {
+        this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
+                depositSuccessUrl, depositCancelUrl, promoCode, notes, paymentPreference, giftCardCode, holdId,
+                holderKey, null);
+    }
+}

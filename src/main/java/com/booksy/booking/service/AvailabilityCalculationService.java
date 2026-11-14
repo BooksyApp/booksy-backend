@@ -165,6 +165,15 @@ public class AvailabilityCalculationService {
      */
     public DailySlots calculateDailySlots(
             int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes) {
+        return calculateDailySlots(studioId, serviceId, date, staffId, extraMinutes, null);
+    }
+
+    /**
+     * As above, seen by {@code holderKey}: other people's live slot holds (UX-2) count as
+     * busy, this holder's own does not. A null key sees every live hold as busy.
+     */
+    public DailySlots calculateDailySlots(
+            int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey) {
         int extra = Math.max(0, extraMinutes);
         if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             return DailySlots.empty(serviceId, date.toString(), 60);
@@ -180,7 +189,8 @@ public class AvailabilityCalculationService {
 
         BusinessHoursResponse businessHours = businessHours(studioId, date);
         List<TimeOffResponse> timeOffs = staffTimeOff(staffList, date);
-        List<Appointment> appointments = bookedAppointments(studioId, date);
+        List<Appointment> appointments = new ArrayList<>(bookedAppointments(studioId, date));
+        appointments.addAll(heldAsAppointments(studioId, date, holderKey));
         ServiceInfo info = resolveServiceInfo(serviceId);
 
         int duration = info.durationMinutes() > 0 ? info.durationMinutes() : 60;
@@ -450,6 +460,25 @@ public class AvailabilityCalculationService {
                 out.add(new TimeOffResponse((int) p.staffId(), p.startDate(), p.endDate(),
                         p.start(), p.end(), p.fullDay()));
             }
+        }
+        return out;
+    }
+
+    /** Other holders' live slot holds, shaped like appointments so they block the same way. */
+    private List<Appointment> heldAsAppointments(int businessId, LocalDate date, String holderKey) {
+        List<Appointment> out = new ArrayList<>();
+        try {
+            java.time.Instant now = java.time.Instant.now();
+            List<SlotHoldService.HoldRow> rows = SlotHoldService.holdsOn(jdbcTemplate, businessId, date);
+            if (rows == null) return out;
+            for (SlotHoldService.HoldRow h : rows) {
+                if (!h.liveAt(now) || h.staffId() == null) continue;
+                if (holderKey != null && holderKey.equals(h.holderKey())) continue;
+                out.add(new Appointment(0L, businessId, h.staffId(), null, h.firstServiceId(), date,
+                        h.start(), h.end(), "CONFIRMED"));
+            }
+        } catch (Exception e) {
+            log.debug("Could not load slot holds for business {} on {}: {}", businessId, date, e.getMessage());
         }
         return out;
     }

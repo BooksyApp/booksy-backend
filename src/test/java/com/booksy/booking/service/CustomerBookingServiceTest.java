@@ -43,6 +43,9 @@ class CustomerBookingServiceTest {
     private PaymentService paymentService;
     private com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;
     private CustomerBookingService svc;
+    private SlotHoldService slotHolds;
+    private ClientService clientService;
+    private com.booksy.growth.api.LoyaltyApi loyaltyApi;
 
     private static final String EMAIL = "cust@x.test";
     private final String futureDate = LocalDate.now().plusDays(7).toString();
@@ -63,11 +66,14 @@ class CustomerBookingServiceTest {
                 .thenReturn(BigDecimal.ZERO);
         when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
                 .thenReturn(BigDecimal.ZERO);
+        slotHolds = mock(SlotHoldService.class);
+        clientService = mock(ClientService.class);
+        loyaltyApi = mock(com.booksy.growth.api.LoyaltyApi.class);
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
                 paymentService, mock(SavedCardService.class),
-                org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, mock(ClientService.class),
+                org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, clientService,
                 mock(com.booksy.growth.api.PromoApi.class), mock(com.booksy.growth.api.StoredValueApi.class),
-                mock(AvailabilityCalculationService.class));
+                mock(AvailabilityCalculationService.class), loyaltyApi, slotHolds);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -79,7 +85,7 @@ class CustomerBookingServiceTest {
 
     private CustomerBookingCreateRequest create(Integer staffId, String date, String start) {
         return new CustomerBookingCreateRequest(
-                1L, 10L, staffId, "Casey", date, start, null, null, null, null, null, null, null, null, null);
+                1L, 10L, staffId, "Casey", date, start, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     /** The `services` lookup finds a 30-min service. */
@@ -153,7 +159,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(Map.of("id", 99L, "name", "Hot Towel", "price", new BigDecimal("5.00"), "duration", 10));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null, null, null, null, null);
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null, null, null, null, null, null, null);
 
         Map<String, Object> resp = svc.create(EMAIL, req);
 
@@ -170,7 +176,7 @@ class CustomerBookingServiceTest {
                 .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
 
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
-                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null, null, null, null, null);
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, java.util.List.of(99L), null, null, null, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> svc.create(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
@@ -191,7 +197,7 @@ class CustomerBookingServiceTest {
                 1L, "Casey", futureDate, "10:00", null,
                 java.util.List.of(
                         new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null);
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null, null, null);
 
         Map<String, Object> resp = svc.createCart(EMAIL, req);
 
@@ -218,7 +224,7 @@ class CustomerBookingServiceTest {
                 1L, "Casey", futureDate, "10:00", null,
                 java.util.List.of(
                         new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null);
+                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null, null, null);
 
         assertThatThrownBy(() -> svc.createCart(EMAIL, req))
                 .isInstanceOf(ResponseStatusException.class)
@@ -696,5 +702,77 @@ class CustomerBookingServiceTest {
                         svc.reschedule(EMAIL, 5L, new CustomerBookingRescheduleRequest(futureDate, "14:00", null)))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("403");
+    }
+
+    @Test
+    void spendingMorePointsThanTheBalanceIs422AndSavesNothing() {
+        stubServiceFound();
+        when(clientService.resolveOrCreate(anyLong(), any(), any(), any())).thenReturn(3L);
+        when(loyaltyApi.pointsBalance(1L, 3L)).thenReturn(158L);
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, null, null, null, null, null, null,
+                null, null, 500L);
+
+        assertThatThrownBy(() -> svc.create(EMAIL, req))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("422");
+        verify(repo, org.mockito.Mockito.never()).save(any(Appointment.class));
+    }
+
+    @Test
+    void pointsWorthMoreThanThePriceAre422() {
+        stubServiceFound();   // price 20.00
+        when(clientService.resolveOrCreate(anyLong(), any(), any(), any())).thenReturn(3L);
+        when(loyaltyApi.pointsBalance(1L, 3L)).thenReturn(5000L);
+        when(loyaltyApi.pointsWorth(2500L)).thenReturn(new BigDecimal("25.00"));
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, null, null, null, null, null, null,
+                null, null, 2500L);
+
+        assertThatThrownBy(() -> svc.create(EMAIL, req))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("422");
+    }
+
+    @Test
+    void pointsWithinTheBalanceAreReservedOnTheBookingAndShownOnTheResponse() {
+        stubServiceFound();   // price 20.00
+        when(clientService.resolveOrCreate(anyLong(), any(), any(), any())).thenReturn(3L);
+        when(loyaltyApi.pointsBalance(1L, 3L)).thenReturn(158L);
+        when(loyaltyApi.pointsWorth(158L)).thenReturn(new BigDecimal("1.58"));
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, null, null, null, null, null, null,
+                null, null, 158L);
+
+        Map<String, Object> resp = svc.create(EMAIL, req);
+
+        verify(loyaltyApi).reservePointsForBooking(eq(1L), eq(3L), eq(158L), anyLong());
+        verify(jdbc).update(contains("SET points_reserved = ?, points_value = ?"), eq(158L),
+                eq(new BigDecimal("1.58")), anyLong());
+        assertThat(resp).containsEntry("pointsUsed", 158L).containsEntry("pointsDiscount", new BigDecimal("1.58"))
+                .containsEntry("priceAfterDiscount", new BigDecimal("18.42"));
+    }
+
+    @Test
+    void aBookingMadeFromAHoldConsumesIt() {
+        stubServiceFound();
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
+                1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, null, null, null, null, null, null,
+                "hold-1", "holder-A");
+
+        svc.create(EMAIL, req);
+
+        verify(slotHolds).assertNotHeldByOther(eq(1L), eq(7L), any(), any(), any(), eq("holder-A"));
+        verify(slotHolds).consume("hold-1", "holder-A");
+    }
+
+    @Test
+    void aBookingIntoSomeoneElsesHeldTimeIs409AndConsumesNothing() {
+        stubServiceFound();
+        org.mockito.Mockito.doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                SlotHoldService.BLOCKED_MESSAGE))
+                .when(slotHolds).assertNotHeldByOther(anyLong(), anyLong(), any(), any(), any(), any());
+
+        assertThatThrownBy(() -> svc.create(EMAIL, create(7, futureDate, "10:00")))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("being booked by someone else");
+        verify(slotHolds, org.mockito.Mockito.never()).consume(any(), any());
     }
 }

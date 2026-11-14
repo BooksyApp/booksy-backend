@@ -11,5 +11,11 @@ public record PublicStaffDto(
          * The services this person can be booked for — so "book with Anna" can list only
          * Anna's. Same rule as availability: a service assigned to nobody is everyone's.
          */
-        java.util.List<Long> serviceIds
+        java.util.List<Long> serviceIds,
+        /**
+         * UX-19: the earliest free start in the next 14 days (salon-local ISO datetime), or
+         * null. Only filled by the single-salon endpoint — computing it per salon for the
+         * directory would be a scan.
+         */
+        java.time.LocalDateTime nextFree
 ) {}

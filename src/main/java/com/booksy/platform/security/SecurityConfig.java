@@ -97,6 +97,9 @@ public class SecurityConfig {
                         "/api/public/promotions/*/click",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
+                // UX-2: slot holds before sign-in. Kept in lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.POST, "/api/public/studios/*/holds").permitAll()
+                .requestMatchers(HttpMethod.DELETE, "/api/public/studios/*/holds/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()
                 // salon-hub #56: address autocomplete runs on the signup wizard, before

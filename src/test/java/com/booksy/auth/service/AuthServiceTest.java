@@ -1,21 +1,5 @@
 package com.booksy.auth.service;
 
-import com.booksy.auth.dto.LoginRequest;
-import com.booksy.auth.model.RefreshToken;
-import com.booksy.auth.model.User;
-import com.booksy.auth.repository.RefreshTokenRepository;
-import com.booksy.auth.repository.UserRepository;
-import com.booksy.platform.security.AccessTokenDenylist;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.web.server.ResponseStatusException;
-
-import java.time.LocalDateTime;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,6 +7,23 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.auth.dto.LoginRequest;
+import com.booksy.auth.model.RefreshToken;
+import com.booksy.auth.model.User;
+import com.booksy.auth.repository.RefreshTokenRepository;
+import com.booksy.auth.repository.UserRepository;
+import com.booksy.platform.security.AccessTokenDenylist;
 
 /**
  * #86: config-gated "email must be verified" login check.
@@ -91,6 +92,39 @@ class AuthServiceTest {
         when(users.findByEmail("a@x.test")).thenReturn(Optional.of(user(true)));
 
         assertThat(svc.login(new LoginRequest("a@x.test", "pw"))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("UX-5: a customer can register with only email and password")
+    void customerRegistersWithoutNameOrPhone() {
+        when(encoder.encode(any())).thenReturn("hash");
+        when(users.existsByEmail("new@x.test")).thenReturn(false);
+        when(users.save(any(User.class))).thenAnswer(i -> {
+            User u = i.getArgument(0);
+            if (u.getId() == null) u.setId(5L);
+            return u;
+        });
+
+        var res = svc.register(new com.booksy.auth.dto.RegisterRequest(
+                null, null, "new@x.test", "password1", null, "CUSTOMER", null));
+
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(users, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues().get(0).getFirstName()).isNull();
+        assertThat(saved.getAllValues().get(0).getPhone()).isNull();
+        // no "null null": the account is shown by the email's local part until it has a name
+        assertThat(res.fullName()).isEqualTo("new");
+    }
+
+    @Test
+    @DisplayName("UX-5: a salon owner still has to give a name")
+    void ownerRegistrationStillNeedsAName() {
+        when(users.existsByEmail("owner@x.test")).thenReturn(false);
+
+        assertThatThrownBy(() -> svc.register(new com.booksy.auth.dto.RegisterRequest(
+                null, null, "owner@x.test", "password1", null, "BUSINESS_OWNER", "Salon")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("First name is required");
     }
 
     @Test

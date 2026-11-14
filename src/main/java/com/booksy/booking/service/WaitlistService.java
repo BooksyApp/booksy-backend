@@ -57,7 +57,9 @@ public class WaitlistService {
         entry.setStaffId(req.staffId());
         entry.setServiceId(req.serviceId());
         entry.setClientEmail(clientEmail);
-        entry.setClientName(req.clientName() != null ? req.clientName() : clientEmail);
+        entry.setClientName(req.clientName() != null && !req.clientName().isBlank() ? req.clientName()
+                : (clientEmail != null && clientEmail.indexOf('@') > 0
+                        ? clientEmail.substring(0, clientEmail.indexOf('@')) : clientEmail));
         entry.setClientPhone(req.clientPhone());
         entry.setPreferredDate(req.preferredDate());
         entry.setStatus("WAITING");

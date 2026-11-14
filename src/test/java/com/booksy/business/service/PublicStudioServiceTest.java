@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -102,5 +103,25 @@ class PublicStudioServiceTest {
         assertThat(out.get(0).minPrice()).isEqualTo(30d);   // 0-priced service ignored
         assertThat(out.get(0).hasTeam()).isTrue();
         assertThat(out.get(0).hasReviews()).isTrue();
+    }
+
+    @Test
+    void dateFilterKeepsOnlySalonsWithAFreeSlotInTheWindow() {
+        var open = mock(com.booksy.business.dto.PublicStudioDto.class);
+        when(open.id()).thenReturn(1L);
+        var full = mock(com.booksy.business.dto.PublicStudioDto.class);
+        when(full.id()).thenReturn(2L);
+        when(jdbc.queryForList(contains("FROM services WHERE business_id"), eq(Long.class), any(Object[].class)))
+                .thenAnswer(inv -> List.of(((Number) inv.getArgument(2)).longValue() * 10));
+
+        var api = mock(com.booksy.booking.api.SlotAvailabilityApi.class);
+        var day = java.time.LocalDate.of(2026, 11, 20);
+        var from = java.time.LocalTime.of(12, 0);
+        var to = java.time.LocalTime.of(17, 0);
+        when(api.hasFreeSlot(1L, List.of(10L), day, from, to)).thenReturn(true);
+        when(api.hasFreeSlot(2L, List.of(20L), day, from, to)).thenReturn(false);
+        service.setSlots(api);
+
+        assertThat(service.filterByFreeSlot(List.of(open, full), day, from, to)).containsExactly(open);
     }
 }

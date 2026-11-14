@@ -104,13 +104,15 @@ public class PublicAvailabilityController {
             @PathVariable int serviceId,
             @RequestParam String date,
             @RequestParam(required = false) Integer staffId,
-            @RequestParam(defaultValue = "0") int extraMinutes) {
+            @RequestParam(defaultValue = "0") int extraMinutes,
+            // UX-2: the browser's hold key — its own slot hold shows as free, others' as busy.
+            @RequestParam(required = false) String holderKey) {
 
         LocalDate day = LocalDate.parse(date);
         int extra = Math.max(0, Math.min(extraMinutes, 720));
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
-            return ResponseEntity.ok(availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra));
+            return ResponseEntity.ok(availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey));
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));

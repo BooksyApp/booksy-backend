@@ -25,4 +25,7 @@ public record CartBookingCreateRequest(
         /** Carried onto every item in the basket: one visit, one note, one way of paying. */
         @Size(max = 1000) String notes,
         @Size(max = 16) String paymentPreference,
-        @Size(max = 32) String giftCardCode) {}
+        @Size(max = 32) String giftCardCode,
+        /** UX-2: see CustomerBookingCreateRequest. One hold covers the whole visit. */
+        @Size(max = 64) String holdId,
+        @Size(max = 64) String holderKey) {}

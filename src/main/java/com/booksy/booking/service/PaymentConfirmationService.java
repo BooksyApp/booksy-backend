@@ -507,7 +507,47 @@ public class PaymentConfirmationService {
             }
         }
 
-        BigDecimal due = total.subtract(coveredByBenefits).subtract(depositPaid).max(BigDecimal.ZERO);
+        // UX-26: points the customer spent when booking. They already left the balance then,
+        // so here they are only recorded as a POINTS payment and taken off what is due. The
+        // conditional update claims them exactly once: a second checkout, a retry or a
+        // cancelled booking finds nothing to claim and the points are never spent twice.
+        BigDecimal reservedPointsCovered = BigDecimal.ZERO;
+        if (linkedAppointmentId != null && bodyAppointmentId != null) {
+            long[] held = jdbc.query(
+                    "SELECT points_reserved, (points_value * 100)::BIGINT FROM appointments "
+                    + "WHERE id = ? AND business_id = ? AND points_reserved > 0 "
+                    + "AND NOT points_settled AND NOT points_released",
+                    rs -> rs.next() ? new long[] {rs.getLong(1), rs.getLong(2)} : null,
+                    linkedAppointmentId, businessId);
+            if (held != null && held[0] > 0) {
+                int claimed = jdbc.update(
+                        "UPDATE appointments SET points_settled = TRUE WHERE id = ? AND business_id = ? "
+                        + "AND points_reserved > 0 AND NOT points_settled AND NOT points_released",
+                        linkedAppointmentId, businessId);
+                if (claimed == 1) {
+                    BigDecimal stillOwed = total.subtract(coveredByBenefits).subtract(depositPaid).max(BigDecimal.ZERO);
+                    BigDecimal heldValue = BigDecimal.valueOf(held[1], 2);
+                    reservedPointsCovered = heldValue.min(stillOwed);
+                    // The bill came to less than the points were worth (a price change since
+                    // booking): the unused part goes back rather than being lost.
+                    long unused = held[0] - reservedPointsCovered.movePointRight(2).longValue();
+                    if (unused > 0 && clientIdForBenefits != null) {
+                        loyaltyApi.creditPoints(businessId, clientIdForBenefits, unused, "RELEASE_BOOKING");
+                    } else if (unused > 0) {
+                        Long owner = linkedClientId(bodyAppointmentId, businessId);
+                        if (owner != null) loyaltyApi.creditPoints(businessId, owner, unused, "RELEASE_BOOKING");
+                    }
+                    if (reservedPointsCovered.signum() > 0) {
+                        jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?,?,?,?)",
+                                saleId, "POINTS", reservedPointsCovered,
+                                reservedPointsCovered.movePointRight(2).longValue() + " points (spent at booking)");
+                    }
+                }
+            }
+        }
+
+        BigDecimal due = total.subtract(coveredByBenefits).subtract(depositPaid)
+                .subtract(reservedPointsCovered).max(BigDecimal.ZERO);
         if (tendered.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Payments add up to " + tendered + " but " + due + " is due"

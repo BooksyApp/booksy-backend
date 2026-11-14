@@ -37,8 +37,22 @@ public class PublicStudioController {
             @RequestParam(required = false) Double maxLng,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false, defaultValue = "false") boolean openNow,
-            @RequestParam(required = false) String q) {
-        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q);
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        java.time.LocalDate day = null;
+        java.time.LocalTime fromTime = null;
+        java.time.LocalTime toTime = null;
+        try {
+            if (date != null && !date.isBlank()) day = java.time.LocalDate.parse(date.trim());
+            if (from != null && !from.isBlank()) fromTime = java.time.LocalTime.parse(from.trim());
+            if (to != null && !to.isBlank()) toTime = java.time.LocalTime.parse(to.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "date must be YYYY-MM-DD and from/to HH:mm");
+        }
+        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime);
     }
 
     @GetMapping("/{studioId}")

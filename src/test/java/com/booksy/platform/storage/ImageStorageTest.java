@@ -49,10 +49,10 @@ class ImageStorageTest {
 
     @Test
     void aPngIsStoredAsAJpegScaledToThePurposeLimit() throws Exception {
-        ImageStorage.Stored s = storage.store(7L, ImageStorage.Purpose.STAFF_AVATAR, png(2000, 1000));
+        ImageStorage.Stored s = storage.store(7L, ImageStorage.Purpose.STAFF_AVATAR, png(1000, 1000));
 
         assertThat(s.width()).isEqualTo(512);
-        assertThat(s.height()).isEqualTo(256);
+        assertThat(s.height()).isEqualTo(512);
         assertThat(s.url()).isEqualTo("/api/public/uploads/" + s.id() + ".jpg");
         try (var files = Files.walk(dir)) {
             Path jpg = files.filter(p -> p.toString().endsWith(".jpg")).findFirst().orElseThrow();
@@ -60,6 +60,32 @@ class ImageStorageTest {
             assertThat(head[0] & 0xFF).isEqualTo(0xFF);
             assertThat(head[1] & 0xFF).isEqualTo(0xD8);
         }
+    }
+
+    @Test
+    void imagesTooSmallOrTheWrongShapeForTheirPurposeAreRefused() {
+        assertRefused(ImageStorage.Purpose.BUSINESS_COVER, 1000, 500, "at least 1200 × 500 px and landscape");
+        assertRefused(ImageStorage.Purpose.BUSINESS_COVER, 1200, 1200, "landscape");
+        assertRefused(ImageStorage.Purpose.BUSINESS_COVER, 2400, 500, "landscape");
+        assertRefused(ImageStorage.Purpose.BUSINESS_PHOTO, 700, 700, "800 × 600");
+        assertRefused(ImageStorage.Purpose.STAFF_AVATAR, 200, 200, "256 × 256");
+        assertRefused(ImageStorage.Purpose.STAFF_AVATAR, 2000, 1000, "roughly square");
+        assertRefused(ImageStorage.Purpose.BUSINESS_LOGO, 600, 300, "roughly square");
+        assertRefused(ImageStorage.Purpose.REVIEW, 300, 500, "400 × 400");
+    }
+
+    @Test
+    void imagesThatMeetTheRequirementAreAccepted() throws Exception {
+        storage.store(7L, ImageStorage.Purpose.BUSINESS_COVER, png(1920, 800));
+        storage.store(7L, ImageStorage.Purpose.BUSINESS_PHOTO, png(800, 600));
+        storage.store(7L, ImageStorage.Purpose.BUSINESS_LOGO, png(300, 360));
+        storage.store(7L, ImageStorage.Purpose.REVIEW, png(400, 900));
+    }
+
+    private void assertRefused(ImageStorage.Purpose purpose, int w, int h, String message) {
+        assertThatThrownBy(() -> storage.store(7L, purpose, png(w, h)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining(message);
     }
 
     @Test

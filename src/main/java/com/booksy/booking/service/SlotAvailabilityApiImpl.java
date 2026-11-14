@@ -1,0 +1,71 @@
+package com.booksy.booking.service;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import com.booksy.booking.api.SlotAvailabilityApi;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
+
+    /** Probing every service of a big menu for every salon would be a scan, so cap it. */
+    static final int MAX_SERVICES_PROBED = 6;
+    static final int MAX_SERVICES_PER_STAFF = 4;
+
+    private final AvailabilityCalculationService availability;
+
+    @Override
+    public boolean hasFreeSlot(long businessId, List<Long> serviceIds, LocalDate date, LocalTime from,
+                               LocalTime to) {
+        if (serviceIds == null || date == null) return false;
+        int probed = 0;
+        for (Long sid : serviceIds) {
+            if (sid == null || probed++ >= MAX_SERVICES_PROBED) continue;
+            try {
+                List<String> slots = availability
+                        .calculateDailySlots((int) businessId, sid.intValue(), date, null).getAvailableSlots();
+                for (String hhmm : slots) {
+                    LocalTime t = LocalTime.parse(hhmm);
+                    if ((from == null || !t.isBefore(from)) && (to == null || t.isBefore(to))) return true;
+                }
+            } catch (Exception e) {
+                log.debug("Slot probe failed business={} service={}: {}", businessId, sid, e.toString());
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public LocalDateTime nextFree(long businessId, long staffId, List<Long> serviceIds, int daysAhead) {
+        if (serviceIds == null || serviceIds.isEmpty()) return null;
+        LocalDate start = LocalDate.now();
+        for (int d = 0; d < Math.max(1, daysAhead); d++) {
+            LocalDate day = start.plusDays(d);
+            LocalTime best = null;
+            int probed = 0;
+            for (Long sid : serviceIds) {
+                if (sid == null || probed++ >= MAX_SERVICES_PER_STAFF) continue;
+                try {
+                    List<String> slots = availability.calculateDailySlots(
+                            (int) businessId, sid.intValue(), day, (int) staffId).getAvailableSlots();
+                    if (!slots.isEmpty()) {
+                        LocalTime t = LocalTime.parse(slots.get(0));
+                        if (best == null || t.isBefore(best)) best = t;
+                    }
+                } catch (Exception e) {
+                    log.debug("Next-free probe failed staff={} service={}: {}", staffId, sid, e.toString());
+                }
+            }
+            if (best != null) return LocalDateTime.of(day, best);
+        }
+        return null;
+    }
+}

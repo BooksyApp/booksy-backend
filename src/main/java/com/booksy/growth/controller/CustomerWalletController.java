@@ -58,6 +58,9 @@ public class CustomerWalletController {
                 row.put("businessId", businessId);
                 row.put("businessName", businessName);
                 row.put("points", balance);
+                // UX-32: what the points are worth, in that salon's own currency.
+                row.put("currency", client.get("currency"));
+                row.put("worth", com.booksy.growth.service.LoyaltyService.worth(balance));
                 points.add(row);
                 totalPoints += balance;
             }
@@ -82,6 +85,8 @@ public class CustomerWalletController {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("totalPoints", totalPoints);
+        // UX-32: the redemption rate, so the apps can say "100 points = 1.00 off".
+        out.put("pointsPerCurrencyUnit", com.booksy.growth.service.LoyaltyService.POINTS_PER_CURRENCY_UNIT);
         out.put("points", points);
         out.put("packages", packages);
         // gift_cards.issued_to_email exists, so a card handed to this customer can be
@@ -127,7 +132,7 @@ public class CustomerWalletController {
 
     private List<Map<String, Object>> clientRows(String email) {
         return jdbc.queryForList(
-                "SELECT c.id, c.business_id, b.name AS business_name FROM clients c "
+                "SELECT c.id, c.business_id, b.name AS business_name, b.currency FROM clients c "
                 + "JOIN businesses b ON b.id = c.business_id "
                 + "WHERE LOWER(c.email) = LOWER(?) AND c.status NOT IN ('DELETED','ERASED')",
                 email);

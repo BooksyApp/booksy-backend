@@ -43,4 +43,17 @@ public interface LoyaltyApi {
      * @return what they are worth in money
      */
     BigDecimal redeemPoints(long businessId, long clientId, long points);
+
+    /** UX-26: the client's current points balance at this salon (0 when they have no account). */
+    long pointsBalance(long businessId, long clientId);
+
+    /** UX-26: what {@code points} are worth in money at the till's fixed rate (100 points = 1.00). */
+    BigDecimal pointsWorth(long points);
+
+    /**
+     * UX-26: take points off the balance for a booking, so they cannot be spent twice before the
+     * visit. 422 when the balance is short. Given back by the database when the booking is
+     * cancelled, or applied by the till at checkout.
+     */
+    void reservePointsForBooking(long businessId, long clientId, long points, long appointmentId);
 }

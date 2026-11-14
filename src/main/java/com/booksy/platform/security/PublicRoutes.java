@@ -22,7 +22,9 @@ public final class PublicRoutes {
         // default rather than silently anonymous. Keep this in lock-step with
         // SecurityConfig's /api/public/** matchers.
         boolean publicApi =
-                ("POST".equalsIgnoreCase(method) && (
+                ("DELETE".equalsIgnoreCase(method) && path.startsWith("/api/public/studios/")
+                        && path.contains("/holds/"))
+             || ("POST".equalsIgnoreCase(method) && (
                         path.equals("/api/public/auth/register")
                      || path.equals("/api/public/auth/register/customer")
                      || path.equals("/api/public/auth/login")
@@ -31,6 +33,8 @@ public final class PublicRoutes {
                      // answered 401 and nobody who had forgotten a password could reset it.
                      || path.equals("/api/public/auth/password/forgot")
                      || path.equals("/api/public/auth/password/reset")
+                     // UX-2: a five-minute slot hold taken before the customer has an account.
+                     || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
                      // A team member setting up the account a salon invited them to.
                      || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))
                      // #143: a promoted salon was opened. Browsing is anonymous, so a click

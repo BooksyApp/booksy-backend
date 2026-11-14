@@ -44,4 +44,19 @@ public class LoyaltyApiImpl implements LoyaltyApi {
     public BigDecimal redeemPoints(long businessId, long clientId, long points) {
         return loyalty.redeem(businessId, clientId, points);
     }
+
+    @Override
+    public long pointsBalance(long businessId, long clientId) {
+        return loyalty.balance(businessId, clientId);
+    }
+
+    @Override
+    public BigDecimal pointsWorth(long points) {
+        return LoyaltyService.worth(points);
+    }
+
+    @Override
+    public void reservePointsForBooking(long businessId, long clientId, long points, long appointmentId) {
+        loyalty.reserveForBooking(businessId, clientId, points, appointmentId);
+    }
 }

@@ -85,8 +85,31 @@ public class LoyaltyService {
                     "Not enough points: have " + bal + ", need " + points);
         }
         post(acct, -points, "REDEEM", null, null);
-        return BigDecimal.valueOf(points)
+        return worth(points);
+    }
+
+    /** What points are worth in money: {@link #POINTS_PER_CURRENCY_UNIT} points = 1.00. */
+    public static BigDecimal worth(long points) {
+        return BigDecimal.valueOf(Math.max(0L, points))
                 .divide(BigDecimal.valueOf(POINTS_PER_CURRENCY_UNIT), 2, RoundingMode.DOWN);
+    }
+
+    /**
+     * UX-26: take points off the balance for a booking. The conditional update is the guard
+     * against two bookings racing for the same balance. 422 when the balance is short.
+     */
+    @Transactional
+    public void reserveForBooking(long businessId, long clientId, long points, long appointmentId) {
+        if (points <= 0) return;
+        long acct = accountId(businessId, clientId);
+        int rows = jdbc.update("UPDATE loyalty_accounts SET points_balance = points_balance - ?, "
+                + "updated_at = NOW() WHERE id = ? AND points_balance >= ?", points, acct, points);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "You do not have " + points + " points at this salon");
+        }
+        jdbc.update("INSERT INTO loyalty_ledger (account_id, delta, reason, appointment_id) VALUES (?, ?, ?, ?)",
+                acct, -points, "RESERVE_BOOKING", appointmentId);
     }
 
     /**

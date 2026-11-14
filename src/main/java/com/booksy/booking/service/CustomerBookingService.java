@@ -62,6 +62,8 @@ public class CustomerBookingService {
     private final com.booksy.growth.api.PromoApi promoApi;   // customer-app: promo code at booking
     private final com.booksy.growth.api.StoredValueApi storedValue;   // gift card / wallet paid at booking
     private final AvailabilityCalculationService availability;   // the same slots the apps are shown
+    private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // UX-26: points spent at booking
+    private final SlotHoldService slotHolds;   // UX-2: five-minute holds taken while a customer confirms
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -177,8 +179,11 @@ public class CustomerBookingService {
             row.put("paymentPreference", a.getPaymentPreference());
             java.math.BigDecimal promoDiscount = promoDiscountFor(a);
             row.put("promoDiscount", promoDiscount);
+            java.math.BigDecimal pointsOff = pointsDiscountFor(a);
+            row.put("pointsUsed", pointsOff.signum() > 0 ? pointsUsedOf(a) : 0L);
+            row.put("pointsDiscount", pointsOff);
             row.put("priceAfterDiscount", a.getPrice() == null
-                    ? null : a.getPrice().subtract(promoDiscount).max(java.math.BigDecimal.ZERO));
+                    ? null : a.getPrice().subtract(promoDiscount).subtract(pointsOff).max(java.math.BigDecimal.ZERO));
             // #114: what the service cost before the salon's offer, stored at booking time
             // and null when there was no offer. Without it the app can show a total but not
             // the saving, and a discount nobody can see is one the customer assumes was
@@ -195,7 +200,9 @@ public class CustomerBookingService {
 
     /** Create a booking for the authenticated customer; clientEmail comes from the JWT. */
     public Map<String, Object> create(String email, CustomerBookingCreateRequest req) {
-        return publicResult(createOccurrence(email, req, null, null));
+        Map<String, Object> result = publicResult(createOccurrence(email, req, null, null));
+        slotHolds.consume(req.holdId(), req.holderKey());
+        return result;
     }
 
     private static final int RECURRING_OCCURRENCE_COUNT = 12; // #278: fixed per-series count (v1 scope)
@@ -218,7 +225,7 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
-                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode());
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(), null, null);
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -308,7 +315,8 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
-                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode());
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
+                    req.holdId(), req.holderKey());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -327,6 +335,8 @@ public class CustomerBookingService {
             nextStart = TimeParsing.parseTime((String) result.get("endTime"), "endTime");
         }
 
+        slotHolds.consume(req.holdId(), req.holderKey());
+
         // #115: one deposit for the visit, not one per service.
         String depositCheckoutUrl = collectGroupDeposit(createdIds, email, null, null);
 
@@ -338,6 +348,29 @@ public class CustomerBookingService {
         createdItems.forEach(CustomerBookingService::publicResult);
         resp.put("items", createdItems);
         return resp;
+    }
+
+    /** UX-26: money value of the points still held on this booking; zero once released. */
+    private BigDecimal pointsDiscountFor(Appointment a) {
+        if (a.getId() == null) return BigDecimal.ZERO;
+        try {
+            BigDecimal v = jdbcTemplate.query(
+                    "SELECT points_value FROM appointments WHERE id = ? AND points_reserved > 0 AND NOT points_released",
+                    rs -> rs.next() ? rs.getBigDecimal(1) : null, a.getId());
+            return v == null ? BigDecimal.ZERO : v;
+        } catch (Exception e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    private long pointsUsedOf(Appointment a) {
+        try {
+            Long p = jdbcTemplate.query("SELECT points_reserved FROM appointments WHERE id = ?",
+                    rs -> rs.next() ? rs.getLong(1) : null, a.getId());
+            return p == null ? 0L : p;
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     /** Zero when there is no code, or when it has since stopped applying. */
@@ -352,7 +385,8 @@ public class CustomerBookingService {
         String pref = saved.getPaymentPreference();
         if (!"GIFT_CARD".equals(pref) && !"WALLET".equals(pref)) return BigDecimal.ZERO;
         if (saved.getPrice() == null) return BigDecimal.ZERO;
-        BigDecimal due = saved.getPrice().subtract(promoDiscountFor(saved)).max(BigDecimal.ZERO);
+        BigDecimal due = saved.getPrice().subtract(promoDiscountFor(saved))
+                .subtract(pointsDiscountFor(saved)).max(BigDecimal.ZERO);
         List<String> cards = "GIFT_CARD".equals(pref)
                 ? List.of(saved.getGiftCardCode())
                 : storedValue.spendableGiftCards(saved.getBusinessId(), email);
@@ -372,7 +406,7 @@ public class CustomerBookingService {
         return taken;
     }
 
-    private void requireOfferedSlot(Appointment appt) {
+    private void requireOfferedSlot(Appointment appt, String holderKey) {
         if (appt.getAppointmentDate() == null || appt.getStartTime() == null
                 || appt.getBusinessId() <= 0 || appt.getServiceId() <= 0) {
             return;
@@ -381,7 +415,7 @@ public class CustomerBookingService {
         com.booksy.booking.dto.DailySlots offered;
         try {
             offered = availability.calculateDailySlots((int) appt.getBusinessId(),
-                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff);
+                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff, 0, holderKey);
         } catch (Exception e) {
             // Cannot tell — do not turn our own failure into a refused booking.
             log.warn("Slot check failed for business {}: {}", appt.getBusinessId(), e.toString());
@@ -502,6 +536,7 @@ public class CustomerBookingService {
         appt.setClientName(req.clientName() != null && !req.clientName().isBlank()
                 ? req.clientName()
                 : nameOfUser(email));
+        appt.setClientPhone(phoneOfUser(email));   // UX-5: asked at the first booking, kept on the profile
         appt.setStatus("CONFIRMED");
         // Setup > Booking policy. A salon closed for a month, or one that only takes
         // bookings by phone, previously had no way to stop the app taking them short of
@@ -713,6 +748,10 @@ public class CustomerBookingService {
                                 + "AND NOT EXISTS (SELECT 1 FROM appointments c WHERE c.staff_id = s.id "
                                 + "  AND c.appointment_date = ? AND c.status <> 'CANCELLED' "
                                 + "  AND c.start_time < ? AND c.end_time > ?) "
+                                // UX-2: not somebody another customer is holding right now.
+                                + "AND NOT EXISTS (SELECT 1 FROM slot_holds h WHERE h.staff_id = s.id "
+                                + "  AND h.appointment_date = ? AND h.expires_at > now() AND h.holder_key <> ? "
+                                + "  AND h.start_time < ? AND h.end_time > ?) "
                                 + "ORDER BY (SELECT COUNT(*) FROM appointments a WHERE a.staff_id = s.id "
                                 + "  AND a.appointment_date = ? AND a.status <> 'CANCELLED') ASC, s.id ASC "
                                 + "LIMIT 1",
@@ -723,6 +762,10 @@ public class CustomerBookingService {
                         appt.getStartTime(),
                         appt.getEndTime(),
                         appt.getAppointmentDate(),
+                        appt.getEndTime(),
+                        appt.getStartTime(),
+                        appt.getAppointmentDate(),
+                        req.holderKey() != null ? req.holderKey() : "",
                         appt.getEndTime(),
                         appt.getStartTime(),
                         appt.getAppointmentDate());
@@ -741,6 +784,10 @@ public class CustomerBookingService {
                     appt.getAppointmentDate(),
                     appt.getStartTime());
         }
+
+        // UX-2: another customer's live hold on this time is a 409; the booker's own is fine.
+        slotHolds.assertNotHeldByOther(appt.getBusinessId(), appt.getStaffId(), appt.getAppointmentDate(),
+                appt.getStartTime(), appt.getEndTime(), req.holderKey());
 
         // Double-booking check
         if (appt.getStaffId() > 0
@@ -813,6 +860,36 @@ public class CustomerBookingService {
             if (clientId != null) appt.setClientId(clientId);
         }
 
+        // UX-26: points the customer wants to spend. Checked here, before anything is saved,
+        // so a balance that is too small is a clean 422 and not a half-made booking.
+        final long pointsToUse = req.pointsToUse() == null ? 0L : req.pointsToUse();
+        if (pointsToUse > 0) {
+            if (appt.getClientId() == null || appt.getClientId() == 0) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "You have no points at this salon");
+            }
+            long balance = loyaltyApi.pointsBalance(appt.getBusinessId(), appt.getClientId());
+            if (pointsToUse > balance) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "You have " + balance + " points at this salon, not " + pointsToUse);
+            }
+            BigDecimal promoOff = BigDecimal.ZERO;
+            if (appt.getPromoCode() != null && appt.getPrice() != null) {
+                promoOff = promoApi.discountFor(appt.getBusinessId(), appt.getPromoCode(), appt.getPrice());
+            }
+            BigDecimal payable = (appt.getPrice() == null ? BigDecimal.ZERO : appt.getPrice())
+                    .subtract(promoOff).max(BigDecimal.ZERO);
+            BigDecimal worth = loyaltyApi.pointsWorth(pointsToUse);
+            if (worth.compareTo(payable) > 0) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Those points are worth " + worth + ", more than the " + payable + " this booking costs");
+            }
+            // A deposit is a share of what is owed; points lower what is owed.
+            if (appt.getDepositAmount() != null && appt.getDepositAmount().signum() > 0) {
+                appt.setDepositAmount(appt.getDepositAmount().min(payable.subtract(worth)).max(BigDecimal.ZERO));
+            }
+        }
+
         // A customer may only take a time the salon actually offers: within opening hours,
         // inside the stylist's shift, not on their day off, not inside the notice window.
         // Only the overlap with other bookings was enforced here (by the database), so a
@@ -820,7 +897,7 @@ public class CustomerBookingService {
         // very slots the apps show, so the two cannot disagree. A multi-service visit's
         // later items start where the previous one ends and are placed by createCart.
         if (visitId == null) {
-            requireOfferedSlot(appt);
+            requireOfferedSlot(appt, req.holderKey());
         }
 
         Appointment saved;
@@ -841,6 +918,20 @@ public class CustomerBookingService {
                         "This promo code has just been used up. Book without it or try another code.");
             }
             jdbcTemplate.update("UPDATE appointments SET promo_reserved = TRUE WHERE id = ?", saved.getId());
+        }
+
+        // UX-26: the points leave the balance with the booking. A balance spent in the meantime
+        // undoes the booking, as a used-up promo code does.
+        if (pointsToUse > 0) {
+            try {
+                loyaltyApi.reservePointsForBooking(
+                        saved.getBusinessId(), saved.getClientId(), pointsToUse, saved.getId());
+            } catch (RuntimeException e) {
+                appointmentRepository.delete(saved);
+                throw e;
+            }
+            jdbcTemplate.update("UPDATE appointments SET points_reserved = ?, points_value = ? WHERE id = ?",
+                    pointsToUse, loyaltyApi.pointsWorth(pointsToUse), saved.getId());
         }
 
         // Gift card / wallet: the money is taken now, while the slot is held, not at the
@@ -944,8 +1035,11 @@ public class CustomerBookingService {
         java.math.BigDecimal discount = promoDiscountFor(saved);
         resp.put("promoCode", saved.getPromoCode());
         resp.put("promoDiscount", discount);
+        java.math.BigDecimal pointsOff = pointsToUse > 0 ? loyaltyApi.pointsWorth(pointsToUse) : BigDecimal.ZERO;
+        resp.put("pointsUsed", pointsToUse);
+        resp.put("pointsDiscount", pointsOff);
         resp.put("priceAfterDiscount", saved.getPrice() == null
-                ? null : saved.getPrice().subtract(discount).max(java.math.BigDecimal.ZERO));
+                ? null : saved.getPrice().subtract(discount).subtract(pointsOff).max(java.math.BigDecimal.ZERO));
         resp.put("depositAmount", saved.getDepositAmount() != null ? saved.getDepositAmount() : BigDecimal.ZERO);
         // Taken from the customer's gift card just now; the rest is paid at the salon.
         resp.put("prepaidAmount", prepaid);
@@ -1086,7 +1180,7 @@ public class CustomerBookingService {
             probe.setStaffId(appt.getStaffId());
             probe.setAppointmentDate(newDate);
             probe.setStartTime(newStart);
-            requireOfferedSlot(probe);
+            requireOfferedSlot(probe, null);
         }
 
         // Conflict check — exclude THIS appointment so moving within its own window is fine.
@@ -1181,7 +1275,8 @@ public class CustomerBookingService {
             }
             if (a.getPrice() != null) {
                 // What the customer actually owes: the price after any promo, as at the till.
-                total = total.add(a.getPrice().subtract(promoDiscountFor(a)).max(BigDecimal.ZERO));
+                total = total.add(a.getPrice().subtract(promoDiscountFor(a))
+                        .subtract(pointsDiscountFor(a)).max(BigDecimal.ZERO));
             }
         }
         if (total.signum() <= 0) {
@@ -1508,7 +1603,18 @@ public class CustomerBookingService {
         }
     }
 
-    /** The account holder's name, or their email when they have not given one. */
+    private String phoneOfUser(String email) {
+        try {
+            java.util.List<String> phones = jdbcTemplate.queryForList(
+                    "SELECT phone FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1", String.class, email);
+            return phones == null || phones.isEmpty() || phones.get(0) == null || phones.get(0).isBlank()
+                    ? null : phones.get(0);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** The account holder's name, or the email's local part when they have not given one yet. */
     private String nameOfUser(String email) {
         try {
             java.util.List<String> names = jdbcTemplate.queryForList(
@@ -1518,6 +1624,7 @@ public class CustomerBookingService {
         } catch (Exception ignored) {
             // Fall through to the email: a missing name must not stop a booking.
         }
-        return email;
+        int at = email == null ? -1 : email.indexOf('@');
+        return at > 0 ? email.substring(0, at) : email;
     }
 }

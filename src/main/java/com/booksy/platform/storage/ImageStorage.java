@@ -44,12 +44,34 @@ import org.springframework.web.server.ResponseStatusException;
 public class ImageStorage {
 
     public enum Purpose {
-        REVIEW(1600), STAFF_AVATAR(512), BUSINESS_LOGO(512), BUSINESS_COVER(2000), BUSINESS_PHOTO(2000), CLIENT_PHOTO(1600);
+        REVIEW(1600, 400, 400, 0, 0, "A review photo must be at least 400 × 400 px."),
+        STAFF_AVATAR(512, 256, 256, 0.8, 1.25, "The profile photo must be at least 256 × 256 px and roughly square."),
+        BUSINESS_LOGO(512, 256, 256, 0.8, 1.25, "The logo must be at least 256 × 256 px and roughly square."),
+        BUSINESS_COVER(2000, 1200, 500, 1.6, 3.2, "The cover photo must be at least 1200 × 500 px and landscape."),
+        BUSINESS_PHOTO(2000, 800, 600, 0, 0, "A gallery photo must be at least 800 × 600 px."),
+        CLIENT_PHOTO(1600, 0, 0, 0, 0, "");
 
         final int maxSide;
+        final int minWidth;
+        final int minHeight;
+        /** Allowed width / height range; 0 means no limit. */
+        final double minAspect;
+        final double maxAspect;
+        final String requirement;
 
-        Purpose(int maxSide) {
+        Purpose(int maxSide, int minWidth, int minHeight, double minAspect, double maxAspect, String requirement) {
             this.maxSide = maxSide;
+            this.minWidth = minWidth;
+            this.minHeight = minHeight;
+            this.minAspect = minAspect;
+            this.maxAspect = maxAspect;
+            this.requirement = requirement;
+        }
+
+        boolean accepts(int w, int h) {
+            if (w < minWidth || h < minHeight) return false;
+            double aspect = (double) w / h;
+            return (minAspect == 0 || aspect >= minAspect) && (maxAspect == 0 || aspect <= maxAspect);
         }
     }
 
@@ -86,6 +108,8 @@ public class ImageStorage {
         }
         if (src == null) throw bad("That file could not be read as an image.");
         if ((long) src.getWidth() * src.getHeight() > 50_000_000L) throw bad("The image is too large.");
+
+        if (!purpose.accepts(src.getWidth(), src.getHeight())) throw bad(purpose.requirement);
 
         BufferedImage out = scaled(src, purpose.maxSide);
         UUID id = UUID.randomUUID();

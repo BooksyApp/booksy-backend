@@ -107,6 +107,15 @@ public class AuthService {
             log.warn("Registration rejected — invalid role [{}] for [{}]", request.role(), maskEmail(email));
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role. Allowed values: CUSTOMER, BUSINESS_OWNER");
         }
+        // A salon owner still gives a name at sign-up; a customer is asked at the first booking.
+        if ("BUSINESS_OWNER".equals(role)) {
+            if (request.firstName() == null || request.firstName().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "First name is required");
+            }
+            if (request.lastName() == null || request.lastName().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Last name is required");
+            }
+        }
         // The admin's "sign-ups closed" switch, enforced here and not only shown in the apps.
         if (signupGate != null && !signupGate.isOpen(role)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
@@ -118,9 +127,9 @@ public class AuthService {
         User user = User.builder()
                 .email(email)
                 .passwordHash(passwordEncoder.encode(request.password()))
-                .firstName(request.firstName())
-                .lastName(request.lastName())
-                .phone(request.phone())
+                .firstName(blankToNull(request.firstName()))
+                .lastName(blankToNull(request.lastName()))
+                .phone(blankToNull(request.phone()))
                 .role(role)
                 .isActive(true)
                 .emailVerified(false)
@@ -385,7 +394,7 @@ public class AuthService {
             return new ValidateResponse(false, null);
         }
 
-        String fullName = user.getFirstName() + " " + user.getLastName();
+        String fullName = displayName(user);
         ValidateResponse.UserInfo userInfo = new ValidateResponse.UserInfo(userId, email, fullName, role);
         log.info("Token validated for user [{}]", email);
         return new ValidateResponse(true, userInfo);
@@ -458,15 +467,29 @@ public class AuthService {
         return profileMap(user);
     }
 
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    /** First + last name; the email's local part when the account has no name yet (UX-5). */
+    static String displayName(User user) {
+        String first = user.getFirstName() == null ? "" : user.getFirstName().trim();
+        String last = user.getLastName() == null ? "" : user.getLastName().trim();
+        String full = (first + " " + last).trim();
+        if (!full.isEmpty()) return full;
+        String email = user.getEmail() == null ? "" : user.getEmail();
+        int at = email.indexOf('@');
+        String local = at > 0 ? email.substring(0, at) : email;
+        return local.isBlank() ? "Customer" : local;
+    }
+
     private Map<String, Object> profileMap(User user) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", user.getId());
         m.put("email", user.getEmail());
         m.put("firstName", user.getFirstName());
         m.put("lastName", user.getLastName());
-        String first = user.getFirstName() == null ? "" : user.getFirstName();
-        String last = user.getLastName() == null ? "" : user.getLastName();
-        m.put("fullName", (first + " " + last).trim());
+        m.put("fullName", displayName(user));
         m.put("phone", user.getPhone());
         m.put("role", user.getRole());
         m.put("preferredLocale", user.getPreferredLocale());
@@ -482,7 +505,7 @@ public class AuthService {
         String accessToken = jwtService.generateAccessToken(
                 user.getEmail(), user.getRole(), user.getId(), user.getBusinessId());
         String refreshTokenValue = issueRefreshToken(user.getId());
-        String fullName = user.getFirstName() + " " + user.getLastName();
+        String fullName = displayName(user);
 
         return new AuthResponse(
                 accessToken,

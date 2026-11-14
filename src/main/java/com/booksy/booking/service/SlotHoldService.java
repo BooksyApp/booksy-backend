@@ -1,0 +1,216 @@
+package com.booksy.booking.service;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.dto.AvailableMaster;
+import com.booksy.booking.dto.DailySlots;
+import com.booksy.catalog.api.ServiceCatalogApi;
+import com.booksy.catalog.api.ServiceInfo;
+
+/**
+ * UX-2: short-lived slot holds. A hold keeps a time out of everybody else's availability
+ * (and out of their bookings) for {@link #HOLD_MINUTES} minutes while its owner confirms
+ * or signs in. The owner is a random {@code holderKey} the browser keeps in
+ * sessionStorage; one live hold per key, a new one replaces the old.
+ */
+@Service
+@Slf4j
+public class SlotHoldService {
+
+    public static final int HOLD_MINUTES = 5;
+    public static final String BLOCKED_MESSAGE =
+            "This time is being booked by someone else — try another time";
+
+    /** A stored hold, as read back from slot_holds. */
+    public record HoldRow(UUID id, long businessId, Long staffId, String serviceIds, LocalDate date,
+                          LocalTime start, LocalTime end, String holderKey, Instant expiresAt) {
+        public boolean liveAt(Instant now) {
+            return expiresAt != null && expiresAt.isAfter(now);
+        }
+
+        public long firstServiceId() {
+            try {
+                return Long.parseLong(serviceIds.split(",")[0].trim());
+            } catch (Exception e) {
+                return 0L;
+            }
+        }
+    }
+
+    public record HoldResult(UUID holdId, Instant expiresAt) {}
+
+    private final JdbcTemplate jdbc;
+    private final AvailabilityCalculationService availability;
+    private final ServiceCatalogApi catalog;
+    private final Clock clock;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SlotHoldService(JdbcTemplate jdbc, AvailabilityCalculationService availability,
+                           ServiceCatalogApi catalog) {
+        this(jdbc, availability, catalog, Clock.systemUTC());
+    }
+
+    SlotHoldService(JdbcTemplate jdbc, AvailabilityCalculationService availability,
+                    ServiceCatalogApi catalog, Clock clock) {
+        this.jdbc = jdbc;
+        this.availability = availability;
+        this.catalog = catalog;
+        this.clock = clock;
+    }
+
+    /** All holds for a salon on a date, live or not — callers filter with {@link HoldRow#liveAt}. */
+    static List<HoldRow> holdsOn(JdbcTemplate jdbc, long businessId, LocalDate date) {
+        return jdbc.query(
+                "SELECT id, business_id, staff_id, service_ids, appointment_date, start_time, end_time, "
+                        + "holder_key, expires_at FROM slot_holds WHERE business_id = ? AND appointment_date = ?",
+                (rs, i) -> new HoldRow(
+                        (UUID) rs.getObject("id"),
+                        rs.getLong("business_id"),
+                        (Long) rs.getObject("staff_id"),
+                        rs.getString("service_ids"),
+                        rs.getDate("appointment_date").toLocalDate(),
+                        rs.getTime("start_time").toLocalTime(),
+                        rs.getTime("end_time").toLocalTime(),
+                        rs.getString("holder_key"),
+                        rs.getTimestamp("expires_at").toInstant()),
+                businessId, java.sql.Date.valueOf(date));
+    }
+
+    /**
+     * Hold {@code start} on {@code date}. {@code serviceIds} are the services of the visit
+     * (first one drives the slot step); {@code extraMinutes} is the combined length of the
+     * rest when only that is known. Without a staff member one who is free then is picked
+     * and stored, so the hold really takes somebody out of the pool.
+     */
+    @Transactional
+    public HoldResult hold(int studioId, List<Long> serviceIds, Integer extraMinutes, Integer staffId,
+                           LocalDate date, LocalTime start, String holderKey) {
+        requireHolderKey(holderKey);
+        if (serviceIds == null || serviceIds.isEmpty() || serviceIds.get(0) == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "serviceId is required");
+        }
+        int first = serviceIds.get(0).intValue();
+        int extra = extraMinutes != null ? Math.max(0, Math.min(extraMinutes, 720))
+                : extraMinutesOf(serviceIds);
+
+        // One writer per salon at a time, so two customers cannot both pass the check below.
+        jdbc.query("SELECT pg_advisory_xact_lock(?)",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> { }, (long) studioId);
+
+        // Replace: drop this holder's previous hold first, so it does not block itself.
+        jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holderKey);
+
+        String hhmm = String.format("%02d:%02d", start.getHour(), start.getMinute());
+        Integer chosenStaff = null;
+        DailySlots chosenSlots = null;
+        if (staffId != null && staffId > 0) {
+            DailySlots s = availability.calculateDailySlots(studioId, first, date, staffId, extra, holderKey);
+            if (s.getAvailableSlots().contains(hhmm)) {
+                chosenStaff = staffId;
+                chosenSlots = s;
+            }
+        } else {
+            for (AvailableMaster m : availability.staffForService(studioId, first)) {
+                DailySlots s = availability.calculateDailySlots(studioId, first, date, m.getId(), extra, holderKey);
+                if (s.getAvailableSlots().contains(hhmm)) {
+                    chosenStaff = m.getId();
+                    chosenSlots = s;
+                    break;
+                }
+            }
+        }
+        if (chosenStaff == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE);
+        }
+
+        UUID id = UUID.randomUUID();
+        Instant expires = clock.instant().plusSeconds(HOLD_MINUTES * 60L);
+        LocalTime end = start.plusMinutes(Math.max(1, chosenSlots.getDurationMinutes()));
+        jdbc.update("INSERT INTO slot_holds (id, business_id, staff_id, service_ids, appointment_date, "
+                        + "start_time, end_time, holder_key, expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                id, studioId, chosenStaff.longValue(),
+                serviceIds.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse(""),
+                java.sql.Date.valueOf(date), java.sql.Time.valueOf(start), java.sql.Time.valueOf(end),
+                holderKey, Timestamp.from(expires));
+        return new HoldResult(id, expires);
+    }
+
+    /** Release a hold; only its owner can. Idempotent. */
+    @Transactional
+    public void release(UUID holdId, String holderKey) {
+        requireHolderKey(holderKey);
+        jdbc.update("DELETE FROM slot_holds WHERE id = ? AND holder_key = ?", holdId, holderKey);
+    }
+
+    /** A booking made from this hold uses it up. */
+    public void consume(String holdId, String holderKey) {
+        if (holdId == null || holdId.isBlank() || holderKey == null || holderKey.isBlank()) return;
+        try {
+            jdbc.update("DELETE FROM slot_holds WHERE id = ? AND holder_key = ?",
+                    UUID.fromString(holdId.trim()), holderKey);
+        } catch (IllegalArgumentException e) {
+            // A malformed id never matched anything.
+        }
+    }
+
+    /**
+     * 409 when someone else holds part of this window for this staff member. The holder's
+     * own hold never blocks it.
+     */
+    public void assertNotHeldByOther(long businessId, long staffId, LocalDate date, LocalTime start,
+                                     LocalTime end, String holderKey) {
+        if (date == null || start == null || end == null || staffId <= 0) return;
+        Instant now = clock.instant();
+        for (HoldRow h : holdsOn(jdbc, businessId, date)) {
+            if (!h.liveAt(now)) continue;
+            if (h.staffId() == null || h.staffId() != staffId) continue;
+            if (holderKey != null && holderKey.equals(h.holderKey())) continue;
+            if (h.start().isBefore(end) && start.isBefore(h.end())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE);
+            }
+        }
+    }
+
+    /** Expired holds are already ignored everywhere; this just keeps the table small. */
+    @Scheduled(fixedDelayString = "${booking.slot-hold-sweep-ms:60000}", initialDelay = 45000)
+    public void sweepExpired() {
+        try {
+            int n = jdbc.update("DELETE FROM slot_holds WHERE expires_at < ?",
+                    Timestamp.from(clock.instant().minusSeconds(60)));
+            if (n > 0) log.debug("Swept {} expired slot holds", n);
+        } catch (Exception e) {
+            log.warn("Slot hold sweep failed: {}", e.toString());
+        }
+    }
+
+    private int extraMinutesOf(List<Long> serviceIds) {
+        int extra = 0;
+        List<Long> rest = new ArrayList<>(serviceIds.subList(1, serviceIds.size()));
+        for (Long sid : rest) {
+            if (sid == null) continue;
+            extra += catalog.findService(sid).map(ServiceInfo::durationMinutes).orElse(0);
+        }
+        return extra;
+    }
+
+    private static void requireHolderKey(String holderKey) {
+        if (holderKey == null || holderKey.isBlank() || holderKey.length() > 64) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "holderKey is required");
+        }
+    }
+}

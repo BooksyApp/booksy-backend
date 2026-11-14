@@ -37,6 +37,20 @@ public class PublicStudioService {
         this.promotions = promotions;
     }
 
+    // UX-13 / UX-19: free-slot questions, answered by the booking module. Setter-injected
+    // like the slugs so the hand-built unit tests need not supply it.
+    private com.booksy.booking.api.SlotAvailabilityApi slots;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSlots(com.booksy.booking.api.SlotAvailabilityApi slots) {
+        this.slots = slots;
+    }
+
+    /** UX-19: how far ahead "next free" looks. */
+    static final int NEXT_FREE_DAYS = 14;
+    /** UX-13: the most salons the date filter will probe — it runs the slot calculation. */
+    static final int DATE_FILTER_MAX_SALONS = 60;
+
     // Setter-injected so the unit tests that build this by hand need not supply it.
     private com.booksy.business.api.SalonSlugs salonSlugs;
 
@@ -106,6 +120,41 @@ public class PublicStudioService {
 
     /** @param q optional service search text; each salon gets {@code matchedService} for it */
     public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow, String q) {
+        return listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, null, null, null);
+    }
+
+    /**
+     * UX-13: with {@code date}, keep only salons that have a free slot that day (any visible
+     * service, any staff) starting in [{@code from}, {@code to}). Applied to the salons that
+     * already passed every other filter, using the booking module's own slot calculation.
+     */
+    public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow, String q, java.time.LocalDate date, java.time.LocalTime from,
+            java.time.LocalTime to) {
+        List<PublicStudioDto> all = listStudiosUnfiltered(query, minLat, maxLat, minLng, maxLng, limit, openNow, q);
+        if (date == null || slots == null || all.isEmpty()) return all;
+        return filterByFreeSlot(all, date, from, to);
+    }
+
+    List<PublicStudioDto> filterByFreeSlot(List<PublicStudioDto> studios, java.time.LocalDate date,
+                                           java.time.LocalTime from, java.time.LocalTime to) {
+        List<PublicStudioDto> out = new ArrayList<>();
+        int probed = 0;
+        for (PublicStudioDto s : studios) {
+            if (probed++ >= DATE_FILTER_MAX_SALONS) break;
+            List<Long> serviceIds = jdbcTemplate.queryForList(
+                    "SELECT id FROM services WHERE business_id = ? AND COALESCE(is_active, true) = true "
+                            + "AND COALESCE(is_visible, true) = true ORDER BY id LIMIT 8",
+                    Long.class, s.id());
+            if (slots.hasFreeSlot(s.id(), serviceIds, date, from, to)) out.add(s);
+        }
+        return out;
+    }
+
+    private List<PublicStudioDto> listStudiosUnfiltered(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
             boolean openNow, String q) {
 
@@ -400,7 +449,7 @@ public class PublicStudioService {
 
         // Step 2 & 3: Fetch services and staff after the ResultSet is closed.
         List<PublicServiceDto> services = fetchServices(studioId);
-        List<PublicStaffDto> staff = fetchStaff(studioId);
+        List<PublicStaffDto> staff = withNextFree(studioId, fetchStaff(studioId));
         List<ReviewDto> reviews = reviewService.getReviewsByBusinessId(studioId);
 
         log.debug("Fetched studio {} with {} services, {} staff, and {} reviews in multiple queries",
@@ -602,6 +651,20 @@ public class PublicStudioService {
                 studioId);
     }
 
+    /** UX-19: the detail endpoint only — one availability scan per team member. */
+    private List<PublicStaffDto> withNextFree(long studioId, List<PublicStaffDto> staff) {
+        if (slots == null) return staff;
+        return staff.stream().map(m -> {
+            java.time.LocalDateTime next = null;
+            try {
+                next = slots.nextFree(studioId, m.id(), m.serviceIds(), NEXT_FREE_DAYS);
+            } catch (Exception e) {
+                log.debug("nextFree failed for staff {}: {}", m.id(), e.toString());
+            }
+            return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next);
+        }).toList();
+    }
+
     private List<PublicStaffDto> fetchStaff(long studioId) {
         String sql =
                 "SELECT id, name, position, avatar_url FROM staff "
@@ -625,7 +688,8 @@ public class PublicStudioService {
                         rs.getString("name"),
                         rs.getString("position"),
                         rs.getString("avatar_url"),
-                        servicesByStaff.getOrDefault(rs.getLong("id"), List.of())),
+                        servicesByStaff.getOrDefault(rs.getLong("id"), List.of()),
+                        null),
                 studioId);
     }
 

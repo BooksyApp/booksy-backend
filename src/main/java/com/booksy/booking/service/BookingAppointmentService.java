@@ -58,6 +58,8 @@ public class BookingAppointmentService {
         + "(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
         + " WHERE p.appointment_id = appointments.id AND p.refunded_at IS NULL "
         + " AND p.settled_sale_id IS NULL) AS prepaid_amount, "
+        + "(CASE WHEN points_reserved > 0 AND NOT points_settled AND NOT points_released "
+        + " THEN points_value ELSE 0 END) AS points_discount, "
         + "(SELECT SUM(COALESCE(s.total, 0) - COALESCE(s.tip_amount, 0)) FROM sales s "
         + " WHERE s.appointment_id = appointments.id AND s.status = 'COMPLETED') AS paid_amount";
 
@@ -103,6 +105,7 @@ public class BookingAppointmentService {
             // The till has to show the discount the customer was promised when they booked.
             a.setPromoCode(rs.getString("promo_code"));
             a.setPrepaidAmount(rs.getBigDecimal("prepaid_amount"));
+            a.setPointsDiscount(rs.getBigDecimal("points_discount"));
             a.setPaidAmount(rs.getBigDecimal("paid_amount"));
             return a;
         }

@@ -111,6 +111,15 @@ public class Appointment {
 
     public BigDecimal getPrepaidAmount() { return prepaidAmount == null ? BigDecimal.ZERO : prepaidAmount; }
 
+    // UX-26: money value of the loyalty points the customer spent when booking, while the till
+    // has not yet applied them (V124). The till takes this off what is due; the backend applies
+    // the points itself at checkout. Read-only.
+    @org.hibernate.annotations.Formula("(SELECT CASE WHEN a2.points_reserved > 0 AND NOT a2.points_settled "
+            + "AND NOT a2.points_released THEN a2.points_value ELSE 0 END FROM appointments a2 WHERE a2.id = id)")
+    private BigDecimal pointsDiscount;
+
+    public BigDecimal getPointsDiscount() { return pointsDiscount == null ? BigDecimal.ZERO : pointsDiscount; }
+
     // What the till took for this visit, net of tip — filled by the manager-app reads so a
     // refund offers what was paid (a promo makes it less than the price). Not a column.
     @jakarta.persistence.Transient
