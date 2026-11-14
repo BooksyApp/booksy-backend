@@ -25,6 +25,14 @@ public class BusinessService {
     private final JdbcTemplate jdbc;
     private final BusinessCountryResolver countries;
 
+    // Setter-injected so hand-built instances in tests need not supply it.
+    private com.booksy.subscription.api.FoundingOfferApi foundingOffer;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFoundingOffer(com.booksy.subscription.api.FoundingOfferApi foundingOffer) {
+        this.foundingOffer = foundingOffer;
+    }
+
     /**
      * Creates a new business with the given details.
      * Defaults owner_id to the authenticated user if not provided.
@@ -82,6 +90,9 @@ public class BusinessService {
         jdbc.update("UPDATE businesses SET country_code = ?, currency = ?, "
                         + "timezone = COALESCE(?, timezone) WHERE id = ?",
                 c.code(), c.currency(), c.timezone(), businessId);
+        // A salon's country is what decides which founding pool it draws from, so this is
+        // the moment it can take a seat. Idempotent: re-saving the address changes nothing.
+        if (foundingOffer != null) foundingOffer.enrollIfEligible(businessId, c.code());
     }
 
     /**

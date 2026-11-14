@@ -1,6 +1,12 @@
 package com.booksy.platform.security;
 
-import jakarta.servlet.http.HttpServletRequest;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,13 +16,6 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
 
 /**
  * Pins the tenant-ownership enforcement for the bare-id routes the audit flagged as
@@ -120,5 +119,30 @@ class TenantAuthorizationFilterTest {
     @DisplayName("a request with no identity header is not gated here (edge auth already 401'd it)")
     void noIdentityPasses() throws Exception {
         assertThat(run("PUT", "/api/services/5", null)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("plan gating: a Start salon is answered 403 PLAN_REQUIRED on a Pro write; reads and core writes pass")
+    void planGate() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(filter, "setPlans",
+                new com.booksy.subscription.api.PlanAccessApi() {
+                    public String effectivePlan(long id) { return "start"; }
+                    public boolean hasFeature(long id, String f) { return false; }
+                    public String requiredPlan(String f) { return "pro"; }
+                    public int maxStaff(long id) { return 1; }
+                });
+
+        MockHttpServletRequest gated = new MockHttpServletRequest("POST", "/api/businesses/42/cash-drawer/open");
+        gated.setRequestURI("/api/businesses/42/cash-drawer/open");
+        gated.addHeader("X-User-Id", String.valueOf(OWNER));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(gated, res, chain);
+        assertThat(chain.getRequest()).isNull();
+        assertThat(res.getStatus()).isEqualTo(403);
+        assertThat(res.getContentAsString()).contains("PLAN_REQUIRED").contains("\"requiredPlan\":\"pro\"");
+
+        assertThat(run("GET", "/api/businesses/42/cash-drawer", OWNER)).isEqualTo(200);   // read
+        assertThat(run("PUT", "/api/services/5", OWNER)).isEqualTo(200);                  // core write
     }
 }

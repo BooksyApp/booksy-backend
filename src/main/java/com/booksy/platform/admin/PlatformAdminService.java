@@ -97,10 +97,12 @@ public class PlatformAdminService {
 
     // ----- businesses -----
 
-    public List<Map<String, Object>> businesses(String query, String country, String status) {
+    public List<Map<String, Object>> businesses(String query, String country, String status, String source) {
         StringBuilder sql = new StringBuilder(
                 "SELECT b.id, b.name, b.address, b.country_code, b.currency, b.status, b.created_at, "
                 + "b.suspended_at, b.suspended_reason, b.online_booking_enabled, b.category, "
+                + "b.acquisition_source, b.acquisition_detail, "
+                + "(SELECT f.seat_no FROM founding_memberships f WHERE f.business_id = b.id AND f.status = 'ACTIVE') AS founding_seat, "
                 + "(SELECT COUNT(*) FROM staff s WHERE s.business_id = b.id) AS staff_count, "
                 + "(SELECT COUNT(*) FROM services sv WHERE sv.business_id = b.id) AS service_count, "
                 + "(SELECT COUNT(*) FROM appointments a WHERE a.business_id = b.id) AS booking_count, "
@@ -119,6 +121,14 @@ public class PlatformAdminService {
         if (country != null && !country.isBlank()) {
             sql.append(" AND b.country_code = ?");
             args.add(country.toUpperCase());
+        }
+        if (source != null && !source.isBlank()) {
+            if ("unknown".equalsIgnoreCase(source)) {
+                sql.append(" AND b.acquisition_source IS NULL");
+            } else {
+                sql.append(" AND b.acquisition_source = ?");
+                args.add(source.toLowerCase());
+            }
         }
         if ("suspended".equalsIgnoreCase(status)) {
             sql.append(" AND b.suspended_at IS NOT NULL");
@@ -236,6 +246,9 @@ public class PlatformAdminService {
     private static final Set<String> WRITE_ONLY_SETTINGS =
             Set.of("stripe.secret_key", "stripe.webhook_secret");
 
+    private static final java.util.regex.Pattern COUNTRY_MIN_DAILY =
+            java.util.regex.Pattern.compile("^promotions\\.min_daily\\.[A-Z]{2}$");
+
     public Map<String, Object> settings() {
         Map<String, Object> out = new LinkedHashMap<>();
         jdbc.queryForList("SELECT key, value FROM platform_settings ORDER BY key")
@@ -264,6 +277,19 @@ public class PlatformAdminService {
             // never touched — leaves the stored value alone.
             if (WRITE_ONLY_SETTINGS.contains(key) && !looksLikeCredential(key, value)) continue;
 
+            // The one family of keys that may be created from the panel: a promotion floor for
+            // any supported country, so adding a country needs no migration. Validated as a
+            // positive number here because the buyer's check would otherwise fall back silently.
+            if (COUNTRY_MIN_DAILY.matcher(key).matches()) {
+                try {
+                    if (new java.math.BigDecimal(value.trim()).signum() <= 0) throw new NumberFormatException();
+                } catch (NumberFormatException e) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "The minimum daily budget for " + key.substring(key.length() - 2) + " must be a positive number");
+                }
+                jdbc.update("INSERT INTO platform_settings (key, value, updated_by) VALUES (?, ?, ?) "
+                        + "ON CONFLICT (key) DO NOTHING", key, value.trim(), actor);
+            }
             int rows = jdbc.update(
                     "UPDATE platform_settings SET value = ?, updated_at = now(), updated_by = ? WHERE key = ?",
                     value, actor, key);

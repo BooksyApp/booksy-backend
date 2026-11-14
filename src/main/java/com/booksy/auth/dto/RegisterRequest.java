@@ -22,5 +22,20 @@ public record RegisterRequest(
         @Pattern(regexp = "CUSTOMER|BUSINESS_OWNER", message = "role must be CUSTOMER or BUSINESS_OWNER") String role,
 
         // #230: optional — names the business created for a BUSINESS_OWNER on sign-up.
-        @Size(max = 255) String businessName
-) {}
+        @Size(max = 255) String businessName,
+
+        // How the salon found booqi: referral | instagram | sales | search | other. Optional;
+        // anything else is stored as "other".
+        @Size(max = 40) String acquisitionSource,
+
+        @Size(max = 255) String acquisitionDetail,
+
+        // The referral code of the salon owner who invited this salon, if any.
+        @Size(max = 40) String referralCode
+) {
+    /** The shape before acquisition tracking existed; keeps older callers and tests valid. */
+    public RegisterRequest(String firstName, String lastName, String email, String password,
+                           String phone, String role, String businessName) {
+        this(firstName, lastName, email, password, phone, role, businessName, null, null, null);
+    }
+}

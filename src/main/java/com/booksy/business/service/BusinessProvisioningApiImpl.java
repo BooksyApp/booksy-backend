@@ -36,4 +36,22 @@ public class BusinessProvisioningApiImpl implements BusinessProvisioningApi {
         log.info("Provisioned business id={} for owner userId={}", id, ownerId);
         return id;
     }
+
+    private static final java.util.Set<String> SOURCES =
+            java.util.Set.of("referral", "instagram", "sales", "search", "other");
+
+    @Override
+    @Transactional
+    public void recordAcquisition(long businessId, String source, String detail) {
+        String src = source == null ? null : source.trim().toLowerCase();
+        String det = detail == null || detail.isBlank() ? null : detail.trim();
+        if (det != null && det.length() > 255) det = det.substring(0, 255);
+        if (src == null || src.isBlank()) {
+            if (det == null) return;
+            src = "other";
+        }
+        if (!SOURCES.contains(src)) src = "other";
+        jdbc.update("UPDATE businesses SET acquisition_source = ?, acquisition_detail = ? WHERE id = ?",
+                src, det, businessId);
+    }
 }

@@ -99,6 +99,14 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
         this.jdbc = jdbc;
     }
 
+    /** Optional: absent in hand-built test instances, in which case no plan gating applies. */
+    private com.booksy.subscription.api.PlanAccessApi plans;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlans(com.booksy.subscription.api.PlanAccessApi plans) {
+        this.plans = plans;
+    }
+
     private boolean isExempt(String path) {
         if (exemptRaw == null || exemptRaw.isBlank()) return false;
         for (String prefix : exemptRaw.split(",")) {
@@ -202,6 +210,31 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                     response.getWriter().write(MAPPER.writeValueAsString(java.util.Map.of(
                             "status", 403, "error", "Forbidden", "detail", denied, "message", denied)));
                     return;
+                }
+                if (plans != null) {
+                    PlanGate.Denial gate = PlanGate.denial(plans, businessId, method, request.getRequestURI(), body,
+                            () -> {
+                                Integer n = jdbc.queryForObject(
+                                        "SELECT COUNT(*) FROM staff WHERE business_id = ? AND is_active = TRUE",
+                                        Integer.class, businessId);
+                                return n == null ? 0 : n;
+                            });
+                    if (gate != null) {
+                        // 403 with a machine-readable code, so the hub can show an upgrade
+                        // prompt instead of a generic "forbidden".
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json");
+                        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+                        payload.put("status", 403);
+                        payload.put("error", "Forbidden");
+                        payload.put("code", "PLAN_REQUIRED");
+                        payload.put("feature", gate.feature());
+                        payload.put("requiredPlan", gate.requiredPlan());
+                        payload.put("detail", gate.message());
+                        payload.put("message", gate.message());
+                        response.getWriter().write(MAPPER.writeValueAsString(payload));
+                        return;
+                    }
                 }
                 if (access.level() == Level.TEAM && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
                     // The booking list narrows itself to this team member's own column.

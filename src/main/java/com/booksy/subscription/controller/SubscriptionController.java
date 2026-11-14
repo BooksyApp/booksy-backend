@@ -28,6 +28,8 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
     private final SubscriptionWebhookService subscriptionWebhook;
     private final StripeBillingProperties billing;   // salon-hub #42
+    private final com.booksy.subscription.service.PlanService plans;
+    private final com.booksy.subscription.service.FoundingService founding;
 
     /**
      * salon-hub #42: the plan keys live in configuration (stripe.billing.plans maps a key
@@ -38,6 +40,23 @@ public class SubscriptionController {
     @GetMapping("/api/subscriptions/plans")
     public List<String> plans() {
         return List.copyOf(billing.getPlans().keySet());
+    }
+
+    /**
+     * Plan, prices in the salon's country, which gated features are unlocked, and the
+     * founding-offer state. Readable by the whole team: the hub needs it to show locks.
+     */
+    @GetMapping("/api/businesses/{businessId}/plan")
+    public Map<String, Object> plan(@PathVariable Long businessId) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(plans.overview(businessId));
+        out.put("founding", founding.statusFor(businessId));
+        return out;
+    }
+
+    /** Public price list for a country (the marketing site and the sign-up wizard). */
+    @GetMapping("/api/subscriptions/catalog")
+    public List<Map<String, Object>> catalog(@RequestParam(required = false) String country) {
+        return plans.catalog(country == null ? null : country.toUpperCase());
     }
 
     @GetMapping("/api/businesses/{businessId}/subscription")

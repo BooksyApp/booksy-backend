@@ -293,8 +293,9 @@ public class PlatformAdminController {
     @GetMapping("/businesses")
     public List<Map<String, Object>> businesses(@RequestParam(required = false) String query,
                                                 @RequestParam(required = false) String country,
-                                                @RequestParam(required = false) String status) {
-        return admin.businesses(query, country, status);
+                                                @RequestParam(required = false) String status,
+                                                @RequestParam(required = false) String source) {
+        return admin.businesses(query, country, status, source);
     }
 
     @GetMapping("/businesses/{id}")

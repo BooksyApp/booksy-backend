@@ -136,7 +136,8 @@ public class PromotionService {
         Map<String, Object> settings = settings();
         settings.put("enabled", enabledFor(businessId));
         String country = countryOf(businessId);
-        BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
+        BigDecimal minDaily = minDailyFor(businessId);
+        settings.put("minDaily", minDaily);
         BigDecimal rate = dailyBudget == null || dailyBudget.signum() <= 0 ? minDaily : dailyBudget;
         int safeDays = days <= 0 ? 7 : Math.min(days, (int) settings.get("maxDays"));
 
@@ -215,7 +216,7 @@ public class PromotionService {
                             : "This salon is already advertising. Pause it, or wait for the run to end.");
         }
 
-        BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
+        BigDecimal minDaily = minDailyFor(businessId);
         if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
             // The floor exists so the marketplace cannot fill with rates too small to
             // serve — a hundred salons at a penny a day is a hundred salons that each get
@@ -533,7 +534,7 @@ public class PromotionService {
      */
     @Transactional
     public Map<String, Object> changeBudget(long businessId, long promotionId, BigDecimal dailyBudget) {
-        BigDecimal minDaily = (BigDecimal) settings().get("minDaily");
+        BigDecimal minDaily = minDailyFor(businessId);
         if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "The smallest daily budget is " + minDaily);
@@ -597,6 +598,25 @@ public class PromotionService {
                 + "FROM salon_promotions WHERE business_id = ? AND status IN ('PENDING', 'ACTIVE', 'PAUSED') "
                 + "AND ends_at > now() ORDER BY ends_at DESC LIMIT 1", businessId);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /**
+     * The smallest daily budget for this salon: its country's own floor
+     * ({@code promotions.min_daily.<CC>}) when the back office has set one, else the global
+     * {@code promotions.min_daily}. One number cannot be right for a zloty and a manat.
+     */
+    public BigDecimal minDailyFor(long businessId) {
+        BigDecimal global = (BigDecimal) settings().get("minDaily");
+        String country = countryOf(businessId);
+        if (country == null) return global;
+        try {
+            List<String> v = jdbc.queryForList(
+                    "SELECT value FROM platform_settings WHERE key = ?", String.class,
+                    "promotions.min_daily." + country.toUpperCase());
+            return v.isEmpty() ? global : decimal(v.get(0), global);
+        } catch (Exception e) {
+            return global;
+        }
     }
 
     private String countryOf(long businessId) {

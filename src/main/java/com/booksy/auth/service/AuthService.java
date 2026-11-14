@@ -36,6 +36,14 @@ public class AuthService {
         this.signupGate = signupGate;
     }
 
+    // Setter-injected for the same reason: optional growth wiring, absent in hand-built tests.
+    private com.booksy.growth.api.SalonReferralApi salonReferrals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSalonReferrals(com.booksy.growth.api.SalonReferralApi salonReferrals) {
+        this.salonReferrals = salonReferrals;
+    }
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
@@ -148,6 +156,17 @@ public class AuthService {
         if ("BUSINESS_OWNER".equals(role)) {
             long businessId = businessProvisioning.provisionForOwner(user.getId(), request.businessName());
             user.setBusinessId(businessId);
+            // How they found us, and who sent them. Both are marketing data: neither may
+            // ever fail a sign-up.
+            try {
+                businessProvisioning.recordAcquisition(
+                        businessId, request.acquisitionSource(), request.acquisitionDetail());
+                if (salonReferrals != null) {
+                    salonReferrals.linkReferredSalon(businessId, user.getId(), request.referralCode());
+                }
+            } catch (Exception e) {
+                log.warn("Could not record acquisition/referral for business {}: {}", businessId, e.toString());
+            }
         }
 
         return buildAuthResponse(user);
