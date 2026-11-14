@@ -101,6 +101,13 @@ public class PublicStudioService {
     public List<PublicStudioDto> listStudios(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
             boolean openNow) {
+        return listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, null);
+    }
+
+    /** @param q optional service search text; each salon gets {@code matchedService} for it */
+    public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow, String q) {
 
         // #495: the only gate used to be "a business row exists", so a business appeared
         // in the customer app the instant it registered — before it had a single service
@@ -211,7 +218,7 @@ public class PublicStudioService {
 
         // Step 3: Batch fetch all active services for these businesses (1 query).
         List<Map<String, Object>> allServices = jdbcTemplate.queryForList(
-                "SELECT s.id, s.business_id, s.price, "
+                "SELECT s.id, s.business_id, s.name, s.duration, s.price, "
                         // Only offers that are running today, so a January sale stops
                         // advertising itself in March without anybody remembering to
                         // switch it off.
@@ -238,6 +245,12 @@ public class PublicStudioService {
                 "SELECT business_id, AVG(rating) AS avg_rating, COUNT(*) AS n FROM reviews "
                 + "WHERE business_id IN (" + inClause + ") AND rating IS NOT NULL AND hidden = false "
                 + "GROUP BY business_id"));
+        // m in the Bayesian score: the mean of the per-salon averages across all reviewed salons.
+        List<Map<String, Object>> meanRows = safeQuery(
+                "SELECT AVG(a) AS mean FROM (SELECT AVG(rating) AS a FROM reviews "
+                + "WHERE rating IS NOT NULL AND hidden = false GROUP BY business_id) t");
+        double globalMean = !meanRows.isEmpty() && meanRows.get(0).get("mean") instanceof Number mn
+                ? mn.doubleValue() : 0d;
         Map<Long, Map<String, Object>> bookingsByBusiness = indexByBusiness(safeQuery(
                 "SELECT business_id, COUNT(*) AS n FROM appointments "
                 + "WHERE business_id IN (" + inClause + ") AND appointment_date >= CURRENT_DATE - 30 "
@@ -315,7 +328,9 @@ public class PublicStudioService {
                     bestEndsOn,
                     row.currency(),
                     slugById.get(row.id()),
-                    logoById.get(row.id()));
+                    logoById.get(row.id()),
+                    bayesianScore(ratingByBusiness.get(row.id()), globalMean),
+                    bestMatch(bizServices, q));
         }).toList();
     }
 
@@ -462,6 +477,52 @@ public class PublicStudioService {
         // Null, not a default score: "no reviews yet" and "rated 4.8" are different facts
         // and the app has to be able to tell them apart.
         return v instanceof Number n ? Math.round(n.doubleValue() * 10) / 10.0 : null;
+    }
+
+    static final int BAYES_C = 10;
+
+    /** (C*m + sum(ratings)) / (C + n); null when the salon has no reviews. */
+    private static Double bayesianScore(Map<String, Object> row, double globalMean) {
+        int n = countOf(row);
+        if (n == 0 || !(row.get("avg_rating") instanceof Number avg)) return null;
+        return bayesian(avg.doubleValue(), n, globalMean);
+    }
+
+    static double bayesian(double avg, int n, double globalMean) {
+        double score = (BAYES_C * globalMean + avg * n) / (BAYES_C + n);
+        return Math.round(score * 1000) / 1000.0;
+    }
+
+    /**
+     * The visible service whose name best matches q: case-insensitive contains, an exact
+     * name first, then a whole-word hit, then the shortest name. Null when q is blank or
+     * nothing matches.
+     */
+    static PublicStudioDto.MatchedService bestMatch(List<Map<String, Object>> services, String q) {
+        if (q == null || q.isBlank()) return null;
+        String needle = q.trim().toLowerCase(java.util.Locale.ROOT);
+        Map<String, Object> best = null;
+        int bestRank = Integer.MAX_VALUE;
+        int bestLen = Integer.MAX_VALUE;
+        for (Map<String, Object> svc : services) {
+            if (!(svc.get("name") instanceof String name)) continue;
+            String lower = name.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.contains(needle)) continue;
+            int rank = lower.equals(needle) ? 0
+                    : java.util.Arrays.asList(lower.split("[^\\p{L}\\p{N}]+")).contains(needle) ? 1 : 2;
+            if (rank < bestRank || (rank == bestRank && name.length() < bestLen)) {
+                best = svc;
+                bestRank = rank;
+                bestLen = name.length();
+            }
+        }
+        if (best == null) return null;
+        Number p = (Number) best.get("price");
+        Number off = (Number) best.get("active_discount");
+        double price = p == null ? 0d : off == null
+                ? p.doubleValue() : Math.round(p.doubleValue() * (100 - off.doubleValue()) / 100);
+        Number dur = (Number) best.get("duration");
+        return new PublicStudioDto.MatchedService((String) best.get("name"), price, dur == null ? 0 : dur.intValue());
     }
 
     private static int countOf(Map<String, Object> row) {

@@ -36,8 +36,9 @@ public class PublicStudioController {
             @RequestParam(required = false) Double minLng,
             @RequestParam(required = false) Double maxLng,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false, defaultValue = "false") boolean openNow) {
-        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow);
+            @RequestParam(required = false, defaultValue = "false") boolean openNow,
+            @RequestParam(required = false) String q) {
+        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q);
     }
 
     @GetMapping("/{studioId}")

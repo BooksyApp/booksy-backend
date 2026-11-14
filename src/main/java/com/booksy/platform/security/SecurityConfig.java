@@ -96,11 +96,6 @@ public class SecurityConfig {
                         "/api/public/promotions/*/click",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
-                // Free times need a signed-in customer (PublicRoutes.FREE_TIMES); before the
-                // broad public rule below, which would otherwise match them first.
-                .requestMatchers(HttpMethod.GET,
-                        "/api/public/studios/*/services/*/slots", "/api/public/studios/*/services/*/availability",
-                        "/api/public/studios/*/availability", "/api/public/salons/*/availability").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()
                 // salon-hub #56: address autocomplete runs on the signup wizard, before

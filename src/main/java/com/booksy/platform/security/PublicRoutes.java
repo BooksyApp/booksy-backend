@@ -11,19 +11,10 @@ public final class PublicRoutes {
 
     private PublicRoutes() {}
 
-    private static final java.util.regex.Pattern FREE_TIMES = java.util.regex.Pattern.compile(
-            "^/api/public/(studios|salons)/[^/]+(/services/[^/]+)?/(slots|availability)$");
-
     public static boolean isPublic(String method, String path) {
         // The /api/public/bookings alias for the admin BookingController was removed (#36):
         // nothing under it should be reachable, and definitely not anonymously.
         if (path.equals("/api/public/bookings") || path.startsWith("/api/public/bookings/")) {
-            return false;
-        }
-        // Free times are for signed-in customers (product decision 2026-11-13; web and app
-        // ask the customer to sign in before showing them). The salon, its services and
-        // which team members are working that day stay public.
-        if (FREE_TIMES.matcher(path).matches()) {
             return false;
         }
         // #111: enumerate exactly what is reachable under /api/public/** instead of a

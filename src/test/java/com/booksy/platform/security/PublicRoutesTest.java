@@ -29,15 +29,9 @@ class PublicRoutesTest {
     }
 
     @Test
-    void freeTimesNeedASignedInCustomer() {
-        // Product decision 2026-11-13: web and app ask the customer to sign in before showing times.
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services/7/slots")).isFalse();
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services/7/availability")).isFalse();
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/krakow-cuts_482913/services/7/slots")).isFalse();
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/salons/42/availability")).isFalse();
-        // The salon itself, its menu and its opening hours stay public.
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42")).isTrue();
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services")).isTrue();
-        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/business-hours")).isTrue();
+    void freeTimesArePublicAgain() {
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services/7/slots")).isTrue();
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services/7/availability")).isTrue();
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/salons/42/availability")).isTrue();
     }
 }

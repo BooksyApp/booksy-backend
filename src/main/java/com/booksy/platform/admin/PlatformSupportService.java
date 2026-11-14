@@ -93,7 +93,7 @@ public class PlatformSupportService {
         Map<String, Object> booking;
         try {
             booking = jdbc.queryForMap(
-                    "SELECT id, business_id, status, payment_status FROM appointments WHERE id = ?", bookingId);
+                    "SELECT id, business_id, status, payment_status, appointment_date, start_time FROM appointments WHERE id = ?", bookingId);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
         }
@@ -102,9 +102,35 @@ public class PlatformSupportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "This booking has been paid for. Say why it is being changed.");
         }
+        if (next.equals("COMPLETED") || next.equals("NO_SHOW")) {
+            java.time.ZoneId zone = java.time.ZoneId.of("UTC");
+            try {
+                String tz = jdbc.queryForObject(
+                        "SELECT timezone FROM businesses WHERE id = ?", String.class, booking.get("business_id"));
+                if (tz != null && !tz.isBlank()) zone = java.time.ZoneId.of(tz);
+            } catch (Exception ignored) {
+                // unknown salon clock: UTC
+            }
+            Object date = booking.get("appointment_date");
+            Object time = booking.get("start_time");
+            assertAlreadyStarted(
+                    date instanceof java.sql.Date d ? d.toLocalDate() : null,
+                    time instanceof java.sql.Time t ? t.toLocalTime() : null,
+                    zone, next);
+        }
         jdbc.update("UPDATE appointments SET status = ?, updated_at = now() WHERE id = ?", next, bookingId);
         admin.audit(actor, "booking.status", "booking", String.valueOf(bookingId),
                 booking.get("status") + " -> " + next + (reason == null || reason.isBlank() ? "" : " (" + reason + ")"));
+    }
+
+    /** 409 when the visit has not started yet in the salon's clock (COMPLETED/NO_SHOW are past-tense). */
+    static void assertAlreadyStarted(
+            java.time.LocalDate date, java.time.LocalTime time, java.time.ZoneId zone, String status) {
+        if (date == null || time == null) return;
+        if (java.time.LocalDateTime.of(date, time).isAfter(java.time.LocalDateTime.now(zone))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This appointment has not started yet, so it cannot be marked " + status + ".");
+        }
     }
 
     /**

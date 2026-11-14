@@ -70,5 +70,16 @@ public record PublicStudioDto(
         /** The public reference used in URLs: "krakow-cuts_482913" (V118). */
         String slug,
         /** The salon's logo (businesses.logo_url), null when it has none. */
-        String logoUrl
-) {}
+        String logoUrl,
+        /**
+         * Bayesian average, (C*m + sum) / (C + n) with C=10 and m the mean rating across all
+         * reviewed salons. Sort "top rated" by this, not by ratingAverage: one 5-star review
+         * must not outrank a salon with 200 reviews at 4.8. Null when the salon has no reviews.
+         */
+        Double ratingScore,
+        /** The visible service that best matches the request's {@code q}, or null. */
+        MatchedService matchedService
+) {
+    /** A service picked out because it matches the search text; price is what the customer pays. */
+    public record MatchedService(String name, double price, int durationMinutes) {}
+}
