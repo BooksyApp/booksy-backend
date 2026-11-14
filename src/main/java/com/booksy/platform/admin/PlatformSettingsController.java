@@ -42,6 +42,18 @@ public class PlatformSettingsController {
      */
     private final StripeGate stripe;
 
+    // Sign-in client ids, comma lists; the first one is handed to the web's buttons.
+    @org.springframework.beans.factory.annotation.Value("${app.oauth.google-client-ids:}")
+    private String googleClientIds;
+    @org.springframework.beans.factory.annotation.Value("${app.oauth.apple-client-ids:}")
+    private String appleClientIds;
+
+    private static String first(String csv) {
+        if (csv == null) return null;
+        for (String s : csv.split(",")) if (!s.isBlank()) return s.trim();
+        return null;
+    }
+
     /**
      * @param businessId optional — when a client is looking at one salon, the flags come
      *                   back resolved for it, so a feature rolled out to that salon only
@@ -97,6 +109,15 @@ public class PlatformSettingsController {
         stripeOut.put("enabled", stripe.isStripeEnabled() && !publishableKey.isBlank());
         stripeOut.put("publishableKey", publishableKey);
         out.put("stripe", stripeOut);
+        // Checkout redirects need only the secret key, not the publishable one, so the web
+        // booking flow keys "Pay online now" off this rather than stripe.enabled.
+        out.put("onlinePayments", stripe.isStripeEnabled());
+
+        // Null = that provider is not configured, and the web hides its button.
+        Map<String, Object> oauth = new LinkedHashMap<>();
+        oauth.put("google", first(googleClientIds));
+        oauth.put("apple", first(appleClientIds));
+        out.put("oauth", oauth);
 
         // What is switched on for whoever is asking. Flat key -> boolean, because a client
         // wants `flags.memberships`, not a rule trace.

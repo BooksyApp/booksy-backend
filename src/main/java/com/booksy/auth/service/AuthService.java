@@ -228,6 +228,67 @@ public class AuthService {
         return buildAuthResponse(user);
     }
 
+    /**
+     * "Continue with Google/Apple": the identity is already verified. Finds the account by
+     * email, or creates a CUSTOMER, then issues the same tokens as a password login.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthResponse oauthLogin(OAuthIdentity id, String firstName, String lastName) {
+        String email = id.email();
+        log.info("OAuth {} sign-in for [{}]", id.provider(), maskEmail(email));
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null) {
+            if (blocklist.isBlocked(email, null)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
+            }
+            if (signupGate != null && !signupGate.isOpen("CUSTOMER")) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "New sign-ups are paused right now. Please try again later.");
+            }
+            String first = firstName != null && !firstName.isBlank() ? firstName.trim() : id.givenName();
+            String last = lastName != null && !lastName.isBlank() ? lastName.trim() : id.familyName();
+            if (first == null || first.isBlank()) first = email.substring(0, email.indexOf('@'));
+            user = User.builder()
+                    .email(email)
+                    .passwordHash(unusablePasswordHash())
+                    .firstName(first)
+                    .lastName(last == null ? "" : last)
+                    .role("CUSTOMER")
+                    .isActive(true)
+                    .emailVerified(true)
+                    .oauthProvider(id.provider())
+                    .build();
+            user = userRepository.save(user);
+            user.setReferralCode(referralCode(user.getId()));
+            user = userRepository.save(user);
+            log.info("New OAuth user created with id [{}]", user.getId());
+            return buildAuthResponse(user);
+        }
+        if (!Boolean.TRUE.equals(user.getIsActive()) || user.getDeletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid sign-in token");
+        }
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Account temporarily locked due to repeated failed logins. Try again later.");
+        }
+        if (!Boolean.TRUE.equals(user.getEmailVerified())) {
+            // The provider just proved ownership of this address. Whoever registered it
+            // earlier without proving that could know the password, so invalidate it.
+            user.setEmailVerified(true);
+            user.setPasswordHash(unusablePasswordHash());
+        }
+        user.setFailedLoginCount(0);
+        user.setLockedUntil(null);
+        userRepository.save(user);
+        return buildAuthResponse(user);
+    }
+
+    private String unusablePasswordHash() {
+        byte[] r = new byte[48];
+        new java.security.SecureRandom().nextBytes(r);
+        return passwordEncoder.encode(HexFormat.of().formatHex(r));
+    }
+
     /** #88: bump the failed-attempt counter and, at the threshold, lock with a doubling cooldown. */
     private void registerFailedLogin(User user, String maskKey) {
         int count = user.getFailedLoginCount() + 1;

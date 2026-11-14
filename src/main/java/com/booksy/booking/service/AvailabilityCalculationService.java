@@ -154,6 +154,18 @@ public class AvailabilityCalculationService {
     }
 
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
+        return calculateDailySlots(studioId, serviceId, date, staffId, 0);
+    }
+
+    /**
+     * Same as above for a visit of several services booked back to back: {@code serviceId}
+     * is the first one and {@code extraMinutes} the combined length of the rest, so a start
+     * time is only offered when the whole chain fits (web booking flow, UX-24). The step
+     * between start times still comes from the first service.
+     */
+    public DailySlots calculateDailySlots(
+            int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes) {
+        int extra = Math.max(0, extraMinutes);
         if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             return DailySlots.empty(serviceId, date.toString(), 60);
         }
@@ -178,7 +190,9 @@ public class AvailabilityCalculationService {
         int interval = info.bookingInterval() > 0 ? info.bookingInterval() : duration;
         int padBefore = Math.max(0, info.paddingBefore());
         int padAfter = Math.max(0, info.paddingAfter());
-        int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter());
+        int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter())
+                + extra;
+        duration += extra;
 
         // Each existing appointment reserves buffer per ITS OWN service's padding.
         Map<Long, int[]> padByService = new HashMap<>();

@@ -78,7 +78,11 @@ public record PublicStudioDto(
          */
         Double ratingScore,
         /** The visible service that best matches the request's {@code q}, or null. */
-        MatchedService matchedService
+        MatchedService matchedService,
+        /** The city, from the coordinates (CityLocator), or null when not near a known one. */
+        String city,
+        /** IANA zone of the salon (businesses.timezone), for "open now". */
+        String timezone
 ) {
     /** A service picked out because it matches the search text; price is what the customer pays. */
     public record MatchedService(String name, double price, int durationMinutes) {}

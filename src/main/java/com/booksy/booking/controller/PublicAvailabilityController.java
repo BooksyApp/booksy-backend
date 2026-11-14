@@ -103,12 +103,14 @@ public class PublicAvailabilityController {
             @PathVariable int studioId,
             @PathVariable int serviceId,
             @RequestParam String date,
-            @RequestParam(required = false) Integer staffId) {
+            @RequestParam(required = false) Integer staffId,
+            @RequestParam(defaultValue = "0") int extraMinutes) {
 
         LocalDate day = LocalDate.parse(date);
+        int extra = Math.max(0, Math.min(extraMinutes, 720));
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
-            return ResponseEntity.ok(availabilityService.calculateDailySlots(studioId, serviceId, day, staffId));
+            return ResponseEntity.ok(availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra));
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));

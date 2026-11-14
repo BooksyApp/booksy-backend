@@ -50,6 +50,11 @@ public class PaymentService {
         return amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
     }
 
+    /** True when Stripe is configured and switched on (the web only offers "Pay online" then). */
+    public boolean isOnlineEnabled() {
+        return stripe.isStripeEnabled();
+    }
+
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail) {
         return createCheckoutSession(bookingId, businessId, amount, currency, successUrl, cancelUrl, customerEmail, null);
@@ -63,6 +68,20 @@ public class PaymentService {
      */
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail, String paymentType) {
+        return createCheckoutSession(bookingId, businessId, amount, currency, successUrl, cancelUrl,
+                customerEmail, paymentType, null);
+    }
+
+    /**
+     * One session for a whole multi-service visit: {@code bookingIds} (all of the visit's
+     * appointments) ride in the metadata so the webhook marks every one of them paid, and
+     * {@code amount} is their combined price. No {@code payment_method_types} is set on
+     * purpose — Checkout then offers whatever is enabled for the account in the Stripe
+     * dashboard AND valid for the currency (card, BLIK and Przelewy24 for PLN).
+     */
+    public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
+            String successUrl, String cancelUrl, String customerEmail, String paymentType,
+            java.util.List<Long> bookingIds) {
         if (!stripe.isStripeEnabled()) {
             log.info("Stripe disabled - returning mock session for booking {}", bookingId);
             return "mock-session-" + bookingId;
@@ -76,7 +95,8 @@ public class PaymentService {
             SessionCreateParams.Builder builder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .setCustomerEmail(customerEmail)
-                .setSuccessUrl(successUrl + "?session_id={CHECKOUT_SESSION_ID}")
+                .setSuccessUrl(successUrl + (successUrl.contains("?") ? "&" : "?")
+                    + "session_id={CHECKOUT_SESSION_ID}")
                 .setCancelUrl(cancelUrl)
                 .putAllMetadata(meta)
                 .putMetadata("bookingId", String.valueOf(bookingId))
@@ -92,6 +112,10 @@ public class PaymentService {
             }
             if (paymentType != null && !paymentType.isBlank()) {
                 builder.putMetadata("paymentType", paymentType);   // #302
+            }
+            if (bookingIds != null && bookingIds.size() > 1) {
+                builder.putMetadata("bookingIds",
+                        bookingIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
             }
             SessionCreateParams params = builder
                 .addLineItem(SessionCreateParams.LineItem.builder()

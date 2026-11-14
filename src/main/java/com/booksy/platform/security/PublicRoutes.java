@@ -26,6 +26,7 @@ public final class PublicRoutes {
                         path.equals("/api/public/auth/register")
                      || path.equals("/api/public/auth/register/customer")
                      || path.equals("/api/public/auth/login")
+                     || path.startsWith("/api/public/auth/oauth/")
                      // Allowed in SecurityConfig but missing here, so the edge filter
                      // answered 401 and nobody who had forgotten a password could reset it.
                      || path.equals("/api/public/auth/password/forgot")

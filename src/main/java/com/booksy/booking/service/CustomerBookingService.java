@@ -1149,6 +1149,64 @@ public class CustomerBookingService {
      * nothing may auto-cancel the booking for non-payment either.
      */
     /**
+     * Pay the FULL price of one booking, or of every service of one visit, online now.
+     *
+     * <p>One Stripe Checkout session covers them all (the webhook marks each appointment
+     * paid from the session metadata). The customer must own every booking, none may be
+     * paid or cancelled already, and Stripe must be on — otherwise 503, so a client that
+     * somehow offered the option fails loudly instead of redirecting to a mock URL.
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Map<String, Object> payOnline(String email, List<Long> bookingIds, String successUrl, String cancelUrl) {
+        if (!paymentService.isOnlineEnabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Online payment is not available");
+        }
+        List<Appointment> group = appointmentRepository.findAllById(bookingIds);
+        if (group.isEmpty() || group.size() != bookingIds.size()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (Appointment a : group) {
+            if (a.getClientEmail() == null || !a.getClientEmail().equalsIgnoreCase(email)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
+            }
+            if (a.getBusinessId() != group.get(0).getBusinessId()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bookings are from different salons");
+            }
+            if ("PAID".equals(a.getPaymentStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is already paid");
+            }
+            if ("CANCELLED".equalsIgnoreCase(a.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking was cancelled");
+            }
+            if (a.getPrice() != null) {
+                // What the customer actually owes: the price after any promo, as at the till.
+                total = total.add(a.getPrice().subtract(promoDiscountFor(a)).max(BigDecimal.ZERO));
+            }
+        }
+        if (total.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Nothing to pay for this booking");
+        }
+        Appointment first = group.get(0);
+        String currency = "usd";
+        try {
+            String c = jdbcTemplate.queryForObject(
+                    "SELECT currency FROM businesses WHERE id = ?", String.class, first.getBusinessId());
+            if (c != null && !c.isBlank()) currency = c.toLowerCase();
+        } catch (Exception ignored) { /* unknown business - fall back to usd */ }
+        String safeSuccess = redirectUrlValidator.sanitize(successUrl, "http://localhost:5173/calendar");
+        String safeCancel = redirectUrlValidator.sanitize(cancelUrl, "http://localhost:5173/calendar");
+        List<Long> ids = group.stream().map(Appointment::getId).toList();
+        String url = paymentService.createCheckoutSession(first.getId(), first.getBusinessId(), total, currency,
+                safeSuccess, safeCancel, email, null, ids);
+        Map<String, Object> out = new HashMap<>();
+        out.put("checkoutUrl", url);
+        out.put("amount", total);
+        out.put("currency", currency.toUpperCase());
+        return out;
+    }
+
+    /**
      * A fresh checkout session for a deposit that is still owed.
      *
      * The session created at booking time was returned once, in the create response, and

@@ -244,3 +244,6 @@ app:
     dir: ${UPLOADS_DIR:./uploads}   # prod: a Docker volume (deploy/docker-compose.prod.yml)
   hub-url: ${HUB_URL:https://srv1946733.hstgr.cloud/manage}
   site-url: ${SITE_URL:https://srv1946733.hstgr.cloud}
+  oauth:
+    google-client-ids: ${GOOGLE_CLIENT_IDS:}
+    apple-client-ids: ${APPLE_CLIENT_IDS:}

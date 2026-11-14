@@ -155,8 +155,17 @@ public class PaymentWebhookService {
                 boolean isDeposit = "deposit".equals(metadata.path("paymentType").asText(null));
                 // #238: keep the PaymentIntent so a later refund can target it.
                 String paymentIntent = object.path("payment_intent").asText(null);
-                if (bookingIdStr != null && !bookingIdStr.isEmpty()) {
-                    long bookingId = Long.parseLong(bookingIdStr);
+                // A multi-service visit paid in one session names every appointment.
+                java.util.List<Long> payIds = new java.util.ArrayList<>();
+                String visitIds = metadata.path("bookingIds").asText("");
+                if (!isDeposit && !visitIds.isBlank()) {
+                    for (String part : visitIds.split(",")) {
+                        if (!part.isBlank()) payIds.add(Long.parseLong(part.trim()));
+                    }
+                } else if (bookingIdStr != null && !bookingIdStr.isEmpty()) {
+                    payIds.add(Long.parseLong(bookingIdStr));
+                }
+                for (long bookingId : payIds) {
                     Long businessId = (businessIdStr != null && !businessIdStr.isEmpty())
                             ? Long.parseLong(businessIdStr) : null;
                     // #163: scope the update to the business named in the session metadata
@@ -172,6 +181,11 @@ public class PaymentWebhookService {
                     // salon has since completed or cancelled must not be dragged back.
                     String confirmOnDeposit =
                             "status = CASE WHEN status = 'PENDING' THEN 'CONFIRMED' ELSE status END, ";
+                    // Paying the full price online also covers a deposit the salon asked
+                    // for: the booking is no longer waiting on it.
+                    String settlesDeposit = "deposit_paid = CASE WHEN deposit_amount > 0 THEN true "
+                            + "ELSE deposit_paid END, status = CASE WHEN status = 'PENDING' "
+                            + "AND deposit_amount > 0 THEN 'CONFIRMED' ELSE status END, ";
                     int rows = isDeposit
                             ? (businessId != null
                                     ? jdbc.update("UPDATE appointments SET deposit_paid = true, "
@@ -182,11 +196,11 @@ public class PaymentWebhookService {
                                             + confirmOnDeposit
                                             + "payment_status = 'PENDING', updated_at = NOW() WHERE id = ?", bookingId))
                             : (businessId != null
-                                    ? jdbc.update("UPDATE appointments SET payment_status = 'PAID', "
+                                    ? jdbc.update("UPDATE appointments SET payment_status = 'PAID', " + settlesDeposit
                                             + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), "
                                             + "updated_at = NOW() WHERE id = ? AND business_id = ?",
                                             paymentIntent, bookingId, businessId)
-                                    : jdbc.update("UPDATE appointments SET payment_status = 'PAID', "
+                                    : jdbc.update("UPDATE appointments SET payment_status = 'PAID', " + settlesDeposit
                                             + "stripe_payment_intent = COALESCE(?, stripe_payment_intent), "
                                             + "updated_at = NOW() WHERE id = ?", paymentIntent, bookingId));
                     if (rows == 0) {

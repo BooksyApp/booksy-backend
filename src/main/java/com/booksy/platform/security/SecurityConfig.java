@@ -86,6 +86,7 @@ public class SecurityConfig {
                         "/api/public/auth/register",
                         "/api/public/auth/register/customer",
                         "/api/public/auth/login",
+                        "/api/public/auth/oauth/*",
                         // A customer who cannot sign in is the only one who needs these,
                         // so they cannot sit behind a token.
                         "/api/public/auth/password/forgot",

@@ -24,6 +24,7 @@ public class AuthController {
     private final AuthService authService;
     private final PasswordResetService passwordReset;
     private final AccountDeletionService accountDeletion;
+    private final com.booksy.auth.service.OAuthTokenVerifier oauthVerifier;
 
     // -------------------------------------------------------------------------
     // Public endpoints — no auth required
@@ -39,6 +40,19 @@ public class AuthController {
         log.info("POST /api/public/auth/register — email [{}]", request.email());
         AuthResponse response = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * POST /api/public/auth/oauth/{provider} — "Continue with Google / Apple".
+     * 404 when the provider is not configured on this deployment.
+     */
+    @PostMapping("/api/public/auth/oauth/{provider}")
+    public ResponseEntity<AuthResponse> oauth(@PathVariable String provider, @RequestBody OAuthRequest request) {
+        if (!oauthVerifier.isConfigured(provider)) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "not configured");
+        }
+        var identity = oauthVerifier.verify(provider, request.idToken());
+        return ResponseEntity.ok(authService.oauthLogin(identity, request.firstName(), request.lastName()));
     }
 
     /**

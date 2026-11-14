@@ -108,6 +108,26 @@ public class CustomerBookingController {
     }
 
     /**
+     * POST /api/customer/bookings/pay-online — Stripe Checkout for the full price of the
+     * given bookings (one visit = several). 503 when online payments are not enabled.
+     */
+    @PostMapping("/bookings/pay-online")
+    public ResponseEntity<Map<String, Object>> payOnline(
+            Authentication auth, @RequestBody PayOnlineRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (body == null || body.bookingIds() == null || body.bookingIds().isEmpty()
+                || body.bookingIds().size() > 10) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<Long> ids = body.bookingIds().stream().map(bookingRefs::resolve).toList();
+        return ResponseEntity.ok(customerBookings.payOnline(auth.getName(), ids, body.successUrl(), body.cancelUrl()));
+    }
+
+    public record PayOnlineRequest(List<String> bookingIds, String successUrl, String cancelUrl) {}
+
+    /**
      * POST /api/customer/bookings/{id}/cancel — cancel the caller's own booking.
      *
      * The body is optional and carries why. A salon could see that somebody had cancelled

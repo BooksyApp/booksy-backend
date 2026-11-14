@@ -269,6 +269,7 @@ public class PublicStudioService {
         // Step 6: Enrich each studio row into the final DTO.
         Map<Long, String> slugById = slugsOf(rows.stream().map(StudioRow::id).toList());
         Map<Long, String> logoById = logosOf(rows.stream().map(StudioRow::id).toList());
+        Map<Long, String> zoneById = zonesOf(rows.stream().map(StudioRow::id).toList());
         return rows.stream().map(row -> {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
@@ -330,7 +331,9 @@ public class PublicStudioService {
                     slugById.get(row.id()),
                     logoById.get(row.id()),
                     bayesianScore(ratingByBusiness.get(row.id()), globalMean),
-                    bestMatch(bizServices, q));
+                    bestMatch(bizServices, q),
+                    CityLocator.cityOf(row.latitude(), row.longitude()),
+                    zoneById.get(row.id()));
         }).toList();
     }
 
@@ -431,7 +434,23 @@ public class PublicStudioService {
                 jdbcTemplate.queryForList("SELECT upload_id FROM business_photos WHERE business_id = ? ORDER BY position, id",
                                 java.util.UUID.class, studioId).stream()
                         .map(com.booksy.platform.storage.ImageStorage::urlOf).toList(),
-                logosOf(List.of(row.id())).get(row.id())));
+                logosOf(List.of(row.id())).get(row.id()),
+                CityLocator.cityOf(row.latitude(), row.longitude()),
+                zonesOf(List.of(row.id())).get(row.id())));
+    }
+
+    private Map<Long, String> zonesOf(java.util.Collection<Long> ids) {
+        Map<Long, String> out = new java.util.HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        Long[] arr = ids.toArray(new Long[0]);
+        jdbcTemplate.query(con -> {
+            var ps = con.prepareStatement("SELECT id, timezone FROM businesses WHERE id = ANY(?)");
+            ps.setArray(1, con.createArrayOf("bigint", arr));
+            return ps;
+        }, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            if (rs.getString(2) != null && !rs.getString(2).isBlank()) out.put(rs.getLong(1), rs.getString(2));
+        });
+        return out;
     }
 
     // -------------------------------------------------------------------------

@@ -88,6 +88,10 @@ public class User {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    // "google" / "apple" when the account was created by that sign-in; null otherwise.
+    @Column(name = "oauth_provider")
+    private String oauthProvider;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

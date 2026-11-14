@@ -55,5 +55,9 @@ public record PublicStudioDetailDto(
         /** The salon's gallery (/api/public/uploads/<id>.jpg), in its chosen order. */
         List<String> photos,
         /** The salon's logo (businesses.logo_url), null when it has none. */
-        String logoUrl
+        String logoUrl,
+        /** The city, from the coordinates (CityLocator), or null when not near a known one. */
+        String city,
+        /** IANA zone of the salon (businesses.timezone), for "open now" / "closes at". */
+        String timezone
 ) {}
