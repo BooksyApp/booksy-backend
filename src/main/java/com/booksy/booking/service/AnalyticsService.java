@@ -477,7 +477,7 @@ public class AnalyticsService {
         LocalDate start = resolveStart(startDate);
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT s.id AS \"serviceId\", COALESCE(s.service_name, 'Unknown') AS \"serviceName\", " +
+                "SELECT s.id AS \"serviceId\", COALESCE(s.name, 'Unknown') AS \"serviceName\", " +
                 "COALESCE(cat.name, 'Uncategorized') AS \"categoryName\", " +
                 "COUNT(*) AS bookings, COALESCE(SUM(a.price), 0) AS revenue, " +
                 "COALESCE(AVG(a.price), 0) AS \"averagePrice\", " +
@@ -487,7 +487,7 @@ public class AnalyticsService {
                 "FROM appointments a LEFT JOIN services s ON s.id = a.service_id " +
                 "LEFT JOIN categories cat ON cat.id = s.category_id " +
                 "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED' AND a.service_id > 0 " +
-                "GROUP BY s.id, s.service_name, cat.name ORDER BY bookings DESC",
+                "GROUP BY s.id, s.name, cat.name ORDER BY bookings DESC",
                 businessId, start, end);
         return Map.of("durations", rows);
     }
@@ -535,7 +535,7 @@ public class AnalyticsService {
                 "SELECT COALESCE(cat.name, 'Uncategorized') AS \"categoryName\", " +
                 "COUNT(DISTINCT a.service_id) AS serviceCount, " +
                 "COUNT(*) AS bookings, COALESCE(SUM(a.price), 0) AS revenue, " +
-                "ROUND(COALESCE(SUM(a.price), 0) * 100.0 / NULLIF(COALESCE(SUM(a.price) OVER (), 0), 0), 1) AS \"revenuePercentage\" " +
+                "ROUND(COALESCE(SUM(a.price), 0) * 100.0 / NULLIF(SUM(SUM(a.price)) OVER (), 0), 1) AS \"revenuePercentage\" " +
                 "FROM appointments a LEFT JOIN services s ON s.id = a.service_id " +
                 "LEFT JOIN categories cat ON cat.id = s.category_id " +
                 "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED' AND a.service_id > 0 " +
