@@ -55,7 +55,8 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     // #96: the only table names the resolver may query — never anything outside this set.
     private static final java.util.Set<String> ALLOWED_TABLES = java.util.Set.of(
             "appointments", "categories", "commission_rules", "commissions", "business_hours",
-            "staff", "time_off", "shifts", "invitations", "services", "clients", "addons", "sales");
+            "staff", "time_off", "shifts", "invitations", "services", "clients", "addons", "sales",
+            "marketing_campaigns", "commission_payments");
     private static final String UUID_RE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     private static final Pattern OWNER_IN_PATH = Pattern.compile("/owner/(\\d+)");
 
@@ -180,8 +181,13 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                 if (bodyOwner != null && bodyOwner != userId) { forbid(response, "ownerId mismatch"); return; }
             }
 
-            Long businessId = resolveBusinessId(request, body);
-            if (businessId != null) {
+            // SEC-2026-11-15-01: every businessId the request names (path, query, the resource
+            // it addresses, body) must be one the caller may act on. Checking only the first one
+            // found let `?businessId=<own salon>` vouch for a resource of another salon.
+            java.util.Set<Long> businessIds = resolveBusinessIds(request, body);
+            Access primary = null;
+            boolean override = true;
+            for (Long businessId : businessIds) {
                 Access access = accessTo(userId, businessId);
                 if (access.level() == Level.NONE) {
                     forbid(response, "Business " + businessId + " does not belong to user " + userId);
@@ -203,12 +209,16 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                             "status", 403, "error", "Forbidden", "detail", denied, "message", denied)));
                     return;
                 }
+                override &= access.level() == Level.OWNER
+                        || access.permissions().contains(TeamPermission.BOOKING_OVERRIDE.name());
+                if (primary == null) primary = access;
+            }
+            if (primary != null) {
                 // Whether this caller may confirm a booking override (BookingController reads it).
-                req.setAttribute(BOOKING_OVERRIDE_ATTR, access.level() == Level.OWNER
-                        || access.permissions().contains(TeamPermission.BOOKING_OVERRIDE.name()));
-                if (access.level() == Level.TEAM && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
+                req.setAttribute(BOOKING_OVERRIDE_ATTR, override);
+                if (primary.level() == Level.TEAM && !primary.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
                     // The booking list narrows itself to this team member's own column.
-                    req.setAttribute(STAFF_SCOPE_ATTR, access.staffId());
+                    req.setAttribute(STAFF_SCOPE_ATTR, primary.staffId());
                 }
             }
         } catch (NumberFormatException ignored) {
@@ -218,15 +228,36 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
         chain.doFilter(req, response);
     }
 
-    @Nullable private Long resolveBusinessId(HttpServletRequest request, @Nullable byte[] body) {
+    /**
+     * Every businessId the request names, in the order path, query, addressed resource,
+     * body. All of them are checked — a request must not be able to pick which one is.
+     */
+    private java.util.Set<Long> resolveBusinessIds(HttpServletRequest request, @Nullable byte[] body) {
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
         String path = request.getRequestURI();
 
         Matcher bm = BUSINESS_IN_PATH.matcher(path);
-        if (bm.find()) return Long.parseLong(bm.group(1));
+        while (bm.find()) ids.add(Long.parseLong(bm.group(1)));
 
-        String q = request.getParameter("businessId");
-        if (q != null && !q.isBlank()) return Long.parseLong(q.trim());
+        String[] qs = request.getParameterValues("businessId");
+        if (qs != null) {
+            for (String q : qs) {
+                if (q != null && !q.isBlank()) ids.add(Long.parseLong(q.trim()));
+            }
+        }
 
+        Long resource = resourceBusinessId(path);
+        if (resource != null) ids.add(resource);
+
+        if (body != null) {
+            Long fromBody = jsonLong(body, "businessId");
+            if (fromBody != null) ids.add(fromBody);
+        }
+        return ids;
+    }
+
+    /** The business that owns the resource a mapped path addresses ({prefix}/{id}), if any. */
+    @Nullable private Long resourceBusinessId(String path) {
         for (String[] m : mappings()) {
             String prefix = m[0], table = m[1];
             // Bookings are addressed by their public UUID (appointments.public_id); every other
@@ -255,8 +286,6 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                         rs -> rs.next() ? rs.getLong(1) : null, id);
             }
         }
-
-        if (body != null) return jsonLong(body, "businessId");
         return null;
     }
 
