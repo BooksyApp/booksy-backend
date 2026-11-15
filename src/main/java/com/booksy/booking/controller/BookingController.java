@@ -18,17 +18,24 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.booking.dto.BookingConflict;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.service.BookingAppointmentService;
 import com.booksy.booking.service.BookingAppointmentService.BookingRequestValues;
+import com.booksy.booking.service.BookingAppointmentService.OverrideInfo;
 import com.booksy.booking.service.BookingAppointmentService.ServiceSnapshot;
+import com.booksy.booking.service.BookingConflictException;
+import com.booksy.booking.service.BookingOverridePolicy;
+import com.booksy.booking.service.BookingOverridePolicy.OverrideRequest;
 import com.booksy.booking.service.BookingScheduleValidator;
 import com.booksy.booking.service.BookingStateMachine;
 import com.booksy.booking.service.BusinessClientDirectory;
@@ -60,6 +67,8 @@ public class BookingController {
     private final com.booksy.business.api.BusinessPolicyApi businessPolicyApi;
     private final com.booksy.booking.service.WaitlistService waitlist;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final BookingOverridePolicy overridePolicy;
+    private final com.booksy.platform.audit.AuditLogService audit;
 
     public BookingController(SimpMessagingTemplate messagingTemplate,
                              BookingNotificationApi bookingNotifications,
@@ -69,7 +78,11 @@ public class BookingController {
                              BookingScheduleValidator scheduleValidator,
                              BusinessClientDirectory businessClients,
                              BookingAppointmentService appointments,
-                             com.booksy.business.api.BusinessPolicyApi businessPolicyApi) {
+                             com.booksy.business.api.BusinessPolicyApi businessPolicyApi,
+                             BookingOverridePolicy overridePolicy,
+                             com.booksy.platform.audit.AuditLogService audit) {
+        this.overridePolicy = overridePolicy;
+        this.audit = audit;
         this.messagingTemplate = messagingTemplate;
         this.bookingNotifications = bookingNotifications;
         this.jdbc = jdbc;
@@ -146,7 +159,11 @@ public class BookingController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public Appointment createBooking(@jakarta.validation.Valid @RequestBody BookingRequest request) {
+    public Appointment createBooking(
+            @jakarta.validation.Valid @RequestBody BookingRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
+            @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
+                    required = false) Boolean canOverride) {
         validateWindow(request);
         // Validate appointment date is not in the past
         if (request.appointmentDate().isBefore(LocalDate.now())) {
@@ -159,14 +176,13 @@ public class BookingController {
         if (request.notes() != null && request.notes().length() > 2000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "notes exceeds 2000 characters");
         }
-        // #47: enforce business hours / staff working hours / time-off at write time.
-        scheduleValidator.validate(request.businessId(), request.staffId(),
-                request.appointmentDate(), request.startTime(), request.endTime());
-        // #248: the staff member must be assigned to perform this service.
-        scheduleValidator.assertStaffPerformsService(request.serviceId(), request.staffId());
-        // #150: also enforce the service's before/after buffer.
-        appointments.assertNoBufferConflict(request.staffId(), request.appointmentDate(),
-                request.startTime(), request.endTime(), request.serviceId(), null);
+        // #47/#248/#150: every schedule rule the request breaks, as one structured list. A salon
+        // user with BOOKING_OVERRIDE may confirm and save anyway (never on the customer path).
+        List<BookingConflict> conflicts = collectConflicts(request, null);
+        boolean permitted = Boolean.TRUE.equals(canOverride);
+        BookingOverridePolicy.Outcome outcome = overridePolicy.decide(conflicts, request.override(), permitted);
+        OverrideInfo override = outcome == BookingOverridePolicy.Outcome.OVERRIDDEN
+                ? overrideInfo(request.override(), userIdHeader) : null;
 
         // Idempotency: return the existing booking if the same key was already processed.
         if (request.idempotencyKey() != null && !request.idempotencyKey().isBlank()) {
@@ -188,8 +204,12 @@ public class BookingController {
             created.setClientName(request.clientName().trim());
         }
 
-        long id = appointments.insertIfSlotFree(created, values(request), LocalDateTime.now());
+        long id = appointments.insertIfSlotFree(created, values(request), LocalDateTime.now(), override);
         created.setId(id);
+        if (override != null) {
+            applyOverrideTo(created, override);
+            auditOverride(created, "POST", "/api/bookings", 201, conflicts, override);
+        }
 
         publishAppointmentUpdate(created);
 
@@ -217,7 +237,10 @@ public class BookingController {
     @PutMapping("/{bookingId}")
     @Transactional
     public Appointment updateBooking(@PathVariable("bookingId") String bookingRef,
-                                     @jakarta.validation.Valid @RequestBody BookingRequest request) {
+                                     @jakarta.validation.Valid @RequestBody BookingRequest request,
+                                     @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
+                                     @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
+                                             required = false) Boolean canOverride) {
         long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = appointments.findById(bookingId);
         if (existing == null) {
@@ -225,14 +248,26 @@ public class BookingController {
         }
         // Require date/times — a booking always has them, and toAppointment() would NPE on null.
         validateWindow(request);
-        // #47: same write-time scheduling-rule enforcement as createBooking.
-        scheduleValidator.validate(request.businessId(), request.staffId(),
-                request.appointmentDate(), request.startTime(), request.endTime());
-        // #248: the staff member must be assigned to perform this service.
-        scheduleValidator.assertStaffPerformsService(request.serviceId(), request.staffId());
-        // #150: buffer check, excluding this appointment so it can move within its own window.
-        appointments.assertNoBufferConflict(request.staffId(), request.appointmentDate(),
-                request.startTime(), request.endTime(), request.serviceId(), bookingId);
+        // Same structured conflict check as createBooking. A booking that was already forced
+        // through and is saved again at the SAME slot keeps its override instead of asking twice.
+        boolean sameSlot = existing.isOverrideApplied()
+                && existing.getStaffId() == request.staffId()
+                && request.appointmentDate().equals(existing.getAppointmentDate())
+                && request.startTime().equals(existing.getStartTime())
+                && request.endTime().equals(existing.getEndTime());
+        OverrideInfo override = null;
+        List<BookingConflict> conflicts = List.of();
+        if (sameSlot) {
+            override = new OverrideInfo(existing.getOverrideReason(), existing.getOverrideBy(),
+                    existing.getOverrideByName(), existing.getOverrideAt());
+        } else {
+            conflicts = collectConflicts(request, bookingId);
+            BookingOverridePolicy.Outcome outcome = overridePolicy.decide(
+                    conflicts, request.override(), Boolean.TRUE.equals(canOverride));
+            if (outcome == BookingOverridePolicy.Outcome.OVERRIDDEN) {
+                override = overrideInfo(request.override(), userIdHeader);
+            }
+        }
 
         Appointment updated = toAppointment(bookingId, request);
         updated.setStatus(existing.getStatus()); // preserve status unless explicitly changed elsewhere
@@ -255,7 +290,10 @@ public class BookingController {
             updated.setClientName(request.clientName().trim());
         }
 
-        appointments.updateIfSlotFree(bookingId, updated, values(request));
+        appointments.updateIfSlotFree(bookingId, updated, values(request), override);
+        if (override != null && !sameSlot) {
+            auditOverride(updated, "PUT", "/api/bookings/" + bookingId, 200, conflicts, override);
+        }
 
         // Re-fetch so the response carries every field (clientPhone, paymentStatus, …).
         Appointment refreshed = appointments.findById(bookingId);
@@ -344,7 +382,11 @@ public class BookingController {
     @PutMapping("/{bookingId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void cancelBooking(@PathVariable("bookingId") String bookingRef) {
+    public void cancelBooking(@PathVariable("bookingId") String bookingRef,
+                              @RequestBody(required = false) Map<String, Object> body) {
+        // What the salon typed for the customer. The hub sends it as "reason".
+        Object typed = body == null ? null : body.get("note") != null ? body.get("note") : body.get("reason");
+        String note = typed == null ? null : String.valueOf(typed);
         long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = requireBooking(bookingId);
         requireNotPaid(existing, "cancel");
@@ -352,14 +394,53 @@ public class BookingController {
 
         String[] contact = appointments.contactDetails(bookingId); // before the status flip
         existing.setStatus("CANCELLED");
-        appointments.markStatus(bookingId, "CANCELLED");
-
+        appointments.markCancelledBySalon(bookingId, note);
         publishAppointmentUpdate(existing);
-        afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
-                bookingId, contact[0], existing.getClientName(), contact[1],
-                existing.getServiceName(), null, null,
-                existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
-                existing.getPrice(), existing.getPreferredLocale())));
+
+        // A visit with several services: cancelling the whole visit is one call (so the customer
+        // gets one message), cancelling one service leaves the rest standing.
+        boolean wholeVisit = body != null && Boolean.TRUE.equals(body.get("wholeVisit"));
+        java.util.List<java.util.Map<String, Object>> others = existing.getVisitId() == null
+                ? java.util.List.of() : appointments.visitSiblings(existing.getVisitId(), bookingId);
+        if (wholeVisit) {
+            for (java.util.Map<String, Object> o : others) {
+                long oid = ((Number) o.get("id")).longValue();
+                String st = String.valueOf(o.get("status"));
+                if ("CANCELLED".equals(st) || "COMPLETED".equals(st) || "PAID".equals(String.valueOf(o.get("payment_status")))) continue;
+                appointments.markCancelledBySalon(oid, note);
+                Appointment sib = appointments.findById(oid);
+                if (sib != null) { sib.setStatus("CANCELLED"); publishAppointmentUpdate(sib); }
+            }
+            others = existing.getVisitId() == null ? java.util.List.of() : appointments.visitSiblings(existing.getVisitId(), bookingId);
+        }
+        final java.util.List<java.util.Map<String, Object>> remaining = others.stream()
+                .filter(o -> !"CANCELLED".equals(String.valueOf(o.get("status")))).toList();
+        final String said = note == null || note.isBlank() ? null : note.trim();
+        if (remaining.isEmpty()) {
+            afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
+                    bookingId, contact[0], existing.getClientName(), contact[1],
+                    existing.getServiceName(), null, null,
+                    existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
+                    existing.getPrice(), existing.getPreferredLocale(),
+                    // For a cancellation this carries the salon's own words to the customer.
+                    said)));
+        } else {
+            // One service of the visit went; say which, why, and what is still booked.
+            java.math.BigDecimal total = remaining.stream()
+                    .map(o -> o.get("price") instanceof java.math.BigDecimal b ? b : java.math.BigDecimal.ZERO)
+                    .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+            afterCommit(() -> bookingNotifications.visitServiceCancelled(new BookingNotification(
+                    bookingId, contact[0], existing.getClientName(), contact[1],
+                    existing.getServiceName(), null, null,
+                    existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
+                    existing.getPrice(), existing.getPreferredLocale(), said,
+                    new BookingNotification.VisitChange(
+                            existing.getServiceName(),
+                            remaining.stream().map(o -> String.valueOf(o.get("service_name"))).toList(),
+                            remaining.stream().map(o -> (java.sql.Time) o.get("start_time")).min(java.util.Comparator.naturalOrder()).map(java.sql.Time::toLocalTime).orElse(null),
+                            remaining.stream().map(o -> (java.sql.Time) o.get("end_time")).max(java.util.Comparator.naturalOrder()).map(java.sql.Time::toLocalTime).orElse(null),
+                            total))));
+        }
     }
 
     @DeleteMapping("/{bookingId}")
@@ -381,6 +462,57 @@ public class BookingController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
         return a;
+    }
+
+    /** All schedule conflicts for a salon-side write; {@code excludeId} is the booking being moved. */
+    private List<BookingConflict> collectConflicts(BookingRequest r, Long excludeId) {
+        List<BookingConflict> all = new java.util.ArrayList<>(scheduleValidator.collect(
+                r.businessId(), r.staffId(), r.appointmentDate(), r.startTime(), r.endTime()));
+        BookingConflict notAssigned = scheduleValidator.staffServiceConflict(r.serviceId(), r.staffId());
+        if (notAssigned != null) all.add(notAssigned);
+        all.addAll(appointments.scheduleClashes(r.staffId(), r.appointmentDate(),
+                r.startTime(), r.endTime(), r.serviceId(), excludeId));
+        return all;
+    }
+
+    private OverrideInfo overrideInfo(OverrideRequest req, String userIdHeader) {
+        Long uid = null;
+        try {
+            if (userIdHeader != null && !userIdHeader.isBlank()) uid = Long.parseLong(userIdHeader.trim());
+        } catch (NumberFormatException ignored) { /* leave null */ }
+        return new OverrideInfo(BookingOverridePolicy.cleanReason(req), uid,
+                appointments.userDisplayName(uid), LocalDateTime.now());
+    }
+
+    private static void applyOverrideTo(Appointment a, OverrideInfo o) {
+        a.setOverrideApplied(true);
+        a.setOverrideReason(o.reason());
+        a.setOverrideBy(o.userId());
+        a.setOverrideByName(o.userName());
+        a.setOverrideAt(o.at());
+    }
+
+    private void auditOverride(Appointment a, String method, String path, int status,
+                               List<BookingConflict> conflicts, OverrideInfo o) {
+        String types = conflicts.stream().map(BookingConflict::type).distinct()
+                .reduce((x, y) -> x + "," + y).orElse("");
+        audit.record((long) a.getBusinessId(), o.userId(), method, "appointment",
+                a.getId() == null ? null : String.valueOf(a.getId()), path, status,
+                "Booking override [" + types + "]" + (o.reason() != null ? ": " + o.reason() : ""));
+    }
+
+    /** Structured 409: the hub lists the conflicts and, if canOverride, offers "book anyway". */
+    @org.springframework.web.bind.annotation.ExceptionHandler(BookingConflictException.class)
+    public org.springframework.http.ResponseEntity<Map<String, Object>> onConflicts(BookingConflictException ex) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("status", 409);
+        body.put("error", "Conflict");
+        body.put("code", "BOOKING_CONFLICTS");
+        body.put("detail", ex.getReason());
+        body.put("message", ex.getReason());
+        body.put("conflicts", ex.conflicts());
+        body.put("canOverride", ex.canOverride());
+        return org.springframework.http.ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     private static void validateWindow(BookingRequest r) {
@@ -484,7 +616,10 @@ public class BookingController {
             @jakarta.validation.constraints.PositiveOrZero BigDecimal price,
             String color,
             @jakarta.validation.constraints.Size(max = 2000) String notes,
-            String idempotencyKey
+            String idempotencyKey,
+            // Salon override: {confirm: true, reason?}. Honoured only for a caller with the
+            // BOOKING_OVERRIDE permission; ignored when there are no conflicts.
+            OverrideRequest override
     ) {}
 
     /**

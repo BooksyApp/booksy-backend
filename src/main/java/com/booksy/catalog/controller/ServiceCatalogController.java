@@ -111,7 +111,8 @@ public class ServiceCatalogController {
                         request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
                         request.processingDuring(), request.processingAfter(),
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
-                        request.isClass(), request.maxParticipants());
+                        request.isClass(), request.maxParticipants(),
+                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate());
         return catalogService.createService(withBiz);
     }
 
@@ -134,7 +135,8 @@ public class ServiceCatalogController {
                 request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
                 request.processingDuring(), request.processingAfter(),
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
-                        request.isClass(), request.maxParticipants());
+                        request.isClass(), request.maxParticipants(),
+                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate());
         return catalogService.updateService(id, withBiz);
     }
 

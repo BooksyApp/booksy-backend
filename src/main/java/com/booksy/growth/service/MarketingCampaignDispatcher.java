@@ -52,7 +52,7 @@ public class MarketingCampaignDispatcher {
     /** One batch inside one transaction. Returns how many rows it handled. */
     int sendBatch() {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT r.id, r.client_id, r.email, r.phone, c.channel, c.subject, c.body, b.name AS salon, "
+                "SELECT r.id, r.client_id, r.email, r.phone, c.channel, c.subject, c.body, b.name AS salon, b.id AS business_id, "
                 + "COALESCE(cl.allow_marketing_emails, FALSE) AS email_ok, "
                 + "COALESCE(cl.allow_sms_notifications, FALSE) AS sms_ok "
                 + "FROM marketing_campaign_recipients r "
@@ -71,11 +71,14 @@ public class MarketingCampaignDispatcher {
                 status = "SKIPPED";
                 error = "Consent withdrawn before sending";
             } else if (email) {
-                int queued = messages.broadcastEmail(List.of(String.valueOf(r.get("email"))),
+                // The salon's words in booqi's layout; the footer says why and links the opt-out.
+                boolean queued = messages.sendSalonCampaign(String.valueOf(r.get("email")),
+                        r.get("business_id") instanceof Number n ? n.longValue() : null,
+                        String.valueOf(r.get("salon")),
                         String.valueOf(r.get("subject") == null ? r.get("salon") : r.get("subject")),
-                        emailBody(r));
-                status = queued > 0 ? "SENT" : "FAILED";
-                if (queued == 0) error = "Email could not be queued";
+                        String.valueOf(r.get("body")));
+                status = queued ? "SENT" : "FAILED";
+                if (!queued) error = "Email could not be queued";
             } else {
                 boolean ok = messages.sendSms(String.valueOf(r.get("phone")),
                         r.get("salon") + ": " + r.get("body") + " Reply STOP to opt out.");
@@ -99,12 +102,5 @@ public class MarketingCampaignDispatcher {
                 + "AND NOT EXISTS (SELECT 1 FROM marketing_campaign_recipients r "
                 + "  WHERE r.campaign_id = c.id AND r.status = 'QUEUED')");
         if (done > 0) log.info("Marketing: {} campaign(s) finished", done);
-    }
-
-    private String emailBody(Map<String, Object> r) {
-        return r.get("body") + "\n\n—\n"
-                + "You are receiving this because you agreed to offers from " + r.get("salon") + " on booqi.\n"
-                + "To stop these emails, turn off \"Offers by email\" in your profile: "
-                + siteUrl.replaceAll("/+$", "") + "/profile";
     }
 }

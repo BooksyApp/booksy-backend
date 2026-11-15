@@ -40,15 +40,24 @@ class BusinessServiceTest {
 
     @Test
     void createDefaultsNameAndFallsBackToCallerHeaderForOwner() {
-        var req = new BusinessCreateRequest(null, null, null, "1 St", "Baku", "AZ", "555", null, null);
+        when(jdbc.queryForList(contains("FROM business_categories"), eq(String.class), any(), any()))
+                .thenReturn(java.util.List.of("Barbershop"));
+        var req = new BusinessCreateRequest(null, null, "barbershop", "1 St", "Baku", "AZ", "555", null, null);
 
         svc.createBusiness(req, "  42 ");
 
         // INSERT args: name, ownerId, category, fullAddress, latitude, longitude, phone
         verify(jdbc).queryForObject(contains("INSERT INTO businesses"), eq(Long.class),
-                eq("My Business"), eq(42L), eq(null), eq("1 St, Baku, AZ"), eq(null), eq(null), eq("555"));
+                eq("My Business"), eq(42L), eq("Barbershop"), eq("1 St, Baku, AZ"), eq(null), eq(null), eq("555"));
         // #113 backfill of users.business_id runs when an owner is resolved
         verify(jdbc).update(contains("UPDATE users SET business_id"), eq(5L), eq(42L));
+    }
+
+    @Test
+    void createWithoutCategoryIsRejected() {
+        var req = new BusinessCreateRequest(null, "X", " ", "1 St", "Baku", "AZ", "555", null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> svc.createBusiness(req, "42"));
     }
 
     @Test

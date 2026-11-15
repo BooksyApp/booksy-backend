@@ -13,6 +13,13 @@ public record ServiceInfo(
         int paddingBefore,
         int paddingAfter,
         int processingDuring,
-        int processingAfter
+        int processingAfter,
+        /** Clients one staff member can take at once; 1 = one at a time, 0 = no limit. */
+        int parallelClients
 ) {
+    public ServiceInfo(long id, Long businessId, String name, int durationMinutes, int bookingInterval,
+                       int paddingBefore, int paddingAfter, int processingDuring, int processingAfter) {
+        this(id, businessId, name, durationMinutes, bookingInterval, paddingBefore, paddingAfter,
+                processingDuring, processingAfter, 1);
+    }
 }

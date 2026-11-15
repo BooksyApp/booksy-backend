@@ -11,4 +11,10 @@ import jakarta.validation.constraints.Positive;
 public record CartBookingItemRequest(
         @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") Long serviceId,
         Integer staffId,
-        List<Long> addonIds) {}
+        List<Long> addonIds,
+        /** Answers to this service's questions. */
+        @jakarta.validation.Valid @jakarta.validation.constraints.Size(max = 10) List<BookingAnswer> answers) {
+    public CartBookingItemRequest(Long serviceId, Integer staffId, List<Long> addonIds) {
+        this(serviceId, staffId, addonIds, null);
+    }
+}

@@ -29,7 +29,7 @@ class BusinessClientDirectorySpentTest {
         BusinessClientDirectory dir = new BusinessClientDirectory(jdbc);
 
         final Map<String, Object> captured = new java.util.HashMap<>();
-        when(jdbc.queryForList(contains("FROM appointments"), eq(8L), any(), any()))
+        when(jdbc.queryForList(contains("FROM appointments"), eq(8L), eq(8L), any(), any()))
                 .thenAnswer(inv -> {
                     captured.put("sql", (String) inv.getArgument(0));
                     return List.of();

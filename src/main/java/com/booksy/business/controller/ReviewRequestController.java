@@ -101,7 +101,12 @@ public class ReviewRequestController {
         try {
             return jdbc.queryForList(
                     "SELECT a.id, a.client_email, a.client_name, a.client_phone, a.appointment_date, "
-                    + "a.start_time, a.preferred_locale, s.name AS service_name, st.name AS staff_name "
+                    + "a.start_time, a.preferred_locale, "
+                    // A visit is asked about as a whole: "Haircut + Beard trim".
+                    + "COALESCE((SELECT string_agg(vs.name, ' + ' ORDER BY v.start_time, v.id) FROM appointments v "
+                    + "   JOIN services vs ON vs.id = v.service_id WHERE a.visit_id IS NOT NULL "
+                    + "   AND v.visit_id = a.visit_id AND v.status <> 'CANCELLED'), s.name) AS service_name, "
+                    + "st.name AS staff_name "
                     + "FROM appointments a "
                     + "LEFT JOIN services s ON s.id = a.service_id "
                     + "LEFT JOIN staff st ON st.id = a.staff_id "
@@ -109,8 +114,16 @@ public class ReviewRequestController {
                     + "WHERE a.business_id = ? AND a.status = 'COMPLETED' "
                     + "AND a.client_email IS NOT NULL "
                     + "AND a.appointment_date >= CURRENT_DATE - ? "
-                    + "AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.appointment_id = a.id) "
-                    + "AND NOT EXISTS (SELECT 1 FROM review_requests q WHERE q.appointment_id = a.id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM reviews r JOIN appointments b ON b.id = r.appointment_id "
+                    + "                WHERE b.id = a.id OR (a.visit_id IS NOT NULL AND b.visit_id = a.visit_id)) "
+                    + "AND NOT EXISTS (SELECT 1 FROM review_requests q JOIN appointments b ON b.id = q.appointment_id "
+                    + "                WHERE b.id = a.id OR (a.visit_id IS NOT NULL AND b.visit_id = a.visit_id)) "
+                    // One request per visit: asked once, from its first service, and only
+                    // when every service that is still on has been done.
+                    + "AND (a.visit_id IS NULL OR (a.id = (SELECT MIN(v.id) FROM appointments v "
+                    + "      WHERE v.visit_id = a.visit_id AND v.status = 'COMPLETED') "
+                    + "   AND NOT EXISTS (SELECT 1 FROM appointments v WHERE v.visit_id = a.visit_id "
+                    + "      AND v.status NOT IN ('COMPLETED', 'CANCELLED')))) "
                     // Consent: a client who turned marketing email off is not asked.
                     + "AND NOT EXISTS (SELECT 1 FROM clients c WHERE c.business_id = a.business_id "
                     + "                AND LOWER(c.email) = LOWER(a.client_email) "

@@ -1,5 +1,6 @@
 package com.booksy.business.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
@@ -12,7 +13,7 @@ import jakarta.validation.constraints.Size;
 public record BusinessCreateRequest(
         @Positive Long ownerId,
         @Size(max = 255) String name,
-        @Size(max = 100) String category,
+        @NotBlank @Size(max = 100) String category,
         @Size(max = 500) String address,
         @Size(max = 100) String city,
         @Size(max = 100) String country,

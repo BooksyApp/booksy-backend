@@ -40,7 +40,8 @@ public class PublicStudioController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String date,
             @RequestParam(required = false) String from,
-            @RequestParam(required = false) String to) {
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String country) {
         java.time.LocalDate day = null;
         java.time.LocalTime fromTime = null;
         java.time.LocalTime toTime = null;
@@ -52,7 +53,7 @@ public class PublicStudioController {
             throw new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "date must be YYYY-MM-DD and from/to HH:mm");
         }
-        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime);
+        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime, country);
     }
 
     @GetMapping("/{studioId}")

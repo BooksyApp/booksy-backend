@@ -67,6 +67,12 @@ public class BusinessController {
         return ResponseEntity.ok(result);
     }
 
+    /** GET /api/businesses/{id}/readiness — what is still missing before customers can book */
+    @GetMapping("/{id}/readiness")
+    public ResponseEntity<Map<String, Object>> readiness(@PathVariable Long id) {
+        return ResponseEntity.ok(businessService.readiness(id));
+    }
+
     /** PUT /api/businesses/{id} — update business */
     @PutMapping("/{id}")
     public ResponseEntity<Map<String, Object>> updateBusiness(

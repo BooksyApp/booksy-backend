@@ -6,7 +6,6 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.List;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -94,13 +93,8 @@ public class PasswordResetService {
                 user.getId(), sha256(token), LocalDateTime.now().plusMinutes(ttlMinutes));
 
         String link = linkBase + "?token=" + token;
-        messages.broadcastEmail(
-                List.of(user.getEmail()),
-                "Reset your booqi password",
-                "Someone asked to reset the password for this booqi account.\n\n"
-                        + link + "\n\n"
-                        + "The link works once and expires in " + ttlMinutes + " minutes.\n"
-                        + "If this was not you, nothing has changed and you can ignore this email.");
+        // Rendered in the account's language by the notification module.
+        messages.sendPasswordReset(user.getEmail(), link, ttlMinutes);
         log.info("Password reset link issued for user {}", user.getId());
     }
 

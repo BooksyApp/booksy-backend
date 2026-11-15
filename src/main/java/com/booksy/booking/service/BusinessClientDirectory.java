@@ -37,6 +37,7 @@ public class BusinessClientDirectory {
 
     private static final String LIST_SQL =
             "SELECT * FROM (" +
+            "SELECT * FROM (" +
             "SELECT DISTINCT ON (" + CLIENT_KEY + ") " +
             "COALESCE(client_id, 0) AS client_id, client_name, client_phone, client_email, business_id, " +
             // #36: total_spent/total_visits are revenue metrics — count only money actually
@@ -57,13 +58,33 @@ public class BusinessClientDirectory {
             "FROM appointments WHERE business_id = ? AND client_name IS NOT NULL " +
             // Latest row per client wins, so the name and phone shown are the current ones.
             "ORDER BY " + CLIENT_KEY + ", appointment_date DESC" +
-            ") per_client ORDER BY LOWER(COALESCE(client_name, '')), client_email " +
+            ") per_client " +
+            // The business's own client records (added by hand, or imported) that have no
+            // booking yet: without them a manually created client never showed up in the list.
+            // A record is "booked" when an appointment references its id, or carries the same
+            // normalised email / phone. Zero stats, same column shape as the rows above.
+            "UNION ALL " +
+            "SELECT c.id AS client_id, " +
+            "TRIM(c.first_name || ' ' || COALESCE(c.last_name, '')) AS client_name, " +
+            "c.phone AS client_phone, c.email AS client_email, c.business_id, " +
+            "0::bigint AS total_visits, NULL::numeric AS total_spent, NULL::date AS last_visit_date, " +
+            "0::bigint AS pending_appointments, 0::bigint AS confirmed_appointments, " +
+            "0::bigint AS completed_appointments, 0::bigint AS cancelled_appointments, " +
+            "0::bigint AS no_show_appointments " +
+            "FROM clients c WHERE c.business_id = ? AND COALESCE(c.status, 'ACTIVE') <> 'DELETED' " +
+            "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.business_id = c.business_id AND (" +
+            "a.client_id = c.id " +
+            "OR (NULLIF(TRIM(c.email), '') IS NOT NULL AND LOWER(TRIM(a.client_email)) = LOWER(TRIM(c.email))) " +
+            "OR (NULLIF(regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL " +
+            "AND regexp_replace(COALESCE(a.client_phone, ''), '[^0-9]', '', 'g') "
+            + "= regexp_replace(c.phone, '[^0-9]', '', 'g')))) " +
+            ") u ORDER BY LOWER(COALESCE(client_name, '')), client_email " +
             "LIMIT ? OFFSET ?";   // #157
 
     /** Every distinct client seen in this business's appointment history, with visit stats. */
     public List<Map<String, Object>> listForBusiness(long businessId, com.booksy.platform.web.PageBounds page) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, page.limit(), page.offset())) {
+        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, businessId, page.limit(), page.offset())) {
             out.add(toDto(row, businessId));
         }
         return out;

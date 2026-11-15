@@ -31,6 +31,9 @@ import com.booksy.platform.web.PageBounds;
 public class ClientService {
 
     private final JdbcTemplate jdbc;
+    // ENG-2: optional so a bare ClientService (tests) still builds.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.consent.ConsentLogService consentLog;
     private final BusinessClientDirectory businessClients;  // #153
     private final IdempotencyGuard idempotency;             // #160
     private final com.booksy.invitation.api.InvitationApi invitations;  // #55
@@ -93,6 +96,12 @@ public class ClientService {
                     Timestamp.valueOf(LocalDateTime.now()), Timestamp.valueOf(LocalDateTime.now()));
             if (clientId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
             idempotency.record("client", idemKey, clientId);   // #160
+            // ENG-2: staff ticked a marketing box on the customer's behalf; keep that on record
+            // as such (source hub_staff), so it is never mistaken for the customer's own opt-in.
+            if (consentLog != null) {
+                if (req.allowMarketingEmails() != null) consentLog.record(null, email, (long) businessId, "marketing_email", req.allowMarketingEmails(), null, "hub_staff");
+                if (req.allowSmsNotifications() != null) consentLog.record(null, email, (long) businessId, "marketing_sms", req.allowSmsNotifications(), null, "hub_staff");
+            }
             // #55: ClientsPage asks "send an invitation?" and sends the answer. Act on it.
             if (Boolean.TRUE.equals(req.sendInvitation())) {
                 Long invitationId = invitations.inviteToBusiness(

@@ -263,6 +263,21 @@ class SalesServiceTest {
     }
 
     @Test
+    void voidingAVisitTicketRevertsEveryLinkedAppointment() {
+        when(jdbc.query(contains("SELECT appointment_id FROM sales"), any(org.springframework.jdbc.core.ResultSetExtractor.class),
+                eq(7L))).thenReturn(11L);
+        when(jdbc.queryForList(contains("FROM sale_appointments"), eq(Long.class), eq(7L)))
+                .thenReturn(List.of(11L, 12L));
+        when(jdbc.update(contains("UPDATE sales SET status = 'CANCELLED'"), any(), eq(7L))).thenReturn(1);
+
+        svc.cancel(7L);
+
+        verify(refunds).reconcileCancelledSale(eq(11L), eq(7L), any());
+        verify(refunds).reconcileCancelledSale(eq(12L), eq(7L), any());
+        verify(refunds, org.mockito.Mockito.times(2)).reconcileCancelledSale(anyLong(), eq(7L), any());
+    }
+
+    @Test
     void cancelHitsSalesFirstThenAppointmentThen404() {
         // sale row cancelled
         when(jdbc.update(contains("UPDATE sales SET status = 'CANCELLED'"), any(), eq(1L))).thenReturn(1);

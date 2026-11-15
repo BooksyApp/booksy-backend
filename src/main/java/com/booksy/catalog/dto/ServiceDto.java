@@ -46,5 +46,9 @@ public record ServiceDto(
     BigDecimal originalPrice,
     BigDecimal discountPercent,
     String discountLabel,
-    LocalDate discountEndsOn
+    LocalDate discountEndsOn,
+    List<ServiceQuestion> questions,
+    String messageToClient,
+    Integer parallelClients,
+    BigDecimal taxRate
 ) {}

@@ -40,6 +40,7 @@ public class CustomerPrivacyController {
 
     private final JdbcTemplate jdbc;
     private final ClientService clientService;
+    private final com.booksy.platform.consent.ConsentLogService consentLog;
 
     private static final String LIVE = " AND status NOT IN ('DELETED','ERASED')";
 
@@ -79,6 +80,9 @@ public class CustomerPrivacyController {
                 + "allow_sms_notifications = COALESCE(?, allow_sms_notifications), updated_at = NOW() "
                 + "WHERE LOWER(email) = LOWER(?)" + LIVE,
                 marketing, sms, email);
+        // ENG-2: every change of mind is written down, with when and from where.
+        if (marketing != null) consentLog.record(null, email, null, "marketing_email", marketing, null, "web_profile");
+        if (sms != null) consentLog.record(null, email, null, "marketing_sms", sms, null, "web_profile");
         return getConsent(auth);
     }
 

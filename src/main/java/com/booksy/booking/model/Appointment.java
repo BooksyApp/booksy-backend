@@ -179,13 +179,37 @@ public class Appointment {
     private boolean reminderSent = false;
 
     @Column(name = "preferred_locale")   // #306
-    private String preferredLocale = "en";
+    private String preferredLocale = "";   // unknown: emails use the salon country's language
 
     @Column(name = "series_id")   // #278: shared across every occurrence of a recurring booking, else null
     private java.util.UUID seriesId;
 
     @Column(name = "visit_id")   // #281: shared across every service booked in one multi-service visit, else null
     private java.util.UUID visitId;
+
+    /** JSON snapshot of the customer's answers: [{"question": "...", "answer": "..."}]. */
+    @Column(name = "client_answers")
+    private String clientAnswers;
+
+    /** Snapshot of the service allowing parallel clients, so V125's exclusion constraint can exempt the row. */
+    @Column(name = "allows_parallel", nullable = false)
+    private boolean allowsParallel = false;
+
+    /** Salon override: saved despite schedule conflicts, after a confirm by a user with BOOKING_OVERRIDE (V129). */
+    @Column(name = "override_applied", nullable = false)
+    private boolean overrideApplied = false;
+
+    @Column(name = "override_reason")
+    private String overrideReason;
+
+    @Column(name = "override_by")
+    private Long overrideBy;
+
+    @Column(name = "override_by_name")
+    private String overrideByName;
+
+    @Column(name = "override_at")
+    private LocalDateTime overrideAt;
 
     @Column(name = "promo_code")   // customer-app: the code the customer booked with, applied at checkout (#303)
     private String promoCode;
@@ -244,6 +268,23 @@ public class Appointment {
     public void setPromoCode(String promoCode) { this.promoCode = promoCode; }
     public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
     public void setIsClass(boolean isClass) { this.isClass = isClass; }
+    public void setClientAnswers(String clientAnswers) { this.clientAnswers = clientAnswers; }
+    public void setAllowsParallel(boolean allowsParallel) { this.allowsParallel = allowsParallel; }
+    @JsonIgnore
+    public String getClientAnswers() { return clientAnswers; }
+    public boolean isAllowsParallel() { return allowsParallel; }
+
+    /** The customer's answers to the service's questions, for the salon's booking sheet. */
+    @JsonProperty("answers")
+    public java.util.List<java.util.Map<String, String>> getAnswers() {
+        if (clientAnswers == null || clientAnswers.isBlank()) return java.util.List.of();
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(clientAnswers,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.List<java.util.Map<String, String>>>() {});
+        } catch (Exception e) {
+            return java.util.List.of();
+        }
+    }
 
     @JsonIgnore
     public Long getId() { return id; }

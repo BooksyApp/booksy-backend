@@ -134,7 +134,19 @@ public class PublicStudioService {
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
             boolean openNow, String q, java.time.LocalDate date, java.time.LocalTime from,
             java.time.LocalTime to) {
-        List<PublicStudioDto> all = listStudiosUnfiltered(query, minLat, maxLat, minLng, maxLng, limit, openNow, q);
+        return listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, date, from, to, null);
+    }
+
+    /**
+     * @param country optional ISO 3166-1 alpha-2 market; keeps only salons whose
+     *                {@code country_code} is that country (additive: null = every active country)
+     */
+    public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow, String q, java.time.LocalDate date, java.time.LocalTime from,
+            java.time.LocalTime to, String country) {
+        List<PublicStudioDto> all = listStudiosUnfiltered(
+                query, minLat, maxLat, minLng, maxLng, limit, openNow, q, country);
         if (date == null || slots == null || all.isEmpty()) return all;
         return filterByFreeSlot(all, date, from, to);
     }
@@ -156,7 +168,7 @@ public class PublicStudioService {
 
     private List<PublicStudioDto> listStudiosUnfiltered(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
-            boolean openNow, String q) {
+            boolean openNow, String q, String country) {
 
         // #495: the only gate used to be "a business row exists", so a business appeared
         // in the customer app the instant it registered — before it had a single service
@@ -181,6 +193,13 @@ public class PublicStudioService {
                 + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
                 + "             AND COALESCE(st.is_active, TRUE))");
         List<Object> args = new ArrayList<>();
+
+        // The visitor's market. A salon with no country set yet has no market to belong to,
+        // so it only shows when no country was asked for.
+        if (country != null && country.trim().matches("(?i)[a-z]{2}")) {
+            sql.append(" AND b.country_code = ?");
+            args.add(country.trim().toUpperCase());
+        }
 
         if (query != null && !query.isBlank()) {
             String likeValue = "%" + query.trim().toLowerCase() + "%";
@@ -485,7 +504,9 @@ public class PublicStudioService {
                         .map(com.booksy.platform.storage.ImageStorage::urlOf).toList(),
                 logosOf(List.of(row.id())).get(row.id()),
                 CityLocator.cityOf(row.latitude(), row.longitude()),
-                zonesOf(List.of(row.id())).get(row.id())));
+                zonesOf(List.of(row.id())).get(row.id()),
+                jdbcTemplate.queryForList("SELECT brand_color FROM businesses WHERE id = ?", String.class, studioId)
+                        .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null)));
     }
 
     private Map<Long, String> zonesOf(java.util.Collection<Long> ids) {
@@ -619,7 +640,9 @@ public class PublicStudioService {
                         + "      AND (s.discount_starts_on IS NULL OR s.discount_starts_on <= CURRENT_DATE) "
                         + "      AND (s.discount_ends_on   IS NULL OR s.discount_ends_on   >= CURRENT_DATE) "
                         + "     THEN s.discount_percent END AS active_discount, "
-                        + "s.discount_ends_on "
+                        + "s.discount_ends_on, COALESCE(s.mobile_service, false) AS mobile_service, "
+                        + "COALESCE(s.virtual_appointment, false) AS virtual_appointment, "
+                        + "s.client_questions, s.message_to_client "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
@@ -646,9 +669,24 @@ public class PublicStudioService {
                             onOffer ? off.doubleValue() : null,
                             onOffer ? rs.getString("discount_label") : null,
                             onOffer && rs.getDate("discount_ends_on") != null
-                                    ? rs.getDate("discount_ends_on").toLocalDate() : null);
+                                    ? rs.getDate("discount_ends_on").toLocalDate() : null,
+                            rs.getBoolean("mobile_service"),
+                            rs.getBoolean("virtual_appointment"),
+                            parseQuestions(rs.getString("client_questions")),
+                            rs.getString("message_to_client"));
                 },
                 studioId);
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static List<Map<String, Object>> parseQuestions(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return JSON.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<Map<String, Object>>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     /** UX-19: the detail endpoint only — one availability scan per team member. */

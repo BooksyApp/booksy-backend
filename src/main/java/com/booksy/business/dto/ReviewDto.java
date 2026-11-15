@@ -36,5 +36,14 @@ public record ReviewDto(
         /** Photo URLs the customer attached (/api/public/uploads/<id>.jpg), at most three. */
         java.util.List<String> photos,
         /** The team member's photo (staff.avatar_url), null for initials. */
-        String staffAvatarUrl
-) {}
+        String staffAvatarUrl,
+        /**
+         * Every service of the reviewed visit, in time order, with who did it. One entry for
+         * an ordinary booking. A multi-service visit is reviewed once, so this is how a
+         * reader learns it was "Haircut + Beard trim" and not just the first.
+         */
+        java.util.List<ServiceRef> services
+) {
+    /** One service of the visit and the team member who did it. */
+    public record ServiceRef(String name, String staffName) {}
+}

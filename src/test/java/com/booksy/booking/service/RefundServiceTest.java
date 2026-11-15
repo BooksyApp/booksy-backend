@@ -81,4 +81,51 @@ class RefundServiceTest {
         svc.reconcileCancelledSale(null, "sale cancelled"); // no linked appointment → no-op
         verify(jdbc, never()).queryForMap(contains("FROM appointments"), eq((Object) null));
     }
+
+    /** A voided ticket: sale 7 took {@code net} (tip excluded) on a subtotal, with {@code linked} bookings. */
+    private void voidedSale(String net, String subtotal, int linked, String bookingLines, String refundedOnSale) {
+        appt("PAID", null);
+        Map<String, Object> sale = new HashMap<>();
+        sale.put("id", 7L);
+        sale.put("paid", new BigDecimal(net));
+        sale.put("subtotal", new BigDecimal(subtotal));
+        sale.put("status", "CANCELLED");
+        sale.put("payment_method", "CARD");
+        when(jdbc.queryForList(contains("FROM sales WHERE id = ?"), eq(7L))).thenReturn(java.util.List.of(sale));
+        when(jdbc.queryForObject(contains("FROM sale_appointments"), eq(Integer.class), any())).thenReturn(linked);
+        when(jdbc.queryForObject(contains("FROM sale_items"), eq(BigDecimal.class), any(), any()))
+                .thenReturn(new BigDecimal(bookingLines));
+        when(jdbc.queryForObject(contains("FROM refunds WHERE sale_id = ? AND booking_id"), eq(BigDecimal.class),
+                any(), any())).thenReturn(BigDecimal.ZERO);
+        when(jdbc.queryForObject(contains("FROM refunds WHERE sale_id = ? AND status"), eq(BigDecimal.class), any()))
+                .thenReturn(new BigDecimal(refundedOnSale));
+        when(jdbc.query(contains("SELECT payment_status FROM appointments"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), eq(55L))).thenReturn("PAID");
+    }
+
+    private void assertRefunded(String amount) {
+        verify(jdbc).update(contains("INSERT INTO refunds"), eq(9L), eq(55L), eq(7L),
+                eq(new BigDecimal(amount)), any(), any(), any());
+    }
+
+    @Test
+    void voidRefundsWhatWasChargedNotTheAppointmentListPrice() {
+        voidedSale("32.00", "32.00", 1, "32.00", "0");   // appointment price 40, offer price 32
+        svc.reconcileCancelledSale(55L, 7L, "void");
+        assertRefunded("32.00");
+    }
+
+    @Test
+    void saleLevelDiscountIsSpreadAcrossTheVisitLines() {
+        voidedSale("63.00", "70.00", 2, "40.00", "0");   // 10% off 70; this booking's line is 40
+        svc.reconcileCancelledSale(55L, 7L, "void");
+        assertRefunded("36.00");
+    }
+
+    @Test
+    void refundIsCappedByWhatIsLeftOnTheSale() {
+        voidedSale("62.00", "62.00", 1, "62.00", "50.00");   // 50 already went back
+        svc.reconcileCancelledSale(55L, 7L, "void");
+        assertRefunded("12.00");
+    }
 }

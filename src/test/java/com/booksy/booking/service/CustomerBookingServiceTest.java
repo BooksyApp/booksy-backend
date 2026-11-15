@@ -94,6 +94,28 @@ class CustomerBookingServiceTest {
                 .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
     }
 
+    @Test
+    void aServiceWithSelfBookingOffIsRefusedByTheServer() {
+        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), any(Object[].class)))
+                .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30,
+                        "is_visible", false, "is_active", true));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> svc.create(EMAIL, create(7, LocalDate.now().plusDays(3).toString(), "10:00")))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("cannot be booked online");
+    }
+
+    @Test
+    void aRequiredQuestionNeedsAnAnswerAndAnswersAreSnapshotted() {
+        String questions = "[{\"text\":\"Any allergies?\",\"required\":true},{\"text\":\"Photo link\",\"required\":false}]";
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> CustomerBookingService.checkedAnswers(questions, null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Any allergies?");
+        String json = CustomerBookingService.checkedAnswers(questions,
+                List.of(new com.booksy.booking.dto.BookingAnswer(" any allergies? ", "None")));
+        assertThat(json).contains("Any allergies?").contains("None").doesNotContain("Photo link");
+        assertThat(CustomerBookingService.checkedAnswers(null, null)).isNull();
+    }
+
     private Appointment owned(String status) {
         Appointment a = new Appointment();
         a.setId(5L);

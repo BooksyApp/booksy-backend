@@ -219,7 +219,7 @@ public class AvailabilityCalculationService {
         TreeSet<LocalTime> slots = new TreeSet<>();
         for (AvailableMaster staff : staffList) {
             addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
-                    duration, visitTotal, interval, padBefore, padAfter, padByService);
+                    duration, visitTotal, interval, padBefore, padAfter, padByService, info.parallelClients());
         }
         // A time that has already passed today is not a slot. Only whole past dates were
         // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
@@ -256,7 +256,7 @@ public class AvailabilityCalculationService {
     private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
             List<Appointment> appointments, int duration, int visitTotal, int interval, int padBefore, int padAfter,
-            Map<Long, int[]> padByService) {
+            Map<Long, int[]> padByService, int parallelClients) {
 
         StaffResponse sd = getStaffDetailsSync(staff.getId());
         if (sd == null) return;
@@ -297,14 +297,22 @@ public class AvailabilityCalculationService {
             LocalTime candStart = minusClamped(t, padBefore);
             LocalTime candEnd = plusClamped(slotEndActive, padAfter);
             boolean conflict = false;
+            int overlapping = 0;
+            boolean overlapsStrict = false;
             for (Appointment a : busy) {
                 int[] ep = padByService.getOrDefault(a.getServiceId(), ZERO_PAD);
                 LocalTime existStart = minusClamped(a.getStartTime(), ep[0]);
                 LocalTime existEnd = plusClamped(a.getEndTime(), ep[1]);
                 if (candStart.isBefore(existEnd) && existStart.isBefore(candEnd)) {
-                    conflict = true;
-                    break;
+                    overlapping++;
+                    if (!a.isAllowsParallel()) overlapsStrict = true;
                 }
+            }
+            // Parallel clients: overlap is fine while every booking it overlaps allows it too
+            // and the staff member is under this service's limit (0 = no limit).
+            if (overlapping > 0) {
+                conflict = parallelClients == 1 || overlapsStrict
+                        || (parallelClients > 0 && overlapping >= parallelClients);
             }
             if (!conflict) out.add(t);
         }

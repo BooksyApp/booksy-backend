@@ -43,6 +43,9 @@ public class AuthService {
     private final BlocklistGuard blocklist;
     private final com.booksy.platform.security.AccessTokenDenylist accessTokenDenylist;   // #75/#77
     private final com.booksy.business.api.BusinessProvisioningApi businessProvisioning;   // #230
+    // ENG-2: optional so a bare AuthService (tests) still builds; null = nothing is logged.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.consent.ConsentLogService consentLog;
 
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
@@ -148,6 +151,20 @@ public class AuthService {
         if ("BUSINESS_OWNER".equals(role)) {
             long businessId = businessProvisioning.provisionForOwner(user.getId(), request.businessName());
             user.setBusinessId(businessId);
+        }
+
+        // ENG-2: keep the proof of what they agreed to, with the wording version and source.
+        var consent = request.consent();
+        if (consentLog != null && consent != null) {
+            boolean salon = "BUSINESS_OWNER".equals(role);
+            String source = consent.source() != null ? consent.source() : salon ? "hub_register" : "web_signup";
+            if (Boolean.TRUE.equals(consent.acceptTerms())) {
+                consentLog.recordTermsAcceptance(user.getId(), email, user.getBusinessId(), consent.termsVersion(), source, salon);
+            }
+            if (consent.marketingOptIn() != null) {
+                consentLog.record(user.getId(), email, user.getBusinessId(), salon ? "owner_tips" : "marketing_email",
+                        consent.marketingOptIn(), consent.termsVersion(), source);
+            }
         }
 
         return buildAuthResponse(user);

@@ -1,16 +1,17 @@
 package com.booksy.catalog.service;
 
+import java.util.List;
+import java.util.Optional;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.booksy.catalog.api.ServiceCatalogApi;
 import com.booksy.catalog.api.ServiceInfo;
 import com.booksy.catalog.model.ServiceEntity;
 import com.booksy.catalog.repository.ServiceRepository;
 import com.booksy.catalog.repository.ServiceStaffAssignmentRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
-import java.util.Optional;
 
 /**
  * In-process implementation of {@link ServiceCatalogApi}. Thin adapter over the
@@ -52,6 +53,7 @@ public class ServiceCatalogApiImpl implements ServiceCatalogApi {
                 i(s.getPaddingBefore()),
                 i(s.getPaddingAfter()),
                 i(s.getProcessingDuring()),
-                i(s.getProcessingAfter()));
+                i(s.getProcessingAfter()),
+                s.getParallelClients() != null ? s.getParallelClients() : 1);
     }
 }

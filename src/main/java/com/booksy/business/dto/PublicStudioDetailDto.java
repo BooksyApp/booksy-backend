@@ -59,5 +59,7 @@ public record PublicStudioDetailDto(
         /** The city, from the coordinates (CityLocator), or null when not near a known one. */
         String city,
         /** IANA zone of the salon (businesses.timezone), for "open now" / "closes at". */
-        String timezone
+        String timezone,
+        /** The salon's own accent colour (#RRGGBB) from Branding, or null. */
+        String brandColor
 ) {}

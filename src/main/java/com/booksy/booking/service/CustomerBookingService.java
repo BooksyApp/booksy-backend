@@ -99,6 +99,42 @@ public class CustomerBookingService {
         return byId;
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper ANSWERS_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * The service's questions against what the customer sent: every required question needs
+     * an answer. Returns the answers as the JSON stored on the appointment (question text
+     * snapshotted, so editing the question later does not rewrite history), or null.
+     */
+    static String checkedAnswers(String questionsJson, List<com.booksy.booking.dto.BookingAnswer> given) {
+        if (questionsJson == null || questionsJson.isBlank()) return null;
+        List<Map<String, Object>> questions;
+        try {
+            questions = ANSWERS_JSON.readValue(questionsJson,
+                    new com.fasterxml.jackson.core.type.TypeReference<List<Map<String, Object>>>() {});
+        } catch (Exception e) {
+            return null;   // an unreadable question list must not stop anyone booking
+        }
+        List<Map<String, String>> out = new ArrayList<>();
+        for (Map<String, Object> q : questions) {
+            String text = String.valueOf(q.get("text")).trim();
+            String answer = given == null ? "" : given.stream()
+                    .filter(a -> a != null && a.question() != null && a.question().trim().equalsIgnoreCase(text))
+                    .map(a -> a.answer() == null ? "" : a.answer().trim())
+                    .findFirst().orElse("");
+            if (answer.isEmpty() && Boolean.TRUE.equals(q.get("required"))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please answer: " + text);
+            }
+            if (!answer.isEmpty()) out.add(Map.of("question", text, "answer", answer));
+        }
+        try {
+            return out.isEmpty() ? null : ANSWERS_JSON.writeValueAsString(out);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
         log.info("GET /api/customer/bookings for {}", email);
@@ -125,6 +161,11 @@ public class CustomerBookingService {
         Map<Long, Map<String, Object>> reviews = lookupById(
                 appts.stream().map(Appointment::getId).filter(java.util.Objects::nonNull).distinct().toList(),
                 "SELECT appointment_id AS id, rating, comment FROM reviews WHERE appointment_id IN (%s)");
+
+        // What the salon said to the customer about each service, and how it is delivered.
+        Map<Long, Map<String, Object>> serviceInfo = lookupById(
+                appts.stream().map(Appointment::getServiceId).filter(id -> id > 0).distinct().toList(),
+                "SELECT id, message_to_client, mobile_service, virtual_appointment FROM services WHERE id IN (%s)");
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
@@ -153,6 +194,14 @@ public class CustomerBookingService {
             // needs. Null for an ordinary single booking.
             row.put("seriesId", a.getSeriesId() != null ? a.getSeriesId().toString() : null);
             row.put("visitId", a.getVisitId() != null ? a.getVisitId().toString() : null);
+            // Who cancelled, and what they said: a salon's reason is for the customer to read.
+            row.put("cancelledBy", a.getCancelledBy());
+            row.put("cancellationNote", a.getCancellationNote());
+            Map<String, Object> svcInfo = serviceInfo.get(a.getServiceId());
+            row.put("messageToClient", svcInfo == null ? null : svcInfo.get("message_to_client"));
+            row.put("mobileService", svcInfo != null && Boolean.TRUE.equals(svcInfo.get("mobile_service")));
+            row.put("virtualAppointment", svcInfo != null && Boolean.TRUE.equals(svcInfo.get("virtual_appointment")));
+            row.put("answers", a.getAnswers());
 
             Map<String, Object> biz = businesses.get(a.getBusinessId());
             row.put("businessName", biz == null ? null : biz.get("name"));
@@ -316,7 +365,7 @@ public class CustomerBookingService {
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
-                    req.holdId(), req.holderKey());
+                    req.holdId(), req.holderKey(), null, item.answers());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -567,8 +616,11 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "There is no gift card balance in your wallet for this salon. Choose to pay at the salon.");
         }
-        appt.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(
-                preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale())); // #306
+        // #306: the customer's saved language, else the one they booked in. Empty when neither is
+        // known, so emails fall back to the salon country's language instead of assuming English.
+        String bookedIn = preferredLocaleOf(email) != null ? preferredLocaleOf(email) : req.locale();
+        appt.setPreferredLocale(bookedIn == null || bookedIn.isBlank() ? ""
+                : com.booksy.util.LocaleSupport.normalize(bookedIn));
         if (req.promoCode() != null && !req.promoCode().isBlank()) {
             // Validated here, not only at the till: a customer told at checkout that the
             // code they booked with does not apply has already made the trip. validate()
@@ -599,15 +651,30 @@ public class CustomerBookingService {
                     HttpStatus.BAD_REQUEST, "appointmentDate and startTime are required");
         }
         Integer serviceDuration = null;
+        String serviceMessage = null;
+        int parallelClients = 1;   // 1 = one client at a time, 0 = no limit
         boolean isClassService = false;   // #280
         Integer maxParticipants = null;
         try {
             Map<String, Object> svc = jdbcTemplate.queryForMap(
                     "SELECT name, " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
                             + " AS price, price AS list_price, "
-                            + "duration, resource_type_id, is_class, max_participants "
+                            + "duration, resource_type_id, is_class, max_participants, "
+                            + "COALESCE(is_visible, true) AS is_visible, COALESCE(is_active, true) AS is_active, "
+                            + "client_questions, message_to_client, COALESCE(parallel_clients, 1) AS parallel_clients "
                             + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
+            // "Allow self-booking" off (is_visible = false) and deactivated services are hidden
+            // from the booking screens, but hiding is not enforcement: a caller who knows the
+            // id could still book one. Refuse it here.
+            if (Boolean.FALSE.equals(svc.get("is_visible")) || Boolean.FALSE.equals(svc.get("is_active"))) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "This service cannot be booked online. Please contact the salon.");
+            }
+            serviceMessage = (String) svc.get("message_to_client");
+            parallelClients = svc.get("parallel_clients") instanceof Number pc ? pc.intValue() : 1;
+            appt.setAllowsParallel(parallelClients != 1);
+            appt.setClientAnswers(checkedAnswers((String) svc.get("client_questions"), req.answers()));
             appt.setServiceName((String) svc.get("name"));
             // The salon's offer, applied where the booking is priced rather than where it
             // is displayed — a discount shown on the card and charged in full at the
@@ -829,7 +896,18 @@ public class CustomerBookingService {
                         appt.getEndTime(),
                         appt.getStartTime());
                 if (conflicts != null && conflicts > 0) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                    if (parallelClients == 1) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                    }
+                    // Parallel clients: overlapping is fine while everyone it overlaps also
+                    // allows it and the staff member is under this service's limit (0 = none).
+                    Integer strict = jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' "
+                                    + "AND start_time < ? AND end_time > ? AND NOT allows_parallel",
+                            Integer.class, appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime());
+                    if ((strict != null && strict > 0) || (parallelClients > 0 && conflicts >= parallelClients)) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                    }
                 }
             }
         }
@@ -1028,6 +1106,9 @@ public class CustomerBookingService {
         resp.put("startTime", saved.getStartTime() != null ? saved.getStartTime().toString() : "");
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
         resp.put("status", saved.getStatus());
+        if (serviceMessage != null && !serviceMessage.isBlank()) {
+            resp.put("messageToClient", serviceMessage);
+        }
         resp.put("price", saved.getPrice());   // #272: reflects addon prices now folded in
         // What the code is worth on this booking, and what is left to pay. The discount
         // was only ever applied at the till, so a customer who entered a code saw the
@@ -1584,11 +1665,21 @@ public class CustomerBookingService {
                 appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
                 appt.getServiceName(), null, null,
                 appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
-                appt.getPreferredLocale());
+                appt.getPreferredLocale(), !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(appt.getServiceId()) : null);
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
             default -> bookingNotifications.bookingConfirmed(n);
+        }
+    }
+
+    private String serviceMessageOf(Long serviceId) {
+        try {
+            java.util.List<String> m = jdbcTemplate.queryForList(
+                    "SELECT message_to_client FROM services WHERE id = ?", String.class, serviceId);
+            return m.isEmpty() ? null : m.get(0);
+        } catch (Exception e) {
+            return null;
         }
     }
 

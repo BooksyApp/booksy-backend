@@ -68,7 +68,9 @@ public record CustomerBookingCreateRequest(
          * the balance at this salon and taken off it now; the till applies them at checkout and
          * a cancellation gives them back.
          */
-        @PositiveOrZero Long pointsToUse) {
+        @PositiveOrZero Long pointsToUse,
+        /** Answers to the service's questions, matched on the question text. */
+        @jakarta.validation.Valid @Size(max = 10) List<BookingAnswer> answers) {
 
     /** The shape before UX-26 — every call that does not spend points. */
     public CustomerBookingCreateRequest(
@@ -78,6 +80,17 @@ public record CustomerBookingCreateRequest(
             String giftCardCode, String holdId, String holderKey) {
         this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
                 depositSuccessUrl, depositCancelUrl, promoCode, notes, paymentPreference, giftCardCode, holdId,
-                holderKey, null);
+                holderKey, null, null);
+    }
+
+    /** The shape before questions — every call that carries no answers. */
+    public CustomerBookingCreateRequest(
+            Long businessId, Long serviceId, Integer staffId, String clientName, String appointmentDate,
+            String startTime, String endTime, List<Long> addonIds, String locale, String depositSuccessUrl,
+            String depositCancelUrl, String promoCode, String notes, String paymentPreference,
+            String giftCardCode, String holdId, String holderKey, Long pointsToUse) {
+        this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
+                depositSuccessUrl, depositCancelUrl, promoCode, notes, paymentPreference, giftCardCode, holdId,
+                holderKey, pointsToUse, null);
     }
 }

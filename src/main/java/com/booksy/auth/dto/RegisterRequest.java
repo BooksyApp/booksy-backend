@@ -22,5 +22,17 @@ public record RegisterRequest(
         @Pattern(regexp = "CUSTOMER|BUSINESS_OWNER", message = "role must be CUSTOMER or BUSINESS_OWNER") String role,
 
         // #230: optional — names the business created for a BUSINESS_OWNER on sign-up.
-        @Size(max = 255) String businessName
-) {}
+        @Size(max = 255) String businessName,
+
+        // ENG-2: what the person agreed to on the form. Optional, additive: an older client
+        // sends nothing and no consent is claimed on its behalf.
+        @jakarta.validation.Valid Consent consent
+) {
+    /** The boxes ticked at sign-up and the wording version shown. */
+    public record Consent(Boolean acceptTerms, String termsVersion, Boolean marketingOptIn, String source) {}
+
+    public RegisterRequest(String firstName, String lastName, String email, String password, String phone,
+                           String role, String businessName) {
+        this(firstName, lastName, email, password, phone, role, businessName, null);
+    }
+}

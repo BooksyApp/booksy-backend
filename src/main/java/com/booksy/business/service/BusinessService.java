@@ -26,6 +26,55 @@ public class BusinessService {
     private final BusinessCountryResolver countries;
 
     /**
+     * What this salon still needs before customers can book it, for the hub banner.
+     * {@code missing} are required steps (same rules as admin Activation); {@code recommended}
+     * are things that help but do not block (photos, platform verification).
+     */
+    public Map<String, Object> readiness(Long businessId) {
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT b.category, b.online_booking_enabled, b.suspended_at, b.verification_status, "
+                        + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active "
+                        + "   AND COALESCE(s.is_visible, TRUE)) AS services, "
+                        + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "
+                        + "(SELECT COUNT(*) FROM business_hours h WHERE h.business_id = b.id AND h.is_enabled) AS hours, "
+                        + "(SELECT COUNT(*) FROM business_photos p WHERE p.business_id = b.id) AS photos "
+                        + "FROM businesses b WHERE b.id = ?", businessId);
+        List<String> missing = new java.util.ArrayList<>(
+                com.booksy.platform.readiness.SalonReadiness.missingRequired(
+                        ((Number) row.get("services")).longValue(), ((Number) row.get("staff")).longValue(),
+                        ((Number) row.get("hours")).longValue(),
+                        Boolean.TRUE.equals(row.get("online_booking_enabled")), (String) row.get("category")));
+        if (row.get("suspended_at") != null) missing.add("suspended");
+        List<String> recommended = new java.util.ArrayList<>();
+        if (((Number) row.get("photos")).longValue() == 0) recommended.add("photos");
+        if (!"VERIFIED".equalsIgnoreCase(String.valueOf(row.get("verification_status")))) recommended.add("verification");
+        Map<String, Object> out = new HashMap<>();
+        out.put("bookable", missing.isEmpty());
+        out.put("missing", missing);
+        out.put("recommended", recommended);
+        return out;
+    }
+
+    /**
+     * The canonical (English) category name for what the client sent, which may be the name
+     * or the slug in any case. Blank or unknown is a 400: the list is owned by the backend.
+     */
+    String resolveCategory(String raw, boolean required) {
+        if (raw == null || raw.isBlank()) {
+            if (required) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A category is required");
+            return null;
+        }
+        String c = raw.trim();
+        List<String> hit = jdbc.queryForList(
+                "SELECT name FROM business_categories WHERE active AND (lower(name) = lower(?) OR slug = lower(?)) LIMIT 1",
+                String.class, c, c);
+        if (hit == null || hit.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category");
+        }
+        return hit.get(0);
+    }
+
+    /**
      * Creates a new business with the given details.
      * Defaults owner_id to the authenticated user if not provided.
      */
@@ -43,6 +92,8 @@ public class BusinessService {
         }
 
         String name = req.name() != null ? req.name() : "My Business";
+        // Founder decision 2026-11-15: a salon always has a category.
+        String category = resolveCategory(req.category(), true);
 
         String fullAddress = req.address() != null && req.city() != null
                 ? req.address() + ", " + req.city() + (req.country() != null ? ", " + req.country() : "")
@@ -56,7 +107,7 @@ public class BusinessService {
                 "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE') RETURNING id",
                 Long.class,
-                name, ownerId, req.category(), fullAddress, req.latitude(), req.longitude(), req.phone());
+                name, ownerId, category, fullAddress, req.latitude(), req.longitude(), req.phone());
 
         country.ifPresent(c -> applyCountry(businessId, c));
 
@@ -150,6 +201,16 @@ public class BusinessService {
      */
     @Transactional
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
+        // A category, when sent, must be a real one (blank would silently keep the old value
+        // through COALESCE, so it is refused instead). Absent = unchanged.
+        String category = null;
+        if (req.category() != null) {
+            List<String> current = jdbc.queryForList("SELECT category FROM businesses WHERE id = ?", String.class, id);
+            // A salon that already carries a legacy value keeps it when the form echoes it back.
+            boolean unchanged = !current.isEmpty() && current.get(0) != null
+                    && current.get(0).equalsIgnoreCase(req.category().trim());
+            category = unchanged ? current.get(0) : resolveCategory(req.category(), true);
+        }
         // Before anything is written: an unsupported country refuses the whole update.
         Optional<BusinessCountryResolver.Country> country =
                 countries.resolve(req.country(), req.latitude(), req.longitude());
@@ -186,7 +247,7 @@ public class BusinessService {
                         "min_booking_notice_minutes=COALESCE(?,min_booking_notice_minutes), " +
                         "max_booking_days_ahead=COALESCE(?,max_booking_days_ahead), " +
                         "accepted_payment_methods=COALESCE(?,accepted_payment_methods) WHERE id=?",
-                req.name(), req.category(), fullAddress,
+                req.name(), category, fullAddress,
                 req.phone(), req.website(), req.description(),
                 req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),

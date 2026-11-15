@@ -50,7 +50,7 @@ public class WaitlistEntry {
     private String status = "WAITING";
 
     @Column(name = "preferred_locale")   // #306
-    private String preferredLocale = "en";
+    private String preferredLocale = "";
 
     @CreatedDate
     @Column(name = "created_at", updatable = false)

@@ -21,6 +21,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.booking.dto.BookingConflict;
 import com.booksy.booking.model.Appointment;
 
 /**
@@ -54,7 +55,8 @@ public class BookingAppointmentService {
         // What the customer chose to pay with, and what was already taken from their gift
         // card at booking (V114). The calendar read neither, so a gift-card booking showed
         // "Paying with: At the salon" and the till asked for the full price.
-        + "payment_preference, gift_card_code, promo_code, "
+        + "override_applied, override_reason, override_by, override_by_name, override_at, "
+        + "payment_preference, gift_card_code, promo_code, visit_id, client_answers, cancelled_by, cancellation_note, "
         + "(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
         + " WHERE p.appointment_id = appointments.id AND p.refunded_at IS NULL "
         + " AND p.settled_sale_id IS NULL) AS prepaid_amount, "
@@ -100,10 +102,21 @@ public class BookingAppointmentService {
             a.setDepositPaid(rs.getBoolean("deposit_paid"));
             java.sql.Timestamp requestedAt = rs.getTimestamp("deposit_requested_at");
             a.setDepositRequestedAt(requestedAt != null ? requestedAt.toLocalDateTime() : null);
+            a.setOverrideApplied(rs.getBoolean("override_applied"));
+            a.setOverrideReason(rs.getString("override_reason"));
+            a.setOverrideBy(rs.getObject("override_by", Long.class));
+            a.setOverrideByName(rs.getString("override_by_name"));
+            java.sql.Timestamp ovAt = rs.getTimestamp("override_at");
+            a.setOverrideAt(ovAt != null ? ovAt.toLocalDateTime() : null);
             a.setPaymentPreference(rs.getString("payment_preference"));
             a.setGiftCardCode(rs.getString("gift_card_code"));
             // The till has to show the discount the customer was promised when they booked.
             a.setPromoCode(rs.getString("promo_code"));
+            // Services booked together in one visit: the calendar groups them on this.
+            a.setVisitId(rs.getObject("visit_id", java.util.UUID.class));
+            a.setClientAnswers(rs.getString("client_answers"));
+            a.setCancelledBy(rs.getString("cancelled_by"));
+            a.setCancellationNote(rs.getString("cancellation_note"));
             a.setPrepaidAmount(rs.getBigDecimal("prepaid_amount"));
             a.setPointsDiscount(rs.getBigDecimal("points_discount"));
             a.setPaidAmount(rs.getBigDecimal("paid_amount"));
@@ -212,10 +225,26 @@ public class BookingAppointmentService {
      */
     public void assertNoBufferConflict(long staffId, LocalDate date, LocalTime start, LocalTime end,
                                        long newServiceId, Long excludeId) {
-        if (staffId <= 0 || date == null || start == null || end == null) return;
+        for (BookingConflict c : scheduleClashes(staffId, date, start, end, newServiceId, excludeId)) {
+            if ("BUFFER_CONFLICT".equals(c.type())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "This time is within another booking's buffer for the selected staff member");
+            }
+        }
+    }
+
+    /**
+     * Every other booking of this staff member that this window runs into: a real overlap
+     * is DOUBLE_BOOKING (with the other booking's start and client, for the salon's confirm
+     * dialog), a clash only through the services' padding is BUFFER_CONFLICT.
+     */
+    public List<BookingConflict> scheduleClashes(long staffId, LocalDate date, LocalTime start, LocalTime end,
+                                                 long newServiceId, Long excludeId) {
+        List<BookingConflict> out = new ArrayList<>();
+        if (staffId <= 0 || date == null || start == null || end == null) return out;
         int[] newPad = servicePadding(newServiceId);
         StringBuilder sql = new StringBuilder(
-                "SELECT a.start_time, a.end_time, COALESCE(s.padding_before, 0) AS pb, COALESCE(s.padding_after, 0) AS pa "
+                "SELECT a.start_time, a.end_time, a.client_name, COALESCE(s.padding_before, 0) AS pb, COALESCE(s.padding_after, 0) AS pa "
                 + "FROM appointments a LEFT JOIN services s ON s.id = a.service_id "
                 + "WHERE a.staff_id = ? AND a.appointment_date = ? AND a.status <> 'CANCELLED'");
         List<Object> args = new ArrayList<>(List.of(staffId, date));
@@ -223,19 +252,29 @@ public class BookingAppointmentService {
             sql.append(" AND a.id <> ?");
             args.add(excludeId);
         }
+        sql.append(" ORDER BY a.start_time");
         for (Map<String, Object> r : jdbc.queryForList(sql.toString(), args.toArray())) {
+            LocalTime es = ((java.sql.Time) r.get("start_time")).toLocalTime();
+            LocalTime ee = ((java.sql.Time) r.get("end_time")).toLocalTime();
+            String client = r.get("client_name") == null ? "" : String.valueOf(r.get("client_name"));
+            if (start.isBefore(ee) && end.isAfter(es)) {
+                out.add(BookingConflict.of("DOUBLE_BOOKING",
+                        "There is already a booking at this time: " + es + (client.isEmpty() ? "" : " " + client),
+                        Map.of("start", es.toString(), "end", ee.toString(), "client", client)));
+                continue;
+            }
             int epb = ((Number) r.get("pb")).intValue();
             int epa = ((Number) r.get("pa")).intValue();
             if (newPad[0] == 0 && newPad[1] == 0 && epb == 0 && epa == 0) {
-                continue; // no buffer anywhere — the raw-overlap guards already cover this
+                continue; // no buffer anywhere
             }
-            LocalTime es = ((java.sql.Time) r.get("start_time")).toLocalTime();
-            LocalTime ee = ((java.sql.Time) r.get("end_time")).toLocalTime();
             if (BookingPadding.bufferOverlaps(start, end, newPad[0], newPad[1], es, ee, epb, epa)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "This time is within another booking's buffer for the selected staff member");
+                out.add(BookingConflict.of("BUFFER_CONFLICT",
+                        "This time is within another booking's buffer: " + es + (client.isEmpty() ? "" : " " + client),
+                        Map.of("start", es.toString(), "end", ee.toString(), "client", client)));
             }
         }
+        return out;
     }
 
     private int[] servicePadding(long serviceId) {
@@ -257,28 +296,60 @@ public class BookingAppointmentService {
      * (either the {@code WHERE NOT EXISTS} matched or the GiST constraint fired).
      */
     public long insertIfSlotFree(Appointment a, BookingRequestValues req, LocalDateTime now) {
+        return insertIfSlotFree(a, req, now, null);
+    }
+
+    /** Who forced a booking past its conflicts, and why (stored on the row). */
+    public record OverrideInfo(String reason, Long userId, String userName, LocalDateTime at) {}
+
+    /** Display name of a user for the override record, or null. */
+    public String userDisplayName(Long userId) {
+        if (userId == null) return null;
+        try {
+            List<String> n = jdbc.queryForList(
+                    "SELECT NULLIF(TRIM(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')), '') FROM users WHERE id = ?",
+                    String.class, userId);
+            return n.isEmpty() ? null : n.get(0);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * As {@link #insertIfSlotFree(Appointment, BookingRequestValues, LocalDateTime)}; with a
+     * non-null {@code override} the booking is saved even when it overlaps another one (the
+     * row is flagged, which exempts it from the exclusion constraint).
+     */
+    public long insertIfSlotFree(Appointment a, BookingRequestValues req, LocalDateTime now, OverrideInfo override) {
         Long staffIdParam = a.getStaffId() > 0 ? a.getStaffId() : null;
         Number id;
         try {
+            List<Object> args = new ArrayList<>();
+            args.add(a.getBusinessId()); args.add(staffIdParam); args.add(req.clientId()); args.add(a.getServiceId());
+            args.add(a.getAppointmentDate()); args.add(Time.valueOf(a.getStartTime())); args.add(Time.valueOf(a.getEndTime()));
+            args.add(a.getStatus()); args.add("PENDING"); args.add(Timestamp.valueOf(now)); args.add(Timestamp.valueOf(now));
+            args.add(a.getServiceName()); args.add(a.getClientName()); args.add(req.clientPhone()); args.add(req.clientEmail());
+            args.add(a.getPrice() != null ? a.getPrice() : req.price()); args.add(req.color()); args.add(req.notes());
+            args.add(req.idempotencyKey());
+            args.add(override != null); args.add(override == null ? null : override.reason());
+            args.add(override == null ? null : override.userId()); args.add(override == null ? null : override.userName());
+            args.add(override == null ? null : Timestamp.valueOf(override.at()));
+            String guard = "";
+            if (override == null) {
+                guard = "WHERE NOT EXISTS ("
+                    + "  SELECT 1 FROM appointments "
+                    // #156: an unassigned booking (staff_id IS NULL) is not a real resource.
+                    + "  WHERE staff_id = ? AND staff_id IS NOT NULL AND appointment_date = ? AND status != 'CANCELLED' "
+                    + "  AND start_time < ? AND end_time > ?) ";
+                args.add(staffIdParam); args.add(a.getAppointmentDate()); args.add(req.endTime()); args.add(req.startTime());
+            }
             id = jdbc.queryForObject(
                 "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, start_time, end_time, "
                 + "status, payment_status, created_at, updated_at, service_name, client_name, client_phone, client_email, price, "
-                + "color, notes, idempotency_key) "
-                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
-                + "WHERE NOT EXISTS ("
-                + "  SELECT 1 FROM appointments "
-                // #156: an unassigned booking (staff_id IS NULL) is not a real resource.
-                + "  WHERE staff_id = ? AND staff_id IS NOT NULL AND appointment_date = ? AND status != 'CANCELLED' "
-                + "  AND start_time < ? AND end_time > ?"
-                + ") RETURNING id",
-                Number.class,
-                a.getBusinessId(), staffIdParam, req.clientId(), a.getServiceId(),
-                a.getAppointmentDate(), Time.valueOf(a.getStartTime()), Time.valueOf(a.getEndTime()),
-                a.getStatus(), "PENDING", Timestamp.valueOf(now), Timestamp.valueOf(now),
-                a.getServiceName(), a.getClientName(), req.clientPhone(), req.clientEmail(),
-                a.getPrice() != null ? a.getPrice() : req.price(), req.color(), req.notes(), req.idempotencyKey(),
-                // WHERE NOT EXISTS parameters (conflict check)
-                staffIdParam, a.getAppointmentDate(), req.endTime(), req.startTime());
+                + "color, notes, idempotency_key, override_applied, override_reason, override_by, override_by_name, override_at) "
+                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+                + guard + "RETURNING id",
+                Number.class, args.toArray());
         } catch (EmptyResultDataAccessException e) {
             // WHERE NOT EXISTS matched → 0 rows inserted → RETURNING produced nothing.
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
@@ -303,24 +374,42 @@ public class BookingAppointmentService {
      * staff overlaps the new window (#48); 404 if the booking is gone.
      */
     public void updateIfSlotFree(long bookingId, Appointment a, BookingRequestValues req) {
+        updateIfSlotFree(bookingId, a, req, null);
+    }
+
+    /**
+     * As above; with a non-null {@code override} the overlap guard is skipped and the row is
+     * flagged. Without one the override flags are cleared (a clean move is a clean booking).
+     */
+    public void updateIfSlotFree(long bookingId, Appointment a, BookingRequestValues req, OverrideInfo override) {
         Long staffIdParam = a.getStaffId() > 0 ? a.getStaffId() : null;
         int rows;
         try {
+            List<Object> args = new ArrayList<>();
+            args.add(a.getBusinessId()); args.add(staffIdParam); args.add(req.clientId()); args.add(a.getServiceId());
+            args.add(a.getAppointmentDate()); args.add(Time.valueOf(a.getStartTime())); args.add(Time.valueOf(a.getEndTime()));
+            args.add(a.getStatus()); args.add(Timestamp.valueOf(LocalDateTime.now()));
+            args.add(a.getServiceName()); args.add(a.getClientName()); args.add(req.clientPhone()); args.add(req.clientEmail());
+            args.add(a.getPrice() != null ? a.getPrice() : req.price()); args.add(req.color()); args.add(req.notes());
+            args.add(override != null); args.add(override == null ? null : override.reason());
+            args.add(override == null ? null : override.userId()); args.add(override == null ? null : override.userName());
+            args.add(override == null ? null : Timestamp.valueOf(override.at()));
+            args.add(bookingId);
+            String guard = "";
+            if (override == null) {
+                guard = " AND NOT EXISTS ("
+                    + "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.staff_id IS NOT NULL AND c.appointment_date = ? "
+                    + "  AND c.status != 'CANCELLED' AND c.id != ? AND c.start_time < ? AND c.end_time > ?)";
+                args.add(staffIdParam); args.add(a.getAppointmentDate()); args.add(bookingId);
+                args.add(Time.valueOf(req.endTime())); args.add(Time.valueOf(req.startTime()));
+            }
             rows = jdbc.update(
                 "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = ?, service_id = ?, appointment_date = ?, "
                 + "start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, client_name = ?, "
-                + "client_phone = ?, client_email = ?, price = ?, color = ?, notes = ? "
-                + "WHERE id = ? AND NOT EXISTS ("
-                + "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.staff_id IS NOT NULL AND c.appointment_date = ? "
-                + "  AND c.status != 'CANCELLED' AND c.id != ? AND c.start_time < ? AND c.end_time > ?)",
-                a.getBusinessId(), staffIdParam, req.clientId(), a.getServiceId(),
-                a.getAppointmentDate(), Time.valueOf(a.getStartTime()), Time.valueOf(a.getEndTime()),
-                a.getStatus(), Timestamp.valueOf(LocalDateTime.now()),
-                a.getServiceName(), a.getClientName(), req.clientPhone(), req.clientEmail(),
-                a.getPrice() != null ? a.getPrice() : req.price(), req.color(), req.notes(),
-                bookingId,
-                staffIdParam, a.getAppointmentDate(), bookingId,
-                Time.valueOf(req.endTime()), Time.valueOf(req.startTime()));
+                + "client_phone = ?, client_email = ?, price = ?, color = ?, notes = ?, "
+                + "override_applied = ?, override_reason = ?, override_by = ?, override_by_name = ?, override_at = ? "
+                + "WHERE id = ?" + guard,
+                args.toArray());
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
         }
@@ -336,6 +425,21 @@ public class BookingAppointmentService {
     public void markStatus(long bookingId, String status) {
         jdbc.update("UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?",
                 status, Timestamp.valueOf(LocalDateTime.now()), bookingId);
+    }
+
+    /** The other appointments of a multi-service visit, in time order (the given one excluded). */
+    public List<Map<String, Object>> visitSiblings(java.util.UUID visitId, long excludingId) {
+        return jdbc.queryForList(
+                "SELECT a.id, a.status, a.payment_status, a.start_time, a.end_time, a.price, a.service_name "
+                + "FROM appointments a WHERE a.visit_id = ? AND a.id <> ? ORDER BY a.start_time, a.id",
+                visitId, excludingId);
+    }
+
+    /** The salon cancelled it: record who, when, and the message it gave the customer (<= 500). */
+    public void markCancelledBySalon(long bookingId, String note) {
+        String clean = note == null || note.isBlank() ? null : note.trim().substring(0, Math.min(note.trim().length(), 500));
+        jdbc.update("UPDATE appointments SET status = 'CANCELLED', cancelled_at = NOW(), cancelled_by = 'SALON', "
+                + "cancellation_note = ?, updated_at = NOW() WHERE id = ?", clean, bookingId);
     }
 
     /** #254: soft-delete — keep the row for the audit trail, just mark it CANCELLED. */

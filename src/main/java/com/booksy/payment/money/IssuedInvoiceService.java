@@ -137,6 +137,17 @@ public class IssuedInvoiceService {
     /** The numeric booking_id never leaves the API: swap it for the booking's public UUID. */
     private Map<String, Object> publicBooking(Map<String, Object> row) {
         Map<String, Object> out = new java.util.LinkedHashMap<>(row);
+        // The salon's receipt footer and brand colour (Branding), for whatever prints the document.
+        if (out.get("business_id") instanceof Number bid) {
+            try {
+                Map<String, Object> brand = jdbc.queryForMap(
+                        "SELECT receipt_footer, brand_color FROM businesses WHERE id = ?", bid.longValue());
+                out.put("receipt_footer", brand.get("receipt_footer"));
+                out.put("brand_color", brand.get("brand_color"));
+            } catch (Exception ignored) {
+                // Branding is decoration: an invoice without it is still a valid invoice.
+            }
+        }
         if (out.get("booking_id") instanceof Number n) {
             List<java.util.UUID> ids = jdbc.queryForList(
                     "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, n.longValue());

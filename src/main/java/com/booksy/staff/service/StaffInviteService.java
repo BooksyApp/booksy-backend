@@ -70,13 +70,9 @@ public class StaffInviteService {
 
         String salon = String.valueOf(staff.get("salon_name"));
         String link = hubUrl.replaceAll("/+$", "") + "/accept-invite?token=" + token;
-        String body = "Hi " + staff.get("name") + ",\n\n"
-                + salon + " has added you to their team on booqi.\n\n"
-                + "Set up your account to see your appointments and take payments:\n"
-                + link + "\n\n"
-                + "The link works once and expires in " + ttlDays + " days.\n"
-                + "If you were not expecting this, you can ignore this email.\n\n— booqi";
-        int queued = messages.broadcastEmail(List.of(email), salon + " invited you to booqi", body);
+        // Rendered in the member's (or the salon country's) language by the notification module.
+        int queued = messages.sendStaffInvite(email, String.valueOf(staff.get("name")), salon, businessId, link, ttlDays)
+                ? 1 : 0;
         log.info("Staff invite for staff id={} business={} queued={}", staffId, businessId, queued);
 
         Map<String, Object> out = new LinkedHashMap<>();

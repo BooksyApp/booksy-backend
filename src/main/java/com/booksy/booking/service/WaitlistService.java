@@ -63,7 +63,8 @@ public class WaitlistService {
         entry.setClientPhone(req.clientPhone());
         entry.setPreferredDate(req.preferredDate());
         entry.setStatus("WAITING");
-        entry.setPreferredLocale(com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
+        entry.setPreferredLocale(req.locale() == null || req.locale().isBlank() ? "" // unknown: salon country decides
+                : com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
         return repository.save(entry);
     }
 

@@ -36,6 +36,14 @@ public class RefundService {
      */
     @Transactional
     public Map<String, Object> refundBooking(long bookingId, BigDecimal amount, String reason) {
+        return refundBooking(bookingId, amount, reason, null);
+    }
+
+    /**
+     * @param forcedSaleId the (cancelled) sale being unwound, when the refund comes from voiding a
+     *     ticket; null means "the booking's completed sale, if any".
+     */
+    private Map<String, Object> refundBooking(long bookingId, BigDecimal amount, String reason, Long forcedSaleId) {
         Map<String, Object> appt;
         try {
             appt = jdbc.queryForMap(
@@ -64,11 +72,41 @@ public class RefundService {
         // What the customer actually paid for the visit — the till's sale, net of the tip
         // (the tip went to the stylist) — not the list price. Refunding the list price gave
         // back 50.00 on a visit paid 42.50 with a promo code.
-        Map<String, Object> sale = jdbc.queryForList(
-                "SELECT id, COALESCE(total, 0) - COALESCE(tip_amount, 0) AS paid, drawer_session_id, payment_method "
-                + "FROM sales WHERE appointment_id = ? AND status = 'COMPLETED' ORDER BY id DESC LIMIT 1",
+        Map<String, Object> sale = forcedSaleId != null
+                ? jdbc.queryForList(
+                        "SELECT id, COALESCE(total, 0) - COALESCE(tip_amount, 0) AS paid, "
+                        + "COALESCE(subtotal, 0) AS subtotal, drawer_session_id, payment_method, status "
+                        + "FROM sales WHERE id = ?", forcedSaleId).stream().findFirst().orElse(null)
+                : jdbc.queryForList(
+                "SELECT id, COALESCE(total, 0) - COALESCE(tip_amount, 0) AS paid, COALESCE(subtotal, 0) AS subtotal, "
+                + "drawer_session_id, payment_method, status "
+                + "FROM sales WHERE appointment_id = ? AND status = 'COMPLETED' "
+                // A visit ticket covers several bookings: its refund share is worked out below
+                // from what each booking's lines were charged.
+                + "ORDER BY id DESC LIMIT 1",
                 bookingId).stream().findFirst().orElse(null);
-        BigDecimal paid = sale != null && sale.get("paid") instanceof BigDecimal b ? b : price;
+        BigDecimal paid = price;
+        if (sale != null && sale.get("paid") instanceof BigDecimal net) {
+            long saleIdForShare = ((Number) sale.get("id")).longValue();
+            BigDecimal subtotal = sale.get("subtotal") instanceof BigDecimal st ? st : BigDecimal.ZERO;
+            paid = chargedShare(saleIdForShare, bookingId, net, subtotal);
+            // Never more than the sale took in total, nor than this booking's share, counting
+            // whatever has already gone back.
+            BigDecimal onBooking = nz(jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE sale_id = ? AND booking_id = ? "
+                    + "AND status = 'COMPLETED'", BigDecimal.class, saleIdForShare, bookingId));
+            BigDecimal onSale = nz(jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE sale_id = ? AND status = 'COMPLETED'",
+                    BigDecimal.class, saleIdForShare));
+            paid = paid.subtract(onBooking).min(net.subtract(onSale)).max(BigDecimal.ZERO);
+        }
+        if (forcedSaleId != null && sale != null && amount == null && paid.signum() <= 0) {
+            // Voiding a ticket that has nothing left to give back for this booking.
+            jdbc.update("UPDATE appointments SET payment_status = 'REFUNDED', updated_at = NOW() WHERE id = ?", bookingId);
+            jdbc.update("UPDATE commissions SET status = 'CANCELLED', updated_at = NOW() "
+                    + "WHERE appointment_id = ? AND status <> 'CANCELLED'", bookingId);
+            return summary(bookingId, BigDecimal.ZERO, null, reason, "NOTHING_TO_REFUND");
+        }
         BigDecimal refundAmount = amount != null ? amount : paid;
         if (refundAmount.signum() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A refund has to be more than zero");
@@ -98,8 +136,13 @@ public class RefundService {
                 + "WHERE appointment_id = ? AND status <> 'CANCELLED'", bookingId);
         if (saleId != null) {
             // A full refund unmakes the sale: revenue and analytics count COMPLETED sales
-            // only, so it would otherwise stay in the takings.
-            if (refundAmount.compareTo(paid) >= 0) {
+            // only, so it would otherwise stay in the takings. A voided (CANCELLED) ticket
+            // stays cancelled, and a visit ticket is only refunded once all of it has gone back.
+            BigDecimal saleNet = sale.get("paid") instanceof BigDecimal n ? n : BigDecimal.ZERO;
+            BigDecimal refundedOnSale = nz(jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE sale_id = ? AND status = 'COMPLETED'",
+                    BigDecimal.class, saleId));
+            if ("COMPLETED".equals(String.valueOf(sale.get("status"))) && refundedOnSale.compareTo(saleNet) >= 0) {
                 jdbc.update("UPDATE sales SET status = 'REFUNDED', updated_at = NOW() WHERE id = ?", saleId);
             }
             // Cash handed back comes out of the drawer if it is open, so the count balances.
@@ -122,6 +165,39 @@ public class RefundService {
      * #242: called by {@code SalesService.cancel} — if the cancelled sale's linked
      * appointment was paid, refund it. Silent no-op when there's nothing to refund.
      */
+    @Transactional
+    public void reconcileCancelledSale(Long appointmentId, Long saleId, String reason) {
+        if (appointmentId == null) {
+            return;
+        }
+        String status = jdbc.query(
+                "SELECT payment_status FROM appointments WHERE id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, appointmentId);
+        if ("PAID".equals(status)) {
+            refundBooking(appointmentId, null, reason != null ? reason : "Sale cancelled", saleId);
+        }
+    }
+
+    /** What this booking's lines were charged on the sale, after the sale-level discount. */
+    private BigDecimal chargedShare(long saleId, long bookingId, BigDecimal net, BigDecimal subtotal) {
+        Integer linked = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sale_appointments WHERE sale_id = ?", Integer.class, saleId);
+        if (linked == null || linked <= 1) {
+            return net;   // a ticket for one booking: everything charged (less tip) is this booking's
+        }
+        BigDecimal lines = nz(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(total_price), 0) FROM sale_items WHERE sale_id = ? AND appointment_id = ?",
+                BigDecimal.class, saleId, bookingId));
+        if (subtotal.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return net.multiply(lines).divide(subtotal, 2, java.math.RoundingMode.HALF_UP).min(net);
+    }
+
+    private static BigDecimal nz(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v;
+    }
+
     @Transactional
     public void reconcileCancelledSale(Long appointmentId, String reason) {
         if (appointmentId == null) {

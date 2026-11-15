@@ -24,5 +24,12 @@ public record PublicServiceDto(
         String discountLabel,
         /** The day the offer stops, or null for an open-ended one. Lets a client with
          *  stale data retire its own struck-through price. */
-        java.time.LocalDate discountEndsOn
+        java.time.LocalDate discountEndsOn,
+        /** Delivered at the client's address / online rather than at the salon. */
+        boolean mobileService,
+        boolean virtualAppointment,
+        /** What the salon asks at booking: [{text, required}]. Empty when nothing is asked. */
+        java.util.List<java.util.Map<String, Object>> questions,
+        /** Shown to the customer once booked. */
+        String messageToClient
 ) {}

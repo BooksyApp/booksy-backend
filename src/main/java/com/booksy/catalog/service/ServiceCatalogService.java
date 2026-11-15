@@ -110,6 +110,7 @@ public class ServiceCatalogService {
         entity.setResourceTypeId(req.resourceTypeId());   // #282
         entity.setIsClass(req.isClass() != null ? req.isClass() : false);   // #280
         entity.setMaxParticipants(req.maxParticipants());
+        applyClientSettings(entity, req);
         // #93: createdAt/updatedAt are set by @CreatedDate/@LastModifiedDate (AuditingEntityListener).
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
@@ -170,6 +171,7 @@ public class ServiceCatalogService {
         if (req.availableFrom() != null) entity.setAvailableFrom(req.availableFrom());   // #277
         if (req.availableTo() != null) entity.setAvailableTo(req.availableTo());
         if (req.resourceTypeId() != null) entity.setResourceTypeId(req.resourceTypeId());   // #282
+        applyClientSettings(entity, req);
         if (req.isClass() != null) entity.setIsClass(req.isClass());   // #280
         if (req.maxParticipants() != null) entity.setMaxParticipants(req.maxParticipants());
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
@@ -522,8 +524,46 @@ public class ServiceCatalogService {
             // Null here on purpose: this mapper serves the salon's own endpoints, where the
             // price in the box has to be the one the salon typed. withOffers() below adds
             // them for the public lists.
-            null, null, null, null
+            null, null, null, null,
+            questionsOf(s.getClientQuestions()), s.getMessageToClient(),
+            s.getParallelClients() != null ? s.getParallelClients() : 1,
+            s.getTaxRate()
         );
+    }
+
+    /** Questions, message and parallel clients: only touched when the request carries them. */
+    private void applyClientSettings(ServiceEntity entity, ServiceCreateRequest req) {
+        if (req.questions() != null) {
+            var clean = req.questions().stream()
+                    .filter(q -> q != null && q.text() != null && !q.text().isBlank())
+                    .map(q -> new com.booksy.catalog.dto.ServiceQuestion(q.text().trim(), Boolean.TRUE.equals(q.required())))
+                    .toList();
+            try {
+                entity.setClientQuestions(clean.isEmpty() ? null : QUESTIONS_JSON.writeValueAsString(clean));
+            } catch (Exception e) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid questions");
+            }
+        }
+        if (req.messageToClient() != null) {
+            entity.setMessageToClient(req.messageToClient().isBlank() ? null : req.messageToClient().trim());
+        }
+        if (req.parallelClients() != null) entity.setParallelClients(req.parallelClients());
+        // Always taken from the request on update: sending none means "use the business rate".
+        entity.setTaxRate(req.taxRate());
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper QUESTIONS_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    static List<com.booksy.catalog.dto.ServiceQuestion> questionsOf(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return QUESTIONS_JSON.readValue(json,
+                    new com.fasterxml.jackson.core.type.TypeReference<List<com.booksy.catalog.dto.ServiceQuestion>>() {});
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     /**
@@ -577,7 +617,8 @@ public class ServiceCatalogService {
                 dto.availableFrom(), dto.availableTo(), dto.resourceTypeId(),
                 dto.isClass(), dto.maxParticipants(),
                 dto.price(), off, (String) offer.get("discount_label"),
-                ends == null ? null : ends.toLocalDate()
+                ends == null ? null : ends.toLocalDate(),
+                dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate()
             );
         }).toList();
     }

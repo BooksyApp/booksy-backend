@@ -93,7 +93,7 @@ public class ReviewService {
         Map<String, Object> appt;
         try {
             appt = jdbc.queryForMap(
-                    "SELECT business_id, staff_id, status, client_email FROM appointments WHERE id = ?",
+                    "SELECT business_id, staff_id, status, client_email, visit_id FROM appointments WHERE id = ?",
                     appointmentId);
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found: " + appointmentId);
@@ -114,6 +114,23 @@ public class ReviewService {
         }
         if (reviewRepository.existsByAppointmentId(appointmentId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This visit has already been reviewed");
+        }
+        // A visit booked with several services is one visit: one review, once every service
+        // that is still on has been done.
+        if (appt.get("visit_id") != null) {
+            Integer reviewed = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM reviews r JOIN appointments a ON a.id = r.appointment_id WHERE a.visit_id = ?",
+                    Integer.class, appt.get("visit_id"));
+            if (reviewed != null && reviewed > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This visit has already been reviewed");
+            }
+            Integer open = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM appointments WHERE visit_id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')",
+                    Integer.class, appt.get("visit_id"));
+            if (open != null && open > 0) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Every service of this visit has to be finished before it can be reviewed");
+            }
         }
 
         Long resolvedStaff = staffId;
@@ -175,9 +192,20 @@ public class ReviewService {
      */
     @Transactional(readOnly = true)
     public java.util.Optional<ReviewDto> findMineForAppointment(long appointmentId, String callerEmail) {
-        return reviewRepository.findByAppointmentId(appointmentId)
-                .filter(r -> ownedBy(r, callerEmail))
-                .map(this::toDto);
+        java.util.Optional<Review> own = reviewRepository.findByAppointmentId(appointmentId);
+        if (own.isEmpty()) {
+            // Opened from another appointment of the same visit: it is the same review.
+            try {
+                List<Long> ids = jdbc.queryForList(
+                        "SELECT r.id FROM reviews r JOIN appointments a ON a.id = r.appointment_id "
+                        + "WHERE a.visit_id IS NOT NULL AND a.visit_id = (SELECT visit_id FROM appointments WHERE id = ?) LIMIT 1",
+                        Long.class, appointmentId);
+                if (!ids.isEmpty()) own = reviewRepository.findById(ids.get(0));
+            } catch (Exception ignored) {
+                // falls through to "no review"
+            }
+        }
+        return own.filter(r -> ownedBy(r, callerEmail)).map(this::toDto);
     }
 
     /**
@@ -237,7 +265,23 @@ public class ReviewService {
                 r.getAppointmentId() == null ? null : bookingRefs.publicIdOf(r.getAppointmentId()), r.getRating(), r.getComment(), r.getCreatedAt(),
                 authorNameOf(r.getUserId()), r.getReply(), r.getRepliedAt(),
                 serviceNameOf(r.getAppointmentId()), staffNameOf(r.getStaffId()), photosOf(r.getId()),
-                staffAvatarOf(r.getStaffId()));
+                staffAvatarOf(r.getStaffId()), servicesOf(r.getAppointmentId()));
+    }
+
+    /** Every service of the reviewed visit (just the one for an ordinary booking), in time order. */
+    private List<ReviewDto.ServiceRef> servicesOf(Long appointmentId) {
+        if (appointmentId == null) return List.of();
+        try {
+            return jdbc.query(
+                    "SELECT s.name, st.name AS staff_name FROM appointments a "
+                    + "JOIN services s ON s.id = a.service_id LEFT JOIN staff st ON st.id = a.staff_id "
+                    + "WHERE (a.id = ? OR (a.visit_id IS NOT NULL AND a.visit_id = (SELECT visit_id FROM appointments WHERE id = ?))) "
+                    + "AND a.status <> 'CANCELLED' ORDER BY a.start_time, a.id",
+                    (rs, i) -> new ReviewDto.ServiceRef(rs.getString("name"), rs.getString("staff_name")),
+                    appointmentId, appointmentId);
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     /** The review's photo URLs, in the order the customer added them. */

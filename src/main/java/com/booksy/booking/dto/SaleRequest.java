@@ -47,8 +47,26 @@ public record SaleRequest(
         @Valid List<SalePaymentRequest> payments,
         /** Who each part of the tip belongs to. Absent means the whole tip goes to whoever did the work. */
         @Valid List<SaleTipRequest> tips,
-        @Valid List<SaleItemRequest> items
+        @Valid List<SaleItemRequest> items,
+        /**
+         * One visit, one ticket: every appointment (public id) this sale settles. Unioned
+         * with {@code appointmentId}, which stays for older clients.
+         */
+        List<String> appointmentIds
 ) {
+
+    /** The shape before {@code appointmentIds}; older callers keep compiling and behaving the same. */
+    public SaleRequest(Integer businessId, Integer staffId, Integer clientId, String appointmentId,
+            String clientName, String clientPhone, String clientEmail, String saleDate, String saleTime,
+            BigDecimal subtotal, BigDecimal discountAmount, BigDecimal discountPercent, BigDecimal tipAmount,
+            BigDecimal tipPercent, BigDecimal paymentAmount, BigDecimal changeAmount,
+            BigDecimal splitCashAmount, BigDecimal splitCardAmount, String paymentMethod, String notes,
+            List<SalePaymentRequest> payments, List<SaleTipRequest> tips, List<SaleItemRequest> items) {
+        this(businessId, staffId, clientId, appointmentId, clientName, clientPhone, clientEmail, saleDate,
+                saleTime, subtotal, discountAmount, discountPercent, tipAmount, tipPercent, paymentAmount,
+                changeAmount, splitCashAmount, splitCardAmount, paymentMethod, notes, payments, tips, items,
+                null);
+    }
 
     /** One tender against the bill. */
     public record SalePaymentRequest(

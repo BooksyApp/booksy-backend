@@ -80,7 +80,8 @@ public class SalesService {
                 "s.split_cash_amount, s.split_card_amount, s.status, s.notes, " +
                 "s.bill_number, s.bill_id, s.appointment_id, s.created_at, " +
                 "si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
-                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
+                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes, " +
+                "si.appointment_id AS item_appointment_id " +
                 "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.business_id = ?";
 
         List<Object> params = new ArrayList<>();
@@ -119,9 +120,19 @@ public class SalesService {
     public Map<String, Object> getById(long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT s.*, si.id AS item_id, si.service_id, si.service_name AS item_service_name, " +
-                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes " +
+                "si.service_type, si.quantity, si.unit_price, si.total_price, si.duration, si.notes AS item_notes, " +
+                "si.appointment_id AS item_appointment_id " +
                 "FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE s.id = ?", id);
-        if (!rows.isEmpty()) return buildSaleResponse(rows);
+        if (!rows.isEmpty()) {
+            Map<String, Object> built = buildSaleResponse(rows);
+            List<Long> linked = jdbc.queryForList(
+                    "SELECT appointment_id FROM sale_appointments WHERE sale_id = ? ORDER BY appointment_id",
+                    Long.class, id);
+            if (linked != null && !linked.isEmpty()) {
+                built.put("appointmentIds", linked.stream().map(bookingRefs::publicIdOf).toList());
+            }
+            return built;
+        }
 
         // #142: not a real sale — a legacy client may be passing an appointment id.
         // This is an explicit fallback, not a swallowed error: a broken sales query
@@ -188,7 +199,34 @@ public class SalesService {
         // to the cashier. PM call (2026-09-05): NEVER block the sale over it — a walk-in
         // is real revenue already happening; refusing to record it because the calendar
         // disagrees is worse than a stale calendar. Just flag it in the response.
-        Long requestedAppointmentId = bookingRefs.resolveOrNull(req.appointmentId());
+        // One visit, one ticket: appointmentId and appointmentIds are united, first one is primary.
+        java.util.LinkedHashSet<Long> visitIds = new java.util.LinkedHashSet<>();
+        Long single = bookingRefs.resolveOrNull(req.appointmentId());
+        if (single != null) visitIds.add(single);
+        if (req.appointmentIds() != null) {
+            for (String ref : req.appointmentIds()) {
+                Long id = bookingRefs.resolveOrNull(ref);
+                if (id != null) visitIds.add(id);
+            }
+        }
+        if (visitIds.size() > 1) {
+            for (Long id : visitIds) {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT business_id, payment_status, status FROM appointments WHERE id = ?", id);
+                Object owner = rows.isEmpty() ? null : rows.get(0).get("business_id");
+                if (!(owner instanceof Number n) || n.intValue() != businessId) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found");
+                }
+                if ("PAID".equals(rows.get(0).get("payment_status"))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Appointment " + id + " is already paid");
+                }
+                if ("CANCELLED".equalsIgnoreCase(String.valueOf(rows.get(0).get("status")))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Appointment " + id + " is cancelled and cannot be on the ticket");
+                }
+            }
+        }
+        Long requestedAppointmentId = visitIds.isEmpty() ? null : visitIds.iterator().next();
         Integer conflictingAppointmentId = null;
         Integer walkInStaffId = toIntOrNull(req.staffId());
         if (requestedAppointmentId == null && walkInStaffId != null) {
@@ -390,12 +428,20 @@ public class SalesService {
             log.warn("Commission recording failed for sale {}: {}", saleId, e.toString());
         }
 
-        // Sync payment status back to the appointment if appointmentId is provided
-        if (finalAppointmentIdForSale != null) {
+        // Sync payment status back to every appointment on the ticket
+        List<Long> settled = new ArrayList<>(visitIds);
+        if (settled.isEmpty() && finalAppointmentIdForSale != null) settled.add(finalAppointmentIdForSale);
+        for (Long apptId : settled) {
             try {
                 jdbc.update("UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ?",
-                    finalAppointmentIdForSale);
+                    apptId);
             } catch (Exception ignored) { /* Non-fatal — appointment may not exist or be linked */ }
+        }
+        if (visitIds.size() > 1) {
+            for (Long apptId : visitIds) {
+                jdbc.update("INSERT INTO sale_appointments (sale_id, appointment_id) VALUES (?,?) "
+                        + "ON CONFLICT DO NOTHING", saleId, apptId);
+            }
         }
 
         Map<String, Object> response = getById(saleId);
@@ -414,12 +460,24 @@ public class SalesService {
         Long linkedAppointment = jdbc.query(
                 "SELECT appointment_id FROM sales WHERE id = ?",
                 rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, id);
+        // A visit ticket settled several appointments; voiding it reverts every one of them.
+        List<Long> visitAppointments = jdbc.queryForList(
+                "SELECT appointment_id FROM sale_appointments WHERE sale_id = ? ORDER BY appointment_id",
+                Long.class, id);
         int salesRows = jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id);
 
         if (salesRows > 0) {
             // #242: a cancelled sale must reconcile the money — refund a linked paid
             // booking and cancel its commissions.
-            refundService.reconcileCancelledSale(linkedAppointment, "Sale " + id + " cancelled");
+            java.util.LinkedHashSet<Long> toRevert = new java.util.LinkedHashSet<>();
+            if (linkedAppointment != null) toRevert.add(linkedAppointment);
+            if (visitAppointments != null) toRevert.addAll(visitAppointments);
+            if (toRevert.isEmpty()) {
+                refundService.reconcileCancelledSale(null, id, "Sale " + id + " cancelled");
+            }
+            for (Long apptId : toRevert) {
+                refundService.reconcileCancelledSale(apptId, id, "Sale " + id + " cancelled");
+            }
             return;
         }
         // legacy appointment-as-sale path
@@ -484,6 +542,7 @@ public class SalesService {
                 item.put("unitPrice", r2.getOrDefault("unit_price", r2.getOrDefault("total", BigDecimal.ZERO)));
                 item.put("totalPrice", r2.getOrDefault("total_price", r2.getOrDefault("total", BigDecimal.ZERO)));
                 item.put("duration", r2.get("duration"));
+                item.put("appointmentId", publicIdOfAppointment(r2.get("item_appointment_id")));
                 items.add(item);
             }
         }

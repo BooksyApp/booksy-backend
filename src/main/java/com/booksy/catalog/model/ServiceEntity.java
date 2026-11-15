@@ -113,6 +113,22 @@ public class ServiceEntity {
     @Builder.Default
     private Integer processingAfter = 0;
 
+    /** JSON: [{"text": "...", "required": true}]. Read and written through the service. */
+    @Column(name = "client_questions")
+    private String clientQuestions;
+
+    @Column(name = "message_to_client")
+    private String messageToClient;
+
+    /** Clients one staff member can take at once; 1 = one at a time, 0 = no limit. */
+    @Column(name = "parallel_clients")
+    @Builder.Default
+    private Integer parallelClients = 1;
+
+    /** Percent VAT for this service; null = the business's own rate. */
+    @Column(name = "tax_rate")
+    private BigDecimal taxRate;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

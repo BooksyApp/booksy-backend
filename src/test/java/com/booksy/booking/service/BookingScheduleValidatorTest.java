@@ -131,4 +131,13 @@ class BookingScheduleValidatorTest {
         when(catalog.assignedStaffIds(6L)).thenReturn(List.of());
         assertThatCode(() -> validator.assertStaffPerformsService(6L, 7L)).doesNotThrowAnyException(); // open service
     }
+
+    @Test
+    @DisplayName("a weekday with no business_hours row (absent from openDays, as availability sees it) is a CLOSED_DAY conflict")
+    void dayWithoutHoursRowIsClosed() {
+        LocalDate tuesday = monday.plusDays(1); // the setUp business only lists Monday as open
+        var found = validator.collect(1L, 7L, tuesday, LocalTime.of(11, 0), LocalTime.of(12, 0));
+        org.assertj.core.api.Assertions.assertThat(found)
+                .anyMatch(c -> "CLOSED_DAY".equals(c.type()));
+    }
 }

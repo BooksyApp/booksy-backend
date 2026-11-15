@@ -83,12 +83,27 @@ public class PaymentConfirmationService {
         // The client sends the booking's public UUID; resolve it ONCE and work with the
         // internal id below. A missing/blank value stays absent, as before.
         Map<String, Object> body = new java.util.HashMap<>(rawBody);
+        // One visit, one ticket: the till may name every appointment it settles
+        // (appointmentIds), the old single appointmentId still works, and when both are
+        // sent they are united. The first one is the "primary" the single-appointment
+        // logic below keys off (sales.appointment_id, the promo it was booked with).
+        BookingRefsImpl refs = new BookingRefsImpl(jdbc);
+        java.util.LinkedHashSet<Long> visitIds = new java.util.LinkedHashSet<>();
         Object rawRef = rawBody.get("appointmentId");
-        if (rawRef == null || rawRef.toString().isBlank()) {
-            body.remove("appointmentId");
-        } else {
-            body.put("appointmentId", new BookingRefsImpl(jdbc).resolve(rawRef.toString()));
+        if (rawRef != null && !rawRef.toString().isBlank()) {
+            visitIds.add(refs.resolve(rawRef.toString()));
         }
+        if (rawBody.get("appointmentIds") instanceof List<?> rawIds) {
+            for (Object ref : rawIds) {
+                if (ref != null && !ref.toString().isBlank()) visitIds.add(refs.resolve(ref.toString()));
+            }
+        }
+        body.remove("appointmentId");
+        body.remove("appointmentIds");
+        if (!visitIds.isEmpty()) {
+            body.put("appointmentId", visitIds.iterator().next());
+        }
+        final List<Long> apptIds = new ArrayList<>(visitIds);
         int businessId = toInt(body.get("businessId"));
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
@@ -104,9 +119,9 @@ public class PaymentConfirmationService {
         // The booking must belong to the salon taking the money. The tenant check sees only
         // businessId, so a salon could ring up another salon's booking under its own id and
         // book revenue (and stylist commission) against a visit that was never theirs.
-        if (apptId != null) {
+        for (Long id : apptIds) {
             Integer owner = jdbc.query("SELECT business_id FROM appointments WHERE id = ?",
-                    rs -> rs.next() ? (Integer) rs.getInt(1) : null, apptId);
+                    rs -> rs.next() ? (Integer) rs.getInt(1) : null, id);
             if (owner == null || owner != businessId) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found");
             }
@@ -115,9 +130,9 @@ public class PaymentConfirmationService {
         // COMPLETED weeks ahead, so the customer saw "Completed" (and could review it) for a
         // visit they had not had. Product decision 2026-11-13: take payment on the day; until
         // then the salon can reschedule or cancel.
-        if (apptId != null) {
+        for (Long id : apptIds) {
             java.time.LocalDate visitDay = jdbc.query("SELECT appointment_date FROM appointments WHERE id = ?",
-                    rs -> rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null, apptId);
+                    rs -> rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null, id);
             java.time.LocalDate salonToday = java.time.LocalDate.now(salonZone(businessId));
             if (visitDay != null && visitDay.isAfter(salonToday)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -125,13 +140,24 @@ public class PaymentConfirmationService {
                                 + "or reschedule or cancel it.");
             }
         }
-        if (apptId != null) {
+        for (Long id : apptIds) {
             String status = jdbc.query(
                     "SELECT payment_status FROM appointments WHERE id = ? AND business_id = ?",
-                    rs -> rs.next() ? rs.getString(1) : null, apptId, businessId);
+                    rs -> rs.next() ? rs.getString(1) : null, id, businessId);
             if ("PAID".equals(status)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Appointment " + apptId + " is already paid");
+                        "Appointment " + id + " is already paid");
+            }
+            // A cancelled service of a part-cancelled visit is not on the ticket. Only
+            // enforced for a visit ticket: a lone booking behaves as it always has.
+            if (apptIds.size() > 1) {
+                String lifecycle = jdbc.query(
+                        "SELECT status FROM appointments WHERE id = ? AND business_id = ?",
+                        rs -> rs.next() ? rs.getString(1) : null, id, businessId);
+                if ("CANCELLED".equalsIgnoreCase(lifecycle)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Appointment " + id + " is cancelled and cannot be on the ticket");
+                }
             }
         }
 
@@ -186,10 +212,14 @@ public class PaymentConfirmationService {
         String promoCode = body.get("promoCode") == null ? null : String.valueOf(body.get("promoCode")).trim();
         // The code the customer booked with. The till never sent it, so a booking the
         // customer saw at 42.50 was charged 50.00 and the code never counted as used.
-        String[] booked = toIntOrNull(body.get("appointmentId")) == null ? null : jdbc.query(
-                "SELECT promo_code, promo_reserved FROM appointments WHERE id = ? AND business_id = ?",
-                rs -> rs.next() ? new String[] {rs.getString(1), String.valueOf(rs.getBoolean(2))} : null,
-                toIntOrNull(body.get("appointmentId")), businessId);
+        String[] booked = null;
+        for (Long id : apptIds) {
+            String[] row = jdbc.query(
+                    "SELECT promo_code, promo_reserved FROM appointments WHERE id = ? AND business_id = ?",
+                    rs -> rs.next() ? new String[] {rs.getString(1), String.valueOf(rs.getBoolean(2))} : null,
+                    id, businessId);
+            if (booked == null || (booked[0] == null && row != null && row[0] != null)) booked = row;
+        }
         if ((promoCode == null || promoCode.isEmpty()) && booked != null) {
             promoCode = booked[0];
         }
@@ -305,6 +335,12 @@ public class PaymentConfirmationService {
 
         if (saleId == null) throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to record sale");
 
+        // Every appointment this ticket settles (sales.appointment_id holds only the first).
+        for (Long linkedId : apptIds) {
+            jdbc.update("INSERT INTO sale_appointments (sale_id, appointment_id) VALUES (?,?) ON CONFLICT DO NOTHING",
+                    saleId, linkedId);
+        }
+
         // The tip belongs to whoever did the work, not to the salon. A cash tip is already
         // in their hand out of the drawer, so it is settled on the spot; a card tip arrived
         // with the payment and is owed at payroll.
@@ -328,8 +364,9 @@ public class PaymentConfirmationService {
             // items — fail the whole confirmation (the @Transactional rolls back the sale).
             jdbc.update(
                     "INSERT INTO sale_items (sale_id, service_id, service_name, service_type, quantity, "
-                    + "unit_price, total_price, duration, notes, covered_by, membership_id, gift_card_amount) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    + "unit_price, total_price, duration, notes, covered_by, membership_id, gift_card_amount, "
+                    + "appointment_id) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     saleId, toIntOrNull(item.get("serviceId")),
                     item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
                     qty, unitPrice, totalPrice,
@@ -339,7 +376,8 @@ public class PaymentConfirmationService {
                     // to say which line was which.
                     item.get("coveredBy"),
                     toLongOrNull(item.get("membershipId")),
-                    MoneyUtils.toBigDecimalOrNull(item.get("giftCardAmount")));
+                    MoneyUtils.toBigDecimalOrNull(item.get("giftCardAmount")),
+                    lineAppointment(item, refs, apptIds));
         }
 
         // #59: apply commission_rules to the sold lines and record commissions rows.
@@ -399,14 +437,19 @@ public class PaymentConfirmationService {
         List<Map<String, Object>> tenders = readTenders(body, total);
         // Paid online from a gift card when the booking was made (V114). It has to be on
         // this bill — otherwise the till charges the client a second time for the same visit.
-        Integer prepaidApptId = toIntOrNull(body.get("appointmentId"));
-        BigDecimal prepaidQueried = prepaidApptId == null ? BigDecimal.ZERO : jdbc.queryForObject(
-                "SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
-                        + "JOIN appointments a ON a.id = p.appointment_id "
-                        + "WHERE p.appointment_id = ? AND a.business_id = ? "
-                        + "AND p.refunded_at IS NULL AND p.settled_sale_id IS NULL",
-                BigDecimal.class, prepaidApptId, businessId);
-        BigDecimal prepaidAvailable = prepaidQueried == null ? BigDecimal.ZERO : prepaidQueried;
+        BigDecimal prepaidAvailable = BigDecimal.ZERO;
+        java.util.Map<Long, BigDecimal> prepaidByAppt = new java.util.LinkedHashMap<>();
+        for (Long id : apptIds) {
+            BigDecimal queried = jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
+                            + "JOIN appointments a ON a.id = p.appointment_id "
+                            + "WHERE p.appointment_id = ? AND a.business_id = ? "
+                            + "AND p.refunded_at IS NULL AND p.settled_sale_id IS NULL",
+                    BigDecimal.class, id, businessId);
+            BigDecimal one = queried == null ? BigDecimal.ZERO : queried;
+            prepaidByAppt.put(id, one);
+            prepaidAvailable = prepaidAvailable.add(one);
+        }
         BigDecimal prepaidTendered = tenders.stream()
                 .filter(t -> "PREPAID".equals(String.valueOf(t.get("method"))))
                 .map(t -> MoneyUtils.toBigDecimal(t.get("amount")))
@@ -442,7 +485,16 @@ public class PaymentConfirmationService {
                 reference = String.valueOf(code).trim();
                 log.info("Sale {} took {} from gift card, {} left", saleId, amount, left);
             } else if ("PREPAID".equals(tMethod)) {
-                settlePrepayments(prepaidApptId.longValue(), saleId, amount);
+                // The visit's prepayments, appointment by appointment; the last one takes
+                // whatever is left so nothing of this tender is refunded by mistake.
+                BigDecimal toSettle = amount;
+                int n = 0;
+                for (Map.Entry<Long, BigDecimal> e : prepaidByAppt.entrySet()) {
+                    n++;
+                    BigDecimal take = n == prepaidByAppt.size() ? toSettle : toSettle.min(e.getValue());
+                    if (take.signum() > 0 || n == prepaidByAppt.size()) settlePrepayments(e.getKey(), saleId, take);
+                    toSettle = toSettle.subtract(take).max(BigDecimal.ZERO);
+                }
                 reference = "Paid online by gift card";
             } else if ("POINTS".equals(tMethod)) {
                 if (clientIdForBenefits == null) {
@@ -491,19 +543,21 @@ public class PaymentConfirmationService {
          * is one of the ways it was paid.
          */
         BigDecimal depositPaid = BigDecimal.ZERO;
-        if (linkedAppointmentId != null) {
+        List<Long> depositFrom = apptIds.isEmpty() && linkedAppointmentId != null
+                ? List.of(linkedAppointmentId) : apptIds;
+        for (Long depositApptId : depositFrom) {
             try {
                 BigDecimal taken = jdbc.queryForObject(
                         "SELECT COALESCE(deposit_amount, 0) FROM appointments "
                         + "WHERE id = ? AND business_id = ? AND deposit_paid = true",
-                        BigDecimal.class, linkedAppointmentId, businessId);
-                if (taken != null) depositPaid = taken.max(BigDecimal.ZERO);
+                        BigDecimal.class, depositApptId, businessId);
+                if (taken != null) depositPaid = depositPaid.add(taken.max(BigDecimal.ZERO));
             } catch (org.springframework.dao.EmptyResultDataAccessException noDeposit) {
                 // No deposit on this booking, which is the normal case.
             } catch (Exception e) {
                 // Never at the cost of the sale: a failed lookup means the customer pays
                 // the full amount here, which is recoverable. Refusing the payment is not.
-                log.warn("Could not read deposit for appointment {}: {}", linkedAppointmentId, e.toString());
+                log.warn("Could not read deposit for appointment {}: {}", depositApptId, e.toString());
             }
         }
 
@@ -512,35 +566,37 @@ public class PaymentConfirmationService {
         // conditional update claims them exactly once: a second checkout, a retry or a
         // cancelled booking finds nothing to claim and the points are never spent twice.
         BigDecimal reservedPointsCovered = BigDecimal.ZERO;
-        if (linkedAppointmentId != null && bodyAppointmentId != null) {
+        for (Long pointsApptId : apptIds) {
             long[] held = jdbc.query(
                     "SELECT points_reserved, (points_value * 100)::BIGINT FROM appointments "
                     + "WHERE id = ? AND business_id = ? AND points_reserved > 0 "
                     + "AND NOT points_settled AND NOT points_released",
                     rs -> rs.next() ? new long[] {rs.getLong(1), rs.getLong(2)} : null,
-                    linkedAppointmentId, businessId);
+                    pointsApptId, businessId);
             if (held != null && held[0] > 0) {
                 int claimed = jdbc.update(
                         "UPDATE appointments SET points_settled = TRUE WHERE id = ? AND business_id = ? "
                         + "AND points_reserved > 0 AND NOT points_settled AND NOT points_released",
-                        linkedAppointmentId, businessId);
+                        pointsApptId, businessId);
                 if (claimed == 1) {
-                    BigDecimal stillOwed = total.subtract(coveredByBenefits).subtract(depositPaid).max(BigDecimal.ZERO);
+                    BigDecimal stillOwed = total.subtract(coveredByBenefits).subtract(depositPaid)
+                            .subtract(reservedPointsCovered).max(BigDecimal.ZERO);
                     BigDecimal heldValue = BigDecimal.valueOf(held[1], 2);
-                    reservedPointsCovered = heldValue.min(stillOwed);
+                    BigDecimal covered = heldValue.min(stillOwed);
+                    reservedPointsCovered = reservedPointsCovered.add(covered);
                     // The bill came to less than the points were worth (a price change since
                     // booking): the unused part goes back rather than being lost.
-                    long unused = held[0] - reservedPointsCovered.movePointRight(2).longValue();
+                    long unused = held[0] - covered.movePointRight(2).longValue();
                     if (unused > 0 && clientIdForBenefits != null) {
                         loyaltyApi.creditPoints(businessId, clientIdForBenefits, unused, "RELEASE_BOOKING");
                     } else if (unused > 0) {
-                        Long owner = linkedClientId(bodyAppointmentId, businessId);
+                        Long owner = linkedClientId(pointsApptId.intValue(), businessId);
                         if (owner != null) loyaltyApi.creditPoints(businessId, owner, unused, "RELEASE_BOOKING");
                     }
-                    if (reservedPointsCovered.signum() > 0) {
+                    if (covered.signum() > 0) {
                         jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?,?,?,?)",
-                                saleId, "POINTS", reservedPointsCovered,
-                                reservedPointsCovered.movePointRight(2).longValue() + " points (spent at booking)");
+                                saleId, "POINTS", covered,
+                                covered.movePointRight(2).longValue() + " points (spent at booking)");
                     }
                 }
             }
@@ -626,7 +682,11 @@ public class PaymentConfirmationService {
         for (Map<String, Object> item : items) {
             Integer sid = toIntOrNull(item.get("serviceId"));
             int q = Math.max(1, toInt(item.get("quantity")));
-            grossLines.add(new SaleCommissionLines.Gross(saleStaffId,
+            Long lineApptId = lineAppointment(item, refs, apptIds);
+            Long lineStaff = lineApptId == null ? null : jdbc.query(
+                    "SELECT staff_id FROM appointments WHERE id = ? AND business_id = ?",
+                    rs -> rs.next() && rs.getObject(1) != null ? rs.getLong(1) : null, lineApptId, businessId);
+            grossLines.add(new SaleCommissionLines.Gross(lineStaff != null ? lineStaff : saleStaffId,
                     sid == null ? null : sid.longValue(),
                     Objects.toString(item.get("serviceType"), null),
                     ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q))));
@@ -657,21 +717,17 @@ public class PaymentConfirmationService {
             }
         }
 
-        // If appointmentId provided, update appointment payment_status to PAID
+        // Every appointment on the ticket goes PAID/COMPLETED, exactly as a lone one does.
         boolean appointmentUpdated = false;
-        Object aptIdRaw = body.get("appointmentId");
-        if (aptIdRaw != null) {
-            int appointmentId = toInt(aptIdRaw);
-            if (appointmentId > 0) {
-                try {
-                    // Scope to the confirmed (owned) business so an owner cannot flip
-                    // another tenant's appointment to PAID/COMPLETED via a foreign appointmentId.
-                    int rows = jdbc.update(
-                            "UPDATE appointments SET payment_status = 'PAID', status = 'COMPLETED', updated_at = ? WHERE id = ? AND business_id = ?",
-                            Timestamp.valueOf(now), appointmentId, businessId);
-                    appointmentUpdated = rows > 0;
-                } catch (Exception ignored) { /* non-fatal */ }
-            }
+        for (Long id : apptIds) {
+            try {
+                // Scope to the confirmed (owned) business so an owner cannot flip
+                // another tenant's appointment to PAID/COMPLETED via a foreign appointmentId.
+                int rows = jdbc.update(
+                        "UPDATE appointments SET payment_status = 'PAID', status = 'COMPLETED', updated_at = ? WHERE id = ? AND business_id = ?",
+                        Timestamp.valueOf(now), id, businessId);
+                appointmentUpdated = appointmentUpdated || rows > 0;
+            } catch (Exception ignored) { /* non-fatal */ }
         }
 
         // Build response matching PaymentConfirmationResponse interface
@@ -689,6 +745,21 @@ public class PaymentConfirmationService {
                     saleId, total, idemKey);
         }
         return response;
+    }
+
+    /**
+     * The appointment a ticket line belongs to: the line's own {@code appointmentId} when it
+     * names one of the appointments on this ticket (public id or internal), else none.
+     */
+    private Long lineAppointment(Map<String, Object> item, BookingRefsImpl refs, List<Long> apptIds) {
+        Object ref = item.get("appointmentId");
+        if (ref == null || ref.toString().isBlank() || apptIds.isEmpty()) return null;
+        try {
+            Long id = refs.resolve(ref.toString());
+            return apptIds.contains(id) ? id : null;
+        } catch (ResponseStatusException e) {
+            return null;
+        }
     }
 
     /** Authoritative unit price for a line item: the catalog price when it names a service. */

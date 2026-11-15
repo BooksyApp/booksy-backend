@@ -41,13 +41,15 @@ class BookingWriteGuardsTest {
                 mock(org.springframework.jdbc.core.JdbcTemplate.class),
                 mock(com.booksy.booking.service.WaitlistService.class), refs,
                 mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts,
-                mock(com.booksy.business.api.BusinessPolicyApi.class));
+                mock(com.booksy.business.api.BusinessPolicyApi.class),
+                new com.booksy.booking.service.BookingOverridePolicy(),
+                mock(com.booksy.platform.audit.AuditLogService.class));
     }
 
     private static BookingController.BookingRequest req(int businessId, int serviceId) {
         return new BookingController.BookingRequest(businessId, 0, null, serviceId,
                 LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
-                "A", null, null, null, null, null, null);
+                "A", null, null, null, null, null, null, null);
     }
 
     private static Appointment appt(long id, long businessId, long serviceId) {
@@ -65,7 +67,7 @@ class BookingWriteGuardsTest {
     @Test
     void createRejectsUnknownOrInactiveService() {
         when(appts.serviceSnapshot(anyLong(), anyLong())).thenReturn(null); // #251/#273
-        assertThatThrownBy(() -> controller.createBooking(req(1, 999)))
+        assertThatThrownBy(() -> controller.createBooking(req(1, 999), null, null))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("422")
                 .hasMessageContaining("service 999");
@@ -76,10 +78,10 @@ class BookingWriteGuardsTest {
         when(appts.findById(7L)).thenReturn(appt(7, 1, 5));
         when(appts.serviceSnapshot(anyLong(), anyLong())).thenReturn(new ServiceSnapshot("Cut", null));
 
-        controller.updateBooking(PUBLIC_7, req(999, 5)); // body says business 999
+        controller.updateBooking(PUBLIC_7, req(999, 5), null, null); // body says business 999
 
         ArgumentCaptor<Appointment> saved = ArgumentCaptor.forClass(Appointment.class);
-        verify(appts).updateIfSlotFree(eqLong(7L), saved.capture(), any());
+        verify(appts).updateIfSlotFree(eqLong(7L), saved.capture(), any(), any());
         assertThat(saved.getValue().getBusinessId()).isEqualTo(1L); // #256: not 999
     }
 

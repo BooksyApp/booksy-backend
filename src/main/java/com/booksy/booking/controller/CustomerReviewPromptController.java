@@ -43,7 +43,10 @@ public class CustomerReviewPromptController {
         String email = requireEmail(auth);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT a.id, a.public_id, a.business_id, a.staff_id, a.appointment_date, a.start_time, a.price, "
-                + "b.name AS business_name, b.cover_image_url, s.name AS service_name, st.name AS staff_name, "
+                + "b.name AS business_name, b.cover_image_url, "
+                + "COALESCE((SELECT string_agg(vs.name, ' + ' ORDER BY v.start_time, v.id) FROM appointments v "
+                + "   JOIN services vs ON vs.id = v.service_id WHERE a.visit_id IS NOT NULL "
+                + "   AND v.visit_id = a.visit_id AND v.status <> 'CANCELLED'), s.name) AS service_name, st.name AS staff_name, "
                 + "sa.total AS paid_total "
                 + "FROM appointments a "
                 + "JOIN businesses b ON b.id = a.business_id "
@@ -54,8 +57,15 @@ public class CustomerReviewPromptController {
                 // discount or promo code was applied at the till.
                 + "JOIN sales sa ON sa.appointment_id = a.id AND sa.status = 'COMPLETED' "
                 + "WHERE LOWER(a.client_email) = LOWER(?) AND a.status = 'COMPLETED' "
-                + "AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.appointment_id = a.id) "
-                + "AND NOT EXISTS (SELECT 1 FROM review_prompt_dismissals d WHERE d.appointment_id = a.id) "
+                + "AND NOT EXISTS (SELECT 1 FROM reviews r JOIN appointments b2 ON b2.id = r.appointment_id "
+                + "                WHERE b2.id = a.id OR (a.visit_id IS NOT NULL AND b2.visit_id = a.visit_id)) "
+                + "AND NOT EXISTS (SELECT 1 FROM review_prompt_dismissals d JOIN appointments b2 ON b2.id = d.appointment_id "
+                + "                WHERE b2.id = a.id OR (a.visit_id IS NOT NULL AND b2.visit_id = a.visit_id)) "
+                // One prompt per visit, from its first service, once every service is done.
+                + "AND (a.visit_id IS NULL OR (a.id = (SELECT MIN(v.id) FROM appointments v "
+                + "      WHERE v.visit_id = a.visit_id AND v.status = 'COMPLETED') "
+                + "   AND NOT EXISTS (SELECT 1 FROM appointments v WHERE v.visit_id = a.visit_id "
+                + "      AND v.status NOT IN ('COMPLETED', 'CANCELLED')))) "
                 // A visit from months ago is not worth interrupting anyone about, and the
                 // memory it would be asking about is gone anyway.
                 + "AND a.appointment_date >= CURRENT_DATE - INTERVAL '30 days' "

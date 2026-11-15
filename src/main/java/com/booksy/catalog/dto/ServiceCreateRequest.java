@@ -35,5 +35,9 @@ public record ServiceCreateRequest(
     LocalDate availableTo,
     Long resourceTypeId,   // #282: optional — a shared physical resource this service requires
     Boolean isClass,   // #280: multiple clients may book the same staff+date+time slot
-    @Positive(message = "maxParticipants must be positive") Integer maxParticipants
+    @Positive(message = "maxParticipants must be positive") Integer maxParticipants,
+    @jakarta.validation.Valid @Size(max = 10) List<ServiceQuestion> questions,   // asked at booking
+    @Size(max = 1000) String messageToClient,
+    @PositiveOrZero Integer parallelClients,   // 1 = one at a time, 0 = no limit
+    @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("100") BigDecimal taxRate   // null = the business's own rate
 ) {}

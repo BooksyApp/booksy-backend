@@ -147,7 +147,7 @@ public class InvoiceService {
     private Map<String, Object> businessBlock(long businessId) {
         try {
             Map<String, Object> row = jdbc.queryForMap(
-                    "SELECT id, name, address, phone, currency, tax_rate FROM businesses WHERE id = ?", businessId);
+                    "SELECT id, name, address, phone, currency, tax_rate, receipt_footer, brand_color FROM businesses WHERE id = ?", businessId);
             Map<String, Object> b = new LinkedHashMap<>();
             b.put("id", row.get("id"));
             b.put("name", row.get("name"));
@@ -155,6 +155,9 @@ public class InvoiceService {
             b.put("phone", row.get("phone"));
             b.put("currency", row.get("currency") != null ? row.get("currency") : "USD");
             b.put("taxRate", row.get("tax_rate") != null ? row.get("tax_rate") : BigDecimal.ZERO);
+            // Branding: printed under the receipt, and the accent it is drawn in.
+            b.put("receiptFooter", row.get("receipt_footer"));
+            b.put("brandColor", row.get("brand_color"));
             return b;
         } catch (Exception e) {
             Map<String, Object> b = new LinkedHashMap<>();
