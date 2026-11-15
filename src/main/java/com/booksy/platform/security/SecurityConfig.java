@@ -62,6 +62,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/error").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                // SEC-2026-11-15-05: metrics/prometheus list every route, its traffic and
+                // error rates, JVM and pool internals. Any signed-in customer could read them.
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()  // #154
                 .requestMatchers("/ws/**").permitAll()
 

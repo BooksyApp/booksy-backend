@@ -1,6 +1,12 @@
 package com.booksy.platform.security;
 
-import jakarta.servlet.http.HttpServletRequest;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,13 +16,6 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.contains;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
 
 /**
  * Pins the tenant-ownership enforcement for the bare-id routes the audit flagged as
@@ -120,5 +119,57 @@ class TenantAuthorizationFilterTest {
     @DisplayName("a request with no identity header is not gated here (edge auth already 401'd it)")
     void noIdentityPasses() throws Exception {
         assertThat(run("PUT", "/api/services/5", null)).isEqualTo(200);
+    }
+
+    private int runWith(String method, String path, Long userId, String businessIdParam, String jsonBody) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.setRequestURI(path);
+        req.addHeader("X-User-Id", userId.toString());
+        if (businessIdParam != null) req.setParameter("businessId", businessIdParam);
+        if (jsonBody != null) {
+            req.setContentType("application/json");
+            req.setContent(jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(req, res, chain);
+        return chain.getRequest() != null ? 200 : res.getStatus();
+    }
+
+    @Test
+    @DisplayName("SEC-01: ?businessId=<own salon> cannot vouch for another salon's resource")
+    void queryBusinessIdDoesNotOverrideResourceOwner() throws Exception {
+        // staff 7 belongs to business 99, which OWNER does not own; OWNER owns 42.
+        doReturn(99L).when(jdbc).query(contains("business_id FROM staff"), any(ResultSetExtractor.class), any());
+        assertThat(runWith("GET", "/api/staff/7", OWNER, "42", null)).isEqualTo(403);
+        assertThat(runWith("PUT", "/api/staff/7", OWNER, "42", "{\"name\":\"x\"}")).isEqualTo(403);
+        // own resource with own businessId still passes
+        doReturn(BUSINESS).when(jdbc).query(contains("business_id FROM staff"), any(ResultSetExtractor.class), any());
+        assertThat(runWith("PUT", "/api/staff/7", OWNER, "42", null)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("SEC-01: a body businessId of another salon is refused even when the path names the caller's own")
+    void bodyBusinessIdIsCheckedToo() throws Exception {
+        assertThat(runWith("POST", "/api/staff/business/42", OWNER, null,
+                "{\"businessId\":99,\"name\":\"x\",\"email\":\"a@b.c\"}")).isEqualTo(403);
+        assertThat(runWith("POST", "/api/staff/business/42", OWNER, null,
+                "{\"businessId\":42,\"name\":\"x\"}")).isEqualTo(200);
+        assertThat(runWith("POST", "/api/staff/business/42", OWNER, null, "{\"name\":\"x\"}")).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("SEC-02/03/04: campaign recipients, commission payments, staff calendar token, client packages are tenant-scoped")
+    void newlyMappedRoutes() throws Exception {
+        ReflectionTestUtils.setField(filter, "mappingsRaw", MAPPINGS
+                + ",/api/marketing/campaigns:marketing_campaigns,/api/payments:commission_payments"
+                + ",/api/calendar/staff:staff,/api/packages/client:clients");
+        assertThat(run("GET", "/api/marketing/campaigns/5/recipients", OTHER_USER)).isEqualTo(403);
+        assertThat(run("GET", "/api/marketing/campaigns/5/recipients", OWNER)).isEqualTo(200);
+        assertThat(run("PUT", "/api/payments/5/cancel", OTHER_USER)).isEqualTo(403);
+        assertThat(run("PUT", "/api/payments/5/status", OTHER_USER)).isEqualTo(403);
+        assertThat(run("GET", "/api/calendar/staff/5/token", OTHER_USER)).isEqualTo(403);
+        assertThat(run("GET", "/api/packages/client/5", OTHER_USER)).isEqualTo(403);
+        assertThat(run("GET", "/api/packages/client/5", OWNER)).isEqualTo(200);
     }
 }
