@@ -65,6 +65,9 @@ public class SecurityConfig {
                 // SEC-2026-11-15-05: metrics/prometheus list every route, its traffic and
                 // error rates, JVM and pool internals. Any signed-in customer could read them.
                 .requestMatchers("/actuator/**").hasRole("ADMIN")
+                // SEC-22: sends a booqi-branded booking email to any address with any text.
+                // Nothing in the apps calls it (the backend notifies in-process); only ops may.
+                .requestMatchers("/api/notifications/booking-event").hasRole("ADMIN")
                 .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()  // #154
                 .requestMatchers("/ws/**").permitAll()
 

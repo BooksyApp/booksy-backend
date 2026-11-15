@@ -148,7 +148,7 @@ public class ReviewService {
                     "SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1", Long.class, callerEmail);
             if (!ids.isEmpty()) userId = ids.get(0);
         } catch (Exception e) {
-            log.warn("Could not resolve reviewer for {}: {}", callerEmail, e.toString());
+            log.warn("Could not resolve reviewer for {}: {}", com.booksy.platform.LogMask.email(callerEmail), e.toString());
         }
 
         // Checked before anything is saved: a photo that is not theirs fails the whole review.

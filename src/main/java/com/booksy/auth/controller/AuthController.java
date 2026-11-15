@@ -37,7 +37,7 @@ public class AuthController {
      */
     @PostMapping("/api/public/auth/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        log.info("POST /api/public/auth/register — email [{}]", request.email());
+        log.info("POST /api/public/auth/register — email [{}]", com.booksy.platform.LogMask.email(request.email()));
         AuthResponse response = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -124,7 +124,7 @@ public class AuthController {
      */
     @PostMapping("/api/public/auth/register/customer")
     public ResponseEntity<AuthResponse> registerCustomer(@Valid @RequestBody RegisterRequest request) {
-        log.info("POST /api/public/auth/register/customer — email [{}]", request.email());
+        log.info("POST /api/public/auth/register/customer — email [{}]", com.booksy.platform.LogMask.email(request.email()));
         // Force role to CUSTOMER regardless of what the body contains
         RegisterRequest customerRequest = new RegisterRequest(
                 request.firstName(),
@@ -147,7 +147,7 @@ public class AuthController {
      */
     @PostMapping("/api/public/auth/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        log.info("POST /api/public/auth/login — [{}]", request.emailOrPhone());
+        log.info("POST /api/public/auth/login — [{}]", com.booksy.platform.LogMask.email(request.emailOrPhone()));
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(response);
     }
@@ -168,7 +168,7 @@ public class AuthController {
         if (emailOrPhone == null || emailOrPhone.isBlank() || password == null) {
             return ResponseEntity.badRequest().build();
         }
-        log.info("POST /api/auth/login (alias) — [{}]", emailOrPhone);
+        log.info("POST /api/auth/login (alias) — [{}]", com.booksy.platform.LogMask.email(emailOrPhone));
         try {
             AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password));
             return ResponseEntity.ok(response);
@@ -187,7 +187,7 @@ public class AuthController {
      */
     @PostMapping("/api/auth/register/business")
     public ResponseEntity<AuthResponse> registerBusiness(@Valid @RequestBody RegisterRequest request) {
-        log.info("POST /api/auth/register/business — email [{}]", request.email());
+        log.info("POST /api/auth/register/business — email [{}]", com.booksy.platform.LogMask.email(request.email()));
         RegisterRequest ownerRequest = new RegisterRequest(
                 request.firstName(),
                 request.lastName(),

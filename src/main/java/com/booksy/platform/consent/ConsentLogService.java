@@ -46,9 +46,33 @@ public class ConsentLogService {
                     textVersion == null || textVersion.isBlank() ? CURRENT_TERMS_VERSION : cut(textVersion, 40),
                     cut(source, 40), cut(ip, 64), cut(agent, 255));
         } catch (Exception e) {
-            log.error("Could not write consent log ({} {} for {}): {}", type, granted, email, e.toString());
+            log.error("Could not write consent log ({} {} for {}): {}", type, granted, com.booksy.platform.LogMask.email(email), e.toString());
         }
     }
+
+    /**
+     * SEC-20: the IP and browser are kept as proof of a consent, not forever. After the
+     * retention period (CONSENT_IP_RETENTION_DAYS, default 3 years — Legal sets the real
+     * value) they are blanked; the consent record itself stays.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(cron = "${consent.ip-purge-cron:0 40 3 * * *}")
+    public void purgeOldNetworkData() {
+        purgeOlderThan(ipRetentionDays);
+    }
+
+    int purgeOlderThan(int days) {
+        if (days <= 0) return 0;
+        try {
+            return jdbc.update("UPDATE consent_log SET ip = NULL, user_agent = NULL "
+                    + "WHERE (ip IS NOT NULL OR user_agent IS NOT NULL) AND created_at < NOW() - make_interval(days => ?)", days);
+        } catch (Exception e) {
+            log.warn("Consent log IP purge failed: {}", e.toString());
+            return 0;
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${consent.ip-retention-days:1095}")
+    int ipRetentionDays = 1095;
 
     /** Terms acceptance also stamps the user row. */
     public void recordTermsAcceptance(Long userId, String email, Long businessId, String textVersion,

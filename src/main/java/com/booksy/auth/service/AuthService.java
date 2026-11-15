@@ -407,13 +407,13 @@ public class AuthService {
         // Optionally fetch fresh user data to ensure account is still active
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
-            log.warn("Validate: user not found or inactive for email [{}]", email);
+            log.warn("Validate: user not found or inactive for email [{}]", maskEmail(email));
             return new ValidateResponse(false, null);
         }
 
         String fullName = displayName(user);
         ValidateResponse.UserInfo userInfo = new ValidateResponse.UserInfo(userId, email, fullName, role);
-        log.info("Token validated for user [{}]", email);
+        log.info("Token validated for user [{}]", maskEmail(email));
         return new ValidateResponse(true, userInfo);
     }
 

@@ -49,6 +49,19 @@ public class GiftCardService {
         }
     }
 
+    /** SEC-08: the salon's own card, or 404. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> lookupForBusiness(String code, long businessId) {
+        return get(code, businessId);
+    }
+
+    /** SEC-08: spend from a card of {@code businessId} only — another salon's card is 404. */
+    @Transactional
+    public Map<String, Object> redeem(String code, long businessId, BigDecimal amount) {
+        get(code, businessId);
+        return redeem(code, amount);
+    }
+
     /** Spend {@code amount} off the card; returns the card with its new balance. 409 if short/void/expired. */
     @Transactional
     public Map<String, Object> redeem(String code, BigDecimal amount) {

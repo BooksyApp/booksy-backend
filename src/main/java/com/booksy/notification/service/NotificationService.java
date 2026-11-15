@@ -256,7 +256,7 @@ public class NotificationService {
         logEntry.setBody(packed(subject, body, () -> templateService.renderBooking(event, subject, body)));
 
         if (!emailEnabled) {
-            log.info("Email disabled. Would send '{}' to {}", subject, event.clientEmail());
+            log.info("Email disabled. Would send '{}' to {}", subject, com.booksy.platform.LogMask.email(event.clientEmail()));
             logEntry.setStatus("SKIPPED");
             logRepository.save(logEntry);
             return new NotificationResult(true, "Email disabled, logged only");
@@ -293,7 +293,7 @@ public class NotificationService {
         logEntry.setBody(com.booksy.notification.email.EmailEnvelope.pack(body, rendered.html(), null));
 
         if (!emailEnabled) {
-            log.info("Email disabled. Would send '{}' to {}", subject, n.clientEmail());
+            log.info("Email disabled. Would send '{}' to {}", subject, com.booksy.platform.LogMask.email(n.clientEmail()));
             logEntry.setStatus("SKIPPED");
             logRepository.save(logEntry);
             return new NotificationResult(true, "Email disabled, logged only");
@@ -345,7 +345,7 @@ public class NotificationService {
             allowed = null; // no client record — default to allowed
         }
         if (Boolean.FALSE.equals(allowed)) {
-            log.info("SMS suppressed for {}: opted out via allow_sms_notifications", recipientEmail);
+            log.info("SMS suppressed for {}: opted out via allow_sms_notifications", com.booksy.platform.LogMask.email(recipientEmail));
             return;
         }
         smsSender.send(phone, body);

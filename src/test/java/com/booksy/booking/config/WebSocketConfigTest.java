@@ -1,5 +1,15 @@
 package com.booksy.booking.config;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.HashMap;
+import java.util.Map;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,16 +18,6 @@ import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
-
-import java.util.HashMap;
-import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * #44 — the STOMP SUBSCRIBE authorizer must tenant-scope the real publish destinations.
@@ -35,7 +35,7 @@ class WebSocketConfigTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
-        config = new WebSocketConfig(jdbc);
+        config = new WebSocketConfig(jdbc, null);
         // businesses.owner_id lookup: business 10 is owned by user 1, everything else unowned
         when(jdbc.query(anyString(), any(ResultSetExtractor.class), any()))
                 .thenAnswer(inv -> {

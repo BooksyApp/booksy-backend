@@ -52,7 +52,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                 }
             } catch (Exception e) {
                 // One bad address must not stop the other four thousand.
-                log.warn("Could not queue broadcast to {}: {}", email, e.toString());
+                log.warn("Could not queue broadcast to {}: {}", com.booksy.platform.LogMask.email(email), e.toString());
             }
         }
         return queued;
@@ -97,7 +97,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
             sender.deliver(id);
             return true;
         } catch (Exception e) {
-            log.warn("Could not queue {} email to {}: {}", type, email, e.toString());
+            log.warn("Could not queue {} email to {}: {}", type, com.booksy.platform.LogMask.email(email), e.toString());
             return false;
         }
     }
@@ -121,7 +121,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                         "SELECT token FROM device_tokens WHERE LOWER(owner_email) = LOWER(?) AND active",
                         String.class, ownerEmail.trim());
             } catch (Exception e) {
-                log.warn("Could not read device tokens for {}: {}", ownerEmail, e.toString());
+                log.warn("Could not read device tokens for {}: {}", com.booksy.platform.LogMask.email(ownerEmail), e.toString());
                 continue;
             }
             for (String token : tokens) {

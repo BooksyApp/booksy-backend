@@ -44,7 +44,7 @@ public class PackageController {
     @PostMapping("/business/{businessId}/buy")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> buy(@PathVariable long businessId, @Valid @RequestBody BuyPackageRequest body) {
-        return packages.buy(body.clientId(), body.packageId());
+        return packages.buy(businessId, body.clientId(), body.packageId());
     }
 
     @GetMapping("/client/{clientId}")

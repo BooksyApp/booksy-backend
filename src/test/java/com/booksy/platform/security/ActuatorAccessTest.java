@@ -51,6 +51,11 @@ class ActuatorAccessTest {
         String ok() {
             return "ok";
         }
+
+        @org.springframework.web.bind.annotation.PostMapping("/api/notifications/booking-event")
+        String event() {
+            return "sent";
+        }
     }
 
     @Autowired
@@ -76,5 +81,15 @@ class ActuatorAccessTest {
         mvc.perform(get("/actuator/prometheus").with(user("a@x.test").roles("ADMIN")))
                 .andExpect(status().isOk());
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+    }
+
+    @Test
+    void sec22_onlyAdminCanTriggerABookingEmail() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/notifications/booking-event")
+                        .with(user("c@x.test").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/notifications/booking-event")
+                        .with(user("a@x.test").roles("ADMIN")))
+                .andExpect(status().isOk());
     }
 }

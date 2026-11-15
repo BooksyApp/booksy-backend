@@ -58,6 +58,11 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
     @Value("${jwt.issuer:booksy}")
     private String jwtIssuer;
 
+    // SEC-15: every access token carries this audience (JwtService); a token minted for
+    // anything else with the same key is not a sign-in to this API.
+    @Value("${jwt.audience:booksy-api}")
+    private String jwtAudience;
+
     private volatile SecretKey key;
 
     // #25: a valid signature is not enough — a deactivated / fired user's token must
@@ -151,6 +156,11 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
         }
 
         // #75/#77: a revoked (logged-out) token is dead even though its signature verifies.
+        if (!JwtAudience.accepts(claims, jwtAudience)) {
+            unauthorized(response, path, "Wrong token audience");
+            return;
+        }
+
         if (denylist.isRevoked(claims.getId())) {
             unauthorized(response, path, "Token revoked");
             return;

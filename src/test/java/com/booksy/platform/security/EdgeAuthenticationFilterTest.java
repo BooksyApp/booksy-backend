@@ -50,12 +50,14 @@ class EdgeAuthenticationFilterTest {
                 new UserSessionState(jdbc));
         ReflectionTestUtils.setField(filter, "jwtSecret", SECRET);
         ReflectionTestUtils.setField(filter, "jwtIssuer", "booksy");
+        ReflectionTestUtils.setField(filter, "jwtAudience", "booksy-api");
     }
 
     private String token(long userId, String role, String email) {
         SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
         return Jwts.builder()
                 .issuer("booksy")
+                .audience().add("booksy-api").and()
                 .subject(email)
                 .claim("userId", userId)
                 .claim("role", role)
@@ -271,5 +273,23 @@ class EdgeAuthenticationFilterTest {
         Result r = run(req);
         assertThat(r.response().getStatus()).isEqualTo(401);
         assertThat(r.forwarded()).isNull();
+    }
+
+    @Test
+    @DisplayName("SEC-15: a correctly signed token without this API's audience → 401")
+    void tokenForAnotherAudienceIsRejected() throws Exception {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        String noAud = Jwts.builder().issuer("booksy").subject("x@y.test").claim("userId", 5L).claim("role", "ADMIN")
+                .expiration(new Date(System.currentTimeMillis() + 60_000)).signWith(key).compact();
+        String otherAud = Jwts.builder().issuer("booksy").audience().add("something-else").and().subject("x@y.test")
+                .claim("userId", 5L).claim("role", "ADMIN")
+                .expiration(new Date(System.currentTimeMillis() + 60_000)).signWith(key).compact();
+        for (String t : new String[] {noAud, otherAud}) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
+            req.addHeader("Authorization", "Bearer " + t);
+            Result r = run(req);
+            assertThat(r.response().getStatus()).isEqualTo(401);
+            assertThat(r.forwarded()).isNull();
+        }
     }
 }

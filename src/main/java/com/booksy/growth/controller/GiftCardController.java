@@ -34,13 +34,19 @@ public class GiftCardController {
         return giftCards.issue(body.businessId(), body.amount(), body.email(), body.expiresAt());
     }
 
+    /**
+     * SEC-08: a card is looked up and spent only by the salon that issued it. The
+     * businessId is checked against the caller by TenantAuthorizationFilter and against
+     * the card here; another salon's code answers 404 like a code that does not exist.
+     */
     @GetMapping("/{code}")
-    public Map<String, Object> lookup(@PathVariable String code) {
-        return giftCards.lookup(code);
+    public Map<String, Object> lookup(@PathVariable String code, @RequestParam long businessId) {
+        return giftCards.lookupForBusiness(code, businessId);
     }
 
     @PostMapping("/{code}/redeem")
-    public Map<String, Object> redeem(@PathVariable String code, @Valid @RequestBody RedeemGiftCardRequest body) {
-        return giftCards.redeem(code, body.amount());
+    public Map<String, Object> redeem(@PathVariable String code, @RequestParam long businessId,
+            @Valid @RequestBody RedeemGiftCardRequest body) {
+        return giftCards.redeem(code, businessId, body.amount());
     }
 }

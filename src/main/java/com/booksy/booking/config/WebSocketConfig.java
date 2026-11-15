@@ -78,10 +78,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${cors.allowed-origins}")
     private String allowedOrigins;
 
+    @Value("${jwt.issuer:booksy}")
+    private String jwtIssuer = "booksy";
+
+    @Value("${jwt.audience:booksy-api}")
+    private String jwtAudience = "booksy-api";
+
     private SecretKey key;
 
-    public WebSocketConfig(JdbcTemplate jdbc) {
+    private final com.booksy.platform.security.AccessTokenDenylist denylist;
+
+    public WebSocketConfig(JdbcTemplate jdbc, com.booksy.platform.security.AccessTokenDenylist denylist) {
         this.jdbc = jdbc;
+        this.denylist = denylist;
     }
 
     private SecretKey signingKey() {
@@ -135,9 +144,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(signingKey())
+                    .requireIssuer(jwtIssuer)
                     .build()
                     .parseSignedClaims(auth.substring(7))
                     .getPayload();
+            // SEC-15: same rules as the HTTP edge — right audience, not signed out.
+            if (!com.booksy.platform.security.JwtAudience.accepts(claims, jwtAudience)
+                    || (denylist != null && denylist.isRevoked(claims.getId()))) {
+                log.debug("WS CONNECT refused: wrong audience or revoked token");
+                return;
+            }
             Object userId = claims.get("userId");
             String role = claims.get("role", String.class);
             if (userId != null) attrs.put("userId", Long.valueOf(String.valueOf(userId)));

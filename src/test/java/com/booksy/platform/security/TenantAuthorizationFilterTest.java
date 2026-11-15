@@ -172,4 +172,15 @@ class TenantAuthorizationFilterTest {
         assertThat(run("GET", "/api/packages/client/5", OTHER_USER)).isEqualTo(403);
         assertThat(run("GET", "/api/packages/client/5", OWNER)).isEqualTo(200);
     }
+
+    @Test
+    @DisplayName("SEC-16: a team member without CALENDAR_ALL gets only their own calendar-feed token")
+    void teamMemberCalendarTokenIsOwnOnly() throws Exception {
+        ReflectionTestUtils.setField(filter, "mappingsRaw", MAPPINGS + ",/api/calendar/staff:staff");
+        long teamUser = 300L;
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of()))
+                .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
+        assertThat(run("GET", "/api/calendar/staff/7/token", teamUser)).isEqualTo(200);
+        assertThat(run("GET", "/api/calendar/staff/8/token", teamUser)).isEqualTo(403);
+    }
 }

@@ -79,7 +79,7 @@ public class SupportMailer {
         try {
             mail.broadcastEmail(List.of(to), subject, body);
         } catch (Exception e) {
-            log.warn("Support email to {} failed: {}", to, e.toString());
+            log.warn("Support email to {} failed: {}", com.booksy.platform.LogMask.email(to), e.toString());
         }
     }
 

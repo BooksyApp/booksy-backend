@@ -157,7 +157,7 @@ public class PlatformReferralService implements PlatformReferralApi {
             creditIfPossible(referrerUserId, businessId, referrerPoints, "Referral reward");
             creditIfPossible(userIds.get(0), businessId, newUserPoints, "Welcome referral bonus");
         } catch (Exception e) {
-            log.warn("Could not settle platform referral for {}: {}", customerEmail, e.toString());
+            log.warn("Could not settle platform referral for {}: {}", com.booksy.platform.LogMask.email(customerEmail), e.toString());
         }
     }
 

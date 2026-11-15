@@ -78,6 +78,25 @@ public class ImageStorage {
     public record Stored(UUID id, String url, int width, int height) {}
 
     static final long MAX_BYTES = 8L * 1024 * 1024;
+    static final long MAX_PIXELS = 50_000_000L;
+
+    /** Width and height from the image header, without decoding pixels; null if unreadable. */
+    static long[] declaredSize(byte[] data) {
+        try (javax.imageio.stream.ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+            if (in == null) return null;
+            java.util.Iterator<javax.imageio.ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            javax.imageio.ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                return new long[] {reader.getWidth(0), reader.getHeight(0)};
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
     static final int MAX_PER_USER_PER_DAY = 200;
     public static final String URL_PREFIX = "/api/public/uploads/";
 
@@ -100,6 +119,13 @@ public class ImageStorage {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many uploads today. Try again tomorrow.");
         }
 
+        // SEC-14: read the header dimensions before decoding. ImageIO.read allocates the
+        // full pixel buffer first, so an 8 MB PNG declaring 60000x60000 pixels used to be
+        // an out-of-memory on the API before the pixel-count check below ever ran.
+        long[] dims = declaredSize(data);
+        if (dims == null) throw bad("That file could not be read as an image.");
+        if (dims[0] * dims[1] > MAX_PIXELS) throw bad("The image is too large.");
+
         BufferedImage src;
         try {
             src = ImageIO.read(new ByteArrayInputStream(data));
@@ -107,7 +133,7 @@ public class ImageStorage {
             src = null;
         }
         if (src == null) throw bad("That file could not be read as an image.");
-        if ((long) src.getWidth() * src.getHeight() > 50_000_000L) throw bad("The image is too large.");
+        if ((long) src.getWidth() * src.getHeight() > MAX_PIXELS) throw bad("The image is too large.");
 
         if (!purpose.accepts(src.getWidth(), src.getHeight())) throw bad(purpose.requirement);
 

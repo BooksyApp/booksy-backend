@@ -56,7 +56,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     private static final java.util.Set<String> ALLOWED_TABLES = java.util.Set.of(
             "appointments", "categories", "commission_rules", "commissions", "business_hours",
             "staff", "time_off", "shifts", "invitations", "services", "clients", "addons", "sales",
-            "marketing_campaigns", "commission_payments");
+            "marketing_campaigns", "commission_payments", "referral_usages");
     private static final String UUID_RE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     private static final Pattern OWNER_IN_PATH = Pattern.compile("/owner/(\\d+)");
 
@@ -337,8 +337,9 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     @Nullable private String ownBookingDenial(Access access, String method, String path, @Nullable byte[] body) {
         Long staffId = access.staffId();
         if ("GET".equalsIgnoreCase(method)) {
-            Matcher col = Pattern.compile("^/api/bookings/staff/(\\d+)$").matcher(path);
-            if (col.matches() && !Long.valueOf(col.group(1)).equals(staffId)
+            // SEC-16: the calendar-feed token is the same column, readable by anyone holding the URL.
+            Matcher col = Pattern.compile("^/api/(?:bookings/staff/(\\d+)|calendar/staff/(\\d+)/token)$").matcher(path);
+            if (col.matches() && !Long.valueOf(col.group(1) != null ? col.group(1) : col.group(2)).equals(staffId)
                     && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
                 return "You can see your own calendar only";
             }

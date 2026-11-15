@@ -1,23 +1,25 @@
 package com.booksy.platform.security;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import javax.crypto.SecretKey;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import javax.crypto.SecretKey;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 /**
  * Populates the Spring Security context from the Bearer token, so `.authenticated()`
@@ -41,6 +43,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     @Value("${jwt.issuer:booksy}")
     private String jwtIssuer;
+
+    @Value("${jwt.audience:booksy-api}")
+    private String jwtAudience;
 
     private final AccessTokenDenylist denylist;   // #75/#77
 
@@ -73,7 +78,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 SecretKey key = signingKey();
                 Claims claims = Jwts.parser().verifyWith(key).requireIssuer(jwtIssuer).build()
                         .parseSignedClaims(token).getPayload();
-                if (denylist.isRevoked(claims.getId())) {   // #75/#77
+                if (!JwtAudience.accepts(claims, jwtAudience) || denylist.isRevoked(claims.getId())) {   // #75/#77, SEC-15
                     SecurityContextHolder.clearContext();
                     filterChain.doFilter(request, response);
                     return;

@@ -137,7 +137,7 @@ public class CustomerBookingService {
 
     /** All bookings for the authenticated customer (identified by JWT subject = email). */
     public List<Map<String, Object>> listForCustomer(String email) {
-        log.info("GET /api/customer/bookings for {}", email);
+        log.info("GET /api/customer/bookings for {}", com.booksy.platform.LogMask.email(email));
 
         List<Appointment> appts =
                 appointmentRepository.findByClientEmailOrderByAppointmentDateDescStartTimeDesc(email);
@@ -984,7 +984,7 @@ public class CustomerBookingService {
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
         }
-        log.info("Customer booking created id={} for {}", saved.getId(), email);
+        log.info("Customer booking created id={} for {}", saved.getId(), com.booksy.platform.LogMask.email(email));
 
         // The code's use is taken now, with the booking. Counting it only at the till let
         // any number of customers book with a 5-use code, and the sixth payment was then
@@ -1188,7 +1188,7 @@ public class CustomerBookingService {
             appt.setCancellationNote(trimTo(note, 500));
         }
         Appointment saved = appointmentRepository.save(appt);
-        log.info("Customer booking id={} cancelled by {}{}", saved.getId(), email,
+        log.info("Customer booking id={} cancelled by {}{}", saved.getId(), com.booksy.platform.LogMask.email(email),
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
         notifyCustomer(saved, "CANCELLED");
@@ -1293,7 +1293,7 @@ public class CustomerBookingService {
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
         }
-        log.info("Customer booking id={} rescheduled by {}", saved.getId(), email);
+        log.info("Customer booking id={} rescheduled by {}", saved.getId(), com.booksy.platform.LogMask.email(email));
         broadcast(saved);
         notifyCustomer(saved, "RESCHEDULED"); // #266: a reschedule notice, not a fresh confirmation
 

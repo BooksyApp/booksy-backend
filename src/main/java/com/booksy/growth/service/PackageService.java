@@ -43,12 +43,20 @@ public class PackageService {
 
     /** A client buys a package — records a client_packages row with a full session count. */
     @Transactional
-    public Map<String, Object> buy(long clientId, long packageId) {
+    public Map<String, Object> buy(long businessId, long clientId, long packageId) {
+        // SEC-09: the package and the client must both be this salon's — the path's
+        // businessId is the only one the tenant filter vouched for.
         Map<String, Object> pkg;
         try {
-            pkg = jdbc.queryForMap("SELECT * FROM service_packages WHERE id = ? AND active = true", packageId);
+            pkg = jdbc.queryForMap("SELECT * FROM service_packages WHERE id = ? AND active = true AND business_id = ?",
+                    packageId, businessId);
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Package not found or inactive");
+        }
+        Integer ownClient = jdbc.queryForObject("SELECT COUNT(*) FROM clients WHERE id = ? AND business_id = ?",
+                Integer.class, clientId, businessId);
+        if (ownClient == null || ownClient == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
         }
         int sessions = ((Number) pkg.get("sessions_total")).intValue();
         Long id = jdbc.queryForObject(

@@ -155,7 +155,7 @@ public class WaitlistService {
                     businessId, clientEmail, serviceId, serviceId);
         } catch (Exception e) {
             // Never at the cost of the booking that triggered it.
-            log.warn("Could not close waitlist for {} at business {}: {}", clientEmail, businessId, e.toString());
+            log.warn("Could not close waitlist for {} at business {}: {}", com.booksy.platform.LogMask.email(clientEmail), businessId, e.toString());
         }
     }
 

@@ -149,6 +149,17 @@ public class ReferralService {
     public Map<String, Object> use(Map<String, Object> body) {
         Map<String, Object> code = findByCode(str(body.get("code"), ""));
         long codeId = asLong(code.get("id"), "code id");
+        // SEC-21: the salon recording a use must be the code's salon — the tenant filter
+        // vouched for body.businessId only — and the referred client must be its client.
+        long callerBusiness = asLong(body.get("businessId"), "businessId is required");
+        if (callerBusiness != asLong(code.get("businessId"), "businessId")) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Referral code not found");
+        }
+        if (body.get("referredClientId") != null) {
+            Integer own = jdbc.queryForObject("SELECT COUNT(*) FROM clients WHERE id = ? AND business_id = ?",
+                    Integer.class, asLong(body.get("referredClientId"), "referredClientId"), callerBusiness);
+            if (own == null || own == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
+        }
 
         if (!"ACTIVE".equals(code.get("status"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This referral code is not active");

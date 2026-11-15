@@ -112,4 +112,35 @@ class ImageStorageTest {
         assertThat(storage.fileFor("../../etc/passwd")).isEmpty();
         assertThat(storage.fileFor("x.jpg")).isEmpty();
     }
+
+    /** A PNG that is only a header claiming {@code w}x{@code h} pixels (no image data). */
+    private static byte[] pngHeaderOnly(int w, int h) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        out.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
+        java.nio.ByteBuffer ihdr = java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h)
+                .put((byte) 8).put((byte) 2).put((byte) 0).put((byte) 0).put((byte) 0);
+        writeChunk(out, "IHDR", ihdr.array());
+        writeChunk(out, "IEND", new byte[0]);
+        return out.toByteArray();
+    }
+
+    private static void writeChunk(java.io.ByteArrayOutputStream out, String type, byte[] data) throws Exception {
+        out.write(java.nio.ByteBuffer.allocate(4).putInt(data.length).array());
+        byte[] t = type.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        out.write(t);
+        out.write(data);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(t);
+        crc.update(data);
+        out.write(java.nio.ByteBuffer.allocate(4).putInt((int) crc.getValue()).array());
+    }
+
+    @Test
+    void sec14_aDecompressionBombIsRefusedFromItsHeaderBeforeDecoding() throws Exception {
+        byte[] bomb = pngHeaderOnly(60_000, 60_000);
+        assertThat(ImageStorage.declaredSize(bomb)).containsExactly(60_000L, 60_000L);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> storage.store(1L, ImageStorage.Purpose.values()[0], bomb))
+                .hasMessageContaining("too large");
+    }
 }
