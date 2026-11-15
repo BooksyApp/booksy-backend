@@ -59,7 +59,112 @@ public class NotificationService {
         }
     }
 
+    /** Kinds of email that go once per visit, not once per service in it. */
+    private static final java.util.Set<String> PER_VISIT =
+            java.util.Set.of("BOOKING_CONFIRMED", "BOOKING_REMINDER", "BOOKING_CANCELLED");
+
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> visitLocks =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** How long the first email of a new multi-service visit waits for the visit's other services to be saved. */
+    @Value("${notification.visit-settle-ms:2000}")
+    private long visitSettleMs = 2000;
+
+    private record VisitRow(String service, java.time.LocalTime start, java.time.LocalTime end,
+                            java.math.BigDecimal price, String status) {}
+
+    private String visitIdOf(Long bookingId) {
+        if (bookingId == null) return null;
+        try {
+            java.util.List<String> ids = jdbc.queryForList(
+                    "SELECT visit_id::text FROM appointments WHERE id = ? AND visit_id IS NOT NULL", String.class, bookingId);
+            return ids == null || ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private java.util.List<VisitRow> visitRows(String visitId) {
+        java.util.List<VisitRow> out = new java.util.ArrayList<>();
+        try {
+            for (var r : jdbc.queryForList("SELECT service_name, start_time, end_time, price, status FROM appointments "
+                    + "WHERE visit_id = ?::uuid ORDER BY start_time, id", visitId)) {
+                out.add(new VisitRow(String.valueOf(r.get("service_name")),
+                        r.get("start_time") instanceof java.sql.Time t ? t.toLocalTime() : null,
+                        r.get("end_time") instanceof java.sql.Time t ? t.toLocalTime() : null,
+                        r.get("price") instanceof java.math.BigDecimal b ? b : null,
+                        String.valueOf(r.get("status"))));
+            }
+        } catch (Exception e) {
+            // fall back to the single service
+        }
+        return out;
+    }
+
+    /** Has this visit already had this kind of email (sent, queued or logged) within the dedup window? */
+    private boolean visitAlreadyNotified(String visitId, String type) {
+        try {
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM notification_log n JOIN appointments a ON a.id = n.booking_id "
+                    + "WHERE a.visit_id = ?::uuid AND n.type = ? AND n.status <> 'FAILED' AND n.created_at > ?",
+                    Long.class, visitId, type,
+                    java.time.LocalDateTime.now().minusMinutes(Math.max(dedupWindowMinutes, 10)));
+            return n != null && n > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * A multi-service visit gets ONE confirmation, reminder and cancellation, whichever of its
+     * services triggered it and however many triggers fire: the first one (per visit, under a
+     * lock) waits briefly for the rest of the visit to be saved, sends one email listing every
+     * service, and later triggers for the same visit find it in the log and stop. A cancellation
+     * of only some services of a visit stays per service.
+     */
     public NotificationResult sendBookingNotification(BookingNotificationEvent event) {
+        String type = event.eventType() == null ? "" : event.eventType();
+        String visitId = PER_VISIT.contains(type) ? visitIdOf(event.bookingId()) : null;
+        if (visitId == null) return sendOne(event);
+        if (visitLocks.size() > 1000) visitLocks.clear();
+        synchronized (visitLocks.computeIfAbsent(visitId, k -> new Object())) {
+            if (visitAlreadyNotified(visitId, type)) {
+                log.info("{} for visit {} already sent — skipping booking {}", type, visitId, event.bookingId());
+                return new NotificationResult(true, "Duplicate visit notification suppressed");
+            }
+            if (!"BOOKING_REMINDER".equals(type) && visitSettleMs > 0) {
+                try {
+                    Thread.sleep(visitSettleMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            java.util.List<VisitRow> rows = visitRows(visitId);
+            if (rows.size() < 2) return sendOne(event);
+            boolean cancel = "BOOKING_CANCELLED".equals(type);
+            boolean allCancelled = rows.stream().allMatch(r -> "CANCELLED".equalsIgnoreCase(r.status()));
+            if (cancel && !allCancelled) return sendOne(event);   // part of the visit: its own email
+            java.util.List<VisitRow> counted = rows.stream()
+                    .filter(r -> cancel || !"CANCELLED".equalsIgnoreCase(r.status())).toList();
+            if (counted.isEmpty()) return sendOne(event);
+            java.time.LocalTime start = counted.stream().map(VisitRow::start).filter(java.util.Objects::nonNull)
+                    .min(java.util.Comparator.naturalOrder()).orElse(null);
+            java.time.LocalTime end = counted.stream().map(VisitRow::end).filter(java.util.Objects::nonNull)
+                    .max(java.util.Comparator.naturalOrder()).orElse(null);
+            java.math.BigDecimal total = counted.stream().allMatch(r -> r.price() != null)
+                    ? counted.stream().map(VisitRow::price).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
+                    : event.price();
+            BookingNotificationEvent visit = new BookingNotificationEvent(event.bookingId(), event.eventType(),
+                    event.clientEmail(), event.clientName(), event.clientPhone(),
+                    String.join(" + ", counted.stream().map(VisitRow::service).toList()), event.staffName(),
+                    event.businessName(), event.appointmentDate(),
+                    start != null ? start.toString() : event.startTime(), end != null ? end.toString() : event.endTime(),
+                    total, event.locale(), event.serviceMessage(), event.cancelledService(), event.remainingServices(),
+                    event.remainingStart(), event.remainingEnd(), event.remainingTotal());
+            return sendOne(visit);
+        }
+    }
+
+    private NotificationResult sendOne(BookingNotificationEvent event) {
         if (event.clientEmail() == null || event.clientEmail().isBlank()) {
             log.warn("No client email for booking {}, skipping notification", event.bookingId());
             return new NotificationResult(false, "No recipient email");
@@ -95,6 +200,10 @@ public class NotificationService {
                 subject = templateService.bookingUpdatedSubject(event);
                 body = templateService.bookingUpdatedBody(event);
             }
+            case "BOOKING_VISIT_CHANGED" -> {
+                subject = templateService.visitChangedSubject(event);
+                body = templateService.visitChangedBody(event);
+            }
             case "BOOKING_RESCHEDULED" -> {
                 subject = templateService.bookingRescheduledSubject(event);
                 body = templateService.bookingRescheduledBody(event);
@@ -126,8 +235,13 @@ public class NotificationService {
 
         // #305/#287: push and SMS are separate channels from email — fire them
         // regardless of whether email is enabled/skipped.
-        pushToDevices(event.clientEmail(), subject, body);
-        sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body);
+        // Each channel also has the salon's own switch (Setup > Notifications).
+        if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push")) {
+            pushToDevices(event.clientEmail(), subject, body);
+        }
+        if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms")) {
+            sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body);
+        }
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setBookingId(event.bookingId());
@@ -137,7 +251,9 @@ public class NotificationService {
         // directly, never anything read back out of notification_log.
         logEntry.setType(event.eventType());
         logEntry.setSubject(subject);
-        logEntry.setBody(body);
+        // The HTML is rendered now, while the booking and the recipient's language are known,
+        // and travels with the text in the same column (EmailEnvelope) to the sender and retries.
+        logEntry.setBody(packed(subject, body, () -> templateService.renderBooking(event, subject, body)));
 
         if (!emailEnabled) {
             log.info("Email disabled. Would send '{}' to {}", subject, event.clientEmail());
@@ -160,15 +276,9 @@ public class NotificationService {
         if (n.clientEmail() == null || n.clientEmail().isBlank()) {
             return new NotificationResult(false, "No recipient email");
         }
-        java.util.Locale locale = java.util.Locale.forLanguageTag(
-                com.booksy.util.LocaleSupport.normalize(n.locale()));
-        String subject = messageSource.getMessage("waitlist.available.subject",
-                new Object[] {n.serviceName()}, locale);
-        String body = messageSource.getMessage("waitlist.available.body",
-                new Object[] {n.clientName(), n.serviceName(), n.preferredDate(),
-                        n.businessName() != null ? n.businessName()
-                                : messageSource.getMessage("common.us", null, locale)},
-                locale);
+        EmailTemplateService.Rendered rendered = templateService.renderWaitlist(n);
+        String subject = rendered.subject();
+        String body = rendered.text();
 
         pushToDevices(n.clientEmail(), subject, body);
         // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
@@ -180,7 +290,7 @@ public class NotificationService {
         logEntry.setRecipientEmail(n.clientEmail());
         logEntry.setType("WAITLIST_AVAILABLE");
         logEntry.setSubject(subject);
-        logEntry.setBody(body);
+        logEntry.setBody(com.booksy.notification.email.EmailEnvelope.pack(body, rendered.html(), null));
 
         if (!emailEnabled) {
             log.info("Email disabled. Would send '{}' to {}", subject, n.clientEmail());
@@ -193,6 +303,17 @@ public class NotificationService {
         logRepository.save(logEntry);
         sender.deliver(logEntry.getId());
         return new NotificationResult(true, "Notification queued");
+    }
+
+    /** Text plus rendered HTML; a rendering failure falls back to the text-only email, never to no email. */
+    private String packed(String subject, String body, java.util.function.Supplier<EmailTemplateService.Rendered> render) {
+        try {
+            EmailTemplateService.Rendered r = render.get();
+            return com.booksy.notification.email.EmailEnvelope.pack(body, r.html(), r.ics());
+        } catch (Exception ex) {
+            log.warn("Could not render HTML for '{}': {}", subject, ex.toString());
+            return body;
+        }
     }
 
     /** #305: fan out to every active device the recipient has registered. Never throws —

@@ -12,7 +12,7 @@ public final class LocaleSupport {
 
     public static final String DEFAULT = "en";
 
-    private static final Set<String> SUPPORTED = Set.of("en", "es");
+    private static final Set<String> SUPPORTED = Set.of("en", "es", "az", "ru");
 
     private LocaleSupport() {}
 

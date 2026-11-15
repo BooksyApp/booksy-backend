@@ -1,18 +1,36 @@
 package com.booksy.notification.service;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import com.booksy.notification.dto.BookingNotificationEvent;
-import com.booksy.util.LocaleSupport;
+import com.booksy.notification.email.CalendarEvent;
+import com.booksy.notification.email.EmailHtml;
+import com.booksy.notification.email.EmailHtml.Item;
+import com.booksy.notification.email.EmailHtml.Link;
+import com.booksy.notification.email.EmailHtml.Row;
+import com.booksy.notification.email.EmailLocale;
 
 /**
  * #306: renders every client-facing template through {@link MessageSource}
- * (backed by {@code messages.properties} / {@code messages_es.properties}) instead of
- * hardcoded English text, so a new locale is a translation file, not a code change.
+ * (messages.properties + _az, _ru, _es) instead of hardcoded English text, so a new
+ * locale is a translation file, not a code change.
+ *
+ * Two outputs per email: the plain text (also the SMS and push text, unchanged in shape)
+ * and the branded HTML built from {@link EmailHtml}'s pieces. The language is the
+ * recipient's saved one, else the booking's, else the salon country's default, else English
+ * ({@link EmailLocale#resolve}).
  */
 @Service
 @RequiredArgsConstructor
@@ -28,83 +46,193 @@ public class EmailTemplateService {
         this.salonSlugs = salonSlugs;
     }
 
-    // #246: no hardcoded "$". Amounts render as "12.00 USD"; the code is configurable
-    // (a per-business currency would need a notification->business API and is a follow-up).
+    // #246: no hardcoded "$". Amounts render as "12.00 USD"; the salon's own currency wins.
     @org.springframework.beans.factory.annotation.Value("${notification.currency-code:USD}")
     private String currencyCode = "USD";
 
     @org.springframework.beans.factory.annotation.Value("${app.site-url:https://srv1946733.hstgr.cloud}")
     private String siteUrl = "https://srv1946733.hstgr.cloud";
 
+    /** Where people can write to us; shown in every footer. */
+    @org.springframework.beans.factory.annotation.Value("${notification.email.support-address:support@booqi.app}")
+    private String supportEmail = "support@booqi.app";
+
+    /** The company's legal name and address for the footer; a placeholder until it is registered. */
+    @org.springframework.beans.factory.annotation.Value("${notification.email.legal-address:booqi · [legal address]}")
+    private String legalAddress = "booqi · [legal address]";
+
+    /** Where "/api/public/uploads/.." photos are served from; the site's own origin in production. */
+    @org.springframework.beans.factory.annotation.Value("${app.api-public-url:${app.site-url:https://srv1946733.hstgr.cloud}}")
+    private String apiPublicUrl = "https://srv1946733.hstgr.cloud";
+
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** A salon photo as an absolute URL an email client can load; null when there is none. */
+    private String absolute(String url) {
+        if (url == null || url.isBlank()) return null;
+        if (url.startsWith("http://") || url.startsWith("https://")) return url;
+        String b = apiPublicUrl == null ? base() : apiPublicUrl.replaceAll("/+$", "");
+        return b + (url.startsWith("/") ? url : "/" + url);
+    }
+
+    /** Cover photo and colour of a salon, for emails that do not start from a booking. */
+    private String[] coverOf(Long businessId) {
+        if (jdbc == null || businessId == null) return new String[] {null, null};
+        try {
+            List<Map<String, Object>> r = jdbc.queryForList("SELECT cover_image_url, "
+                    + "COALESCE(brand_color, primary_color) AS color FROM businesses WHERE id = ?", businessId);
+            return r.isEmpty() ? new String[] {null, null}
+                    : new String[] {absolute(str(r.get(0).get("cover_image_url"))), str(r.get(0).get("color"))};
+        } catch (Exception ex) {
+            return new String[] {null, null};
+        }
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setJdbc(org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    /** The booking's salon: its id (for links) and currency. Null when it cannot be read. */
-    private java.util.Map<String, Object> salonOf(BookingNotificationEvent e) {
-        if (jdbc == null || e.bookingId() == null) return null;
+    /** One email ready to log and send. {@code ics} is null unless the email carries a calendar file. */
+    public record Rendered(String subject, String text, String html, String ics) {}
+
+    // ───────────────────────────── booking facts ─────────────────────────────
+
+    /** What the email needs about a booking beyond the event: read once, then reused for a few seconds. */
+    record Facts(String publicId, Long businessId, String currency, String businessName, String staffName,
+                 String address, Number lat, Number lng, String timezone, String brandColor,
+                 String countryLocale, String bookingLocale, String userLocale, Object visitId,
+                 String clientAnswers, String paymentPreference, String coverUrl) {}
+
+    record VisitItem(String service, LocalTime start, LocalTime end, BigDecimal price, String staff, String status) {}
+
+    private record Cached(Facts facts, long at) {}
+
+    private final Map<Long, Cached> factsCache = new ConcurrentHashMap<>();
+
+    private Facts facts(Long bookingId) {
+        if (jdbc == null || bookingId == null) return null;
+        long now = System.currentTimeMillis();
+        Cached c = factsCache.get(bookingId);
+        if (c != null && now - c.at() < 5_000) return c.facts();
+        if (factsCache.size() > 500) factsCache.clear();
+        Facts f = null;
         try {
-            java.util.List<java.util.Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT a.public_id, b.id AS business_id, b.currency, b.name AS business_name, st.name AS staff_name "
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT a.public_id, a.visit_id, a.client_answers, a.preferred_locale, a.payment_preference, "
+                    + "b.id AS business_id, b.currency, b.name AS business_name, b.address, b.latitude, b.longitude, "
+                    + "b.timezone, b.cover_image_url, COALESCE(b.brand_color, b.primary_color) AS brand_color, "
+                    + "sc.default_locale AS country_locale, st.name AS staff_name, "
+                    + "(SELECT u.preferred_locale FROM users u WHERE LOWER(u.email) = LOWER(a.client_email) "
+                    + " AND u.preferred_locale IS NOT NULL LIMIT 1) AS user_locale "
                     + "FROM appointments a JOIN businesses b ON b.id = a.business_id "
-                    + "LEFT JOIN staff st ON st.id = a.staff_id WHERE a.id = ?", e.bookingId());
-            return rows.isEmpty() ? null : rows.get(0);
+                    + "LEFT JOIN staff st ON st.id = a.staff_id "
+                    + "LEFT JOIN supported_countries sc ON sc.code = b.country_code WHERE a.id = ?", bookingId);
+            if (!rows.isEmpty()) {
+                Map<String, Object> r = rows.get(0);
+                f = new Facts(str(r.get("public_id")), r.get("business_id") instanceof Number n ? n.longValue() : null,
+                        str(r.get("currency")), str(r.get("business_name")), str(r.get("staff_name")),
+                        str(r.get("address")), (Number) r.get("latitude"), (Number) r.get("longitude"),
+                        str(r.get("timezone")), str(r.get("brand_color")), str(r.get("country_locale")),
+                        str(r.get("preferred_locale")), str(r.get("user_locale")), r.get("visit_id"),
+                        str(r.get("client_answers")), str(r.get("payment_preference")),
+                        str(r.get("cover_image_url")));
+            }
         } catch (Exception ex) {
-            return null;
+            f = null;
+        }
+        factsCache.put(bookingId, new Cached(f, now));
+        return f;
+    }
+
+    private List<VisitItem> visit(Facts f) {
+        if (jdbc == null || f == null || f.visitId() == null) return List.of();
+        try {
+            List<VisitItem> out = new ArrayList<>();
+            for (Map<String, Object> r : jdbc.queryForList(
+                    "SELECT a.service_name, a.start_time, a.end_time, a.price, a.status, st.name AS staff_name "
+                    + "FROM appointments a LEFT JOIN staff st ON st.id = a.staff_id "
+                    + "WHERE a.visit_id = ? ORDER BY a.start_time, a.id", f.visitId())) {
+                out.add(new VisitItem(str(r.get("service_name")), toTime(r.get("start_time")), toTime(r.get("end_time")),
+                        r.get("price") instanceof BigDecimal b ? b : r.get("price") instanceof Number n
+                                ? new BigDecimal(n.toString()) : null,
+                        str(r.get("staff_name")), str(r.get("status"))));
+            }
+            return out;
+        } catch (Exception ex) {
+            return List.of();
         }
     }
 
+    private static LocalTime toTime(Object o) {
+        if (o instanceof java.sql.Time t) return t.toLocalTime();
+        if (o instanceof LocalTime t) return t;
+        return o == null ? null : EmailLocale.parseTime(o.toString());
+    }
+
+    private static String str(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
     private String money(BookingNotificationEvent e) {
-        java.math.BigDecimal amount = e.price() != null ? e.price() : java.math.BigDecimal.ZERO;
+        BigDecimal amount = e.price() != null ? e.price() : BigDecimal.ZERO;
         // The salon's own currency: this printed "50.00 USD" for every salon, Kraków or Baku.
-        java.util.Map<String, Object> salon = salonOf(e);
-        Object own = salon == null ? null : salon.get("currency");
-        String code = own != null && !String.valueOf(own).isBlank() ? String.valueOf(own)
-                : currencyCode != null && !currencyCode.isBlank() ? currencyCode : "USD";
-        return "%.2f %s".formatted(amount, code);
+        return "%.2f %s".formatted(amount, currencyOf(facts(e.bookingId())));
+    }
+
+    private String currencyOf(Facts f) {
+        if (f != null && f.currency() != null && !f.currency().isBlank()) return f.currency();
+        return currencyCode != null && !currencyCode.isBlank() ? currencyCode : "USD";
     }
 
     /** The event's name when it carries one, else the booking's own ("TBD" / "us" read badly). */
     private String staffOf(BookingNotificationEvent e, Locale l) {
         if (e.staffName() != null && !e.staffName().isBlank()) return e.staffName();
-        java.util.Map<String, Object> salon = salonOf(e);
-        Object n = salon == null ? null : salon.get("staff_name");
-        return n != null ? String.valueOf(n) : tbd(l);
+        Facts f = facts(e.bookingId());
+        return f != null && f.staffName() != null ? f.staffName() : tbd(l);
     }
 
     private String salonNameOf(BookingNotificationEvent e, Locale l) {
         if (e.businessName() != null && !e.businessName().isBlank()) return e.businessName();
-        java.util.Map<String, Object> salon = salonOf(e);
-        Object n = salon == null ? null : salon.get("business_name");
-        return n != null ? String.valueOf(n) : us(l);
+        Facts f = facts(e.bookingId());
+        return f != null && f.businessName() != null ? f.businessName() : us(l);
     }
 
     private String base() {
         return siteUrl == null ? "" : siteUrl.replaceAll("/+$", "");
     }
 
+    private String bookingUrl(Facts f) {
+        return f == null || f.publicId() == null ? null : base() + "/activity/" + f.publicId();
+    }
+
+    private String salonUrl(Long businessId) {
+        return businessId == null ? null : base() + "/salon/" + salonRef(businessId);
+    }
+
     /** A link to the booking on the site; the email shows it as a button. */
     private String withBookingLink(String body, BookingNotificationEvent e) {
-        if (e.bookingId() == null) return body;
         // The link carries the booking's public UUID, never the sequential id.
-        java.util.Map<String, Object> salon = salonOf(e);
-        Object publicId = salon == null ? null : salon.get("public_id");
-        if (publicId == null) return body;
-        return body + "\n\n" + msg(locale(e), "booking.link.view") + "\n" + base() + "/activity/" + publicId;
+        String url = bookingUrl(facts(e.bookingId()));
+        if (url == null) return body;
+        return body + "\n\n" + msg(locale(e), "booking.link.view") + "\n" + url;
     }
 
     /** After a cancellation: back to the salon to book again. */
     private String withRebookLink(String body, BookingNotificationEvent e) {
-        java.util.Map<String, Object> salon = salonOf(e);
-        if (salon == null || salon.get("business_id") == null) return body;
-        return body + "\n\n" + msg(locale(e), "booking.link.rebook") + "\n" + base() + "/salon/" + salonRef(salon.get("business_id"));
+        Facts f = facts(e.bookingId());
+        if (f == null || f.businessId() == null) return body;
+        return body + "\n\n" + msg(locale(e), "booking.link.rebook") + "\n" + salonUrl(f.businessId());
+    }
+
+    private String lang(BookingNotificationEvent e) {
+        Facts f = facts(e.bookingId());
+        return f == null ? EmailLocale.resolve(null, e.locale(), null)
+                : EmailLocale.resolve(f.userLocale(), e.locale() != null ? e.locale() : f.bookingLocale(), f.countryLocale());
     }
 
     private Locale locale(BookingNotificationEvent e) {
-        return Locale.forLanguageTag(LocaleSupport.normalize(e.locale()));
+        return Locale.forLanguageTag(lang(e));
     }
 
     private String msg(Locale locale, String key, Object... args) {
@@ -119,14 +247,22 @@ public class EmailTemplateService {
         return msg(locale, "common.us");
     }
 
+    /** "17 noyabr" for subject lines; the raw value when it is not a date. */
+    private String subjectDate(String isoDate, Locale l) {
+        LocalDate d = EmailLocale.parseDate(isoDate);
+        return d == null ? String.valueOf(isoDate) : EmailLocale.shortDate(d, l.getLanguage());
+    }
+
+    // ───────────────────────────── subjects and plain text ─────────────────────────────
+
     public String bookingConfirmedSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "booking.confirmed.subject", e.serviceName(), e.appointmentDate());
+        return msg(l, "booking.confirmed.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
     }
 
     public String bookingConfirmedBody(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return withBookingLink(msg(l, "booking.confirmed.body",
+        String body = msg(l, "booking.confirmed.body",
                 e.clientName(),
                 e.serviceName(),
                 staffOf(e, l),
@@ -134,31 +270,36 @@ public class EmailTemplateService {
                 e.startTime(),
                 e.endTime(),
                 money(e),
-                salonNameOf(e, l)), e);
+                salonNameOf(e, l));
+        // What the salon wants said about this service (prepare for it, what to bring...).
+        if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
+            body += "\n\n" + msg(l, "booking.salon.message", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
+        }
+        return withBookingLink(body, e);
     }
 
-    // #241: pre-appointment reminder — the highest-ROI notification this domain lacks
-    // (measurably cuts no-shows), and previously didn't exist in any form.
+    // #241: pre-appointment reminder — the highest-ROI notification this domain lacks.
     public String bookingReminderSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "booking.reminder.subject", e.serviceName(), e.startTime());
+        return msg(l, "booking.reminder.subject", e.serviceName(),
+                subjectDate(e.appointmentDate(), l) + ", " + e.startTime());
     }
 
     /** salon-hub: asking a customer who has been and paid to say how it went. */
     public String reviewRequestSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "review.request.subject", e.serviceName(), e.businessName());
+        return msg(l, "review.request.subject", e.serviceName(), salonNameOf(e, l));
     }
 
     public String reviewRequestBody(BookingNotificationEvent e) {
         Locale l = locale(e);
         return msg(l, "review.request.body",
-                e.clientName(), e.businessName(), e.serviceName(), e.appointmentDate());
+                e.clientName(), salonNameOf(e, l), e.serviceName(), e.appointmentDate());
     }
 
     public String paymentFailedSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "payment.failed.subject", e.businessName());
+        return msg(l, "payment.failed.subject", salonNameOf(e, l));
     }
 
     public String paymentFailedBody(BookingNotificationEvent e) {
@@ -166,7 +307,7 @@ public class EmailTemplateService {
         return msg(l, "payment.failed.body",
                 e.clientName(),
                 e.serviceName(),
-                e.businessName(),
+                salonNameOf(e, l),
                 e.appointmentDate(),
                 e.startTime());
     }
@@ -185,22 +326,50 @@ public class EmailTemplateService {
 
     public String bookingCancelledSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "booking.cancelled.subject", e.serviceName(), e.appointmentDate());
+        return msg(l, "booking.cancelled.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
     }
 
     public String bookingCancelledBody(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return withRebookLink(msg(l, "booking.cancelled.body",
+        String body = msg(l, "booking.cancelled.body",
                 e.clientName(),
                 e.serviceName(),
                 e.appointmentDate(),
                 e.startTime(),
-                e.endTime()), e);
+                e.endTime());
+        // When the salon cancelled and said why, the customer reads it here.
+        if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
+            body += "\n\n" + msg(l, "booking.cancelled.salonNote", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
+        }
+        return withRebookLink(body, e);
+    }
+
+    /** One service of a multi-service visit was cancelled by the salon; the rest stands. */
+    public String visitChangedSubject(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "booking.visitChanged.subject", salonNameOf(e, l), subjectDate(e.appointmentDate(), l));
+    }
+
+    public String visitChangedBody(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        String body = msg(l, "booking.visitChanged.body",
+                e.clientName(),
+                salonNameOf(e, l),
+                e.cancelledService(),
+                e.remainingServices(),
+                e.appointmentDate(),
+                e.remainingStart(),
+                e.remainingEnd(),
+                e.remainingTotal() == null ? msg(l, "common.tbd") : e.remainingTotal().toPlainString());
+        if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
+            body += "\n\n" + msg(l, "booking.cancelled.salonNote", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
+        }
+        return withBookingLink(body, e);
     }
 
     public String bookingUpdatedSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "booking.updated.subject", e.serviceName(), e.appointmentDate());
+        return msg(l, "booking.updated.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
     }
 
     public String bookingUpdatedBody(BookingNotificationEvent e) {
@@ -218,7 +387,7 @@ public class EmailTemplateService {
 
     public String bookingRescheduledSubject(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "booking.rescheduled.subject", e.serviceName(), e.appointmentDate());
+        return msg(l, "booking.rescheduled.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
     }
 
     public String bookingRescheduledBody(BookingNotificationEvent e) {
@@ -238,5 +407,458 @@ public class EmailTemplateService {
     private String salonRef(Object businessId) {
         if (salonSlugs == null || !(businessId instanceof Number n)) return String.valueOf(businessId);
         return salonSlugs.slugFor(n.longValue()).orElse(String.valueOf(businessId));
+    }
+
+    // ───────────────────────────── HTML: booking emails ─────────────────────────────
+
+    private String logoUrl() {
+        String b = base();
+        return b.isEmpty() ? null : b + "/brand/email-logo.png";
+    }
+
+    private String m(String lang, String key, Object... args) {
+        return messageSource.getMessage(key, args, Locale.forLanguageTag(lang));
+    }
+
+    private static String firstName(String full) {
+        if (full == null || full.isBlank()) return null;
+        return full.trim().split("\\s+")[0];
+    }
+
+    /** "Görüşənədək, Aysel!" when there is a name; the key's ".anon" form when there is not. */
+    private String named(String lang, String key, String first, Object... rest) {
+        if (first == null) return m(lang, key + ".anon", rest);
+        Object[] args = new Object[rest.length + 1];
+        args[0] = first;
+        System.arraycopy(rest, 0, args, 1, rest.length);
+        return m(lang, key, args);
+    }
+
+    private EmailHtml.Footer footer(String lang, String reasonKey, Object reasonArg, boolean formal,
+                                    String unsubscribeUrl) {
+        return new EmailHtml.Footer(
+                mf(lang, formal, reasonKey, reasonArg),
+                mf(lang, formal, "email.footer.contact"),
+                supportEmail,
+                m(lang, "email.footer.unsubscribe"),
+                unsubscribeUrl,
+                m(lang, "email.footer.tagline"),
+                legalAddress);
+    }
+
+    private String directionsUrl(Facts f) {
+        if (f == null) return null;
+        if (f.lat() != null && f.lng() != null) {
+            return "https://www.google.com/maps/dir/?api=1&destination=" + f.lat() + "," + f.lng();
+        }
+        if (f.address() != null && !f.address().isBlank()) {
+            return "https://www.google.com/maps/search/?api=1&query="
+                    + java.net.URLEncoder.encode(f.address(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return null;
+    }
+
+    private List<Row> answers(Facts f) {
+        if (f == null || f.clientAnswers() == null || f.clientAnswers().isBlank()) return List.of();
+        try {
+            com.fasterxml.jackson.databind.JsonNode arr = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(f.clientAnswers());
+            List<Row> out = new ArrayList<>();
+            if (arr != null && arr.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode n : arr) {
+                    String q = n.path("question").asText("");
+                    String a = n.path("answer").asText("");
+                    if (!q.isBlank() && !a.isBlank()) out.add(new Row(q, a));
+                }
+            }
+            return out;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    /** The summary card for a booking: the visit's services when it has several, else the one. */
+    private EmailHtml.Summary summary(BookingNotificationEvent e, Facts f, String lang, boolean allStruck,
+                                      boolean payAtSalon) {
+        String currency = currencyOf(f);
+        LocalDate date = EmailLocale.parseDate(e.appointmentDate());
+        List<VisitItem> rows = visit(f);
+        List<Item> items = new ArrayList<>();
+        LocalTime from = null;
+        LocalTime to = null;
+        BigDecimal total = BigDecimal.ZERO;
+        boolean totalKnown = true;
+        // A whole cancelled booking is simply crossed out; the note is for one service of several.
+        String struck = allStruck ? null : m(lang, "email.summary.cancelled");
+        if (rows.size() > 1) {
+            // A visit: each service shows its own state; "all crossed out" only when all are cancelled.
+            allStruck = rows.stream().allMatch(v -> "CANCELLED".equalsIgnoreCase(v.status()));
+            struck = allStruck ? null : m(lang, "email.summary.cancelled");
+            for (VisitItem v : rows) {
+                boolean cancelled = "CANCELLED".equalsIgnoreCase(v.status());
+                long mins = v.start() != null && v.end() != null ? Duration.between(v.start(), v.end()).toMinutes() : 0;
+                items.add(new Item(v.service(), meta(v.staff(), mins, lang),
+                        EmailLocale.money(v.price(), currency, lang), cancelled, struck));
+                if (!cancelled || allStruck) {
+                    if (v.start() != null && (from == null || v.start().isBefore(from))) from = v.start();
+                    if (v.end() != null && (to == null || v.end().isAfter(to))) to = v.end();
+                    if (v.price() == null) totalKnown = false;
+                    else total = total.add(v.price());
+                }
+            }
+        } else {
+            from = EmailLocale.parseTime(e.startTime());
+            to = EmailLocale.parseTime(e.endTime());
+            long mins = from != null && to != null ? Duration.between(from, to).toMinutes() : 0;
+            String staff = e.staffName() != null && !e.staffName().isBlank() ? e.staffName()
+                    : f != null ? f.staffName() : null;
+            items.add(new Item(e.serviceName(), meta(staff, mins, lang),
+                    EmailLocale.money(e.price(), currency, lang), allStruck, struck));
+            if (e.price() == null) totalKnown = false;
+            else total = e.price();
+        }
+        String timeLine = null;
+        if (from != null) {
+            long mins = to != null ? Duration.between(from, to).toMinutes() : 0;
+            timeLine = EmailLocale.time(from) + (to != null ? " – " + EmailLocale.time(to) : "")
+                    + (mins > 0 ? " · " + EmailLocale.duration(mins, lang) : "");
+        }
+        String totalText = !allStruck && totalKnown && total.signum() > 0 ? EmailLocale.money(total, currency, lang) : null;
+        String address = f != null ? f.address() : null;
+        return new EmailHtml.Summary(labels(lang),
+                date == null ? e.appointmentDate() : EmailLocale.capitalize(EmailLocale.longDate(date, lang)),
+                timeLine, salonNameOf(e, Locale.forLanguageTag(lang)), address, items, totalText,
+                payAtSalon && !allStruck ? m(lang, "email.summary.payAtSalon") : null);
+    }
+
+    private EmailHtml.Labels labels(String lang) {
+        return new EmailHtml.Labels(m(lang, "email.label.when"), m(lang, "email.label.where"),
+                m(lang, "email.label.services"), m(lang, "email.summary.total"));
+    }
+
+    private static String meta(String staff, long minutes, String lang) {
+        String d = EmailLocale.duration(minutes, lang);
+        if (staff == null || staff.isBlank()) return d.isEmpty() ? null : d;
+        return d.isEmpty() ? staff : staff + " · " + d;
+    }
+
+    private static boolean paysAtSalon(Facts f) {
+        String p = f == null || f.paymentPreference() == null ? "" : f.paymentPreference().toUpperCase(Locale.ROOT);
+        return !(p.contains("ONLINE") || p.contains("CARD") || p.contains("PREPAID"));
+    }
+
+    private CalendarEvent calendar(BookingNotificationEvent e, Facts f, String salon, String url) {
+        LocalDate date = EmailLocale.parseDate(e.appointmentDate());
+        LocalTime start = EmailLocale.parseTime(e.startTime());
+        LocalTime end = EmailLocale.parseTime(e.endTime());
+        List<VisitItem> rows = visit(f);
+        if (rows.size() > 1) {
+            for (VisitItem v : rows) {
+                if ("CANCELLED".equalsIgnoreCase(v.status())) continue;
+                if (v.start() != null && (start == null || v.start().isBefore(start))) start = v.start();
+                if (v.end() != null && (end == null || v.end().isAfter(end))) end = v.end();
+            }
+        }
+        return new CalendarEvent(f != null ? f.publicId() : String.valueOf(e.bookingId()),
+                e.serviceName() + " — " + salon, f != null ? f.address() : null, url, url,
+                date, start, end, f != null ? f.timezone() : null);
+    }
+
+    /**
+     * The HTML (and, for a booking that stands, the calendar file) for a booking email.
+     * {@code text} is the plain-text body already rendered for the same event.
+     */
+    public Rendered renderBooking(BookingNotificationEvent e, String subject, String text) {
+        String type = e.eventType() == null ? "BOOKING_UPDATED" : e.eventType();
+        Facts f = facts(e.bookingId());
+        String lang = lang(e);
+        String salon = salonNameOf(e, Locale.forLanguageTag(lang));
+        String first = firstName(e.clientName());
+        String manage = bookingUrl(f);
+        Long businessId = f != null ? f.businessId() : null;
+        CalendarEvent cal = calendar(e, f, salon, manage);
+        boolean salonPays = paysAtSalon(f);
+
+        String key;
+        String button;
+        String buttonUrl = manage;
+        boolean struck = false;
+        boolean withCalendar = true;
+        boolean withAnswers = false;
+        String noteHeading = m(lang, "email.note.salon");
+        switch (type) {
+            case "BOOKING_CONFIRMED" -> {
+                key = "confirmed";
+                button = "email.button.view";
+                withAnswers = true;
+            }
+            case "BOOKING_REMINDER" -> {
+                key = "reminder";
+                button = "email.button.view";
+                withAnswers = true;
+            }
+            case "BOOKING_CANCELLED" -> {
+                key = "cancelled";
+                button = "email.button.rebook";
+                buttonUrl = salonUrl(businessId);
+                struck = true;
+                withCalendar = false;
+                noteHeading = m(lang, "email.note.salonMessage");
+            }
+            case "BOOKING_VISIT_CHANGED" -> {
+                key = "visitChanged";
+                button = "email.button.view";
+                noteHeading = m(lang, "email.note.salonMessage");
+            }
+            case "BOOKING_RESCHEDULED" -> {
+                key = "rescheduled";
+                button = "email.button.view";
+            }
+            case "REVIEW_REQUEST" -> {
+                key = "review";
+                button = "email.button.review";
+                withCalendar = false;
+                salonPays = false;
+            }
+            case "PAYMENT_FAILED" -> {
+                key = "paymentFailed";
+                button = "email.button.payAgain";
+                withCalendar = false;
+                salonPays = false;
+            }
+            default -> {
+                key = "updated";
+                button = "email.button.view";
+            }
+        }
+
+        // The headline carries the name; the lead does not repeat it.
+        String lead = m(lang, "email." + key + ".lead.anon", salon);
+        // The headline speaks like a person: "Sabah 14:30-da görüşürük, Aysel".
+        LocalDate date = EmailLocale.parseDate(e.appointmentDate());
+        LocalTime start = EmailLocale.parseTime(e.startTime());
+        if ("BOOKING_VISIT_CHANGED".equals(type) && e.remainingStart() != null) start = EmailLocale.parseTime(e.remainingStart());
+        String day = EmailLocale.dayPhrase(date, LocalDate.now(zoneOf(f)), lang);
+        String at = "az".equals(lang) ? EmailLocale.azAt(start) : EmailLocale.time(start);
+        String headline = EmailLocale.capitalize(named(lang, "email." + key + ".headline", first, day, at,
+                EmailLocale.time(start)));
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email." + key + ".preheader", salon), logoUrl())
+                .cover(absolute(f != null ? f.coverUrl() : null), salon, f != null ? f.brandColor() : null)
+                .kicker(m(lang, "email." + key + ".eyebrow") + " · " + salon)
+                .hero(headline, lead);
+        if ("PAYMENT_FAILED".equals(type)) doc.paragraph(m(lang, "email.paymentFailed.release"));
+        doc.summary(summary(e, f, lang, struck, salonPays));
+        doc.note(noteHeading, e.serviceMessage());
+        if (withAnswers) doc.answers(m(lang, "email.answers.title"), answers(f));
+        doc.button(m(lang, button), buttonUrl);
+        List<Link> links = new ArrayList<>();
+        if (withCalendar && cal.googleUrl() != null) links.add(new Link(m(lang, "email.link.calendar"), cal.googleUrl()));
+        if (!"REVIEW_REQUEST".equals(type) && !"BOOKING_CANCELLED".equals(type)) {
+            links.add(new Link(m(lang, "email.link.directions"), directionsUrl(f)));
+        }
+        if (!manage(buttonUrl, manage) && !"BOOKING_CANCELLED".equals(type)) links.add(new Link(m(lang, "email.link.manage"), manage));
+        doc.links(links);
+        doc.footer(footer(lang, "email.footer.booking", salon, false, null));
+        String ics = withCalendar && !"BOOKING_REMINDER".equals(type) ? cal.ics() : null;
+        return new Rendered(subject, text, doc.html(), ics);
+    }
+
+    private static java.time.ZoneId zoneOf(Facts f) {
+        try {
+            return f != null && f.timezone() != null && !f.timezone().isBlank()
+                    ? java.time.ZoneId.of(f.timezone()) : java.time.ZoneId.of("Asia/Baku");
+        } catch (Exception ex) {
+            return java.time.ZoneId.of("Asia/Baku");
+        }
+    }
+
+    private static boolean manage(String buttonUrl, String manageUrl) {
+        return manageUrl == null || manageUrl.equals(buttonUrl);
+    }
+
+    // ───────────────────────────── HTML: waitlist ─────────────────────────────
+
+    /** #279: the waitlisted customer — there is no booking yet, so the salon comes from the entry. */
+    public Rendered renderWaitlist(com.booksy.notification.api.WaitlistNotification n) {
+        Long businessId = null;
+        String color = null;
+        String countryLocale = null;
+        String userLocale = null;
+        String address = null;
+        if (jdbc != null) {
+            try {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT b.id, COALESCE(b.brand_color, b.primary_color) AS color, b.address, sc.default_locale, "
+                        + "(SELECT u.preferred_locale FROM users u WHERE LOWER(u.email) = LOWER(?) "
+                        + " AND u.preferred_locale IS NOT NULL LIMIT 1) AS user_locale "
+                        + "FROM waitlist_entries w JOIN businesses b ON b.id = w.business_id "
+                        + "LEFT JOIN supported_countries sc ON sc.code = b.country_code WHERE w.id = ?",
+                        n.clientEmail(), n.waitlistEntryId());
+                if (!rows.isEmpty()) {
+                    Map<String, Object> r = rows.get(0);
+                    businessId = r.get("id") instanceof Number x ? x.longValue() : null;
+                    color = str(r.get("color"));
+                    address = str(r.get("address"));
+                    countryLocale = str(r.get("default_locale"));
+                    userLocale = str(r.get("user_locale"));
+                }
+            } catch (Exception ex) {
+                // the email still goes, in the entry's own language
+            }
+        }
+        String lang = EmailLocale.resolve(userLocale, n.locale(), countryLocale);
+        String salon = n.businessName() != null ? n.businessName() : m(lang, "common.us");
+        String when = n.preferredDate() == null ? "" : EmailLocale.shortDate(n.preferredDate(), lang);
+        String subject = m(lang, "waitlist.available.subject", n.serviceName());
+        String first = firstName(n.clientName());
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.waitlist.preheader", salon), logoUrl())
+                .cover(coverOf(businessId)[0], salon, color)
+                .kicker(m(lang, "email.waitlist.eyebrow") + " · " + salon)
+                .hero(EmailLocale.capitalize(m(lang, "email.waitlist.headline", when)),
+                        named(lang, "email.waitlist.lead", first, salon, when))
+                .summary(new EmailHtml.Summary(labels(lang),
+                        n.preferredDate() == null ? null
+                                : EmailLocale.capitalize(EmailLocale.longDate(n.preferredDate(), lang)),
+                        null, salon, address, List.of(new Item(n.serviceName(), null, null)), null, null))
+                .button(m(lang, "email.button.bookNow"), salonUrl(businessId))
+                .footer(footer(lang, "email.footer.waitlist", salon, false, null));
+        String text = m(lang, "waitlist.available.body", n.clientName(), n.serviceName(), when, salon)
+                + (businessId == null ? "" : "\n\n" + salonUrl(businessId));
+        return new Rendered(subject, text, doc.html(), null);
+    }
+
+    // ───────────────────────────── HTML: account and team ─────────────────────────────
+
+    /** Saved language of an account, else the country default of a salon it owns or works at, else English. */
+    private String accountLang(String email, Long businessId) {
+        if (jdbc == null) return "en";
+        String user = null;
+        String country = null;
+        try {
+            List<String> l = jdbc.queryForList(
+                    "SELECT preferred_locale FROM users WHERE LOWER(email) = LOWER(?) AND preferred_locale IS NOT NULL",
+                    String.class, email);
+            user = l.isEmpty() ? null : l.get(0);
+            List<String> c = businessId != null
+                    ? jdbc.queryForList("SELECT sc.default_locale FROM businesses b JOIN supported_countries sc "
+                            + "ON sc.code = b.country_code WHERE b.id = ?", String.class, businessId)
+                    : jdbc.queryForList("SELECT sc.default_locale FROM users u JOIN businesses b ON b.owner_id = u.id "
+                            + "JOIN supported_countries sc ON sc.code = b.country_code WHERE LOWER(u.email) = LOWER(?) "
+                            + "ORDER BY b.id LIMIT 1", String.class, email);
+            country = c.isEmpty() ? null : c.get(0);
+        } catch (Exception ex) {
+            // English, as before
+        }
+        return EmailLocale.resolve(user, null, country);
+    }
+
+    /** Whether this address has a booqi account (a guest who wrote to support has none). */
+    private boolean hasAccount(String email) {
+        if (jdbc == null) return true;
+        try {
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email) = LOWER(?)", Long.class, email);
+            return n != null && n > 0;
+        } catch (Exception ex) {
+            return true;
+        }
+    }
+
+    /** Customers are "sən" in Azerbaijani; owners and staff are "siz". */
+    private boolean isBusinessAccount(String email) {
+        if (jdbc == null) return false;
+        try {
+            List<String> r = jdbc.queryForList("SELECT role FROM users WHERE LOWER(email) = LOWER(?)", String.class, email);
+            return !r.isEmpty() && r.get(0) != null && !"CUSTOMER".equalsIgnoreCase(r.get(0));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    /** The ".formal" variant of a key where one exists (Azerbaijani "siz"), else the key. */
+    private String mf(String lang, boolean formal, String key, Object... args) {
+        if (formal) {
+            String v = messageSource.getMessage(key + ".formal", args, null, Locale.forLanguageTag(lang));
+            if (v != null) return v;
+        }
+        return m(lang, key, args);
+    }
+
+    public Rendered renderPasswordReset(String email, String link, long ttlMinutes) {
+        String lang = accountLang(email, null);
+        boolean formal = isBusinessAccount(email);
+        String subject = mf(lang, formal, "email.reset.subject");
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.reset.preheader"), logoUrl())
+                .kicker(mf(lang, formal, "email.reset.eyebrow"))
+                .hero(mf(lang, formal, "email.reset.headline"), m(lang, "email.reset.lead", ttlMinutes))
+                .button(mf(lang, formal, "email.reset.button"), link)
+                .paragraph(mf(lang, formal, "email.reset.ignore"))
+                .fallbackLink(mf(lang, formal, "email.button.fallback"), link)
+                .footer(footer(lang, "email.footer.account", null, formal, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    public Rendered renderStaffInvite(String email, String staffName, String salonName, Long businessId,
+                                      String link, long ttlDays) {
+        String lang = accountLang(email, businessId);
+        String color = null;
+        if (jdbc != null && businessId != null) {
+            try {
+                List<String> c = jdbc.queryForList("SELECT COALESCE(brand_color, primary_color) FROM businesses WHERE id = ?",
+                        String.class, businessId);
+                color = c.isEmpty() ? null : c.get(0);
+            } catch (Exception ex) {
+                color = null;
+            }
+        }
+        String first = firstName(staffName);
+        String subject = m(lang, "email.invite.subject", salonName);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.invite.preheader", salonName), logoUrl())
+                .cover(coverOf(businessId)[0], salonName, color)
+                .kicker(m(lang, "email.invite.eyebrow") + " · " + salonName)
+                .hero(m(lang, "email.invite.headline", salonName), named(lang, "email.invite.lead", first))
+                .button(m(lang, "email.invite.button"), link)
+                .paragraph(m(lang, "email.invite.expiry", ttlDays))
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link)
+                .footer(footer(lang, "email.footer.staff", salonName, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /**
+     * A plain-text email someone else wrote (support replies, platform broadcasts) in booqi's
+     * layout, with the footer in the recipient's own language.
+     */
+    public Rendered renderPlain(String email, String subject, String body) {
+        String lang = accountLang(email, null);
+        boolean formal = isBusinessAccount(email);
+        String html = EmailTemplate.html(subject, body, base(), lang,
+                footer(lang, hasAccount(email) ? "email.footer.account" : "email.footer.support", null, formal, null),
+                m(lang, "email.button.open"));
+        return new Rendered(subject, body, html, null);
+    }
+
+    /** A salon's own campaign to customers who agreed to offers: their words in our layout. */
+    public Rendered renderSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
+        String lang = accountLang(email, businessId);
+        String color = null;
+        if (jdbc != null && businessId != null) {
+            try {
+                List<String> c = jdbc.queryForList("SELECT COALESCE(brand_color, primary_color) FROM businesses WHERE id = ?",
+                        String.class, businessId);
+                color = c.isEmpty() ? null : c.get(0);
+            } catch (Exception ex) {
+                color = null;
+            }
+        }
+        String title = subject == null || subject.isBlank() ? salonName : subject;
+        String unsubscribe = base() + "/profile";
+        String preheader = body == null ? "" : body.strip().lines().findFirst().orElse("");
+        EmailHtml.Doc doc = EmailHtml.doc(lang, title, preheader, logoUrl())
+                .cover(coverOf(businessId)[0], salonName, color)
+                .kicker(m(lang, "email.campaign.eyebrow", salonName))
+                .hero(title, null)
+                .paragraph(body)
+                .button(m(lang, "email.button.bookNow"), salonUrl(businessId))
+                .footer(footer(lang, "email.footer.marketing", salonName, false, unsubscribe));
+        return new Rendered(title, doc.text(), doc.html(), null);
     }
 }

@@ -25,6 +25,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final NotificationSender sender;
     private final PushNotificationSender pushSender;
     private final SmsNotificationSender smsSender;
+    private final EmailTemplateService templates;
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
@@ -33,10 +34,18 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
         for (String email : recipientEmails) {
             if (email == null || email.isBlank() || email.contains("@booqi.invalid")) continue;
             try {
+                // Laid out now, with the footer in this recipient's language; text stays as written.
+                String packed;
+                try {
+                    EmailTemplateService.Rendered r = templates.renderPlain(email.trim(), subject, body);
+                    packed = com.booksy.notification.email.EmailEnvelope.pack(body, r.html(), null);
+                } catch (Exception ex) {
+                    packed = body;
+                }
                 Long id = jdbc.queryForObject(
                         "INSERT INTO notification_log (recipient_email, type, status, subject, body) "
                         + "VALUES (?, 'PLATFORM_BROADCAST', 'PENDING', ?, ?) RETURNING id",
-                        Long.class, email.trim(), subject, body);
+                        Long.class, email.trim(), subject, packed);
                 if (id != null) {
                     sender.deliver(id);
                     queued++;
@@ -47,6 +56,50 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
             }
         }
         return queued;
+    }
+
+    @Override
+    public boolean sendPasswordReset(String email, String link, long ttlMinutes) {
+        if (!deliverable(email)) return false;
+        return queue(email, "PASSWORD_RESET", () -> templates.renderPasswordReset(email.trim(), link, ttlMinutes));
+    }
+
+    @Override
+    public boolean sendStaffInvite(String email, String staffName, String salonName, Long businessId,
+                                   String link, long ttlDays) {
+        if (!deliverable(email)) return false;
+        return queue(email, "STAFF_INVITE",
+                () -> templates.renderStaffInvite(email.trim(), staffName, salonName, businessId, link, ttlDays));
+    }
+
+    @Override
+    public boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
+        if (!deliverable(email)) return false;
+        return queue(email, "MARKETING_CAMPAIGN",
+                () -> templates.renderSalonCampaign(email.trim(), businessId, salonName, subject, body));
+    }
+
+    private static boolean deliverable(String email) {
+        return email != null && !email.isBlank() && !email.contains("@booqi.invalid");
+    }
+
+    /** One rendered email: logged (text + HTML in the body column), then handed to the sender. */
+    private boolean queue(String email, String type,
+                          java.util.function.Supplier<EmailTemplateService.Rendered> render) {
+        try {
+            EmailTemplateService.Rendered r = render.get();
+            Long id = jdbc.queryForObject(
+                    "INSERT INTO notification_log (recipient_email, type, status, subject, body) "
+                    + "VALUES (?, ?, 'PENDING', ?, ?) RETURNING id",
+                    Long.class, email.trim(), type, r.subject(),
+                    com.booksy.notification.email.EmailEnvelope.pack(r.text(), r.html(), r.ics()));
+            if (id == null) return false;
+            sender.deliver(id);
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not queue {} email to {}: {}", type, email, e.toString());
+            return false;
+        }
     }
 
     @Override

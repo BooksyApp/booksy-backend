@@ -21,6 +21,23 @@ public interface PlatformMessageApi {
     int broadcastEmail(List<String> recipientEmails, String subject, String body);
 
     /**
+     * The password-reset email, written by the notification module in the account's own
+     * language (saved language, else its salon's country default, else English).
+     *
+     * @return true when it was queued
+     */
+    boolean sendPasswordReset(String email, String link, long ttlMinutes);
+
+    /** A salon's invitation to a new team member, in the member's (or the salon country's) language. */
+    boolean sendStaffInvite(String email, String staffName, String salonName, Long businessId, String link, long ttlDays);
+
+    /**
+     * One recipient of a salon's marketing campaign: the salon's own subject and words in
+     * booqi's layout, with the reason and the opt-out link in the footer.
+     */
+    boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body);
+
+    /**
      * One text message. False when SMS is not set up (notification.sms.enabled and the
      * Twilio credentials), so a caller can record "not sent" instead of pretending.
      */

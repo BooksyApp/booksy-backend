@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
+import com.booksy.notification.email.EmailEnvelope;
+
 class EmailTemplateTest {
 
     @Test
@@ -17,19 +19,26 @@ class EmailTemplateTest {
     }
 
     @Test
-    void kindPicksTheIllustrationAndEyebrow() {
-        assertThat(EmailTemplate.kindOf("Reset your booqi password", "")).isEqualTo(EmailTemplate.Kind.RESET);
-        assertThat(EmailTemplate.kindOf("QA Salon invited you to booqi", "")).isEqualTo(EmailTemplate.Kind.INVITE);
-        assertThat(EmailTemplate.kindOf("Booking Confirmed - Cut", "")).isEqualTo(EmailTemplate.Kind.BOOKING);
-        assertThat(EmailTemplate.kindOf("Booking Cancelled - Cut", "")).isEqualTo(EmailTemplate.Kind.CANCELLED);
-        assertThat(EmailTemplate.kindOf("Reminder: Cut tomorrow", "")).isEqualTo(EmailTemplate.Kind.REMINDER);
-        assertThat(EmailTemplate.html("Booking Confirmed", "Hi")).contains("cid:" + EmailTemplate.HERO_CID);
+    void theLogoIsAHostedPngOnTheSite() {
+        assertThat(EmailTemplate.html("Booking Confirmed", "Hi", "http://localhost:3000/"))
+                .contains("src=\"http://localhost:3000/brand/email-logo.png\"")
+                .doesNotContain("cid:");
     }
 
     @Test
-    void preferencesLinkStaysSmall() {
+    void preferencesLinkGoesToTheFooterNotAButton() {
         String html = EmailTemplate.html("Offer", "10% off\n\n—\nTo stop these emails: http://localhost:3000/profile");
         assertThat(html).doesNotContain(">Open</a>");
         assertThat(html).contains("<a href=\"http://localhost:3000/profile\"");
+    }
+
+    @Test
+    void envelopeRoundTripsTextHtmlAndCalendar() {
+        String packed = EmailEnvelope.pack("Hi", "<p>Hi</p>", "BEGIN:VCALENDAR");
+        EmailEnvelope e = EmailEnvelope.unpack(packed);
+        assertThat(e.text()).isEqualTo("Hi");
+        assertThat(e.html()).isEqualTo("<p>Hi</p>");
+        assertThat(e.ics()).isEqualTo("BEGIN:VCALENDAR");
+        assertThat(EmailEnvelope.unpack("plain only").html()).isNull();
     }
 }

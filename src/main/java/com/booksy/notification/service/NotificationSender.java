@@ -26,6 +26,7 @@ public class NotificationSender {
 
     private final JavaMailSender mailSender;
     private final NotificationLogRepository logRepository;
+    private final NotificationSettingsService notificationSettings;
 
     // #496: no default. The previous one was noreply@booksy.com — a domain we do not
     // own, so every message it sent was guaranteed to fail SPF and was impersonating
@@ -36,6 +37,9 @@ public class NotificationSender {
 
     @Value("${notification.email.enabled:false}")
     private boolean emailEnabled;
+
+    @Value("${app.site-url:https://srv1946733.hstgr.cloud}")
+    private String siteUrl;
 
     @Value("${spring.mail.username:}")
     private String smtpUsername;
@@ -88,15 +92,25 @@ public class NotificationSender {
             jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
             org.springframework.mail.javamail.MimeMessageHelper helper =
                     new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromEmail, "booqi");
+            // The platform's verified address stays; the salon chooses the name and where replies go.
+            var identity = notificationSettings.emailIdentityForBooking(entry.getBookingId());
+            helper.setFrom(fromEmail, identity.map(NotificationSettingsService.EmailIdentity::displayName).orElse("booqi"));
+            identity.map(NotificationSettingsService.EmailIdentity::replyTo).ifPresent(r -> {
+                try { helper.setReplyTo(r); } catch (Exception ignored) { /* a bad reply-to must not stop the mail */ }
+            });
             helper.setTo(entry.getRecipientEmail());
             helper.setSubject(entry.getSubject());
-            EmailTemplate.Kind kind = EmailTemplate.kindOf(entry.getSubject(), entry.getBody());
-            helper.setText(entry.getBody(), EmailTemplate.html(entry.getSubject(), entry.getBody(), kind));
-            // The illustration travels inside the message (cid:), so it shows even where
-            // remote images are blocked by default.
-            helper.addInline(EmailTemplate.HERO_CID,
-                    new org.springframework.core.io.ClassPathResource("email/" + kind.image + ".png"), "image/png");
+            // The body carries the text and the HTML rendered with the notification (EmailEnvelope);
+            // an older row or a plain broadcast has only text, which is laid out in the same design.
+            var envelope = com.booksy.notification.email.EmailEnvelope.unpack(entry.getBody());
+            String html = envelope.html() != null ? envelope.html()
+                    : EmailTemplate.html(entry.getSubject(), envelope.text(), siteUrl);
+            helper.setText(envelope.text(), html);
+            if (envelope.ics() != null) {
+                // Apple Mail, Outlook and phones offer "add to calendar" straight from the attachment.
+                helper.addAttachment("booqi.ics", new org.springframework.core.io.ByteArrayResource(
+                        envelope.ics().getBytes(java.nio.charset.StandardCharsets.UTF_8)), "text/calendar; charset=UTF-8");
+            }
             mailSender.send(message);
             entry.setStatus("SENT");
             entry.setErrorMessage(null);

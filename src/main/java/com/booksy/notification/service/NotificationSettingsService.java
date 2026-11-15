@@ -32,6 +32,7 @@ public class NotificationSettingsService implements NotificationSettingsApi {
             "BOOKING_REMINDER", "email_reminder",
             "BOOKING_CANCELLED", "email_cancellation",
             "BOOKING_RESCHEDULED", "email_reschedule",
+            "BOOKING_VISIT_CHANGED", "email_cancellation",
             "BOOKING_UPDATED", "email_reschedule",
             "WAITLIST_SLOT", "email_waitlist",
             "REVIEW_REQUEST", "email_review_request",
@@ -66,6 +67,70 @@ public class NotificationSettingsService implements NotificationSettingsApi {
             log.warn("Notification settings lookup failed for business {}: {}", businessId, e.toString());
             return true;
         }
+    }
+
+    /**
+     * Whether the salon lets booking messages go out on {@code channel} ("sms" or "push").
+     * A salon that has never saved its settings keeps what it had before the switches
+     * existed (allowed); once it has saved, its switch decides. The platform-level channel
+     * flags still apply on top, in the senders.
+     */
+    public boolean isChannelEnabled(long businessId, String channel) {
+        String column = "sms".equals(channel) ? "sms_enabled" : "push".equals(channel) ? "push_enabled" : null;
+        if (column == null) return true;
+        try {
+            List<Boolean> rows = jdbc.queryForList(
+                    "SELECT " + column + " FROM business_notification_settings WHERE business_id = ?",
+                    Boolean.class, businessId);
+            return rows.isEmpty() || !Boolean.FALSE.equals(rows.get(0));
+        } catch (Exception e) {
+            log.warn("Channel settings lookup failed for business {}: {}", businessId, e.toString());
+            return true;
+        }
+    }
+
+    /** Who a booking email appears to come from, and where replies go. */
+    public record EmailIdentity(String displayName, String replyTo) {}
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("^[^@\\s<>]+@[^@\\s<>]+\\.[^@\\s<>]+$");
+
+    static boolean validEmail(String s) {
+        return s != null && s.length() <= 254 && EMAIL.matcher(s).matches();
+    }
+
+    /** One line, no header-injection characters. */
+    static String oneLine(String s) {
+        return s == null ? "" : s.replaceAll("[\\r\\n<>\"]", " ").trim();
+    }
+
+    /**
+     * The sender's display name and Reply-To for a booking's email. The address itself is
+     * always the platform's verified one (SPF/DKIM); only the name changes. Defaults to
+     * "<salon name> via booqi". Empty when the booking or salon cannot be found.
+     */
+    public java.util.Optional<EmailIdentity> emailIdentityForBooking(Long bookingId) {
+        if (bookingId == null) return java.util.Optional.empty();
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT b.name, s.sender_name, s.reply_to FROM appointments a "
+                    + "JOIN businesses b ON b.id = a.business_id "
+                    + "LEFT JOIN business_notification_settings s ON s.business_id = b.id WHERE a.id = ?",
+                    bookingId);
+            if (rows.isEmpty()) return java.util.Optional.empty();
+            return java.util.Optional.of(identityOf((String) rows.get(0).get("name"),
+                    (String) rows.get(0).get("sender_name"), (String) rows.get(0).get("reply_to")));
+        } catch (Exception e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    static EmailIdentity identityOf(String businessName, String senderName, String replyTo) {
+        String from = oneLine(senderName);
+        if (from.isEmpty()) {
+            String salon = oneLine(businessName);
+            from = salon.isEmpty() ? "booqi" : salon + " via booqi";
+        }
+        return new EmailIdentity(from, validEmail(replyTo == null ? null : replyTo.trim()) ? replyTo.trim() : null);
     }
 
     @Override
@@ -108,6 +173,11 @@ public class NotificationSettingsService implements NotificationSettingsApi {
 
     @Transactional
     public Map<String, Object> save(long businessId, Map<String, Object> body) {
+        String replyToIn = str(body.get("replyTo"));
+        if (replyToIn != null && !replyToIn.isBlank() && !validEmail(replyToIn.trim())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Reply-to must be a valid email address");
+        }
         jdbc.update(
                 "INSERT INTO business_notification_settings (business_id, email_confirmation, email_reminder, "
                 + "email_cancellation, email_reschedule, email_waitlist, email_review_request, "

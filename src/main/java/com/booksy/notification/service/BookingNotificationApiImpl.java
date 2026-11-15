@@ -35,6 +35,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
 
     @Override
     @Async
+    public void visitServiceCancelled(BookingNotification n) {
+        send(n, "BOOKING_VISIT_CHANGED");
+    }
+
+    @Override
+    @Async
     public void bookingRescheduled(BookingNotification n) {
         send(n, "BOOKING_RESCHEDULED");
     }
@@ -82,7 +88,13 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
                     n.startTime() != null ? n.startTime().toString() : null,
                     n.endTime() != null ? n.endTime().toString() : null,
                     n.price(),
-                    n.locale()));
+                    n.locale(),
+                    n.serviceMessage(),
+                    n.visitChange() == null ? null : n.visitChange().cancelledService(),
+                    n.visitChange() == null ? null : String.join(" + ", n.visitChange().remainingServices()),
+                    n.visitChange() == null || n.visitChange().remainingStart() == null ? null : n.visitChange().remainingStart().toString(),
+                    n.visitChange() == null || n.visitChange().remainingEnd() == null ? null : n.visitChange().remainingEnd().toString(),
+                    n.visitChange() == null ? null : n.visitChange().remainingTotal()));
         } catch (Exception ex) {
             log.warn("Booking notification ({}) for booking {} failed: {}", eventType, n.bookingId(), ex.toString());
         }

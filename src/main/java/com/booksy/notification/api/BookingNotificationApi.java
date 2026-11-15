@@ -13,6 +13,9 @@ public interface BookingNotificationApi {
 
     void bookingCancelled(BookingNotification notification);
 
+    /** The salon cancelled one service of a multi-service visit; the rest of the visit stands. */
+    void visitServiceCancelled(BookingNotification notification);
+
     /** #266: a booking moved to a new date/time — a distinct message, not a fresh confirmation. */
     void bookingRescheduled(BookingNotification notification);
 
