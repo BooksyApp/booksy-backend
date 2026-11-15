@@ -1,30 +1,31 @@
 package com.booksy.platform.security;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.lang.Nullable;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
-import org.springframework.util.StreamUtils;
-import org.springframework.web.filter.OncePerRequestFilter;
-
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StreamUtils;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Enforces tenant (business) ownership on every incoming request, using the
@@ -224,8 +225,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     }
 
     /** The business that owns the resource a mapped path addresses ({prefix}/{id}), if any. */
-    @Nullable
-    private Long resourceBusinessId(String path) {
+    @Nullable private Long resourceBusinessId(String path) {
         for (String[] m : mappings()) {
             String prefix = m[0], table = m[1];
             Matcher rm = Pattern.compile("^" + Pattern.quote(prefix) + "/(\\d+)(/.*)?$").matcher(path);
@@ -254,8 +254,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
         }));
     }
 
-    @Nullable
-    private Long jsonLong(byte[] body, String field) {
+    @Nullable private Long jsonLong(byte[] body, String field) {
         try {
             JsonNode n = MAPPER.readTree(body);
             JsonNode v = n.get(field);
