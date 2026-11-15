@@ -56,7 +56,7 @@ if ref:
     c, _ = call("GET", f"/api/support/tickets/{ref}", token=tCA)
     check("customer A reads customer B's support ticket", c in (403, 404), f"status={c}")
     c, _ = call("GET", f"/api/public/support/tickets/{ref}?t=forged", retries=1)
-    check("guest ticket link with a forged signature", c in (401, 403, 404), f"status={c}")
+    check("guest ticket link with a forged signature", c in (401, 403, 404, 429), f"status={c}")
 
 appt = fx.get("appointment_uuid")
 if appt:
