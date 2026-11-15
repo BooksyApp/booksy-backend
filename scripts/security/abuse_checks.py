@@ -39,6 +39,7 @@ codes = [call("POST", "/api/public/auth/login", {"email": "nobody-mx@matrix.test
          for _ in range(30)]
 check("rate limit: 30 rapid logins", 429 in codes, f"429s={codes.count(429)} first={codes[:3]}")
 
+time.sleep(15)   # let the sign-in bucket refill, or every reset request is a 429
 before = mail_count(st["custA"]["email"])
 for _ in range(8):
     call("POST", "/api/public/auth/password/forgot", {"email": st["custA"]["email"]}, retries=1)
@@ -78,7 +79,7 @@ if fx.get("gift_code"):
 
 c, txt = call("POST", "/api/payment-confirmation", {"businessId": B["businessId"], "items": [
     {"name": "matrix negative", "unitPrice": -50, "quantity": -3}], "tenders": [{"method": "CASH", "amount": 0}]}, tB)
-total = (j(txt) or {}).get("total")
+total = (j(txt) or {}).get("totalAmount")
 check("till: negative price / quantity", c >= 400 or (total is not None and float(total) >= 0), f"status={c} total={total}")
 
 phish = f"mx-phish-{st['stamp']}@matrix.test"
