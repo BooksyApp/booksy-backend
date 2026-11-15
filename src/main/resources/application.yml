@@ -207,6 +207,21 @@ notification:
     twilio-auth-token: ${TWILIO_AUTH_TOKEN:}
     twilio-from-number: ${TWILIO_FROM_NUMBER:}
 
+# Error tracking — Better Stack Errors via the Sentry SDK. Empty SENTRY_DSN = SDK disabled
+# (local dev and production stay silent until a DSN is configured). Errors only: no tracing,
+# no default PII; SentryScrubbingConfig masks e-mails/phones/tokens before anything is sent.
+# Captures log.error(...) events (incl. GlobalExceptionHandler's 5xx) via sentry-logback.
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: ${SENTRY_ENVIRONMENT:development}
+  release: ${SENTRY_RELEASE:}
+  send-default-pii: false
+  traces-sample-rate: 0.0
+  logging:
+    minimum-event-level: error
+    minimum-breadcrumb-level: info
+  in-app-includes: com.booksy
+
 management:
   endpoints:
     web:

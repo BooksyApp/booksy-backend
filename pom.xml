@@ -19,6 +19,7 @@
 
     <properties>
         <java.version>17</java.version>
+        <sentry.version>8.16.0</sentry.version>
         <resilience4j.version>2.4.0</resilience4j.version>
         <jjwt.version>0.13.0</jjwt.version>
         <postgres-socket-factory.version>1.13.1</postgres-socket-factory.version>
@@ -80,6 +81,9 @@
 
         <!-- ops -->
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
+        <!-- Error tracking (Better Stack Errors, Sentry-compatible). Inert unless SENTRY_DSN is set. -->
+        <dependency><groupId>io.sentry</groupId><artifactId>sentry-spring-boot-starter-jakarta</artifactId><version>${sentry.version}</version></dependency>
+        <dependency><groupId>io.sentry</groupId><artifactId>sentry-logback</artifactId><version>${sentry.version}</version></dependency>
         <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId></dependency>
         <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jsr310</artifactId></dependency>
         <dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><optional>true</optional></dependency>
