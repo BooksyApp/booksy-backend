@@ -690,15 +690,31 @@ public class PublicStudioService {
     }
 
     /** UX-19: the detail endpoint only — one availability scan per team member. */
+    /**
+     * "Next free" per master, kept for a minute. Working it out runs the full slot
+     * calculation for up to 14 days x 4 services per master (hundreds of queries); it was
+     * ~250 ms of a salon page on an idle server and, at 50 concurrent visitors, the page's
+     * p50 reached 6 s and took the 2-vCPU box with it (SRE load test 2026-11-15). A hint a
+     * minute old is fine: the booking flow always asks for live slots.
+     */
+    private final com.github.benmanes.caffeine.cache.Cache<String, Optional<java.time.LocalDateTime>> nextFreeCache =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                    .expireAfterWrite(java.time.Duration.ofSeconds(60))
+                    .maximumSize(5_000)
+                    .build();
+
     private List<PublicStaffDto> withNextFree(long studioId, List<PublicStaffDto> staff) {
         if (slots == null) return staff;
         return staff.stream().map(m -> {
-            java.time.LocalDateTime next = null;
-            try {
-                next = slots.nextFree(studioId, m.id(), m.serviceIds(), NEXT_FREE_DAYS);
-            } catch (Exception e) {
-                log.debug("nextFree failed for staff {}: {}", m.id(), e.toString());
-            }
+            String key = studioId + ":" + m.id() + ":" + m.serviceIds();
+            java.time.LocalDateTime next = nextFreeCache.get(key, k -> {
+                try {
+                    return Optional.ofNullable(slots.nextFree(studioId, m.id(), m.serviceIds(), NEXT_FREE_DAYS));
+                } catch (Exception e) {
+                    log.debug("nextFree failed for staff {}: {}", m.id(), e.toString());
+                    return Optional.empty();
+                }
+            }).orElse(null);
             return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next);
         }).toList();
     }

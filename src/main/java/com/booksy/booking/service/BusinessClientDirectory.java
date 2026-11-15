@@ -36,6 +36,14 @@ public class BusinessClientDirectory {
     private static final String W = " OVER (PARTITION BY " + CLIENT_KEY + ")";
 
     private static final String LIST_SQL =
+            // Every key the salon's bookings carry, computed once (one regexp per booking).
+            // The NOT EXISTS below used to OR the three keys inside one correlated scan of
+            // all the salon's bookings per client record — clients x bookings regexp calls,
+            // 108 ms with 300 clients on staging and growing quadratically (SRE 2026-11-15).
+            // Split into three probes of this set, each is a hash anti-join; same rows.
+            "WITH booked AS MATERIALIZED (SELECT client_id, LOWER(TRIM(client_email)) AS email, "
+            + "regexp_replace(COALESCE(client_phone, ''), '[^0-9]', '', 'g') AS phone "
+            + "FROM appointments WHERE business_id = ?) " +
             "SELECT * FROM (" +
             "SELECT * FROM (" +
             "SELECT DISTINCT ON (" + CLIENT_KEY + ") " +
@@ -72,19 +80,18 @@ public class BusinessClientDirectory {
             "0::bigint AS completed_appointments, 0::bigint AS cancelled_appointments, " +
             "0::bigint AS no_show_appointments " +
             "FROM clients c WHERE c.business_id = ? AND COALESCE(c.status, 'ACTIVE') <> 'DELETED' " +
-            "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.business_id = c.business_id AND (" +
-            "a.client_id = c.id " +
-            "OR (NULLIF(TRIM(c.email), '') IS NOT NULL AND LOWER(TRIM(a.client_email)) = LOWER(TRIM(c.email))) " +
-            "OR (NULLIF(regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL " +
-            "AND regexp_replace(COALESCE(a.client_phone, ''), '[^0-9]', '', 'g') "
-            + "= regexp_replace(c.phone, '[^0-9]', '', 'g')))) " +
+            "AND NOT EXISTS (SELECT 1 FROM booked b WHERE b.client_id = c.id) " +
+            "AND NOT (NULLIF(TRIM(c.email), '') IS NOT NULL "
+            + "AND EXISTS (SELECT 1 FROM booked b WHERE b.email = LOWER(TRIM(c.email)))) " +
+            "AND NOT (NULLIF(regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g'), '') IS NOT NULL "
+            + "AND EXISTS (SELECT 1 FROM booked b WHERE b.phone = regexp_replace(c.phone, '[^0-9]', '', 'g'))) " +
             ") u ORDER BY LOWER(COALESCE(client_name, '')), client_email " +
             "LIMIT ? OFFSET ?";   // #157
 
     /** Every distinct client seen in this business's appointment history, with visit stats. */
     public List<Map<String, Object>> listForBusiness(long businessId, com.booksy.platform.web.PageBounds page) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, businessId, page.limit(), page.offset())) {
+        for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, businessId, businessId, page.limit(), page.offset())) {
             out.add(toDto(row, businessId));
         }
         return out;
