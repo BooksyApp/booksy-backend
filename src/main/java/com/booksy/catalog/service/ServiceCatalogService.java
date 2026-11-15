@@ -94,7 +94,7 @@ public class ServiceCatalogService {
         entity.setPrice(req.price() != null ? req.price() : BigDecimal.ZERO);   // #120: price is NOT NULL
         entity.setServiceType(req.serviceType() != null ? req.serviceType() : "standard");
         entity.setColor(req.color());
-        entity.setImageUrl(req.imageUrl());   // #179
+        entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
         entity.setPriceType(req.priceType() != null ? req.priceType() : "FIXED");
         entity.setIsActive(true);
         entity.setIsVisible(req.isVisible() != null ? req.isVisible() : true);
@@ -158,7 +158,7 @@ public class ServiceCatalogService {
         if (req.price() != null) entity.setPrice(req.price());
         if (req.categoryId() != null) entity.setCategoryId(req.categoryId());
         if (req.color() != null) entity.setColor(req.color());
-        if (req.imageUrl() != null) entity.setImageUrl(req.imageUrl());   // #179
+        if (req.imageUrl() != null) entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
         if (req.priceType() != null) entity.setPriceType(req.priceType());
         if (req.isVisible() != null) entity.setIsVisible(req.isVisible());
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());

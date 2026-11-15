@@ -109,6 +109,34 @@ public class ImageStorage {
     }
 
     public Stored store(long ownerUserId, Purpose purpose, byte[] data) {
+        return store(ownerUserId, purpose, data, true);
+    }
+
+    /**
+     * SEC-25 migration: an old external photo is re-encoded like any upload but kept even
+     * when it is below today's minimum size for its slot — refusing it would only blank a
+     * salon's cover. Everything else (type, size, pixel cap, re-encode) is the same.
+     */
+    public Stored storeMigrated(long ownerUserId, Purpose purpose, byte[] data) {
+        return store(ownerUserId, purpose, data, false);
+    }
+
+    private static final java.util.regex.Pattern UPLOAD_URL = java.util.regex.Pattern.compile(
+            "^(?:https?://[^/\\s]+)?(/api/public/uploads/[0-9a-fA-F-]{36}\\.jpg)$");
+
+    /**
+     * SEC-25: a salon image (cover, logo, staff avatar, service image) must be one of our
+     * uploads. Null = unchanged and "" = cleared pass through; an absolute link to an
+     * upload is stored relative; anything else is a 400.
+     */
+    public static String requireUploadUrl(String url) {
+        if (url == null || url.isBlank()) return url;
+        java.util.regex.Matcher m = UPLOAD_URL.matcher(url.trim());
+        if (!m.matches()) throw bad("Upload the image instead of linking to it.");
+        return m.group(1);
+    }
+
+    private Stored store(long ownerUserId, Purpose purpose, byte[] data, boolean enforcePurpose) {
         if (data == null || data.length == 0) throw bad("The file is empty.");
         if (data.length > MAX_BYTES) throw bad("The image is larger than 8 MB.");
         if (!looksLikeJpegOrPng(data)) throw bad("Only JPEG and PNG images can be uploaded.");
@@ -135,7 +163,7 @@ public class ImageStorage {
         if (src == null) throw bad("That file could not be read as an image.");
         if ((long) src.getWidth() * src.getHeight() > MAX_PIXELS) throw bad("The image is too large.");
 
-        if (!purpose.accepts(src.getWidth(), src.getHeight())) throw bad(purpose.requirement);
+        if (enforcePurpose && !purpose.accepts(src.getWidth(), src.getHeight())) throw bad(purpose.requirement);
 
         BufferedImage out = scaled(src, purpose.maxSide);
         UUID id = UUID.randomUUID();

@@ -22,12 +22,14 @@ class BusinessLinkSafetyTest {
     }
 
     @Test
-    void imagesAreUploadsOrHttp() {
-        assertThat(BusinessService.safeImageUrl("/api/public/uploads/ab.jpg")).isEqualTo("/api/public/uploads/ab.jpg");
-        assertThat(BusinessService.safeImageUrl("https://cdn.x/y.jpg")).isEqualTo("https://cdn.x/y.jpg");
+    void imagesAreUploadsOnly() {
+        String id = "/api/public/uploads/0f8fad5b-d9cb-469f-a165-70867728950e.jpg";
+        assertThat(BusinessService.safeImageUrl(id)).isEqualTo(id);
+        assertThat(BusinessService.safeImageUrl("https://getbooqi.tech" + id)).isEqualTo(id);
         assertThat(BusinessService.safeImageUrl("")).isEmpty();
-        for (String bad : new String[] {"javascript:alert(1)", "data:image/svg+xml,<svg onload=alert(1)>",
-                "/api/public/uploads/../../etc/passwd", "file:///etc/passwd"}) {
+        assertThat(BusinessService.safeImageUrl(null)).isNull();
+        for (String bad : new String[] {"https://cdn.x/y.jpg", "javascript:alert(1)", "data:image/svg+xml,<svg onload=alert(1)>",
+                "/api/public/uploads/../../etc/passwd", "file:///etc/passwd", "/api/public/uploads/x.jpg"}) {
             assertThatThrownBy(() -> BusinessService.safeImageUrl(bad)).isInstanceOf(ResponseStatusException.class);
         }
     }

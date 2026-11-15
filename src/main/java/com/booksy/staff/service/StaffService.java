@@ -102,7 +102,7 @@ public class StaffService {
                 .email(request.email())
                 .phone(request.phone())
                 .position(request.position())
-                .avatarUrl(request.avatarUrl())
+                .avatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()))   // SEC-25
                 .isActive(true)
                 .build();
         staff = staffRepository.save(staff);
@@ -173,7 +173,7 @@ public class StaffService {
             staff.setPosition(request.position());
         }
         if (request.avatarUrl() != null) {
-            staff.setAvatarUrl(request.avatarUrl());
+            staff.setAvatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()));   // SEC-25
         }
         if (request.businessId() != null) {
             staff.setBusinessId(request.businessId());

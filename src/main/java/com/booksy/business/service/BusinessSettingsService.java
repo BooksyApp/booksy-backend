@@ -61,7 +61,7 @@ public class BusinessSettingsService implements BusinessBookingRulesApi {
                     + "allow_online_booking = COALESCE(?, allow_online_booking), "
                     + "require_confirmation = COALESCE(?, require_confirmation) "
                     + "WHERE id = ?",
-                    req.logoUrl(), req.primaryColor(), req.bookingPageSlug(),
+                    com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.logoUrl()), req.primaryColor(), req.bookingPageSlug(),
                     req.minLeadTimeMinutes(), req.maxAdvanceDays(),
                     req.allowOnlineBooking(), req.requireConfirmation(), businessId);
         } catch (DuplicateKeyException e) {

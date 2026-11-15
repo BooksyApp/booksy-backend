@@ -219,17 +219,11 @@ public class BusinessService {
     }
 
     /**
-     * SEC-23: cover and logo are our own uploads or an http(s) image. Anything else — "javascript:", "data:" — is refused. Null = unchanged, "" = cleared.
+     * SEC-23/SEC-25: cover and logo must be one of our uploads — no external links (the web
+     * optimiser only serves our uploads). Null = unchanged, "" = cleared.
      */
     static String safeImageUrl(String u) {
-        if (u == null || u.isBlank()) return u;
-        String t = u.trim();
-        if (t.startsWith(com.booksy.platform.storage.ImageStorage.URL_PREFIX) && !t.contains("..")) return t;
-        // http too: older salons saved external photos before uploads existed, and the
-        // hub re-sends the stored value on every profile save.
-        if (t.matches("(?i)^https?://[^\\s<>\"']+$")) return t;
-        throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.BAD_REQUEST, "Use an uploaded image for the cover and logo");
+        return com.booksy.platform.storage.ImageStorage.requireUploadUrl(u);
     }
 
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
