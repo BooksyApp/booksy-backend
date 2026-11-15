@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -22,6 +23,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class BusinessClientHistoryController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.service.BusinessClientDirectory clients;
+
+    /**
+     * History of a client the list knows only by its key (a walk-in with no record:
+     * {@code e:<email>}, {@code p:<phone>}, {@code n:<name>}, or {@code c:<id>}). The hub
+     * used to rebuild this from the last 500 bookings it had downloaded.
+     */
+    @GetMapping("/api/businesses/{businessId}/client-visits")
+    public List<Map<String, Object>> visitsByKey(@PathVariable long businessId, @RequestParam String key) {
+        if (key == null || key.length() < 2 || key.length() > 320) return List.of();
+        return clients.visitsByKey(businessId, key);
+    }
 
     @GetMapping("/api/businesses/{businessId}/clients/{clientId}/appointments")
     public List<Map<String, Object>> appointments(@PathVariable long businessId, @PathVariable long clientId) {

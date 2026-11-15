@@ -691,22 +691,23 @@ public class PublicStudioService {
 
     /** UX-19: the detail endpoint only — one availability scan per team member. */
     /**
-     * "Next free" per master, kept for a minute. Working it out runs the full slot
-     * calculation for up to 14 days x 4 services per master (hundreds of queries); it was
-     * ~250 ms of a salon page on an idle server and, at 50 concurrent visitors, the page's
-     * p50 reached 6 s and took the 2-vCPU box with it (SRE load test 2026-11-15). A hint a
-     * minute old is fine: the booking flow always asks for live slots.
+     * "Next free" per master. Working it out runs the full slot calculation for up to
+     * 14 days x 4 services per master (hundreds of queries): at 50 concurrent visitors the
+     * salon page's p50 reached 6 s (SRE load test 2026-11-15). Cached under the salon's
+     * availability version (V134, bumped by triggers on any booking/hours/staff/service
+     * change), so a change shows at once; the 30 s TTL only bounds clock drift.
      */
     private final com.github.benmanes.caffeine.cache.Cache<String, Optional<java.time.LocalDateTime>> nextFreeCache =
             com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
-                    .expireAfterWrite(java.time.Duration.ofSeconds(60))
+                    .expireAfterWrite(java.time.Duration.ofSeconds(30))
                     .maximumSize(5_000)
                     .build();
 
     private List<PublicStaffDto> withNextFree(long studioId, List<PublicStaffDto> staff) {
         if (slots == null) return staff;
+        long version = slots.availabilityVersion(studioId);
         return staff.stream().map(m -> {
-            String key = studioId + ":" + m.id() + ":" + m.serviceIds();
+            String key = studioId + ":" + version + ":" + m.id() + ":" + m.serviceIds();
             java.time.LocalDateTime next = nextFreeCache.get(key, k -> {
                 try {
                     return Optional.ofNullable(slots.nextFree(studioId, m.id(), m.serviceIds(), NEXT_FREE_DAYS));

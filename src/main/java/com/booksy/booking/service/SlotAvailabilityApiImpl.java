@@ -21,6 +21,13 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
     static final int MAX_SERVICES_PER_STAFF = 4;
 
     private final AvailabilityCalculationService availability;
+    // Search filter and "next free" hints are read paths: cached by availability version.
+    private final AvailabilityCache cache;
+
+    @Override
+    public long availabilityVersion(long businessId) {
+        return cache.version(businessId);
+    }
 
     @Override
     public boolean hasFreeSlot(long businessId, List<Long> serviceIds, LocalDate date, LocalTime from,
@@ -30,8 +37,8 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
         for (Long sid : serviceIds) {
             if (sid == null || probed++ >= MAX_SERVICES_PROBED) continue;
             try {
-                List<String> slots = availability
-                        .calculateDailySlots((int) businessId, sid.intValue(), date, null).getAvailableSlots();
+                List<String> slots = cache
+                        .dailySlots((int) businessId, sid.intValue(), date, null).getAvailableSlots();
                 for (String hhmm : slots) {
                     LocalTime t = LocalTime.parse(hhmm);
                     if ((from == null || !t.isBefore(from)) && (to == null || t.isBefore(to))) return true;
@@ -54,7 +61,7 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
             for (Long sid : serviceIds) {
                 if (sid == null || probed++ >= MAX_SERVICES_PER_STAFF) continue;
                 try {
-                    List<String> slots = availability.calculateDailySlots(
+                    List<String> slots = cache.dailySlots(
                             (int) businessId, sid.intValue(), day, (int) staffId).getAvailableSlots();
                     if (!slots.isEmpty()) {
                         LocalTime t = LocalTime.parse(slots.get(0));

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.DailySlots;
 import com.booksy.booking.dto.ServiceAvailability;
+import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.AvailabilityCalculationService;
 
 // Public availability + real slot endpoints for the customer app.
@@ -19,6 +20,9 @@ import com.booksy.booking.service.AvailabilityCalculationService;
 public class PublicAvailabilityController {
 
     private final AvailabilityCalculationService availabilityService;
+    // Read paths only: answers keyed by the salon's availability version (V134). Booking
+    // itself re-checks live data (requireOfferedSlot + the guarded insert).
+    private final AvailabilityCache availabilityCache;
 
     /** Coarse per-date availability over the next {@code daysAhead} days. */
     @GetMapping("/availability")
@@ -58,36 +62,11 @@ public class PublicAvailabilityController {
 
         LocalDate day = LocalDate.parse(date);
         int horizon = Math.max(1, Math.min(daysAhead, 30));   // a scan, so bound it
-        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
         try {
-            for (com.booksy.booking.dto.AvailableMaster member :
-                    availabilityService.staffForService(studioId, serviceId)) {
-                Integer staffId = member.getId();
-                java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
-                row.put("staffId", staffId);
-                row.put("fullName", member.getName());
-
-                java.util.List<String> today = availabilityService
-                        .calculateDailySlots(studioId, serviceId, day, staffId).getAvailableSlots();
-                row.put("available", !today.isEmpty());
-                row.put("firstSlot", today.isEmpty() ? null : today.get(0));
-                row.put("slotCount", today.size());
-
-                if (today.isEmpty()) {
-                    for (int i = 1; i <= horizon; i++) {
-                        LocalDate next = day.plusDays(i);
-                        java.util.List<String> slots = availabilityService
-                                .calculateDailySlots(studioId, serviceId, next, staffId).getAvailableSlots();
-                        if (!slots.isEmpty()) {
-                            row.put("nextAvailableDate", next.toString());
-                            row.put("nextAvailableTime", slots.get(0));
-                            break;
-                        }
-                    }
-                }
-                out.add(row);
-            }
-            return ResponseEntity.ok(out);
+            return ResponseEntity.ok(availabilityCache.getOrCompute(studioId,
+                    "staff:" + serviceId + ":" + day + ":" + horizon,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.List<java.util.Map<String, Object>>>() {},
+                    () -> staffAvailability(studioId, serviceId, day, horizon)));
         } catch (Exception e) {
             log.error("Staff availability failed studioId={} serviceId={} date={}: {}",
                     studioId, serviceId, date, e.toString());
@@ -95,6 +74,39 @@ public class PublicAvailabilityController {
             // member selectable rather than blocking a booking on our own failure.
             return ResponseEntity.ok(java.util.List.of());
         }
+    }
+
+    private java.util.List<java.util.Map<String, Object>> staffAvailability(
+            int studioId, int serviceId, LocalDate day, int horizon) {
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (com.booksy.booking.dto.AvailableMaster member :
+                availabilityService.staffForService(studioId, serviceId)) {
+            Integer staffId = member.getId();
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("staffId", staffId);
+            row.put("fullName", member.getName());
+
+            java.util.List<String> today = availabilityService
+                    .calculateDailySlots(studioId, serviceId, day, staffId).getAvailableSlots();
+            row.put("available", !today.isEmpty());
+            row.put("firstSlot", today.isEmpty() ? null : today.get(0));
+            row.put("slotCount", today.size());
+
+            if (today.isEmpty()) {
+                for (int i = 1; i <= horizon; i++) {
+                    LocalDate next = day.plusDays(i);
+                    java.util.List<String> slots = availabilityService
+                            .calculateDailySlots(studioId, serviceId, next, staffId).getAvailableSlots();
+                    if (!slots.isEmpty()) {
+                        row.put("nextAvailableDate", next.toString());
+                        row.put("nextAvailableTime", slots.get(0));
+                        break;
+                    }
+                }
+            }
+            out.add(row);
+        }
+        return out;
     }
 
     /** Real bookable start times (HH:mm) for a single date, optionally one staff member. */
@@ -112,7 +124,7 @@ public class PublicAvailabilityController {
         int extra = Math.max(0, Math.min(extraMinutes, 720));
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
-            return ResponseEntity.ok(availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey));
+            return ResponseEntity.ok(availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey));
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));

@@ -29,7 +29,7 @@ class BusinessClientDirectorySpentTest {
         BusinessClientDirectory dir = new BusinessClientDirectory(jdbc);
 
         final Map<String, Object> captured = new java.util.HashMap<>();
-        when(jdbc.queryForList(contains("FROM appointments"), eq(8L), eq(8L), eq(8L), any(), any()))
+        when(jdbc.queryForList(contains("FROM appointments"), eq(8L), eq(8L), any(), any(), any(), eq(8L), eq(8L), any(), any()))
                 .thenAnswer(inv -> {
                     captured.put("sql", (String) inv.getArgument(0));
                     return List.of();
@@ -41,10 +41,13 @@ class BusinessClientDirectorySpentTest {
         assertThat(sql)
                 // spent: what the till took (falling back to the price), completed visits only
                 .contains("FILTER (WHERE status = 'COMPLETED')")
-                .contains("FROM sales s WHERE s.appointment_id = appointments.id")
+                .contains("FROM sales s WHERE s.appointment_id IN (SELECT id FROM keyed)")
                 .contains("COUNT(*) FILTER (WHERE status = 'COMPLETED')")
                 // the per-status counters must still count all rows
-                .contains("status = 'CANCELLED'");
+                .contains("status = 'CANCELLED'")
+                // bookings made with a client id but no typed name are no longer dropped
+                .doesNotContain("client_name IS NOT NULL")
+                .contains("LEFT JOIN clients c ON c.id = a.client_id");
     }
 
     @Test
@@ -71,5 +74,30 @@ class BusinessClientDirectorySpentTest {
         assertThat(dto.get("totalSpent")).isEqualTo(new java.math.BigDecimal("200.00"));
         assertThat(dto.get("completedAppointments")).isEqualTo(2L);
         assertThat(dto.get("cancelledAppointments")).isEqualTo(1L);
+        assertThat(dto).doesNotContainKey("clientKey"); // insights only on list rows
+    }
+
+    @Test
+    @DisplayName("list rows carry the server-side insights")
+    void dtoInsights() {
+        BusinessClientDirectory dir = new BusinessClientDirectory(mock(JdbcTemplate.class));
+        Map<String, Object> row = new java.util.HashMap<>();
+        row.put("client_id", 0L);
+        row.put("client_name", null);
+        row.put("client_phone", "+994501112233");
+        row.put("client_key", "p:+994501112233");
+        row.put("booking_count", 3L);
+        row.put("next_visit_date", java.time.LocalDate.of(2026, 12, 1));
+        row.put("next_visit_time", java.sql.Time.valueOf("14:30:00"));
+        row.put("favourite_master", "Aysel");
+
+        Map<String, Object> dto = dir.toDto(row, 8L);
+
+        assertThat(dto.get("firstName")).isEqualTo("");
+        assertThat(dto.get("clientKey")).isEqualTo("p:+994501112233");
+        assertThat(dto.get("nextVisitDate")).isEqualTo("2026-12-01");
+        assertThat(dto.get("nextVisitTime")).isEqualTo("14:30");
+        assertThat(dto.get("favouriteMaster")).isEqualTo("Aysel");
+        assertThat(dto.get("bookingCount")).isEqualTo(3L);
     }
 }

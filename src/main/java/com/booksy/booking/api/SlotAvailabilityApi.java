@@ -23,4 +23,10 @@ public interface SlotAvailabilityApi {
      * {@code daysAhead} days, for any of {@code serviceIds}; null when there is none.
      */
     LocalDateTime nextFree(long businessId, long staffId, List<Long> serviceIds, int daysAhead);
+
+    /**
+     * The salon's availability version (V134): changes whenever anything that decides its
+     * free times changes. Callers caching derived answers put it in their key.
+     */
+    long availabilityVersion(long businessId);
 }
