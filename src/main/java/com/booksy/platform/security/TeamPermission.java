@@ -9,6 +9,7 @@ package com.booksy.platform.security;
 public enum TeamPermission {
     CALENDAR_ALL("Calendar", "See everyone's calendar", "Without it, a team member sees only their own appointments."),
     BOOKINGS_ALL("Calendar", "Change anyone's appointments", "Book, move, cancel and mark no-shows for other team members too."),
+    BOOKING_OVERRIDE("Calendar", "Book despite conflicts", "Save a booking even when the salon is closed, the team member is off or the time is already taken, after confirming."),
     TILL("Sales", "Take payments at the till", "Ring up visits, sell products and gift cards, use the cash drawer."),
     REFUNDS("Sales", "Refund payments", "Give money back for a completed sale."),
     SALES_VIEW("Sales", "See sales history", "Past sales, receipts and invoices."),

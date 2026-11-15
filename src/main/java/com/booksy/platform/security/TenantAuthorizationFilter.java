@@ -203,6 +203,9 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                             "status", 403, "error", "Forbidden", "detail", denied, "message", denied)));
                     return;
                 }
+                // Whether this caller may confirm a booking override (BookingController reads it).
+                req.setAttribute(BOOKING_OVERRIDE_ATTR, access.level() == Level.OWNER
+                        || access.permissions().contains(TeamPermission.BOOKING_OVERRIDE.name()));
                 if (access.level() == Level.TEAM && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
                     // The booking list narrows itself to this team member's own column.
                     req.setAttribute(STAFF_SCOPE_ATTR, access.staffId());
@@ -259,6 +262,9 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
 
     /** Request attribute carrying the caller's staff id when their role shows only their own calendar. */
     public static final String STAFF_SCOPE_ATTR = "booqi.staffScope";
+
+    /** Request attribute (Boolean): the caller may save a booking despite conflicts. Absent = no. */
+    public static final String BOOKING_OVERRIDE_ATTR = "booqi.bookingOverride";
 
     enum Level { OWNER, TEAM, NONE }
 

@@ -51,7 +51,7 @@ public class PlatformOperationsService {
         Map<String, Object> out = new LinkedHashMap<>();
 
         List<Map<String, Object>> stalled = rows(
-                "SELECT b.id, b.name, b.country_code, b.created_at, b.online_booking_enabled, "
+                "SELECT b.id, b.name, b.country_code, b.created_at, b.online_booking_enabled, b.category, "
                 + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active) AS services, "
                 + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "
                 + "(SELECT COUNT(*) FROM business_hours h WHERE h.business_id = b.id AND h.is_enabled) AS hours, "
@@ -63,11 +63,19 @@ public class PlatformOperationsService {
 
         List<Map<String, Object>> blocked = new java.util.ArrayList<>();
         for (Map<String, Object> row : stalled) {
+            // Same rule set as the salon-hub banner (SalonReadiness), labelled for ops.
             List<String> missing = new java.util.ArrayList<>();
-            if (num(row.get("services")) == 0) missing.add("no services");
-            if (num(row.get("staff")) == 0) missing.add("no team");
-            if (num(row.get("hours")) == 0) missing.add("no opening hours");
-            if (!Boolean.TRUE.equals(row.get("online_booking_enabled"))) missing.add("online booking off");
+            for (String key : com.booksy.platform.readiness.SalonReadiness.missingRequired(
+                    num(row.get("services")), num(row.get("staff")), num(row.get("hours")),
+                    Boolean.TRUE.equals(row.get("online_booking_enabled")), (String) row.get("category"))) {
+                missing.add(switch (key) {
+                    case "category" -> "no category";
+                    case "services" -> "no services";
+                    case "staff" -> "no team";
+                    case "hours" -> "no opening hours";
+                    default -> "online booking off";
+                });
+            }
             if (missing.isEmpty()) continue;
             Map<String, Object> entry = new LinkedHashMap<>(row);
             entry.put("missing", missing);

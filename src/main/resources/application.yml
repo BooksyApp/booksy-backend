@@ -9,6 +9,11 @@
 spring:
   application:
     name: booksy-backend
+  messages:
+    # Email texts (messages*.properties): a missing key falls back to the English file,
+    # never to whatever language the server's own OS happens to be set to.
+    fallback-to-system-locale: false
+    encoding: UTF-8
   servlet:
     multipart:                    # photo uploads (platform/storage): 8 MB image + form overhead
       max-file-size: 9MB
@@ -249,3 +254,13 @@ app:
   oauth:
     google-client-ids: ${GOOGLE_CLIENT_IDS:}
     apple-client-ids: ${APPLE_CLIENT_IDS:}
+
+# IP -> country (GET /api/public/geo). Path of the DB-IP Country Lite .mmdb fetched by
+# scripts/update-geoip.sh; empty or missing means "unknown country", never a startup failure.
+geo:
+  db-path: ${GEOIP_DB_PATH:}
+
+# Support tickets: ops inbox that gets a mail for every new ticket (blank = none), and an
+# optional dedicated secret for the signed guest links (defaults to the JWT secret).
+support:
+  ops-email: ${SUPPORT_OPS_EMAIL:}

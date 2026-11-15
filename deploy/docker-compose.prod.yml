@@ -81,9 +81,13 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       TZ: UTC
       UPLOADS_DIR: /app/uploads
+      # DB-IP Country Lite for /api/public/geo; fetched by scripts/update-geoip.sh into ./geoip.
+      # A missing file only disables IP detection.
+      GEOIP_DB_PATH: /srv/geoip/dbip-country-lite.mmdb
     # Uploaded photos live here; a volume so they survive every redeploy. Back it up with pgdata.
     volumes:
       - uploads:/app/uploads
+      - ./geoip:/srv/geoip:ro
     depends_on:
       postgres:
         condition: service_healthy

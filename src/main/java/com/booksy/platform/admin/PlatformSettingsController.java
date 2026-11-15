@@ -64,7 +64,8 @@ public class PlatformSettingsController {
      */
     @GetMapping("/api/public/platform")
     public Map<String, Object> platform(
-            @org.springframework.web.bind.annotation.RequestParam(required = false) Long businessId) {
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long businessId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String country) {
         Map<String, String> settings = new LinkedHashMap<>();
         try {
             jdbc.queryForList("SELECT key, value FROM platform_settings")
@@ -102,6 +103,19 @@ public class PlatformSettingsController {
             countries = List.of();
         }
         out.put("countries", countries);
+
+        // A map should open on the market it is for. With ?country=XX, defaultMap becomes
+        // that country's own centre (additive: without it the platform-wide default stays).
+        if (country != null && !country.isBlank()) {
+            for (Map<String, Object> c : countries) {
+                if (country.trim().equalsIgnoreCase(String.valueOf(c.get("code")))
+                        && c.get("center_lat") instanceof Number lat && c.get("center_lng") instanceof Number lng) {
+                    Object z = c.get("default_zoom");
+                    out.put("defaultMap", Map.of("lat", lat.doubleValue(), "lng", lng.doubleValue(),
+                            "zoom", z instanceof Number zn ? Math.max(zn.intValue(), 11) : 12));
+                }
+            }
+        }
 
         // Blank when this deployment has no Stripe configured, which is the app's cue to
         // hide card payments entirely rather than open a card sheet that cannot work.

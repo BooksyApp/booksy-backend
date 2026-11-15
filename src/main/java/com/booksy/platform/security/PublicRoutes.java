@@ -35,6 +35,9 @@ public final class PublicRoutes {
                      || path.equals("/api/public/auth/password/reset")
                      // UX-2: a five-minute slot hold taken before the customer has an account.
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
+                     // Support without an account (the replies path is guarded by a signed token).
+                     || path.equals("/api/public/support/tickets")
+                     || (path.startsWith("/api/public/support/tickets/") && path.endsWith("/replies"))
                      // A team member setting up the account a salon invited them to.
                      || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))
                      // #143: a promoted salon was opened. Browsing is anonymous, so a click
@@ -42,7 +45,8 @@ public final class PublicRoutes {
                      // salon paid for. It writes one counter and reads nothing.
                      || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))))
              || ("GET".equalsIgnoreCase(method) && (
-                        path.equals("/api/public/studios")
+                        path.startsWith("/api/public/support/tickets/")
+                     || path.equals("/api/public/studios")
                      || path.startsWith("/api/public/staff-invites/")
                      || path.startsWith("/api/public/studios/")
                      // Uploaded photos shown on public pages (random-id file names).
@@ -55,6 +59,10 @@ public final class PublicRoutes {
                      // mode has to find that out without an account, and a map needs a
                      // centre before it knows who is looking at it.
                      || path.equals("/api/public/platform")
+                     // First-visit language and market, by IP, before any account exists.
+                     || path.equals("/api/public/geo")
+                     // v1 pricing cards on /for-business.
+                     || path.equals("/api/public/pricing")
                      // The salon categories the signup wizard and the customer app both
                      // offer — needed before anyone has an account.
                      || path.startsWith("/api/public/business-categories")

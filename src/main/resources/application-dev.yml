@@ -16,6 +16,17 @@ logging:
 app:
   hub-url: ${HUB_URL:http://localhost:5173/manage}
   site-url: ${SITE_URL:http://localhost:3000}
+  # Salon photos in emails ("/api/public/uploads/..") are served by the API, not the site, in dev.
+  api-public-url: ${API_PUBLIC_URL:http://localhost:8090}
 auth:
   password-reset:
     link-base: ${PASSWORD_RESET_LINK_BASE:http://localhost:3000/reset-password}
+
+# Dev only: the local web/curl hits the API from loopback, so X-Forwarded-For from loopback is
+# believed (lets QA forge an AZ/PL IP). Never set in prod, where only the docker proxy is trusted.
+geo:
+  trust-loopback-forwarded: true
+
+# Where "new support ticket" mail goes locally (Mailpit shows it). Prod sets SUPPORT_OPS_EMAIL.
+support:
+  ops-email: ${SUPPORT_OPS_EMAIL:ops@example.test}

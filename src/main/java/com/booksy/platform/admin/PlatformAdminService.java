@@ -321,9 +321,12 @@ public class PlatformAdminService {
             // A slug already in use means the category exists — re-adding it should bring
             // it back rather than fail with a constraint error nobody can act on.
             jdbc.update(
-                    "INSERT INTO business_categories (slug, name, sort_order, active) VALUES (?, ?, ?, ?) "
-                    + "ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, active = EXCLUDED.active",
-                    slug, name, sortOrder == null ? 100 : sortOrder, active);
+                    "INSERT INTO business_categories (slug, name, sort_order, active, name_az, name_ru, name_pl) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    + "ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, active = EXCLUDED.active, "
+                    + "name_az = EXCLUDED.name_az, name_ru = EXCLUDED.name_ru, name_pl = EXCLUDED.name_pl",
+                    slug, name, sortOrder == null ? 100 : sortOrder, active,
+                    str(body.get("nameAz")), str(body.get("nameRu")), str(body.get("namePl")));
             audit(actor, "category.create", "category", slug, name);
         } else {
             long categoryId = Long.parseLong(String.valueOf(id));
@@ -333,8 +336,10 @@ public class PlatformAdminService {
                     "SELECT name FROM business_categories WHERE id = ?", String.class, categoryId);
             jdbc.update(
                     "UPDATE business_categories SET name = ?, slug = ?, active = ?, "
+                    + "name_az = ?, name_ru = ?, name_pl = ?, "
                     + "sort_order = COALESCE(?, sort_order) WHERE id = ?",
-                    name, slug, active, sortOrder, categoryId);
+                    name, slug, active, str(body.get("nameAz")), str(body.get("nameRu")),
+                    str(body.get("namePl")), sortOrder, categoryId);
             if (!old.isEmpty() && !old.get(0).equals(name)) {
                 jdbc.update("UPDATE businesses SET category = ? WHERE category = ?", name, old.get(0));
                 audit(actor, "category.rename", "category", String.valueOf(id), old.get(0) + " -> " + name);

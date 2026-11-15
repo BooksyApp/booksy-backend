@@ -35,7 +35,8 @@ public class ModuleBoundariesTest {
             "payment",
             "invitation",
             "growth",
-            "subscription"
+            "subscription",
+            "support"
     );
 
     @Test

@@ -97,6 +97,10 @@ public class SecurityConfig {
                         "/api/public/promotions/*/click",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
+                // Support without an account: open a ticket, or read/reply by the signed email link.
+                .requestMatchers(HttpMethod.POST, "/api/public/support/tickets",
+                        "/api/public/support/tickets/*/replies").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/public/support/tickets/*").permitAll()
                 // UX-2: slot holds before sign-in. Kept in lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/holds").permitAll()
                 .requestMatchers(HttpMethod.DELETE, "/api/public/studios/*/holds/*").permitAll()
@@ -110,6 +114,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/public/business-categories").permitAll()
                 // Read before sign-in by both apps; kept in lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/platform").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/public/geo").permitAll()
+                // v1 pricing cards for /for-business; visible plans only. Lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/pricing").permitAll()
 
                 // #299: reviews + rating summaries are public salon info; submitting a
                 // review needs a (client) JWT and is authorised in ReviewService.

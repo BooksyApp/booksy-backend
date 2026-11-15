@@ -60,7 +60,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         // #84: the register / login-alias endpoints live under /api/public/auth/ but
         // must use the strict AUTH bucket, not the loose PUBLIC one — the 409 on a
         // taken email is an enumeration oracle and needs the tighter throttle.
-        if (path.startsWith("/api/auth/") || path.startsWith("/api/public/auth/")) return Tier.AUTH;
+        // Anonymous ticket creation and the signed-link thread get the same strict bucket: a
+        // form that sends us (and the requester) email is the cheapest thing here to abuse.
+        if (path.startsWith("/api/auth/") || path.startsWith("/api/public/auth/")
+                || path.startsWith("/api/public/support/")) return Tier.AUTH;
         if (path.startsWith("/api/public/")) return Tier.PUBLIC;
         return Tier.API;
     }
