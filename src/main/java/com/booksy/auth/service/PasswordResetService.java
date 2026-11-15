@@ -80,6 +80,19 @@ public class PasswordResetService {
             return;
         }
 
+        // SEC-24: per-account throttle. The IP rate limit alone let anyone fill a victim's
+        // inbox (and burn the mail quota) from a few addresses. At most one mail a minute
+        // and five an hour per account; the caller still gets the same neutral answer.
+        java.util.Map<String, Object> recent = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 minute') AS last_minute, "
+                        + "COUNT(*) AS last_hour FROM password_reset_tokens "
+                        + "WHERE user_id = ? AND created_at > NOW() - INTERVAL '1 hour'",
+                user.getId());
+        if (((Number) recent.get("last_minute")).intValue() >= 1 || ((Number) recent.get("last_hour")).intValue() >= 5) {
+            log.info("Password reset for user {} throttled", user.getId());
+            return;
+        }
+
         // Any earlier link for this account stops working: two live links is one more than
         // anybody needs and one more chance for the wrong one to be used.
         jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() "

@@ -200,6 +200,38 @@ public class BusinessService {
      * Updates a business with the provided details.
      */
     @Transactional
+    /**
+     * SEC-23: the website is shown as a link on the public salon page and in emails. Only
+     * http(s) — "javascript:", "data:" and friends are refused; a bare "salon.az" gets https://.
+     * Null = unchanged, "" = cleared.
+     */
+    static String safeWebsite(String w) {
+        if (w == null || w.isBlank()) return w;
+        String t = w.trim();
+        if (t.matches("(?i)^https?://[^\\s<>\"']+$")) return t;
+        if (t.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "The website must start with http:// or https://");
+        }
+        if (t.matches("^[^\\s<>\"'/:][^\\s<>\"']*$")) return "https://" + t;
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "That website address is not valid");
+    }
+
+    /**
+     * SEC-23: cover and logo are our own uploads or an http(s) image. Anything else — "javascript:", "data:" — is refused. Null = unchanged, "" = cleared.
+     */
+    static String safeImageUrl(String u) {
+        if (u == null || u.isBlank()) return u;
+        String t = u.trim();
+        if (t.startsWith(com.booksy.platform.storage.ImageStorage.URL_PREFIX) && !t.contains("..")) return t;
+        // http too: older salons saved external photos before uploads existed, and the
+        // hub re-sends the stored value on every profile save.
+        if (t.matches("(?i)^https?://[^\\s<>\"']+$")) return t;
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "Use an uploaded image for the cover and logo");
+    }
+
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
         // A category, when sent, must be a real one (blank would silently keep the old value
         // through COALESCE, so it is refused instead). Absent = unchanged.
@@ -248,11 +280,11 @@ public class BusinessService {
                         "max_booking_days_ahead=COALESCE(?,max_booking_days_ahead), " +
                         "accepted_payment_methods=COALESCE(?,accepted_payment_methods) WHERE id=?",
                 req.name(), category, fullAddress,
-                req.phone(), req.website(), req.description(),
+                req.phone(), safeWebsite(req.website()), req.description(),
                 req.latitude(), req.longitude(),
                 req.depositPercent(), req.cancellationWindowHours(), req.lateCancellationFee(),
-                req.coverImageUrl(), req.currency(), req.taxRate(),
-                req.logoUrl(), req.brandColor(), req.receiptFooter(),
+                safeImageUrl(req.coverImageUrl()), req.currency(), req.taxRate(),
+                safeImageUrl(req.logoUrl()), req.brandColor(), req.receiptFooter(),
                 req.onlineBookingEnabled(), req.minBookingNoticeMinutes(),
                 req.maxBookingDaysAhead(), req.acceptedPaymentMethods(), id);
 
