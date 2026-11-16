@@ -32,6 +32,17 @@ public interface PlatformMessageApi {
     boolean sendStaffInvite(String email, String staffName, String salonName, Long businessId, String link, long ttlDays);
 
     /**
+     * LR-16: the salon owner's onboarding email, in the owner's language. {@code reminder}
+     * false = the welcome right after sign-up, true = "customers still cannot book you" 72 h
+     * later. {@code missing} are SalonReadiness keys (category, services, staff, hours,
+     * onlineBooking) still to do; the email lists them with a link to the salon panel.
+     *
+     * @return true when it was queued
+     */
+    boolean sendSalonOnboarding(String ownerEmail, Long businessId, String salonName, boolean reminder,
+                                List<String> missing);
+
+    /**
      * One recipient of a salon's marketing campaign: the salon's own subject and words in
      * booqi's layout, with the reason and the opt-out link in the footer.
      */

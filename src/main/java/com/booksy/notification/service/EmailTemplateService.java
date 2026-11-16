@@ -824,6 +824,33 @@ public class EmailTemplateService {
     }
 
     /**
+     * LR-16: the owner's welcome after sign-up, or the 72-hour "not bookable yet" reminder:
+     * what is still missing, as steps, and one button into the salon panel.
+     */
+    public Rendered renderSalonOnboarding(String email, Long businessId, String salonName, boolean reminder,
+                                          List<String> missing) {
+        String lang = accountLang(email, businessId);
+        String k = reminder ? "email.onboarding.reminder." : "email.onboarding.welcome.";
+        String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String link = base() + "/manage" + (businessId == null ? "" : "/" + businessId);
+        String subject = m(lang, k + "subject", name);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, k + "preheader", name), logoUrl())
+                .kicker(m(lang, "email.onboarding.eyebrow") + " · " + name)
+                .hero(m(lang, k + "headline", name), m(lang, k + "lead"));
+        List<String> steps = missing == null ? List.of() : missing;
+        if (steps.isEmpty()) {
+            doc.paragraph(m(lang, "email.onboarding.ready"));
+        } else {
+            doc.paragraph(m(lang, "email.onboarding.todo"));
+            for (String key : steps) doc.paragraph("• " + m(lang, "email.onboarding.step." + key));
+        }
+        doc.button(m(lang, "email.onboarding.button"), link)
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link)
+                .footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /**
      * A plain-text email someone else wrote (support replies, platform broadcasts) in booqi's
      * layout, with the footer in the recipient's own language.
      */

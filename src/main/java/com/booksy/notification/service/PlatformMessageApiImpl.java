@@ -73,6 +73,14 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendSalonOnboarding(String ownerEmail, Long businessId, String salonName, boolean reminder,
+                                       List<String> missing) {
+        if (!deliverable(ownerEmail)) return false;
+        return queue(ownerEmail, reminder ? "SALON_NOT_LIVE_REMINDER" : "SALON_WELCOME",
+                () -> templates.renderSalonOnboarding(ownerEmail.trim(), businessId, salonName, reminder, missing));
+    }
+
+    @Override
     public boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
         if (!deliverable(email)) return false;
         return queue(email, "MARKETING_CAMPAIGN",
