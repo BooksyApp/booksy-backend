@@ -199,6 +199,11 @@ public class NotificationSettingsService implements NotificationSettingsApi {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "Reply-to must be a valid email address");
         }
+        // Review R-9: a field the PUT leaves out keeps its saved value. Defaulting it (salonAlerts
+        // to true, SMS to false...) silently undid a choice made on another screen or client.
+        Map<String, Object> cur = get(businessId);
+        java.util.function.Function<String, Boolean> flag = k ->
+                bool(body.containsKey(k) ? body.get(k) : cur.get(k), Boolean.TRUE.equals(cur.get(k)));
         jdbc.update(
                 "INSERT INTO business_notification_settings (business_id, email_confirmation, email_reminder, "
                 + "email_cancellation, email_reschedule, email_waitlist, email_review_request, "
@@ -217,18 +222,18 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 + "sender_name = EXCLUDED.sender_name, "
                 + "reply_to = EXCLUDED.reply_to, salon_alerts = EXCLUDED.salon_alerts, updated_at = now()",
                 businessId,
-                bool(body.get("emailConfirmation"), true),
-                bool(body.get("emailReminder"), true),
-                bool(body.get("emailCancellation"), true),
-                bool(body.get("emailReschedule"), true),
-                bool(body.get("emailWaitlist"), true),
-                bool(body.get("emailReviewRequest"), true),
-                hours(body.get("reminderHoursBefore")),
-                bool(body.get("smsEnabled"), false),
-                bool(body.get("pushEnabled"), false),
-                str(body.get("senderName")),
-                str(body.get("replyTo")),
-                bool(body.get("salonAlerts"), true));
+                flag.apply("emailConfirmation"),
+                flag.apply("emailReminder"),
+                flag.apply("emailCancellation"),
+                flag.apply("emailReschedule"),
+                flag.apply("emailWaitlist"),
+                flag.apply("emailReviewRequest"),
+                hours(body.containsKey("reminderHoursBefore") ? body.get("reminderHoursBefore") : cur.get("reminderHoursBefore")),
+                flag.apply("smsEnabled"),
+                flag.apply("pushEnabled"),
+                str(body.containsKey("senderName") ? body.get("senderName") : cur.get("senderName")),
+                str(body.containsKey("replyTo") ? body.get("replyTo") : cur.get("replyTo")),
+                flag.apply("salonAlerts"));
         return get(businessId);
     }
 
