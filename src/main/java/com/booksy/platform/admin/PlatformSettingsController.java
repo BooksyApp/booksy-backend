@@ -82,6 +82,9 @@ public class PlatformSettingsController {
         out.put("webMaintenance", "true".equalsIgnoreCase(settings.getOrDefault("web.maintenance", "false")));
         out.put("webMaintenanceMessage", settings.getOrDefault("web.maintenance_message", ""));
         out.put("announcement", settings.getOrDefault("announcement", ""));
+        // A-06: where people reach booqi. Empty WhatsApp means "not offered".
+        out.put("supportEmail", settings.getOrDefault("support.email", "").trim());
+        out.put("supportWhatsapp", settings.getOrDefault("support.whatsapp", "").replaceAll("[^0-9+]", ""));
         out.put("customerSignupsOpen",
                 !"false".equalsIgnoreCase(settings.getOrDefault("signups.customers_open", "true")));
         out.put("businessSignupsOpen",

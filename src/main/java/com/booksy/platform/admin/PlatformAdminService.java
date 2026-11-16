@@ -105,7 +105,7 @@ public class PlatformAdminService {
     public List<Map<String, Object>> businesses(String query, String country, String status, String cohort) {
         StringBuilder sql = new StringBuilder(
                 "SELECT b.id, b.name, b.address, b.country_code, b.currency, b.status, b.created_at, "
-                + "b.suspended_at, b.suspended_reason, b.online_booking_enabled, b.category, "
+                + "b.suspended_at, b.suspended_reason, b.online_booking_enabled, b.category, b.is_test, "
                 + "b.ilk100_status, b.ilk100_seat, b.ilk100_live_at, "
                 + "(SELECT COUNT(*) FROM staff s WHERE s.business_id = b.id) AS staff_count, "
                 + "(SELECT COUNT(*) FROM services sv WHERE sv.business_id = b.id) AS service_count, "
@@ -234,7 +234,7 @@ public class PlatformAdminService {
     public List<Map<String, Object>> customers(String query) {
         StringBuilder sql = new StringBuilder(
                 "SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.created_at, "
-                + "u.is_active, u.referral_code, "
+                + "u.is_active, u.is_test, u.referral_code, "
                 + "(SELECT COUNT(DISTINCT c.business_id) FROM clients c "
                 + " WHERE LOWER(c.email) = LOWER(u.email)) AS salons, "
                 + "(SELECT COUNT(*) FROM appointments a WHERE LOWER(a.client_email) = LOWER(u.email)) AS bookings, "
@@ -312,6 +312,21 @@ public class PlatformAdminService {
             // allowed to replace one; anything else — the mask, a blank field the admin
             // never touched — leaves the stored value alone.
             if (WRITE_ONLY_SETTINGS.contains(key) && !looksLikeCredential(key, value)) continue;
+
+            // A-06: the support contact is printed on every legal page; refuse a broken one.
+            if (key.equals("support.email") && !value.isBlank()
+                    && !value.trim().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Support email is not a valid address");
+            }
+            if (key.equals("support.whatsapp")) {
+                value = value.replaceAll("[^0-9]", "");
+                if (!value.isEmpty() && (value.length() < 7 || value.length() > 15)) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST,
+                            "WhatsApp number: country code and number, digits only (e.g. 994501234567)");
+                }
+            }
 
             int rows = jdbc.update(
                     "UPDATE platform_settings SET value = ?, updated_at = now(), updated_by = ? WHERE key = ?",
