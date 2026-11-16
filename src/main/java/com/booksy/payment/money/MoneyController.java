@@ -111,14 +111,14 @@ public class MoneyController {
                 body.amount(), body.method());
     }
 
-    public record TipRequest(@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SALE) Long saleId, String bookingId, Long staffId, BigDecimal amount, String method) {}
+    public record TipRequest(@com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SALE) Long saleId, String bookingId, Long staffId, BigDecimal amount, String method) {}
 
     @PostMapping("/tips/payout")
     public Map<String, Object> payTips(@PathVariable long businessId, @RequestBody TipPayoutRequest body) {
         return tips.payOut(businessId, body.staffId(), body.upTo());
     }
 
-    public record TipPayoutRequest(@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId, String upTo) {}
+    public record TipPayoutRequest(@com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId, String upTo) {}
 
     // ----- cash drawer -----
 
@@ -141,7 +141,7 @@ public class MoneyController {
         return drawer.open(businessId, body.openingFloat(), body.staffId());
     }
 
-    public record DrawerOpenRequest(BigDecimal openingFloat, @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId) {}
+    public record DrawerOpenRequest(BigDecimal openingFloat, @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId) {}
 
     @com.booksy.payment.PaymentIdsOut.Out(value = PublicIdKind.CASH_DRAWER_SESSION, nested = {"movements=CASH_DRAWER_MOVEMENT"})
     @PostMapping("/cash-drawer/{sessionId}/close")
@@ -150,7 +150,7 @@ public class MoneyController {
         return drawer.close(businessId, sessionId, body.countedCash(), body.staffId(), body.notes());
     }
 
-    public record DrawerCloseRequest(BigDecimal countedCash, @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId, String notes) {}
+    public record DrawerCloseRequest(BigDecimal countedCash, @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId, String notes) {}
 
     @PostMapping("/cash-drawer/{sessionId}/movements")
     public Map<String, Object> drawerMovement(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CASH_DRAWER_SESSION) long sessionId,
@@ -158,7 +158,7 @@ public class MoneyController {
         return drawer.move(businessId, sessionId, body.direction(), body.amount(), body.reason(), body.staffId());
     }
 
-    public record DrawerMovementRequest(String direction, BigDecimal amount, String reason, @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId) {}
+    public record DrawerMovementRequest(String direction, BigDecimal amount, String reason, @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId) {}
 
     // ----- invoices -----
 
@@ -184,7 +184,7 @@ public class MoneyController {
                         body.buyerTaxNumber(), body.buyerEmail()));
     }
 
-    public record InvoiceRequest(@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SALE) long saleId, String buyerName, String buyerAddress,
+    public record InvoiceRequest(@com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SALE) long saleId, String buyerName, String buyerAddress,
                                  String buyerTaxNumber, String buyerEmail) {}
 
     @com.booksy.payment.PaymentIdsOut.Out(PublicIdKind.INVOICE)

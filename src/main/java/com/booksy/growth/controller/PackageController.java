@@ -27,19 +27,16 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class PackageController {
 
     private final PackageService packages;
-    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
-    public PackageController(PackageService packages, com.booksy.platform.ids.api.PublicIds publicIds) {
+    public PackageController(PackageService packages) {
         this.packages = packages;
-        this.publicIds = publicIds;
     }
 
     @GrowthIdsOut.Out(PublicIdKind.SERVICE_PACKAGE)
     @PostMapping("/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@PathVariable long businessId, @Valid @RequestBody ServicePackageRequest body) {
-        return packages.createPackage(businessId, body,
-                GrowthIdsOut.in(publicIds, PublicIdKind.SERVICE, body.serviceId(), businessId));
+        return packages.createPackage(businessId, body);
     }
 
     @GrowthIdsOut.Out(PublicIdKind.SERVICE_PACKAGE)
@@ -52,9 +49,7 @@ public class PackageController {
     @PostMapping("/business/{businessId}/buy")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> buy(@PathVariable long businessId, @Valid @RequestBody BuyPackageRequest body) {
-        return packages.buy(businessId,
-                GrowthIdsOut.in(publicIds, PublicIdKind.CLIENT, body.clientId(), businessId),
-                GrowthIdsOut.in(publicIds, PublicIdKind.SERVICE_PACKAGE, body.packageId(), businessId));
+        return packages.buy(businessId, body.clientId(), body.packageId());
     }
 
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_PACKAGE)

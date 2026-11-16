@@ -24,18 +24,16 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class GiftCardController {
 
     private final GiftCardService giftCards;
-    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
-    public GiftCardController(GiftCardService giftCards, com.booksy.platform.ids.api.PublicIds publicIds) {
+    public GiftCardController(GiftCardService giftCards) {
         this.giftCards = giftCards;
-        this.publicIds = publicIds;
     }
 
     @GrowthIdsOut.Out(PublicIdKind.GIFT_CARD)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> issue(@Valid @RequestBody IssueGiftCardRequest body) {
-        return giftCards.issue(GrowthIdsOut.in(publicIds, PublicIdKind.BUSINESS, body.businessId(), null), body.amount(), body.email(), body.expiresAt());
+        return giftCards.issue(body.businessId(), body.amount(), body.email(), body.expiresAt());
     }
 
     /**
