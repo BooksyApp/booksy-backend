@@ -32,6 +32,7 @@ public class MarketingCampaignDispatcher {
     private final JdbcTemplate jdbc;
     private final PlatformMessageApi messages;
     private final TransactionTemplate tx;
+    private final com.booksy.notification.api.MailBudgetApi budget;
 
     @Value("${app.site-url:https://srv1946733.hstgr.cloud}")
     private String siteUrl;
@@ -43,16 +44,48 @@ public class MarketingCampaignDispatcher {
             Integer sent;
             do {
                 sent = tx.execute(s -> sendBatch());
-            } while (sent != null && sent >= BATCH);
+            } while (sent != null && sent > 0);
             tx.executeWithoutResult(s -> closeFinished());
         } catch (Exception e) {
             log.error("Marketing dispatch failed: {}", e.toString());
         }
     }
 
-    /** One batch inside one transaction. Returns how many rows it handled. */
-    int sendBatch() {
-        List<Map<String, Object>> rows = jdbc.queryForList(
+    /**
+     * One batch inside one transaction. Returns how many rows it handled.
+     *
+     * SMS is not limited here. Email is: a salon sends at most its daily cap, and all salons
+     * together at most what is left of the marketing share of the platform's daily email
+     * budget (transactional mail has priority). Rows over the limit stay QUEUED and go out
+     * on a later day; the campaign stays QUEUED until nobody is left.
+     */
+    public int sendBatch() {
+        int handled = process(fetch("c.channel = 'SMS'", BATCH));
+        int global = Math.min(budget.marketingRemainingToday(), BATCH);
+        if (global <= 0) return handled;
+        int cap = budget.campaignCapPerSalonPerDay();
+        List<Long> salons = jdbc.queryForList(
+                "SELECT DISTINCT c.business_id FROM marketing_campaign_recipients r "
+                + "JOIN marketing_campaigns c ON c.id = r.campaign_id "
+                + "WHERE r.status = 'QUEUED' AND c.status = 'QUEUED' AND c.channel = 'EMAIL' "
+                + "AND (c.scheduled_at IS NULL OR c.scheduled_at <= NOW())", Long.class);
+        for (Long salon : salons) {
+            if (global <= 0) break;
+            Integer sentToday = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM marketing_campaign_recipients r JOIN marketing_campaigns c ON c.id = r.campaign_id "
+                    + "WHERE c.business_id = ? AND c.channel = 'EMAIL' AND r.status = 'SENT' AND r.sent_at >= ?",
+                    Integer.class, salon, java.time.LocalDate.now().atStartOfDay());
+            int allowed = Math.min(global, cap - (sentToday == null ? 0 : sentToday));
+            if (allowed <= 0) continue;
+            int sent = process(fetch("c.channel = 'EMAIL' AND c.business_id = " + salon, allowed));
+            handled += sent;
+            global -= sent;
+        }
+        return handled;
+    }
+
+    private List<Map<String, Object>> fetch(String filter, int limit) {
+        return jdbc.queryForList(
                 "SELECT r.id, r.client_id, r.email, r.phone, c.channel, c.subject, c.body, b.name AS salon, b.id AS business_id, "
                 + "COALESCE(cl.allow_marketing_emails, FALSE) AS email_ok, "
                 + "COALESCE(cl.allow_sms_notifications, FALSE) AS sms_ok "
@@ -60,9 +93,12 @@ public class MarketingCampaignDispatcher {
                 + "JOIN marketing_campaigns c ON c.id = r.campaign_id "
                 + "JOIN businesses b ON b.id = c.business_id "
                 + "LEFT JOIN clients cl ON cl.id = r.client_id "
-                + "WHERE r.status = 'QUEUED' AND c.status = 'QUEUED' "
+                + "WHERE r.status = 'QUEUED' AND c.status = 'QUEUED' AND " + filter + " "
                 + "AND (c.scheduled_at IS NULL OR c.scheduled_at <= NOW()) "
-                + "ORDER BY r.id LIMIT " + BATCH + " FOR UPDATE OF r SKIP LOCKED");
+                + "ORDER BY r.id LIMIT " + limit + " FOR UPDATE OF r SKIP LOCKED");
+    }
+
+    private int process(List<Map<String, Object>> rows) {
         for (Map<String, Object> r : rows) {
             long id = ((Number) r.get("id")).longValue();
             boolean email = "EMAIL".equals(r.get("channel"));
@@ -86,13 +122,14 @@ public class MarketingCampaignDispatcher {
                 status = ok ? "SENT" : "FAILED";
                 if (!ok) error = "SMS sending is not set up";
             }
-            jdbc.update("UPDATE marketing_campaign_recipients SET status = ?, error = ? WHERE id = ?", status, error, id);
+            jdbc.update("UPDATE marketing_campaign_recipients SET status = ?, error = ?, "
+                    + "sent_at = CASE WHEN ? = 'SENT' THEN NOW() ELSE NULL END WHERE id = ?", status, error, status, id);
         }
         return rows.size();
     }
 
     /** Campaigns with nobody left to send to are finished. */
-    void closeFinished() {
+    public void closeFinished() {
         int done = jdbc.update(
                 "UPDATE marketing_campaigns c SET "
                 + "status = CASE WHEN EXISTS (SELECT 1 FROM marketing_campaign_recipients r "

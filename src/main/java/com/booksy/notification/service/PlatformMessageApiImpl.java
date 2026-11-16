@@ -27,17 +27,30 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final SmsNotificationSender smsSender;
     private final EmailTemplateService templates;
     private final com.booksy.platform.consent.UnsubscribeLinks unsubscribeLinks;
+    private final MailBudgetService budget;
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
-        return broadcastEmail(recipientEmails, subject, body, null);
+        // Support replies and the like: one-to-one, transactional, never held back by the marketing budget.
+        return send(recipientEmails, subject, body, null, "SUPPORT_REPLY", false);
     }
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body, String unsubscribeType) {
+        return send(recipientEmails, subject, body, unsubscribeType, "PLATFORM_BROADCAST", true);
+    }
+
+    /** Marketing broadcasts stop at the marketing share of the daily budget; the rest is not queued. */
+    private int send(List<String> recipientEmails, String subject, String body, String unsubscribeType,
+                     String logType, boolean marketing) {
         if (recipientEmails == null || recipientEmails.isEmpty()) return 0;
         int queued = 0;
+        int allowance = marketing ? budget.marketingRemainingToday() : Integer.MAX_VALUE;
+        if (marketing && allowance < recipientEmails.size()) {
+            log.warn("Broadcast trimmed to the marketing email budget: {} of {} recipients", allowance, recipientEmails.size());
+        }
         for (String email : recipientEmails) {
+            if (queued >= allowance) break;
             if (email == null || email.isBlank() || email.contains("@booqi.invalid")) continue;
             try {
                 // Laid out now, with the footer in this recipient's language; text stays as written.
@@ -51,8 +64,8 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                 }
                 Long id = jdbc.queryForObject(
                         "INSERT INTO notification_log (recipient_email, type, status, subject, body) "
-                        + "VALUES (?, 'PLATFORM_BROADCAST', 'PENDING', ?, ?) RETURNING id",
-                        Long.class, email.trim(), subject, packed);
+                        + "VALUES (?, ?, 'PENDING', ?, ?) RETURNING id",
+                        Long.class, email.trim(), logType, subject, packed);
                 if (id != null) {
                     deliverAfterCommit(id);
                     queued++;

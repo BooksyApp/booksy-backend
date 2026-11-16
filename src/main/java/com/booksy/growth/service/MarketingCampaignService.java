@@ -55,6 +55,11 @@ public class MarketingCampaignService {
             + "GROUP BY c.id, c.email, c.phone HAVING COALESCE(SUM(s.total), 0) > 0 "
             + "ORDER BY spent DESC LIMIT 100";
 
+    /** Sent / still-waiting counts: a big campaign is spread over days by the daily caps. */
+    private static final String PROGRESS =
+            "(SELECT COUNT(*) FROM marketing_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'SENT') AS sent_count, "
+            + "(SELECT COUNT(*) FROM marketing_campaign_recipients r WHERE r.campaign_id = m.id AND r.status = 'QUEUED') AS queued_count ";
+
     private final JdbcTemplate jdbc;
 
     public MarketingCampaignService(JdbcTemplate jdbc) {
@@ -64,8 +69,8 @@ public class MarketingCampaignService {
     public List<Map<String, Object>> list(long businessId) {
         return jdbc.queryForList(
                 "SELECT id, business_id, name, channel, segment, subject, body, status, "
-                + "scheduled_at, sent_at, recipient_count, created_at "
-                + "FROM marketing_campaigns WHERE business_id = ? ORDER BY created_at DESC", businessId)
+                + "scheduled_at, sent_at, recipient_count, created_at, " + PROGRESS
+                + "FROM marketing_campaigns m WHERE business_id = ? ORDER BY created_at DESC", businessId)
                 .stream().map(MarketingCampaignService::toDto).toList();
     }
 
@@ -189,7 +194,8 @@ public class MarketingCampaignService {
     private Map<String, Object> findById(long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, business_id, name, channel, segment, subject, body, status, "
-                + "scheduled_at, sent_at, recipient_count, created_at FROM marketing_campaigns WHERE id = ?", id);
+                + "scheduled_at, sent_at, recipient_count, created_at, " + PROGRESS
+                + "FROM marketing_campaigns m WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found");
         return toDto(rows.get(0));
     }
@@ -208,6 +214,8 @@ public class MarketingCampaignService {
         d.put("sentAt", str(r.get("sent_at")));
         d.put("recipientCount", r.get("recipient_count"));
         d.put("createdAt", str(r.get("created_at")));
+        d.put("sentCount", r.get("sent_count"));
+        d.put("queuedCount", r.get("queued_count"));
         return d;
     }
 
