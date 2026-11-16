@@ -224,6 +224,32 @@ public class EmailTemplateService {
         return businessId == null ? null : base() + "/salon/" + salonRef(businessId);
     }
 
+    /**
+     * R02 L-7: "Book again" with the same salon, service and team member already picked
+     * (booqi-web /salon/{ref}/book?serviceId=&staffId=). A client who first came through the
+     * salon's own link or QR code goes back the same way (?src=link): the salon's page then
+     * shows no other salons, and the booking still counts as the salon's own.
+     */
+    String rebookUrl(Long bookingId) {
+        if (jdbc == null || bookingId == null) return null;
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT business_id, service_id, staff_id, booking_source FROM appointments WHERE id = ?", bookingId);
+            if (rows.isEmpty() || !(rows.get(0).get("business_id") instanceof Number b)) return null;
+            Map<String, Object> r = rows.get(0);
+            StringBuilder q = new StringBuilder();
+            if (r.get("service_id") instanceof Number sv) q.append("&serviceId=").append(sv.longValue());
+            if (r.get("service_id") instanceof Number && r.get("staff_id") instanceof Number st) {
+                q.append("&staffId=").append(st.longValue());
+            }
+            Object src = r.get("booking_source");
+            if ("web_link".equals(src) || "qr".equals(src)) q.append("&src=link");
+            return salonUrl(b.longValue()) + "/book" + (q.length() == 0 ? "" : "?" + q.substring(1));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     /** A link to the booking on the site; the email shows it as a button. */
     private String withBookingLink(String body, BookingNotificationEvent e) {
         // The link carries the booking's public UUID, never the sequential id.
@@ -307,8 +333,10 @@ public class EmailTemplateService {
 
     public String reviewRequestBody(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return msg(l, "review.request.body",
+        String body = msg(l, "review.request.body",
                 e.clientName(), salonNameOf(e, l), e.serviceName(), e.appointmentDate());
+        String again = rebookUrl(e.bookingId());
+        return again == null ? body : body + "\n\n" + msg(l, "email.button.rebook") + ":\n" + again;
     }
 
     public String paymentFailedSubject(BookingNotificationEvent e) {
@@ -669,6 +697,10 @@ public class EmailTemplateService {
         if (withCalendar && cal.googleUrl() != null) links.add(new Link(m(lang, "email.link.calendar"), cal.googleUrl()));
         if (!"REVIEW_REQUEST".equals(type) && !"BOOKING_CANCELLED".equals(type)) {
             links.add(new Link(m(lang, "email.link.directions"), directionsUrl(f)));
+        }
+        if ("REVIEW_REQUEST".equals(type)) {
+            String again = rebookUrl(e.bookingId());
+            if (again != null) links.add(new Link(m(lang, "email.button.rebook"), again));
         }
         if (!manage(buttonUrl, manage) && !"BOOKING_CANCELLED".equals(type)) links.add(new Link(m(lang, "email.link.manage"), manage));
         doc.links(links);
