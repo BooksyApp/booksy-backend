@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.hours.dto.BusinessHoursItemDto;
 import com.booksy.hours.service.BusinessHoursService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #493: customer-app has always called {@code /api/public/studios/{id}/business-hours}
@@ -33,7 +35,7 @@ public class PublicBusinessHoursController {
      * none — which is also why its calendar can come back empty (see #491).
      */
     @GetMapping
-    public List<BusinessHoursItemDto> weeklyHours(@PathVariable Long studioId) {
+    public List<BusinessHoursItemDto> weeklyHours(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long studioId) {
         return businessHours.getByBusiness(studioId);
     }
 }

@@ -18,6 +18,8 @@ import com.booksy.business.dto.BusinessUpdateRequest;
 import com.booksy.business.service.BusinessService;
 import com.booksy.business.service.BusinessSettingsService;
 import com.booksy.business.service.PanelSalonResolver;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 @Slf4j
 @RestController
@@ -56,13 +58,13 @@ public class BusinessController {
 
     /** GET /api/businesses/{id}/settings — branding + booking rules (#292). */
     @GetMapping("/{id}/settings")
-    public BusinessSettingsDto getSettings(@PathVariable long id) {
+    public BusinessSettingsDto getSettings(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return settingsService.get(id);
     }
 
     /** PUT /api/businesses/{id}/settings — partial update (#292). */
     @PutMapping("/{id}/settings")
-    public BusinessSettingsDto updateSettings(@PathVariable long id,
+    public BusinessSettingsDto updateSettings(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
             @Valid @RequestBody BusinessSettingsUpdateRequest body) {
         return settingsService.update(id, body);
     }
@@ -78,28 +80,28 @@ public class BusinessController {
 
     /** GET /api/businesses/{id} — get business by ID */
     @GetMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> getBusinessById(@PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> getBusinessById(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long id) {
         Map<String, Object> result = businessService.getBusinessById(id);
         return ResponseEntity.ok(result);
     }
 
     /** GET /api/businesses/owner/{ownerId} — list businesses for an owner */
     @GetMapping("/owner/{ownerId}")
-    public ResponseEntity<List<Map<String, Object>>> getByOwner(@PathVariable Long ownerId) {
+    public ResponseEntity<List<Map<String, Object>>> getByOwner(@PathVariable @IdOf(PublicIdKind.USER) Long ownerId) {
         List<Map<String, Object>> result = businessService.getBusinessesByOwner(ownerId);
         return ResponseEntity.ok(result);
     }
 
     /** GET /api/businesses/{id}/readiness — what is still missing before customers can book */
     @GetMapping("/{id}/readiness")
-    public ResponseEntity<Map<String, Object>> readiness(@PathVariable Long id) {
+    public ResponseEntity<Map<String, Object>> readiness(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long id) {
         return ResponseEntity.ok(businessService.readiness(id));
     }
 
     /** PUT /api/businesses/{id} — update business */
     @PutMapping("/{id}")
     public ResponseEntity<Map<String, Object>> updateBusiness(
-            @PathVariable Long id, @Valid @RequestBody BusinessUpdateRequest body) {
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) Long id, @Valid @RequestBody BusinessUpdateRequest body) {
         Map<String, Object> result = businessService.updateBusiness(id, body);
         return ResponseEntity.ok(result);
     }

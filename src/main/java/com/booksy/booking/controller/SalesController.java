@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.booking.dto.SaleRequest;
 import com.booksy.booking.service.InvoiceService;
 import com.booksy.booking.service.SalesService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.web.PageBounds;
 
 /**
@@ -53,7 +55,7 @@ public class SalesController {
     @GetMapping("/business/{businessId}/staff/{staffId}")
     public List<Map<String, Object>> getSalesByBusinessAndStaff(
             @PathVariable int businessId,
-            @PathVariable long staffId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) long staffId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
@@ -70,7 +72,7 @@ public class SalesController {
     }
 
     @GetMapping("/{id}")
-    public Map<String, Object> getSaleById(@PathVariable long id) {
+    public Map<String, Object> getSaleById(@PathVariable @IdOf(PublicIdKind.SALE) long id) {
         return sales.getById(id);
     }
 
@@ -83,13 +85,13 @@ public class SalesController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancelSale(@PathVariable long id) {
+    public void cancelSale(@PathVariable @IdOf(PublicIdKind.SALE) long id) {
         sales.cancel(id);
     }
 
     /** #294: structured invoice for a single sale. */
     @GetMapping("/{id}/invoice")
-    public Map<String, Object> invoice(@PathVariable long id) {
+    public Map<String, Object> invoice(@PathVariable @IdOf(PublicIdKind.SALE) long id) {
         return invoices.forSale(id);
     }
 

@@ -41,6 +41,8 @@ import com.booksy.booking.service.BookingStateMachine;
 import com.booksy.booking.service.BusinessClientDirectory;
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.web.PageBounds;
 
 @RestController
@@ -119,7 +121,7 @@ public class BookingController {
 
     @GetMapping("/staff/{staffId}")
     public List<Appointment> getBookingsByStaff(
-            @PathVariable long staffId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) long staffId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,

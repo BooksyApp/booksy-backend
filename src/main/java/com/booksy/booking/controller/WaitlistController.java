@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.booking.dto.WaitlistRequest;
 import com.booksy.booking.model.WaitlistEntry;
 import com.booksy.booking.service.WaitlistService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #279: customer-facing waitlist — join, list own entries, leave. */
 @RestController
@@ -37,7 +39,7 @@ public class WaitlistController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> leave(Authentication auth, @PathVariable Long id) {
+    public ResponseEntity<Void> leave(Authentication auth, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         service.cancel(id, auth.getName());
         return ResponseEntity.noContent().build();

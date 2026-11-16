@@ -1,14 +1,17 @@
 package com.booksy.timeoff.controller;
 
-import com.booksy.timeoff.dto.*;
-import com.booksy.timeoff.service.TimeOffService;
+import java.time.LocalDate;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.util.List;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.timeoff.dto.*;
+import com.booksy.timeoff.service.TimeOffService;
 
 @RestController
 @RequestMapping("/api/time-off")
@@ -19,7 +22,7 @@ public class TimeOffController {
 
     @GetMapping("/staff/{staffId}")
     public List<TimeOffResponseDto> getByStaff(
-            @PathVariable Long staffId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate start = startDate != null ? startDate : LocalDate.now().minusDays(30);
@@ -42,7 +45,7 @@ public class TimeOffController {
     @GetMapping("/business/{businessId}/staff/{staffId}/date/{date}")
     public List<TimeOffItemDto> getByBusinessStaffAndDate(
             @PathVariable Long businessId,
-            @PathVariable Long staffId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return timeOffService.getByBusinessStaffAndDate(businessId, staffId, date);
     }
@@ -62,14 +65,14 @@ public class TimeOffController {
 
     @PutMapping("/{id}")
     public TimeOffItemDto update(
-            @PathVariable Long id,
+            @PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id,
             @jakarta.validation.Valid @RequestBody CreateTimeOffRequest request) {
         return timeOffService.update(id, request);
     }
 
     @PutMapping("/{id}/approve")
     public TimeOffItemDto approve(
-            @PathVariable Long id,
+            @PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id,
             @RequestParam(defaultValue = "0") Long approvedBy) {
         return timeOffService.approve(id, approvedBy);
     }
@@ -77,14 +80,14 @@ public class TimeOffController {
     /** POST /api/time-off/{id}/approve — alias for PUT (frontend compatibility) */
     @PostMapping("/{id}/approve")
     public TimeOffItemDto approvePost(
-            @PathVariable Long id,
+            @PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id,
             @RequestParam(defaultValue = "0") Long approvedBy) {
         return timeOffService.approve(id, approvedBy);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id) {
         timeOffService.delete(id);
     }
 }

@@ -31,6 +31,16 @@ public class BusinessHoursException {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /**
+     * UUID migration (V147): the opaque id clients will see. Read-only — the database
+     * default assigns it and Hibernate reads it back after insert. Not serialized yet
+     * (phase 2 flips responses to it).
+     */
+    @jakarta.persistence.Column(name = "public_id", insertable = false, updatable = false)
+    @org.hibernate.annotations.Generated
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.UUID publicId;
+
     @Column(name = "business_id", nullable = false)
     private Long businessId;
 

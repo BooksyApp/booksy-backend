@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.impersonation.ImpersonationService;
 
 /**
@@ -26,13 +28,13 @@ public class PlatformImpersonationController {
     private final ImpersonationService impersonation;
 
     @PostMapping("/businesses/{id}/impersonation-code")
-    public Map<String, Object> forOwner(Authentication auth, @PathVariable long id,
+    public Map<String, Object> forOwner(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                         @RequestBody(required = false) Map<String, Object> body) {
         return impersonation.codeForBusinessOwner(actor(auth), id, reason(body));
     }
 
     @PostMapping("/users/{id}/impersonation-code")
-    public Map<String, Object> forUser(Authentication auth, @PathVariable long id,
+    public Map<String, Object> forUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                        @RequestBody(required = false) Map<String, Object> body) {
         return impersonation.codeForUser(actor(auth), id, reason(body));
     }

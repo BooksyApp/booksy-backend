@@ -9,6 +9,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.service.CalendarFeedService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #284: calendar sync — staff subscription feeds and single-appointment .ics downloads. */
 @RestController
@@ -27,7 +29,7 @@ public class CalendarFeedController {
 
     /** GET /api/calendar/staff/{staffId}/token — the subscribable feed URL (auth required to view it). */
     @GetMapping("/calendar/staff/{staffId}/token")
-    public Map<String, String> getFeedUrl(Authentication auth, @PathVariable long staffId) {
+    public Map<String, String> getFeedUrl(Authentication auth, @PathVariable @IdOf(PublicIdKind.STAFF) long staffId) {
         if (auth == null) {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
         }

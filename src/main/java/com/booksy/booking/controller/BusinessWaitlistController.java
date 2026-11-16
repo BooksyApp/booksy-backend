@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.booking.service.WaitlistService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * salon-hub #45: the waitlist was reachable only through {@code /api/customer/waitlist},
@@ -39,7 +41,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.DeleteMapping("/business/{businessId}/{id}")
     @org.springframework.web.bind.annotation.ResponseStatus(
             org.springframework.http.HttpStatus.NO_CONTENT)
-    public void remove(@PathVariable Long businessId, @PathVariable Long id) {
+    public void remove(@PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long businessId, @PathVariable Long id) {
         service.removeForBusiness(businessId, id);
     }
 }

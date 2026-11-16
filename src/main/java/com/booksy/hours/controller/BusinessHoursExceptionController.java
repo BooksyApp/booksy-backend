@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.hours.dto.BusinessHoursExceptionDto;
 import com.booksy.hours.service.BusinessHoursExceptionService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #257: manage per-date business-hours exceptions (holiday closures, single
@@ -41,7 +43,7 @@ public class BusinessHoursExceptionController {
 
     /** DELETE /api/business-hours-exceptions/{id}?businessId={businessId} */
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable Long id, @RequestParam Long businessId) {
+    public void delete(@PathVariable @IdOf(PublicIdKind.BUSINESS_HOURS_EXCEPTION) Long id, @RequestParam Long businessId) {
         service.delete(id, businessId);
     }
 }

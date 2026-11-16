@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * The "Test account" switch on a salon or a user. A test account's email goes to the test
  * sink instead of the real SMTP provider, and a test salon is hidden from the marketplace.
@@ -28,13 +31,13 @@ public class PlatformTestAccountController {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @PutMapping("/businesses/{id}/test")
-    public ResponseEntity<Void> business(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> business(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                          @RequestBody Map<String, Object> body) {
         return set(auth, "businesses", "business", id, body);
     }
 
     @PutMapping("/users/{id}/test")
-    public ResponseEntity<Void> user(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> user(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                      @RequestBody Map<String, Object> body) {
         return set(auth, "users", "user", id, body);
     }

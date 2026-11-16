@@ -17,6 +17,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * The platform back office.
  *
@@ -54,7 +57,7 @@ public class PlatformAdminController {
 
     /** One case with its timeline, its subject, and everything else opened about them. */
     @GetMapping("/cases/{id}")
-    public Map<String, Object> caseDetail(@PathVariable long id) {
+    public Map<String, Object> caseDetail(@PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id) {
         return cases.caseDetail(id);
     }
 
@@ -65,14 +68,14 @@ public class PlatformAdminController {
     }
 
     @PostMapping("/cases/{id}/assign")
-    public ResponseEntity<Void> assignCase(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> assignCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                            @RequestBody Map<String, Object> body) {
         cases.assign(actor(auth), id, str(body.get("assignee")));
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/cases/{id}/notes")
-    public ResponseEntity<Void> commentOnCase(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> commentOnCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                               @RequestBody Map<String, Object> body) {
         cases.comment(actor(auth), id, str(body.get("text")));
         return ResponseEntity.noContent().build();
@@ -80,7 +83,7 @@ public class PlatformAdminController {
 
     /** Closing it. A dismissal needs its reason as much as a confirmation does. */
     @PostMapping("/cases/{id}/resolve")
-    public ResponseEntity<Void> resolveCase(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> resolveCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                             @RequestBody Map<String, Object> body) {
         cases.resolve(actor(auth), id, Boolean.TRUE.equals(body.get("confirmed")), str(body.get("resolution")));
         return ResponseEntity.noContent().build();
@@ -88,13 +91,13 @@ public class PlatformAdminController {
 
     /** Take back the points paid for a signup that was not real. */
     @PostMapping("/cases/{id}/clawback-referral")
-    public Map<String, Object> clawBackReferral(Authentication auth, @PathVariable long id,
+    public Map<String, Object> clawBackReferral(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                                 @RequestBody Map<String, Object> body) {
         return cases.clawBackReferral(actor(auth), id, Long.parseLong(String.valueOf(body.get("referralId"))));
     }
 
     @PostMapping("/cases/{id}/block-account")
-    public ResponseEntity<Void> blockAccount(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> blockAccount(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                              @RequestBody Map<String, Object> body) {
         cases.blockAccount(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))),
                 str(body.get("reason")));
@@ -127,7 +130,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/businesses/{id}/verification")
-    public ResponseEntity<Void> setVerification(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setVerification(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                 @RequestBody Map<String, Object> body) {
         trust.setVerification(actor(auth), id, str(body.get("status")), str(body.get("notes")));
         return ResponseEntity.noContent().build();
@@ -170,7 +173,7 @@ public class PlatformAdminController {
      * the token exists, and never for another administrator.
      */
     @PostMapping("/users/{id}/impersonate")
-    public Map<String, Object> impersonate(Authentication auth, @PathVariable long id,
+    public Map<String, Object> impersonate(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                            @RequestBody Map<String, Object> body) {
         return broadcast.impersonate(actor(auth), id, str(body.get("reason")));
     }
@@ -300,7 +303,7 @@ public class PlatformAdminController {
 
     /** LR-17 / PO-4: İlk 100 cohort status, seat and go-live date ({status: null} clears). */
     @PutMapping("/businesses/{id}/ilk100")
-    public ResponseEntity<Void> setIlk100(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setIlk100(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                           @RequestBody Map<String, Object> body) {
         Object seat = body.get("seat");
         Integer seatNo;
@@ -314,12 +317,12 @@ public class PlatformAdminController {
     }
 
     @GetMapping("/businesses/{id}")
-    public Map<String, Object> business(@PathVariable long id) {
+    public Map<String, Object> business(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return admin.business(id);
     }
 
     @PutMapping("/businesses/{id}/suspended")
-    public ResponseEntity<Void> setSuspended(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setSuspended(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                              @RequestBody Map<String, Object> body) {
         admin.setBusinessSuspended(actor(auth), id, Boolean.TRUE.equals(body.get("suspended")),
                 body.get("reason") == null ? null : String.valueOf(body.get("reason")));
@@ -327,7 +330,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/businesses/{id}/country")
-    public ResponseEntity<Void> setCountry(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setCountry(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                            @RequestBody Map<String, Object> body) {
         admin.setBusinessCountry(actor(auth), id, String.valueOf(body.get("countryCode")));
         return ResponseEntity.noContent().build();
@@ -353,7 +356,7 @@ public class PlatformAdminController {
     }
 
     @DeleteMapping("/reviews/{id}")
-    public ResponseEntity<Void> deleteReview(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> deleteReview(Authentication auth, @PathVariable @IdOf(PublicIdKind.REVIEW) long id) {
         admin.deleteReview(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -383,7 +386,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/admins/{userId}")
-    public ResponseEntity<Void> setAdmin(Authentication auth, @PathVariable long userId,
+    public ResponseEntity<Void> setAdmin(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long userId,
                                          @RequestBody Map<String, Object> body) {
         admin.setAdmin(actor(auth), userId, Boolean.TRUE.equals(body.get("admin")));
         return ResponseEntity.noContent().build();
@@ -402,7 +405,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/customers/{id}/active")
-    public ResponseEntity<Void> setCustomerActive(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setCustomerActive(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                                   @RequestBody Map<String, Object> body) {
         admin.setCustomerActive(actor(auth), id, Boolean.TRUE.equals(body.get("active")));
         return ResponseEntity.noContent().build();
@@ -412,13 +415,13 @@ public class PlatformAdminController {
 
     /** One salon opened up: owner, team, money, bookings, reviews, subscription. */
     @GetMapping("/businesses/{id}/detail")
-    public Map<String, Object> businessDetail(@PathVariable long id) {
+    public Map<String, Object> businessDetail(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return insights.businessDetail(id);
     }
 
     /** One customer across every salon they have used. */
     @GetMapping("/customers/{id}/detail")
-    public Map<String, Object> customerDetail(@PathVariable long id) {
+    public Map<String, Object> customerDetail(@PathVariable @IdOf(PublicIdKind.USER) long id) {
         return insights.customerDetail(id);
     }
 
@@ -434,7 +437,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/businesses/{id}/subscription")
-    public ResponseEntity<Void> setSubscription(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setSubscription(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                 @RequestBody Map<String, Object> body) {
         insights.setSubscription(actor(auth), id, str(body.get("planKey")), str(body.get("status")),
                 str(body.get("currentPeriodEnd")));
@@ -442,7 +445,7 @@ public class PlatformAdminController {
     }
 
     @PutMapping("/businesses/{id}/featured")
-    public ResponseEntity<Void> setFeatured(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setFeatured(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                             @RequestBody Map<String, Object> body) {
         insights.setBusinessFeatured(actor(auth), id, str(body.get("until")));
         return ResponseEntity.noContent().build();
@@ -499,7 +502,7 @@ public class PlatformAdminController {
 
     /** Off the public page, still in the database — reversible, unlike delete. */
     @PutMapping("/reviews/{id}/hidden")
-    public ResponseEntity<Void> setReviewHidden(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setReviewHidden(Authentication auth, @PathVariable @IdOf(PublicIdKind.REVIEW) long id,
                                                 @RequestBody Map<String, Object> body) {
         ops.setReviewHidden(actor(auth), id, Boolean.TRUE.equals(body.get("hidden")), str(body.get("reason")));
         return ResponseEntity.noContent().build();
@@ -516,7 +519,7 @@ public class PlatformAdminController {
     }
 
     @PostMapping("/users/{id}/end-sessions")
-    public ResponseEntity<Void> endSessions(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> endSessions(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         ops.endSessions(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -535,7 +538,7 @@ public class PlatformAdminController {
     }
 
     @DeleteMapping("/notes/{id}")
-    public ResponseEntity<Void> deleteNote(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> deleteNote(Authentication auth, @PathVariable @IdOf(PublicIdKind.ADMIN_NOTE) long id) {
         ops.deleteNote(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -563,14 +566,14 @@ public class PlatformAdminController {
 
     /** Correct a salon's own details on its behalf. */
     @PutMapping("/businesses/{id}")
-    public ResponseEntity<Void> updateBusiness(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> updateBusiness(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                @RequestBody Map<String, Object> body) {
         support.updateBusiness(actor(auth), id, body);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/businesses/{id}/owner")
-    public ResponseEntity<Void> setBusinessOwner(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setBusinessOwner(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                  @RequestBody Map<String, Object> body) {
         support.setBusinessOwner(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))));
         return ResponseEntity.noContent().build();
@@ -578,24 +581,24 @@ public class PlatformAdminController {
 
     /** The temporary password comes back once, in the response, and is never stored. */
     @PostMapping("/users/{id}/password")
-    public Map<String, Object> resetPassword(Authentication auth, @PathVariable long id) {
+    public Map<String, Object> resetPassword(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         return support.resetPassword(actor(auth), id);
     }
 
     @PutMapping("/users/{id}/unlock")
-    public ResponseEntity<Void> unlockUser(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> unlockUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         support.unlockUser(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/users/{id}/verify-email")
-    public ResponseEntity<Void> verifyEmail(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> verifyEmail(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         support.verifyEmail(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/users/{id}/email")
-    public ResponseEntity<Void> changeEmail(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> changeEmail(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                             @RequestBody Map<String, Object> body) {
         support.changeEmail(actor(auth), id, str(body.get("email")));
         return ResponseEntity.noContent().build();
@@ -603,7 +606,7 @@ public class PlatformAdminController {
 
     /** The erasure request. Irreversible, so the account's own address confirms it. */
     @PostMapping("/users/{id}/erase")
-    public ResponseEntity<Void> eraseUser(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> eraseUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                           @RequestBody Map<String, Object> body) {
         support.anonymiseCustomer(actor(auth), id, str(body.get("confirmEmail")));
         return ResponseEntity.noContent().build();

@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.booking.dto.ClientCreateRequest;
 import com.booksy.booking.dto.ClientUpdateRequest;
 import com.booksy.booking.service.ClientService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Thin HTTP layer for the lightweight client endpoints backed by the appointments
@@ -39,7 +41,7 @@ public class ClientController {
     }
 
     @GetMapping("/{id}")
-    public Map<String, Object> getClientById(@PathVariable long id) {
+    public Map<String, Object> getClientById(@PathVariable @IdOf(PublicIdKind.CLIENT) long id) {
         return clients.getById(id);
     }
 
@@ -53,27 +55,27 @@ public class ClientController {
     }
 
     @PutMapping("/{id}")
-    public Map<String, Object> updateClient(@PathVariable long id,
+    public Map<String, Object> updateClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long id,
             @jakarta.validation.Valid @RequestBody ClientUpdateRequest body) {
         return clients.update(id, body);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteClient(@PathVariable long id) {
+    public void deleteClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long id) {
         clients.deactivate(id);
     }
 
     /** GET /api/clients/{id}/export — GDPR data export (#296). */
     @GetMapping("/{id}/export")
-    public Map<String, Object> exportClient(@PathVariable long id) {
+    public Map<String, Object> exportClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long id) {
         return clients.export(id);
     }
 
     /** DELETE /api/clients/{id}/personal-data — GDPR erasure: anonymise, keep financial rows (#296). */
     @DeleteMapping("/{id}/personal-data")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void eraseClient(@PathVariable long id) {
+    public void eraseClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long id) {
         clients.erasePersonalData(id);
     }
 }

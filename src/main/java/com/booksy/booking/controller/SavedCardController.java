@@ -10,6 +10,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.service.SavedCardService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * The customer's saved cards. Under {@code /api/customer}, so the tenant filter leaves it
@@ -52,7 +54,7 @@ public class SavedCardController {
     public record SaveCardRequest(String paymentMethodId, boolean makeDefault) {}
 
     @PutMapping("/{id}/default")
-    public ResponseEntity<Void> makeDefault(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> makeDefault(Authentication auth, @PathVariable @IdOf(PublicIdKind.CUSTOMER_PAYMENT_METHOD) long id) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -61,7 +63,7 @@ public class SavedCardController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> forget(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> forget(Authentication auth, @PathVariable @IdOf(PublicIdKind.CUSTOMER_PAYMENT_METHOD) long id) {
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
