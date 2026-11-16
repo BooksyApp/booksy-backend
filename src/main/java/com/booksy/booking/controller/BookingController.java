@@ -227,7 +227,10 @@ public class BookingController {
         String businessName = nameOf("businesses", created.getBusinessId());
         String staffName = created.getStaffId() > 0 ? nameOf("staff", created.getStaffId()) : null;
 
-        afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
+        // H-01: a visit's earlier services hold their confirmation; the last one sends ONE email
+        // for the whole visit. So a visit the hub rolls back halfway never confirmed anything.
+        boolean holdConfirmation = request.visitId() != null && Boolean.TRUE.equals(request.visitPending());
+        if (!holdConfirmation) afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
                 created.getId(), request.clientEmail(), created.getClientName(), request.clientPhone(),
                 created.getServiceName(), staffName, businessName,
                 created.getAppointmentDate(), created.getStartTime(), created.getEndTime(),
@@ -622,7 +625,9 @@ public class BookingController {
             OverrideRequest override,
             // H-01: the hub books a multi-service visit as one POST per service, all with the
             // same client-generated visitId, so it groups exactly like a web cart (#281).
-            java.util.UUID visitId
+            java.util.UUID visitId,
+            // H-01: more services of this visit follow — hold the customer's confirmation.
+            Boolean visitPending
     ) {}
 
     /**

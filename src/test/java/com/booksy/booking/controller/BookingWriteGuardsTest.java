@@ -29,6 +29,7 @@ class BookingWriteGuardsTest {
 
     private BookingAppointmentService appts;
     private BookingController controller;
+    private BookingNotificationApi notifications;
     private com.booksy.booking.api.BookingRefs refs;
     private static final String PUBLIC_7 = "11111111-1111-1111-1111-111111111111";
 
@@ -37,7 +38,8 @@ class BookingWriteGuardsTest {
         appts = mock(BookingAppointmentService.class);
         refs = mock(com.booksy.booking.api.BookingRefs.class);
         when(refs.resolve(PUBLIC_7)).thenReturn(7L);
-        controller = new BookingController(mock(SimpMessagingTemplate.class), mock(BookingNotificationApi.class),
+        notifications = mock(BookingNotificationApi.class);
+        controller = new BookingController(mock(SimpMessagingTemplate.class), notifications,
                 mock(org.springframework.jdbc.core.JdbcTemplate.class),
                 mock(com.booksy.booking.service.WaitlistService.class), refs,
                 mock(BookingScheduleValidator.class), mock(BusinessClientDirectory.class), appts,
@@ -53,7 +55,21 @@ class BookingWriteGuardsTest {
     private static BookingController.BookingRequest req(int businessId, int serviceId, java.util.UUID visitId) {
         return new BookingController.BookingRequest(businessId, 0, null, serviceId,
                 LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
-                "A", null, null, null, null, null, null, null, visitId);
+                "A", null, null, null, null, null, null, null, visitId, null);
+    }
+
+    @Test
+    void aVisitsEarlierServicesHoldTheConfirmationAndTheLastSendsIt() { // H-01
+        java.util.UUID visit = java.util.UUID.randomUUID();
+        when(appts.serviceSnapshot(anyLong(), anyLong()))
+                .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
+        BookingController.BookingRequest first = new BookingController.BookingRequest(1, 0, null, 5,
+                LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
+                "A", null, "a@x.test", null, null, null, null, null, visit, true);
+        controller.createBooking(first, null, null);
+        verify(notifications, org.mockito.Mockito.never()).bookingConfirmed(any());
+        controller.createBooking(req(1, 5, visit), null, null);
+        verify(notifications).bookingConfirmed(any());
     }
 
     @Test
