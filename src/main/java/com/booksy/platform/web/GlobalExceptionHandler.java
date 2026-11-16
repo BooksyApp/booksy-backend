@@ -86,6 +86,13 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed or invalid request");
     }
 
+    /** UUID migration: an unknown public id, or one of another salon — the same 404 for both. */
+    @ExceptionHandler(com.booksy.platform.ids.api.PublicIdNotFoundException.class)
+    public ProblemDetail handlePublicIdNotFound(com.booksy.platform.ids.api.PublicIdNotFoundException ex) {
+        log.debug("404 public id: {}", ex.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Not found");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleConflict(DataIntegrityViolationException ex) {
         log.warn("409 data integrity violation", ex);

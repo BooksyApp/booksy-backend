@@ -1,0 +1,130 @@
+package com.booksy.platform.ids.service;
+
+import java.time.Duration;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIdNotFoundException;
+import com.booksy.platform.ids.api.PublicIds;
+
+/**
+ * {@link PublicIds} over the shared database. Table and column names come only from
+ * {@link PublicIdKind} (the allowlist), never from input. A row's (id, tenant) pair never
+ * changes, so positive lookups are cached; misses are not, so a just-created row resolves.
+ */
+@Component
+public class JdbcPublicIds implements PublicIds {
+
+    /** id + tenant of one row; tenant is null for kinds that are not tenant-scoped. */
+    record Row(long id, Long tenant) {}
+
+    private final JdbcTemplate jdbc;
+
+    private final Cache<String, Row> cache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(10))
+            .maximumSize(50_000)
+            .build();
+
+    public JdbcPublicIds(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public long resolve(PublicIdKind kind, UUID publicId, long businessId) {
+        requireScoped(kind);
+        Row row = lookup(kind, publicId);
+        if (row == null || row.tenant() == null || row.tenant() != businessId) {
+            throw new PublicIdNotFoundException(kind, publicId);
+        }
+        return row.id();
+    }
+
+    @Override
+    public Map<UUID, Long> resolveAll(PublicIdKind kind, Collection<UUID> publicIds, long businessId) {
+        requireScoped(kind);
+        Map<UUID, Long> out = new HashMap<>();
+        if (publicIds == null || publicIds.isEmpty()) return out;
+        Set<UUID> wanted = new LinkedHashSet<>(publicIds);
+        String sql = "SELECT public_id, id FROM " + kind.table() + " WHERE " + kind.scopeColumn()
+                + " = ? AND public_id = ANY (?)";
+        jdbc.query(con -> {
+            var ps = con.prepareStatement(sql);
+            ps.setLong(1, businessId);
+            ps.setArray(2, con.createArrayOf("uuid", wanted.toArray()));
+            return ps;
+        }, rs -> {
+            out.put(rs.getObject(1, UUID.class), rs.getLong(2));
+        });
+        for (UUID u : wanted) {
+            if (!out.containsKey(u)) throw new PublicIdNotFoundException(kind, u);
+        }
+        return out;
+    }
+
+    @Override
+    public long resolveBusiness(UUID publicId) {
+        Row row = lookup(PublicIdKind.BUSINESS, publicId);
+        if (row == null) throw new PublicIdNotFoundException(PublicIdKind.BUSINESS, publicId);
+        return row.id();
+    }
+
+    @Override
+    public Optional<Long> find(PublicIdKind kind, UUID publicId) {
+        Row row = lookup(kind, publicId);
+        return row == null ? Optional.empty() : Optional.of(row.id());
+    }
+
+    @Override
+    public UUID toPublic(PublicIdKind kind, long id) {
+        UUID u = jdbc.query("SELECT public_id FROM " + kind.table() + " WHERE id = ?",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, id);
+        if (u == null) throw new IllegalStateException(kind + " " + id + " has no public id");
+        return u;
+    }
+
+    @Override
+    public Map<Long, UUID> toPublicAll(PublicIdKind kind, Collection<Long> ids) {
+        Map<Long, UUID> out = new HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        List<Long> list = List.copyOf(new LinkedHashSet<>(ids));
+        String sql = "SELECT id, public_id FROM " + kind.table() + " WHERE id = ANY (?)";
+        jdbc.query(con -> {
+            var ps = con.prepareStatement(sql);
+            ps.setArray(1, con.createArrayOf("bigint", list.toArray()));
+            return ps;
+        }, rs -> {
+            out.put(rs.getLong(1), rs.getObject(2, UUID.class));
+        });
+        return out;
+    }
+
+    private Row lookup(PublicIdKind kind, UUID publicId) {
+        if (publicId == null) return null;
+        String key = kind.name() + ":" + publicId;
+        Row cached = cache.getIfPresent(key);
+        if (cached != null) return cached;
+        String tenantCol = kind.tenantScoped() ? kind.scopeColumn() : "NULL::bigint";
+        Row row = jdbc.query("SELECT id, " + tenantCol + " FROM " + kind.table() + " WHERE public_id = ?",
+                rs -> rs.next() ? new Row(rs.getLong(1), (Long) rs.getObject(2, Long.class)) : null, publicId);
+        if (row != null) cache.put(key, row);
+        return row;
+    }
+
+    private static void requireScoped(PublicIdKind kind) {
+        if (!kind.tenantScoped()) {
+            throw new IllegalStateException(kind + " is not tenant-scoped; resolve it through its parent");
+        }
+    }
+}
