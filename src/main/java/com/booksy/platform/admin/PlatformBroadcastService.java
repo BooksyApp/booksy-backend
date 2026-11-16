@@ -35,6 +35,19 @@ public class PlatformBroadcastService {
      * a back office that can send mail to the result of an arbitrary query is one typo
      * away from mailing everybody.
      */
+    /**
+     * The latest consent_log decision of type {@code type} for the user aliased {@code u}
+     * (matched by email, since profile/unsubscribe opt-outs are logged without a user id).
+     * consent_log is authoritative; clients.allow_marketing_emails is per-salon CRM data.
+     */
+    private static String latestConsent(String type) {
+        return "(SELECT c.granted FROM consent_log c WHERE LOWER(c.email) = LOWER(u.email) "
+                + "AND c.consent_type = '" + type + "' ORDER BY c.created_at DESC, c.id DESC LIMIT 1)";
+    }
+
+    /** Promotional mail to customers needs a recorded opt-in; no record means no consent. */
+    private static final String CUSTOMER_OPTED_IN = " AND " + latestConsent("marketing_email") + " IS TRUE";
+
     private static final Map<String, String> AUDIENCES = Map.of(
             "salon-owners",
             "SELECT DISTINCT u.email FROM users u JOIN businesses b ON b.owner_id = u.id "
@@ -43,22 +56,23 @@ public class PlatformBroadcastService {
             "salon-owners-stalled",
             "SELECT DISTINCT u.email FROM users u JOIN businesses b ON b.owner_id = u.id "
             + "WHERE u.is_active AND b.suspended_at IS NULL "
-            + "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.business_id = b.id)",
+            + "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.business_id = b.id) "
+            + "AND " + latestConsent("owner_tips") + " IS NOT FALSE",
 
             "customers",
-            "SELECT DISTINCT email FROM users WHERE role = 'CUSTOMER' AND is_active "
-            + "AND email NOT LIKE '%@booqi.invalid'",
+            "SELECT DISTINCT u.email FROM users u WHERE u.role = 'CUSTOMER' AND u.is_active "
+            + "AND u.email NOT LIKE '%@booqi.invalid'" + CUSTOMER_OPTED_IN,
 
             "customers-active",
             "SELECT DISTINCT u.email FROM users u WHERE u.role = 'CUSTOMER' AND u.is_active "
             + "AND EXISTS (SELECT 1 FROM appointments a WHERE LOWER(a.client_email) = LOWER(u.email) "
-            + "            AND a.appointment_date >= CURRENT_DATE - 90)",
+            + "            AND a.appointment_date >= CURRENT_DATE - 90)" + CUSTOMER_OPTED_IN,
 
             "customers-lapsed",
             "SELECT DISTINCT u.email FROM users u WHERE u.role = 'CUSTOMER' AND u.is_active "
             + "AND EXISTS (SELECT 1 FROM appointments a WHERE LOWER(a.client_email) = LOWER(u.email)) "
             + "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE LOWER(a.client_email) = LOWER(u.email) "
-            + "                AND a.appointment_date >= CURRENT_DATE - 120)");
+            + "                AND a.appointment_date >= CURRENT_DATE - 120)" + CUSTOMER_OPTED_IN);
 
     private final JdbcTemplate jdbc;
     private final PlatformAdminService admin;
@@ -107,7 +121,7 @@ public class PlatformBroadcastService {
         return out;
     }
 
-    private List<String> recipients(String audience, String countryCode) {
+    List<String> recipients(String audience, String countryCode) {
         String sql = AUDIENCES.get(audience);
         if (sql == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown audience");
         try {
