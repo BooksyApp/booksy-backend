@@ -45,8 +45,29 @@ public class PlatformBroadcastService {
                 + "AND c.consent_type = '" + type + "' ORDER BY c.created_at DESC, c.id DESC LIMIT 1)";
     }
 
+    /**
+     * R02 G4: a customer the salon brought is the salon's, not booqi's audience. Someone who
+     * has booked, and every one of whose bookings came through a salon's own channel (its link,
+     * its QR code, or entered by the salon in the hub), never gets booqi's marketing. One booking
+     * through booqi (the marketplace, or the generic "web" / unknown of older rows) is enough to
+     * stay; so is having no booking at all (they signed up on booqi).
+     */
+    private static final String NOT_SALON_BROUGHT =
+            " AND NOT (EXISTS (SELECT 1 FROM appointments sb WHERE LOWER(sb.client_email) = LOWER(u.email)) "
+            + "AND NOT EXISTS (SELECT 1 FROM appointments sb WHERE LOWER(sb.client_email) = LOWER(u.email) "
+            + "AND (sb.booking_source IS NULL OR sb.booking_source NOT IN ('web_link', 'qr', 'hub'))))";
+
     /** Promotional mail to customers needs a recorded opt-in; no record means no consent. */
-    private static final String CUSTOMER_OPTED_IN = " AND " + latestConsent("marketing_email") + " IS TRUE";
+    private static final String CUSTOMER_OPTED_IN =
+            " AND " + latestConsent("marketing_email") + " IS TRUE" + NOT_SALON_BROUGHT;
+
+    /**
+     * R02 G4: a platform broadcast never carries one salon's offer: no link to a salon page and
+     * no salon's promo code. (Salon offers reach a salon's own clients through that salon's
+     * campaigns, which are limited to its own client list.)
+     */
+    private static final java.util.regex.Pattern SALON_LINK =
+            java.util.regex.Pattern.compile("(?i)(/salon/[^\\s\"'<>)]+|/s/[a-z0-9_-]+|[?&]promo=)");
 
     private static final Map<String, String> AUDIENCES = Map.of(
             "salon-owners",
@@ -109,6 +130,12 @@ public class PlatformBroadcastService {
         if (subject == null || subject.isBlank() || body == null || body.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A broadcast needs a subject and a body");
         }
+        String salonSpecific = salonSpecific(subject + "\n" + body);
+        if (salonSpecific != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A booqi broadcast cannot promote one salon (" + salonSpecific + "). "
+                    + "Salons reach their own clients with their own campaigns.");
+        }
         List<String> emails = recipients(audience, countryCode);
         if (emails.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That audience is empty right now");
@@ -126,6 +153,26 @@ public class PlatformBroadcastService {
         out.put("queued", queued);
         out.put("pushed", pushed);
         return out;
+    }
+
+    /** What makes this text one salon's offer (a salon link, a salon's promo code), or null. */
+    String salonSpecific(String text) {
+        java.util.regex.Matcher m = SALON_LINK.matcher(text);
+        if (m.find()) return "salon link " + m.group(1);
+        String upper = text.toUpperCase(java.util.Locale.ROOT);
+        try {
+            for (String code : jdbc.queryForList(
+                    "SELECT DISTINCT UPPER(code) FROM promo_codes WHERE active AND LENGTH(code) >= 4", String.class)) {
+                if (java.util.regex.Pattern.compile("(?<![A-Z0-9])" + java.util.regex.Pattern.quote(code) + "(?![A-Z0-9])")
+                        .matcher(upper).find()) {
+                    return "promo code " + code;
+                }
+            }
+        } catch (Exception e) {
+            // No promo table to check against: the link rule above still applies.
+            log.warn("broadcast promo-code check skipped: {}", e.toString());
+        }
+        return null;
     }
 
     List<String> recipients(String audience, String countryCode) {
