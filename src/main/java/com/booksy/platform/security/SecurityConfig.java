@@ -103,6 +103,8 @@ public class SecurityConfig {
                         "/api/public/promotions/*/click",
                         // One-click unsubscribe from an emailed, HMAC-signed link.
                         "/api/public/unsubscribe",
+                        // A-01: one-time impersonation code -> owner session (the code is the credential).
+                        "/api/public/impersonation/exchange",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
                 // Support without an account: open a ticket, or read/reply by the signed email link.

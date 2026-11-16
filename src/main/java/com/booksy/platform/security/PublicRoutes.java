@@ -35,6 +35,8 @@ public final class PublicRoutes {
                      || path.equals("/api/public/auth/password/reset")
                      // Unsubscribe link in a marketing email; guarded by its signed token.
                      || path.equals("/api/public/unsubscribe")
+                     // A-01: the hub trades a 60-second single-use code for an owner session.
+                     || path.equals("/api/public/impersonation/exchange")
                      // UX-2: a five-minute slot hold taken before the customer has an account.
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
                      // Support without an account (the replies path is guarded by a signed token).
