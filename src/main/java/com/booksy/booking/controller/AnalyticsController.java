@@ -84,6 +84,12 @@ public class AnalyticsController {
         return analytics.getClients(businessId, startDate, endDate, timezone);
     }
 
+    /** R02: the clients booqi brought (marketplace) apart from the salon's own (its link, its QR code). */
+    @GetMapping("/business/{businessId}/client-sources")
+    public Map<String, Object> getClientSources(@PathVariable int businessId) {
+        return analytics.getClientSources(businessId);
+    }
+
     @GetMapping("/business/{businessId}/services")
     public Map<String, Object> getServices(
             @PathVariable int businessId,

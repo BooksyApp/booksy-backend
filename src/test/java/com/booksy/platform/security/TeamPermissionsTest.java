@@ -31,6 +31,13 @@ class TeamPermissionsTest {
     }
 
     @Test
+    void clientListExportNeedsMarketingNotJustClientAccess() {
+        assertThat(allowed(STAFF, "GET", "/api/clients/business/1/export")).isFalse();
+        assertThat(allowed(Set.of("CLIENTS_VIEW", "MARKETING"), "GET", "/api/clients/business/1/export")).isTrue();
+        assertThat(allowed(STAFF, "GET", "/api/clients/business/1")).isTrue();
+    }
+
+    @Test
     void ownerOnlyThingsAreClosedEvenWithEveryPermission() {
         assertThat(allowed(ALL, "POST", "/api/businesses/1/roles")).isFalse();
         assertThat(allowed(ALL, "DELETE", "/api/businesses/1/roles/3")).isFalse();

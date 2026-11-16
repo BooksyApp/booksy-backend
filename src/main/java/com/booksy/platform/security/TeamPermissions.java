@@ -49,6 +49,8 @@ final class TeamPermissions {
             r(On.ANY, "^/api/(commissions|commission-rules)(/.*)?$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices)(/.*)?$", TeamPermission.MONEY),
 
+            // R02 G3: the whole client list leaving booqi — owner, or a role that runs marketing (Manager).
+            r(On.READ, "^/api/clients/business/\\d+/export$", TeamPermission.MARKETING),
             r(On.READ, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_VIEW),
             r(On.READ, "^/api/bookings/business/\\d+/clients$", TeamPermission.CLIENTS_VIEW),
             r(On.WRITE, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_MANAGE),

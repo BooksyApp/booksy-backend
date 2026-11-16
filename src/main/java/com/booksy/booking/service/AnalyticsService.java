@@ -260,6 +260,44 @@ public class AnalyticsService {
         return result;
     }
 
+    // ── /api/analytics/business/{id}/client-sources ─────────────────────────
+
+    /**
+     * R02 "booqi brought you X clients". A client is counted once, by the channel of their
+     * first booking at this salon: a first booking from booqi's marketplace is a client booqi
+     * brought; one from the salon's own link or QR code is the salon's own client booking online
+     * (counted by any booking through those channels, the first or a later one). Cancelled
+     * bookings do not count. The window is by booking time (created_at), not visit date: the
+     * card says what came in, and a booking made today for next month came in today.
+     */
+    private static final String CLIENT_SOURCES_SQL =
+            "WITH k AS (SELECT COALESCE('e:' || NULLIF(LOWER(TRIM(a.client_email)), ''), "
+            + "'p:' || NULLIF(regexp_replace(COALESCE(a.client_phone, ''), '[^0-9]', '', 'g'), ''), "
+            + "'n:' || NULLIF(LOWER(TRIM(a.client_name)), '')) AS ck, a.id, a.created_at, a.booking_source "
+            + "FROM appointments a WHERE a.business_id = ? AND a.status <> 'CANCELLED'), "
+            + "firsts AS (SELECT DISTINCT ON (ck) ck, booking_source, created_at FROM k WHERE ck IS NOT NULL "
+            + "ORDER BY ck, created_at, id) "
+            + "SELECT (SELECT COUNT(*) FROM firsts WHERE booking_source = 'web_marketplace') AS booqi_all, "
+            + "(SELECT COUNT(*) FROM firsts WHERE booking_source = 'web_marketplace' "
+            + "  AND created_at >= NOW() - INTERVAL '30 days') AS booqi_30, "
+            + "(SELECT COUNT(DISTINCT ck) FROM k WHERE booking_source IN ('web_link', 'qr')) AS own_all, "
+            + "(SELECT COUNT(DISTINCT ck) FROM k WHERE booking_source IN ('web_link', 'qr') "
+            + "  AND created_at >= NOW() - INTERVAL '30 days') AS own_30";
+
+    public Map<String, Object> getClientSources(int businessId) {
+        Map<String, Object> r = jdbc.queryForMap(CLIENT_SOURCES_SQL, businessId);
+        Map<String, Object> last30 = new LinkedHashMap<>();
+        last30.put("booqiClients", toLong(r.get("booqi_30")));
+        last30.put("ownOnlineClients", toLong(r.get("own_30")));
+        Map<String, Object> allTime = new LinkedHashMap<>();
+        allTime.put("booqiClients", toLong(r.get("booqi_all")));
+        allTime.put("ownOnlineClients", toLong(r.get("own_all")));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("last30Days", last30);
+        out.put("allTime", allTime);
+        return out;
+    }
+
     // ── /api/analytics/business/{id}/clients ────────────────────────────────
 
     public Map<String, Object> getClients(int businessId, LocalDate startDate, LocalDate endDate, String timezone) {

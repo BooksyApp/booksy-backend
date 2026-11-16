@@ -47,6 +47,9 @@ public class MarketingCampaignService {
             + "            AND a2.status = 'COMPLETED' AND a2.appointment_date >= CURRENT_DATE - INTERVAL '90 days' "
             + "            AND (a2.client_id = c.id OR (c.email IS NOT NULL AND LOWER(a2.client_email) = LOWER(c.email))))";
 
+    /** R02 L-10: the same audience at 60 days, for an earlier win-back than LAPSED_90D. */
+    private static final String LAPSED_60D = LAPSED_90D.replace("'90 days'", "'60 days'");
+
     /** Ranked by money actually collected — completed sales only, never booked-but-unpaid. */
     private static final String TOP_SPENDERS =
             "SELECT c.id, c.email, c.phone, COALESCE(SUM(s.total), 0) AS spent FROM clients c "
@@ -92,7 +95,7 @@ public class MarketingCampaignService {
 
     /** The values the table's CHECK constraints accept (V73). */
     static final java.util.Set<String> CHANNELS = java.util.Set.of("EMAIL", "SMS");
-    static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_90D", "TOP_SPENDERS");
+    static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_60D", "LAPSED_90D", "TOP_SPENDERS");
 
     @Transactional
     public Map<String, Object> create(long businessId, Map<String, Object> body) {
@@ -169,6 +172,7 @@ public class MarketingCampaignService {
 
     private List<Map<String, Object>> resolveSegment(long businessId, String segment) {
         return switch (segment) {
+            case "LAPSED_60D" -> jdbc.queryForList(LAPSED_60D, businessId);
             case "LAPSED_90D" -> jdbc.queryForList(LAPSED_90D, businessId);
             case "TOP_SPENDERS" -> jdbc.queryForList(TOP_SPENDERS, businessId);
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + segment);
