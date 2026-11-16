@@ -233,14 +233,17 @@ public class EmailTemplateService {
     String rebookUrl(Long bookingId) {
         if (jdbc == null || bookingId == null) return null;
         try {
+            // UUID phase 2: the link carries the service's and staff member's PUBLIC ids.
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT business_id, service_id, staff_id, booking_source FROM appointments WHERE id = ?", bookingId);
+                    "SELECT a.business_id, sv.public_id AS service_ref, st.public_id AS staff_ref, a.booking_source "
+                            + "FROM appointments a LEFT JOIN services sv ON sv.id = a.service_id "
+                            + "LEFT JOIN staff st ON st.id = a.staff_id WHERE a.id = ?", bookingId);
             if (rows.isEmpty() || !(rows.get(0).get("business_id") instanceof Number b)) return null;
             Map<String, Object> r = rows.get(0);
             StringBuilder q = new StringBuilder();
-            if (r.get("service_id") instanceof Number sv) q.append("&serviceId=").append(sv.longValue());
-            if (r.get("service_id") instanceof Number && r.get("staff_id") instanceof Number st) {
-                q.append("&staffId=").append(st.longValue());
+            if (r.get("service_ref") != null) q.append("&serviceId=").append(r.get("service_ref"));
+            if (r.get("service_ref") != null && r.get("staff_ref") != null) {
+                q.append("&staffId=").append(r.get("staff_ref"));
             }
             Object src = r.get("booking_source");
             if ("web_link".equals(src) || "qr".equals(src)) q.append("&src=link");
@@ -446,9 +449,22 @@ public class EmailTemplateService {
     }
 
     /** The salon's public slug for links; the id only if the slug cannot be read. */
+    /** The salon's slug, else its public UUID — never the internal number (UUID phase 2). */
     private String salonRef(Object businessId) {
-        if (salonSlugs == null || !(businessId instanceof Number n)) return String.valueOf(businessId);
-        return salonSlugs.slugFor(n.longValue()).orElse(String.valueOf(businessId));
+        if (!(businessId instanceof Number n)) return String.valueOf(businessId);
+        if (salonSlugs != null) {
+            java.util.Optional<String> slug = salonSlugs.slugFor(n.longValue());
+            if (slug.isPresent()) return slug.get();
+        }
+        if (jdbc != null) {
+            try {
+                Object pid = jdbc.queryForObject("SELECT public_id FROM businesses WHERE id = ?", Object.class, n.longValue());
+                if (pid != null) return pid.toString();
+            } catch (Exception ignored) {
+                // fall through
+            }
+        }
+        return "";
     }
 
     // ───────────────────────────── HTML: booking emails ─────────────────────────────
