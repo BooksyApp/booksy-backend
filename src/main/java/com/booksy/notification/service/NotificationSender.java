@@ -27,6 +27,7 @@ public class NotificationSender {
     private final JavaMailSender mailSender;
     private final NotificationLogRepository logRepository;
     private final NotificationSettingsService notificationSettings;
+    private final com.booksy.platform.mail.TestRecipientRouter testRouter;
 
     // #496: no default. The previous one was noreply@booksy.com — a domain we do not
     // own, so every message it sent was guaranteed to fail SPF and was impersonating
@@ -86,10 +87,26 @@ public class NotificationSender {
             return;
         }
         entry.setAttempts(entry.getAttempts() + 1);
+        // Test accounts never reach the real SMTP provider: Mailpit sink, or not sent at all.
+        JavaMailSender target = mailSender;
+        boolean test = testRouter.isTest(entry.getRecipientEmail());
+        if (test) {
+            target = testRouter.sink();
+            if (target == null) {
+                entry.setStatus("SUPPRESSED");
+                entry.setRoutedTo("test_suppressed");
+                entry.setErrorMessage("test account and no MAIL_TEST_SINK_HOST: not sent");
+                log.info("Test-account email {} to {} not sent: no test sink configured",
+                        entry.getType(), com.booksy.platform.LogMask.email(entry.getRecipientEmail()));
+                logRepository.save(entry);
+                return;
+            }
+            entry.setRoutedTo("test_sink");
+        }
         try {
             // HTML with the plain text as the alternative part: it used to be bare text with
             // long raw links. Sender shown as "booqi" rather than a bare address.
-            jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+            jakarta.mail.internet.MimeMessage message = target.createMimeMessage();
             org.springframework.mail.javamail.MimeMessageHelper helper =
                     new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
             // The platform's verified address stays; the salon chooses the name and where replies go.
@@ -113,7 +130,7 @@ public class NotificationSender {
                 helper.addAttachment("booqi.ics", new org.springframework.core.io.ByteArrayResource(
                         envelope.ics().getBytes(java.nio.charset.StandardCharsets.UTF_8)), "text/calendar; charset=UTF-8");
             }
-            mailSender.send(message);
+            target.send(message);
             entry.setStatus("SENT");
             entry.setErrorMessage(null);
             log.info("Sent {} notification to {} for booking {} (attempt {})",

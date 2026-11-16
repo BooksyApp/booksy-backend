@@ -266,7 +266,7 @@ public class PlatformOperationsService {
                 + "WHERE processed_at >= now() - interval '30 days' GROUP BY event_type ORDER BY n DESC LIMIT 20"));
 
         out.put("mailByType", rows(
-                "SELECT type, COUNT(*) AS sent, COUNT(*) FILTER (WHERE status <> 'SENT') AS failed "
+                "SELECT type, COUNT(*) AS sent, COUNT(*) FILTER (WHERE status NOT IN ('SENT', 'SUPPRESSED')) AS failed "
                 + "FROM notification_log WHERE created_at >= now() - interval '30 days' "
                 + "GROUP BY type ORDER BY sent DESC"));
 

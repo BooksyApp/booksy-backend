@@ -141,7 +141,7 @@ public class PlatformInsightsService {
         Map<String, Object> user;
         try {
             user = jdbc.queryForMap(
-                    "SELECT id, email, first_name, last_name, phone, role, is_active, email_verified, "
+                    "SELECT id, email, first_name, last_name, phone, role, is_active, is_test, email_verified, "
                     + "preferred_locale, referral_code, created_at FROM users WHERE id = ?", userId);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found");
@@ -480,12 +480,12 @@ public class PlatformInsightsService {
         out.put("volume", volume);
 
         out.put("notifications24h", rows(
-                "SELECT status, COUNT(*) AS n FROM notification_log "
+                "SELECT CASE WHEN routed_to IS NULL THEN status ELSE status || ' · ' || routed_to END AS status, COUNT(*) AS n FROM notification_log "
                 + "WHERE created_at >= now() - interval '24 hours' GROUP BY status ORDER BY n DESC"));
 
         out.put("notificationFailures", rows(
                 "SELECT type, error_message, created_at FROM notification_log "
-                + "WHERE status <> 'SENT' AND created_at >= now() - interval '7 days' "
+                + "WHERE status NOT IN ('SENT', 'SUPPRESSED') AND created_at >= now() - interval '7 days' "
                 + "ORDER BY created_at DESC LIMIT 20"));
 
         // A booking whose day has passed and which nobody ever confirmed or closed. The

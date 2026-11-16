@@ -1,11 +1,12 @@
 package com.booksy.notification.model;
 
-import jakarta.persistence.*;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.NoArgsConstructor;
-
 import java.time.LocalDateTime;
+
+import jakarta.persistence.*;
+
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "notification_log")
@@ -50,6 +51,10 @@ public class NotificationLog {
     // #212: delivery attempts so far (0 until the first send). The retry job stops at a cap.
     @Column(name = "attempts", nullable = false)
     private int attempts = 0;
+
+    /** "test_sink" (went to Mailpit), "test_suppressed" (test account, no sink: not sent), null = real SMTP. */
+    @Column(name = "routed_to")
+    private String routedTo;
 
     @PrePersist
     public void prePersist() {

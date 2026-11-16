@@ -185,6 +185,8 @@ public class PublicStudioService {
                 // a salon nobody is watching.
                 + " WHERE b.status = 'ACTIVE'"
                 + " AND b.suspended_at IS NULL"
+                // Test salons (QA, seed) are for the team, not for customers.
+                + " AND NOT b.is_test"
                 + " AND (b.country_code IS NULL OR EXISTS ("
                 + "   SELECT 1 FROM supported_countries c"
                 + "   WHERE c.code = b.country_code AND c.active = true))"
