@@ -552,7 +552,11 @@ public class SalesService {
 
     private Map<String, Object> buildSaleFromAppointment(Map<String, Object> row) {
         Map<String, Object> r = new LinkedHashMap<>();
-        r.put("id", row.get("id"));
+        // UUID phase 2: this pseudo-sale is an appointment — its id is the appointment's public
+        // id (a string, so the SALE id flip leaves it alone), never the number.
+        java.util.UUID apptPublicId = publicIdOfAppointment(row.get("id"));
+        String apptRef = apptPublicId == null ? null : apptPublicId.toString();
+        r.put("id", apptRef);
         r.put("businessId", row.get("business_id"));
         r.put("staffId", row.get("staff_id"));
         r.put("staffName", resolveStaffName(row));
@@ -583,12 +587,12 @@ public class SalesService {
         r.put("splitCardAmount", null);
         r.put("status", "COMPLETED");
         r.put("notes", row.get("notes"));
-        r.put("billNumber", "APT-" + row.get("id"));
-        r.put("billId", row.get("id").toString());
+        r.put("billNumber", apptRef == null ? "APT" : "APT-" + apptRef.substring(0, 8).toUpperCase());
+        r.put("billId", apptRef);
 
         // Single service item from appointment
         Map<String, Object> item = new LinkedHashMap<>();
-        item.put("id", row.get("id"));
+        item.put("id", apptRef);
         item.put("serviceId", null);
         item.put("serviceName", row.getOrDefault("service_name", "Service"));
         item.put("serviceType", "SERVICE");

@@ -21,6 +21,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  * visits with them. Read-only by design — a salon does not own the client's record, only
  * its own dealings with them.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)
 @RestController
 @RequiredArgsConstructor
 public class BusinessClientHistoryController {

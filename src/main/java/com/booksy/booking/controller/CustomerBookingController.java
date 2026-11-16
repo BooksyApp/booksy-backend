@@ -24,6 +24,7 @@ import com.booksy.booking.service.CustomerBookingService;
  * #72: the HTTP mapping only — the JWT check and the ResponseEntity shaping. All
  * booking logic lives in {@link CustomerBookingService}.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)
 @RestController
 @RequestMapping("/api/customer")
 @RequiredArgsConstructor

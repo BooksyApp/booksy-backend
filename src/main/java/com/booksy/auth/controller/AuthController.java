@@ -17,6 +17,7 @@ import com.booksy.auth.service.AuthService;
 import com.booksy.auth.service.PasswordResetService;
 
 @Slf4j
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
 @RestController
 @RequiredArgsConstructor
 public class AuthController {

@@ -18,6 +18,7 @@ import com.booksy.booking.service.AnalyticsService;
  * #72: all SQL and assembly now live in {@link AnalyticsService}; this class only
  * binds request params.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // aggregates: no own id; references flipped by name
 @RestController
 @RequestMapping("/api/analytics")
 public class AnalyticsController {

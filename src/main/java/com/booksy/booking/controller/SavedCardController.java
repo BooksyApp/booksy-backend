@@ -18,6 +18,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  * alone and every route is scoped by the caller's own JWT instead — a card belongs to a
  * person, not to a salon.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.CUSTOMER_PAYMENT_METHOD)
 @RestController
 @RequestMapping("/api/customer/payment-methods")
 @RequiredArgsConstructor

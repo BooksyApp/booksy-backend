@@ -15,6 +15,7 @@ import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 // Public availability + real slot endpoints for the customer app.
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // slots/staff: references flipped by name
 @RestController
 @RequestMapping("/api/public/studios/{studioId}/services/{serviceId}")
 @RequiredArgsConstructor

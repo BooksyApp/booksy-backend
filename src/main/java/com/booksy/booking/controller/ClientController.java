@@ -22,6 +22,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  * PUT    /api/clients/{id}                    update a client (#298)
  * DELETE /api/clients/{id}                    soft-delete a client (#298)
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.CLIENT)
 @RestController
 @RequestMapping("/api/clients")
 public class ClientController {

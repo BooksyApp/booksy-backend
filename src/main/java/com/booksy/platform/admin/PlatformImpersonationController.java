@@ -19,6 +19,7 @@ import com.booksy.platform.impersonation.ImpersonationService;
  * A-01: admin asks for a one-time code to open an account in the hub. Admin-only (here and
  * in SecurityConfig's /api/admin/** rule); the code is audited before it exists.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
 @RestController
 @RequestMapping("/api/admin")
 @PreAuthorize("hasRole('ADMIN')")

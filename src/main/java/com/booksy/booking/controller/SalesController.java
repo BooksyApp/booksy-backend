@@ -29,6 +29,7 @@ import com.booksy.platform.web.PageBounds;
  * #72: all SQL / assembly lives in {@link SalesService}; the body is a typed
  * {@link SaleRequest} instead of a raw map.
  */
+@com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.SALE, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "items", kind = com.booksy.platform.ids.api.PublicIdKind.SALE_ITEM), @com.booksy.platform.ids.api.IdsOut.Nest(key = "business", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
 @RestController
 @RequestMapping("/api/sales")
 public class SalesController {

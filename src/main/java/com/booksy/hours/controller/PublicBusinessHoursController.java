@@ -23,6 +23,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  * {@link com.booksy.hours.api.BusinessHoursApi}. The path prefix is already public
  * (PublicRoutes matches everything under /api/public/studios/).
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_HOURS)
 @RestController
 @RequestMapping("/api/public/studios/{studioId}/business-hours")
 @RequiredArgsConstructor

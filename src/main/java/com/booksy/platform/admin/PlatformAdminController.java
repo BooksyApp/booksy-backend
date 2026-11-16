@@ -49,6 +49,7 @@ public class PlatformAdminController {
 
     // ----- abuse cases: suspicion to decision -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @GetMapping("/cases")
     public List<Map<String, Object>> cases(@RequestParam(required = false) String status,
                                            @RequestParam(required = false) String subjectType) {
@@ -56,17 +57,20 @@ public class PlatformAdminController {
     }
 
     /** One case with its timeline, its subject, and everything else opened about them. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @GetMapping("/cases/{id}")
     public Map<String, Object> caseDetail(@PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id) {
         return cases.caseDetail(id);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases")
     public Map<String, Object> openCase(Authentication auth, @RequestBody Map<String, Object> body) {
         return cases.open(actor(auth), str(body.get("subjectType")), str(body.get("subjectId")),
                 str(body.get("signal")), str(body.get("summary")), str(body.get("severity")));
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/assign")
     public ResponseEntity<Void> assignCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                            @RequestBody Map<String, Object> body) {
@@ -74,6 +78,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/notes")
     public ResponseEntity<Void> commentOnCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                               @RequestBody Map<String, Object> body) {
@@ -82,6 +87,7 @@ public class PlatformAdminController {
     }
 
     /** Closing it. A dismissal needs its reason as much as a confirmation does. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/resolve")
     public ResponseEntity<Void> resolveCase(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                             @RequestBody Map<String, Object> body) {
@@ -90,12 +96,14 @@ public class PlatformAdminController {
     }
 
     /** Take back the points paid for a signup that was not real. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/clawback-referral")
     public Map<String, Object> clawBackReferral(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                                 @RequestBody Map<String, Object> body) {
         return cases.clawBackReferral(actor(auth), id, Long.parseLong(String.valueOf(body.get("referralId"))));
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/block-account")
     public ResponseEntity<Void> blockAccount(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                              @RequestBody Map<String, Object> body) {
@@ -124,11 +132,13 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @GetMapping("/verification")
     public List<Map<String, Object>> verificationQueue(@RequestParam(required = false) String status) {
         return trust.verificationQueue(status);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/verification")
     public ResponseEntity<Void> setVerification(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                 @RequestBody Map<String, Object> body) {
@@ -137,6 +147,7 @@ public class PlatformAdminController {
     }
 
     /** What the salons owe their own staff — three tables nothing has ever shown. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.PAYOUT_BATCH)
     @GetMapping("/payouts")
     public Map<String, Object> payouts(@RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to) {
@@ -172,6 +183,7 @@ public class PlatformAdminController {
      * A real session as a real user, for the calls nothing else answers. Audited before
      * the token exists, and never for another administrator.
      */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PostMapping("/users/{id}/impersonate")
     public Map<String, Object> impersonate(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                            @RequestBody Map<String, Object> body) {
@@ -258,6 +270,7 @@ public class PlatformAdminController {
     }
 
     /** #141: who is advertising, what they are spending, and what it delivered. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.SALON_PROMOTION)
     @GetMapping("/promotions")
     public List<Map<String, Object>> promotions(@RequestParam(required = false) String status) {
         return payments.promotions(status);
@@ -293,6 +306,7 @@ public class PlatformAdminController {
 
     // ----- businesses -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @GetMapping("/businesses")
     public List<Map<String, Object>> businesses(@RequestParam(required = false) String query,
                                                 @RequestParam(required = false) String country,
@@ -302,6 +316,7 @@ public class PlatformAdminController {
     }
 
     /** LR-17 / PO-4: İlk 100 cohort status, seat and go-live date ({status: null} clears). */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/ilk100")
     public ResponseEntity<Void> setIlk100(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                           @RequestBody Map<String, Object> body) {
@@ -316,11 +331,13 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @GetMapping("/businesses/{id}")
     public Map<String, Object> business(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return admin.business(id);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/suspended")
     public ResponseEntity<Void> setSuspended(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                              @RequestBody Map<String, Object> body) {
@@ -329,6 +346,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/country")
     public ResponseEntity<Void> setCountry(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                            @RequestBody Map<String, Object> body) {
@@ -338,6 +356,7 @@ public class PlatformAdminController {
 
     // ----- bookings -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)
     @GetMapping("/bookings")
     public List<Map<String, Object>> bookings(@RequestParam(required = false) String query,
                                               @RequestParam(required = false) String status,
@@ -349,12 +368,14 @@ public class PlatformAdminController {
 
     // ----- reviews -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.REVIEW)
     @GetMapping("/reviews")
     public List<Map<String, Object>> reviews(@RequestParam(required = false) String query,
                                              @RequestParam(required = false) Integer maxRating) {
         return admin.reviews(query, maxRating);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.REVIEW)
     @DeleteMapping("/reviews/{id}")
     public ResponseEntity<Void> deleteReview(Authentication auth, @PathVariable @IdOf(PublicIdKind.REVIEW) long id) {
         admin.deleteReview(actor(auth), id);
@@ -380,11 +401,13 @@ public class PlatformAdminController {
 
     // ----- administrators and the audit trail -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @GetMapping("/admins")
     public List<Map<String, Object>> admins() {
         return admin.admins();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PutMapping("/admins/{userId}")
     public ResponseEntity<Void> setAdmin(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long userId,
                                          @RequestBody Map<String, Object> body) {
@@ -399,11 +422,13 @@ public class PlatformAdminController {
 
     // ----- customers -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @GetMapping("/customers")
     public List<Map<String, Object>> customers(@RequestParam(required = false) String query) {
         return admin.customers(query);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PutMapping("/customers/{id}/active")
     public ResponseEntity<Void> setCustomerActive(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                                   @RequestBody Map<String, Object> body) {
@@ -414,12 +439,14 @@ public class PlatformAdminController {
     // ----- drill-downs, money, growth, health -----
 
     /** One salon opened up: owner, team, money, bookings, reviews, subscription. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @GetMapping("/businesses/{id}/detail")
     public Map<String, Object> businessDetail(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return insights.businessDetail(id);
     }
 
     /** One customer across every salon they have used. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @GetMapping("/customers/{id}/detail")
     public Map<String, Object> customerDetail(@PathVariable @IdOf(PublicIdKind.USER) long id) {
         return insights.customerDetail(id);
@@ -436,6 +463,7 @@ public class PlatformAdminController {
         return insights.subscriptions(status);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/subscription")
     public ResponseEntity<Void> setSubscription(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                 @RequestBody Map<String, Object> body) {
@@ -444,6 +472,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/featured")
     public ResponseEntity<Void> setFeatured(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                             @RequestBody Map<String, Object> body) {
@@ -501,6 +530,7 @@ public class PlatformAdminController {
     }
 
     /** Off the public page, still in the database — reversible, unlike delete. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.REVIEW)
     @PutMapping("/reviews/{id}/hidden")
     public ResponseEntity<Void> setReviewHidden(Authentication auth, @PathVariable @IdOf(PublicIdKind.REVIEW) long id,
                                                 @RequestBody Map<String, Object> body) {
@@ -518,6 +548,7 @@ public class PlatformAdminController {
         return ops.security();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PostMapping("/users/{id}/end-sessions")
     public ResponseEntity<Void> endSessions(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         ops.endSessions(actor(auth), id);
@@ -525,11 +556,13 @@ public class PlatformAdminController {
     }
 
     /** What support already knows about this salon, customer or booking. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ADMIN_NOTE)
     @GetMapping("/notes")
     public List<Map<String, Object>> notes(@RequestParam String targetType, @RequestParam String targetId) {
         return ops.notes(targetType, targetId);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ADMIN_NOTE)
     @PostMapping("/notes")
     public ResponseEntity<Void> addNote(Authentication auth, @RequestBody Map<String, Object> body) {
         ops.addNote(actor(auth), str(body.get("targetType")), str(body.get("targetId")),
@@ -537,6 +570,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ADMIN_NOTE)
     @DeleteMapping("/notes/{id}")
     public ResponseEntity<Void> deleteNote(Authentication auth, @PathVariable @IdOf(PublicIdKind.ADMIN_NOTE) long id) {
         ops.deleteNote(actor(auth), id);
@@ -546,6 +580,7 @@ public class PlatformAdminController {
     // ----- putting things right -----
 
     /** Move a booking to the state it should have been in. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)
     @PutMapping("/bookings/{id}/status")
     public ResponseEntity<Void> setBookingStatus(Authentication auth, @PathVariable("id") String bookingRef,
                                                  @RequestBody Map<String, Object> body) {
@@ -554,6 +589,7 @@ public class PlatformAdminController {
     }
 
     /** Money handed back outside Stripe, recorded so the books match reality. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.REFUND)
     @PostMapping("/refunds")
     public ResponseEntity<Void> recordRefund(Authentication auth, @RequestBody Map<String, Object> body) {
         support.recordRefund(actor(auth),
@@ -565,6 +601,7 @@ public class PlatformAdminController {
     }
 
     /** Correct a salon's own details on its behalf. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}")
     public ResponseEntity<Void> updateBusiness(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                @RequestBody Map<String, Object> body) {
@@ -572,6 +609,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/owner")
     public ResponseEntity<Void> setBusinessOwner(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                  @RequestBody Map<String, Object> body) {
@@ -580,23 +618,27 @@ public class PlatformAdminController {
     }
 
     /** The temporary password comes back once, in the response, and is never stored. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PostMapping("/users/{id}/password")
     public Map<String, Object> resetPassword(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         return support.resetPassword(actor(auth), id);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PutMapping("/users/{id}/unlock")
     public ResponseEntity<Void> unlockUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         support.unlockUser(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PutMapping("/users/{id}/verify-email")
     public ResponseEntity<Void> verifyEmail(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
         support.verifyEmail(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PutMapping("/users/{id}/email")
     public ResponseEntity<Void> changeEmail(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                             @RequestBody Map<String, Object> body) {
@@ -605,6 +647,7 @@ public class PlatformAdminController {
     }
 
     /** The erasure request. Irreversible, so the account's own address confirms it. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
     @PostMapping("/users/{id}/erase")
     public ResponseEntity<Void> eraseUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                           @RequestBody Map<String, Object> body) {
@@ -612,6 +655,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.GIFT_CARD)
     @PutMapping("/gift-cards/{code}/void")
     public ResponseEntity<Void> voidGiftCard(Authentication auth, @PathVariable String code,
                                              @RequestBody Map<String, Object> body) {
