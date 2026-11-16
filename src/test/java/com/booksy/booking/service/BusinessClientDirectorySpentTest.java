@@ -40,9 +40,9 @@ class BusinessClientDirectorySpentTest {
         String sql = (String) captured.get("sql");
         assertThat(sql)
                 // spent: what the till took (falling back to the price), completed visits only
-                .contains("FILTER (WHERE status = 'COMPLETED')")
+                .contains("FILTER (WHERE k.status = 'COMPLETED')")
                 .contains("FROM sales s WHERE s.appointment_id IN (SELECT id FROM keyed)")
-                .contains("COUNT(*) FILTER (WHERE status = 'COMPLETED')")
+                .contains("COUNT(*) FILTER (WHERE k.status = 'COMPLETED')")
                 // the per-status counters must still count all rows
                 .contains("status = 'CANCELLED'")
                 // bookings made with a client id but no typed name are no longer dropped
