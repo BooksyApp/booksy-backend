@@ -33,7 +33,7 @@ class PlatformBookingApiImplTest {
     @Test
     void cancelNotifiesCustomerAndSalonWithReason() {
         when(appointments.contactDetails(7L)).thenReturn(new String[] {"c@example.com", "+994500000000"});
-        when(jdbc.update(anyString(), (Object[]) any())).thenReturn(1);
+        when(jdbc.update(anyString(), anyString(), eq(7L))).thenReturn(1);
         Appointment a = new Appointment();
         a.setBusinessId(3L);
         a.setClientName("QA test");
@@ -55,7 +55,7 @@ class PlatformBookingApiImplTest {
     @Test
     void missingBookingSendsNothing() {
         when(appointments.contactDetails(9L)).thenReturn(new String[] {null, null});
-        when(jdbc.update(anyString(), (Object[]) any())).thenReturn(0);
+        when(jdbc.update(anyString(), anyString(), eq(9L))).thenReturn(0);
         assertThat(api.cancelByPlatform(9L, "x")).isFalse();
         verify(notifications, never()).bookingCancelled(any());
         verify(notifications, never()).salonAlert(any());
