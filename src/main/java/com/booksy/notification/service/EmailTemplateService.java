@@ -861,4 +861,47 @@ public class EmailTemplateService {
                 .footer(footer(lang, "email.footer.marketing", salonName, false, unsubscribe));
         return new Rendered(title, doc.text(), doc.html(), null);
     }
+
+    /**
+     * LR-01: "a customer booked / cancelled / moved a booking" for the salon's owner or staff
+     * member, in that person's language (saved locale, else the salon country's). The button
+     * opens the hub calendar on that day.
+     */
+    public Rendered renderSalonAlert(String email, com.booksy.notification.api.SalonBookingAlert a, String services,
+                                     LocalTime start, LocalTime end, BigDecimal price) {
+        String lang = accountLang(email, a.businessId());
+        String kind = a.kind() == null ? "new" : a.kind().toLowerCase(Locale.ROOT);
+        String key = "salon.alert." + kind;
+        Facts f = facts(a.bookingId());
+        String client = a.clientName() == null || a.clientName().isBlank() ? m(lang, "salon.alert.guest") : a.clientName().trim();
+        String service = services == null || services.isBlank() ? "" : services;
+        String date = a.date() == null ? "" : EmailLocale.shortDate(a.date(), lang);
+        String time = EmailLocale.time(start);
+        String subject = m(lang, key + ".subject", client, service, date, time);
+        if (subject.length() > 250) subject = subject.substring(0, 249) + "…";
+        String when = (a.date() == null ? "" : EmailLocale.capitalize(EmailLocale.longDate(a.date(), lang)))
+                + (start == null ? "" : ", " + EmailLocale.time(start) + (end == null ? "" : "–" + EmailLocale.time(end)));
+        List<Row> rows = new ArrayList<>();
+        rows.add(new Row(m(lang, "salon.alert.label.client"), client));
+        if (!service.isEmpty()) rows.add(new Row(m(lang, "salon.alert.label.service"), service));
+        if (f != null && f.staffName() != null && !f.staffName().isBlank()) {
+            rows.add(new Row(m(lang, "salon.alert.label.staff"), f.staffName()));
+        }
+        if (!when.isBlank()) rows.add(new Row(m(lang, "salon.alert.label.when"), when));
+        if (price != null && price.signum() > 0) {
+            rows.add(new Row(m(lang, "salon.alert.label.price"), EmailLocale.money(price, currencyOf(f), lang)));
+        }
+        if (a.cancelReason() != null && !a.cancelReason().isBlank()) {
+            rows.add(new Row(m(lang, "salon.alert.label.reason"), a.cancelReason().trim()));
+        }
+        String url = base() + "/manage/" + a.businessId() + "/calendar" + (a.date() == null ? "" : "?date=" + a.date());
+        String salon = f != null && f.businessName() != null ? f.businessName() : "";
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, key + ".headline", client), logoUrl())
+                .kicker(salon.isEmpty() ? m(lang, "salon.alert.eyebrow") : m(lang, "salon.alert.eyebrow") + " · " + salon)
+                .hero(m(lang, key + ".headline", client), m(lang, key + ".lead"))
+                .answers(m(lang, "salon.alert.details"), rows)
+                .button(m(lang, "salon.alert.button"), url)
+                .footer(footer(lang, "email.footer.salonAlert", salon.isEmpty() ? "booqi" : salon, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
 }

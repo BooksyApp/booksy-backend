@@ -33,4 +33,11 @@ public interface BookingNotificationApi {
      * about it — a customer whose payment failed does not need telling twice.
      */
     void paymentFailed(BookingNotification notification);
+
+    /**
+     * LR-01: email the salon (owner and the booked staff member) about a customer's own new
+     * booking, cancellation or reschedule. One email per multi-service visit; honours the
+     * salon's "booking alerts" switch.
+     */
+    void salonAlert(SalonBookingAlert alert);
 }

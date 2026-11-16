@@ -73,6 +73,16 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
         }
     }
 
+    @Override
+    @Async
+    public void salonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+        try {
+            notificationService.sendSalonAlert(a);
+        } catch (Exception ex) {
+            log.warn("Salon alert ({}) for booking {} failed: {}", a.kind(), a.bookingId(), ex.toString());
+        }
+    }
+
     private void send(BookingNotification n, String eventType) {
         try {
             notificationService.sendBookingNotification(new BookingNotificationEvent(

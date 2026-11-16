@@ -27,19 +27,21 @@ import com.booksy.notification.api.NotificationSettingsApi;
 @Slf4j
 public class NotificationSettingsService implements NotificationSettingsApi {
 
-    private static final Map<String, String> COLUMN_FOR_EVENT = Map.of(
-            "BOOKING_CONFIRMED", "email_confirmation",
-            "BOOKING_REMINDER", "email_reminder",
-            "BOOKING_CANCELLED", "email_cancellation",
-            "BOOKING_RESCHEDULED", "email_reschedule",
-            "BOOKING_VISIT_CHANGED", "email_cancellation",
-            "BOOKING_UPDATED", "email_reschedule",
-            "WAITLIST_SLOT", "email_waitlist",
-            "REVIEW_REQUEST", "email_review_request",
+    private static final Map<String, String> COLUMN_FOR_EVENT = Map.ofEntries(
+            Map.entry("SALON_ALERT", "salon_alerts"),
+            Map.entry("BOOKING_CONFIRMED", "email_confirmation"),
+            Map.entry("BOOKING_REMINDER", "email_reminder"),
+            Map.entry("BOOKING_CANCELLED", "email_cancellation"),
+            Map.entry("BOOKING_RESCHEDULED", "email_reschedule"),
+            Map.entry("BOOKING_VISIT_CHANGED", "email_cancellation"),
+            Map.entry("BOOKING_UPDATED", "email_reschedule"),
+            Map.entry("WAITLIST_SLOT", "email_waitlist"),
+            Map.entry("REVIEW_REQUEST", "email_review_request"),
             // A salon cannot switch this one off. "Your payment did not go through and
             // your slot is being held" is not marketing; it is the only thing standing
             // between the customer and losing the appointment.
-            "PAYMENT_FAILED", "email_confirmation");
+            Map.entry("PAYMENT_FAILED", "email_confirmation"));
+
 
     private final JdbcTemplate jdbc;
 
@@ -124,6 +126,24 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         }
     }
 
+    /**
+     * LR-01: an alert to the salon comes from "booqi" (not "<salon> via booqi" to itself) and a
+     * reply goes to the customer who booked, when the booking has a valid address.
+     */
+    public java.util.Optional<EmailIdentity> salonAlertIdentity(Long bookingId) {
+        String client = null;
+        if (bookingId != null) {
+            try {
+                List<String> rows = jdbc.queryForList("SELECT client_email FROM appointments WHERE id = ?",
+                        String.class, bookingId);
+                client = rows.isEmpty() || rows.get(0) == null ? null : rows.get(0).trim();
+            } catch (Exception e) {
+                client = null;
+            }
+        }
+        return java.util.Optional.of(new EmailIdentity("booqi", validEmail(client) ? client : null));
+    }
+
     static EmailIdentity identityOf(String businessName, String senderName, String replyTo) {
         String from = oneLine(senderName);
         if (from.isEmpty()) {
@@ -158,6 +178,7 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         out.put("emailReschedule", bool(r.get("email_reschedule"), true));
         out.put("emailWaitlist", bool(r.get("email_waitlist"), true));
         out.put("emailReviewRequest", bool(r.get("email_review_request"), true));
+        out.put("salonAlerts", bool(r.get("salon_alerts"), true));
         out.put("reminderHoursBefore", r.get("reminder_hours_before") == null
                 ? 24 : ((Number) r.get("reminder_hours_before")).intValue());
         out.put("smsEnabled", bool(r.get("sms_enabled"), false));
@@ -181,8 +202,8 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         jdbc.update(
                 "INSERT INTO business_notification_settings (business_id, email_confirmation, email_reminder, "
                 + "email_cancellation, email_reschedule, email_waitlist, email_review_request, "
-                + "reminder_hours_before, sms_enabled, push_enabled, sender_name, reply_to, updated_at) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,now()) "
+                + "reminder_hours_before, sms_enabled, push_enabled, sender_name, reply_to, salon_alerts, updated_at) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,now()) "
                 + "ON CONFLICT (business_id) DO UPDATE SET "
                 + "email_confirmation = EXCLUDED.email_confirmation, "
                 + "email_reminder = EXCLUDED.email_reminder, "
@@ -194,7 +215,7 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 + "sms_enabled = EXCLUDED.sms_enabled, "
                 + "push_enabled = EXCLUDED.push_enabled, "
                 + "sender_name = EXCLUDED.sender_name, "
-                + "reply_to = EXCLUDED.reply_to, updated_at = now()",
+                + "reply_to = EXCLUDED.reply_to, salon_alerts = EXCLUDED.salon_alerts, updated_at = now()",
                 businessId,
                 bool(body.get("emailConfirmation"), true),
                 bool(body.get("emailReminder"), true),
@@ -206,7 +227,8 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 bool(body.get("smsEnabled"), false),
                 bool(body.get("pushEnabled"), false),
                 str(body.get("senderName")),
-                str(body.get("replyTo")));
+                str(body.get("replyTo")),
+                bool(body.get("salonAlerts"), true));
         return get(businessId);
     }
 

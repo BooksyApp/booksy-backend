@@ -93,7 +93,9 @@ public class NotificationSender {
             org.springframework.mail.javamail.MimeMessageHelper helper =
                     new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
             // The platform's verified address stays; the salon chooses the name and where replies go.
-            var identity = notificationSettings.emailIdentityForBooking(entry.getBookingId());
+            var identity = entry.getType() != null && entry.getType().startsWith("SALON_")
+                    ? notificationSettings.salonAlertIdentity(entry.getBookingId())
+                    : notificationSettings.emailIdentityForBooking(entry.getBookingId());
             helper.setFrom(fromEmail, identity.map(NotificationSettingsService.EmailIdentity::displayName).orElse("booqi"));
             identity.map(NotificationSettingsService.EmailIdentity::replyTo).ifPresent(r -> {
                 try { helper.setReplyTo(r); } catch (Exception ignored) { /* a bad reply-to must not stop the mail */ }

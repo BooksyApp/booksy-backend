@@ -159,4 +159,61 @@ class NotificationServiceTest {
         verify(smsSender, org.mockito.Mockito.never()).send(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString());
     }
+
+    private com.booksy.notification.api.SalonBookingAlert salonAlert(String kind) {
+        return new com.booksy.notification.api.SalonBookingAlert(7L, 3L, kind, "Casey", "Haircut", 9L,
+                java.time.LocalDate.of(2026, 1, 15), java.time.LocalTime.of(10, 0), java.time.LocalTime.of(11, 0),
+                new BigDecimal("30.00"), null);
+    }
+
+    @Test
+    @DisplayName("LR-01: a customer's booking emails the owner and the booked staff member once each")
+    void salonAlertGoesToOwnerAndStaff() {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("owner_id"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("Owner@Salon.test"));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("FROM staff"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.List.of("stylist@salon.test"));
+        svc.sendSalonAlert(salonAlert("NEW"));
+        ArgumentCaptor<NotificationLog> cap = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logRepo, org.mockito.Mockito.times(2)).save(cap.capture());
+        assertThat(cap.getAllValues()).extracting(NotificationLog::getRecipientEmail)
+                .containsExactly("owner@salon.test", "stylist@salon.test");
+        assertThat(cap.getAllValues()).allSatisfy(l -> {
+            assertThat(l.getType()).isEqualTo("SALON_NEW");
+            assertThat(l.getSubject()).startsWith("New booking: Casey · Haircut");
+            assertThat(l.getBody()).contains("/manage/3/calendar?date=2026-01-15");
+        });
+    }
+
+    @Test
+    @DisplayName("LR-01: the staff member's address is not emailed twice when it is the owner's")
+    void salonAlertOwnerIsStaff() {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("owner_id"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("owner@salon.test"));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("FROM staff"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.List.of("OWNER@salon.test"));
+        svc.sendSalonAlert(salonAlert("CANCELLED"));
+        ArgumentCaptor<NotificationLog> cap = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logRepo, org.mockito.Mockito.times(1)).save(cap.capture());
+        assertThat(cap.getValue().getSubject()).startsWith("Booking cancelled:");
+    }
+
+    @Test
+    @DisplayName("LR-01: a salon that switched booking alerts off gets none")
+    void salonAlertRespectsSettings() {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("salon_alerts"),
+                org.mockito.ArgumentMatchers.eq(Boolean.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of(false));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("owner_id"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("owner@salon.test"));
+        svc.sendSalonAlert(salonAlert("NEW"));
+        verify(logRepo, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
 }

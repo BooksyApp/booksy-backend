@@ -271,6 +271,100 @@ public class NotificationService {
         return new NotificationResult(true, "Notification queued");
     }
 
+    /**
+     * LR-01: the salon hears about a customer's own booking, cancellation or reschedule by
+     * email — owner, plus the booked staff member when that is a different address. A
+     * multi-service visit gets one email listing every service (same lock + settle + log
+     * check as the customer's confirmation). The salon can switch these off (salon_alerts).
+     */
+    public NotificationResult sendSalonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+        String kind = a.kind() == null ? com.booksy.notification.api.SalonBookingAlert.NEW : a.kind();
+        String type = "SALON_" + kind;
+        if (!notificationSettings.isEnabled(a.businessId(), "SALON_ALERT")) {
+            log.info("{} for booking {} suppressed by business {} settings", type, a.bookingId(), a.businessId());
+            return new NotificationResult(true, "Disabled by business settings");
+        }
+        boolean reschedule = com.booksy.notification.api.SalonBookingAlert.RESCHEDULED.equals(kind);
+        String visitId = reschedule ? null : visitIdOf(a.bookingId());
+        if (visitId == null) return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
+        if (visitLocks.size() > 1000) visitLocks.clear();
+        synchronized (visitLocks.computeIfAbsent("salon:" + visitId, k -> new Object())) {
+            if (visitAlreadyNotified(visitId, type)) {
+                log.info("{} for visit {} already sent — skipping booking {}", type, visitId, a.bookingId());
+                return new NotificationResult(true, "Duplicate visit notification suppressed");
+            }
+            if (visitSettleMs > 0) {
+                try {
+                    Thread.sleep(visitSettleMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            java.util.List<VisitRow> rows = visitRows(visitId);
+            boolean cancel = com.booksy.notification.api.SalonBookingAlert.CANCELLED.equals(kind);
+            java.util.List<VisitRow> counted = rows.stream()
+                    .filter(r -> cancel == "CANCELLED".equalsIgnoreCase(r.status())).toList();
+            if (counted.size() < 2) return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
+            java.time.LocalTime start = counted.stream().map(VisitRow::start).filter(java.util.Objects::nonNull)
+                    .min(java.util.Comparator.naturalOrder()).orElse(a.start());
+            java.time.LocalTime end = counted.stream().map(VisitRow::end).filter(java.util.Objects::nonNull)
+                    .max(java.util.Comparator.naturalOrder()).orElse(a.end());
+            java.math.BigDecimal total = counted.stream().allMatch(r -> r.price() != null)
+                    ? counted.stream().map(VisitRow::price).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
+                    : a.price();
+            return sendSalonAlertOne(a, type, String.join(" + ", counted.stream().map(VisitRow::service).toList()),
+                    start, end, total);
+        }
+    }
+
+    private NotificationResult sendSalonAlertOne(com.booksy.notification.api.SalonBookingAlert a, String type,
+                                                 String services, java.time.LocalTime start, java.time.LocalTime end,
+                                                 java.math.BigDecimal price) {
+        // A double trigger for the same new booking or cancellation; a second reschedule is real news.
+        if (!type.endsWith("RESCHEDULED") && dedupWindowMinutes > 0
+                && logRepository.countRecentSent(a.bookingId(), type,
+                        java.time.LocalDateTime.now().minusMinutes(dedupWindowMinutes)) > 0) {
+            return new NotificationResult(true, "Duplicate suppressed");
+        }
+        java.util.LinkedHashSet<String> to = new java.util.LinkedHashSet<>();
+        try {
+            for (String e : jdbc.queryForList("SELECT u.email FROM businesses b JOIN users u ON u.id = b.owner_id "
+                    + "WHERE b.id = ?", String.class, a.businessId())) {
+                if (e != null && !e.isBlank()) to.add(e.trim().toLowerCase(java.util.Locale.ROOT));
+            }
+            if (a.staffId() != null) {
+                for (String e : jdbc.queryForList("SELECT email FROM staff WHERE id = ? AND business_id = ?",
+                        String.class, a.staffId(), a.businessId())) {
+                    if (NotificationSettingsService.validEmail(e == null ? null : e.trim())) {
+                        to.add(e.trim().toLowerCase(java.util.Locale.ROOT));
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Salon alert recipients for business {} could not be read: {}", a.businessId(), ex.toString());
+        }
+        if (to.isEmpty()) return new NotificationResult(false, "No recipient email");
+        for (String email : to) {
+            EmailTemplateService.Rendered r = templateService.renderSalonAlert(email, a, services, start, end, price);
+            NotificationLog logEntry = new NotificationLog();
+            logEntry.setBookingId(a.bookingId());
+            logEntry.setRecipientEmail(email);
+            logEntry.setType(type);
+            logEntry.setSubject(r.subject());
+            logEntry.setBody(com.booksy.notification.email.EmailEnvelope.pack(r.text(), r.html(), null));
+            if (!emailEnabled) {
+                log.info("Email disabled. Would send '{}' to {}", r.subject(), com.booksy.platform.LogMask.email(email));
+                logEntry.setStatus("SKIPPED");
+                logRepository.save(logEntry);
+                continue;
+            }
+            logEntry.setStatus("PENDING");
+            logRepository.save(logEntry);
+            sender.deliver(logEntry.getId());
+        }
+        return new NotificationResult(true, "Notification queued");
+    }
+
     /** #279: a distinct, appointment-less notification — the waitlisted client has no booking yet. */
     public NotificationResult sendWaitlistNotification(com.booksy.notification.api.WaitlistNotification n) {
         if (n.clientEmail() == null || n.clientEmail().isBlank()) {

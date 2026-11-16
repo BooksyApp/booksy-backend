@@ -1671,6 +1671,48 @@ public class CustomerBookingService {
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
             default -> bookingNotifications.bookingConfirmed(n);
         }
+        alertSalon(appt, kind);
+    }
+
+    /**
+     * LR-01: the salon is emailed about what the customer did themselves (this service is the
+     * customer's path only — the hub's own bookings never get here). Sent after the commit when
+     * a transaction is open, so the notification thread sees the saved rows.
+     */
+    private void alertSalon(Appointment appt, String kind) {
+        if (appt.getId() == null) {
+            return;
+        }
+        String alertKind = switch (kind) {
+            case "CANCELLED" -> com.booksy.notification.api.SalonBookingAlert.CANCELLED;
+            case "RESCHEDULED" -> com.booksy.notification.api.SalonBookingAlert.RESCHEDULED;
+            default -> com.booksy.notification.api.SalonBookingAlert.NEW;
+        };
+        com.booksy.notification.api.SalonBookingAlert alert = new com.booksy.notification.api.SalonBookingAlert(
+                appt.getId(), appt.getBusinessId(), alertKind, appt.getClientName(), appt.getServiceName(),
+                appt.getStaffId(), appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
+                "CANCELLED".equals(kind) ? cancelTextOf(appt) : null);
+        Runnable send = () -> bookingNotifications.salonAlert(alert);
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            send.run();
+                        }
+                    });
+        } else {
+            send.run();
+        }
+    }
+
+    /** The customer's own words when they gave any; a reason code (e.g. CHANGE_OF_PLANS) is not shown. */
+    private static String cancelTextOf(Appointment appt) {
+        if (appt.getCancellationNote() != null && !appt.getCancellationNote().isBlank()) {
+            return appt.getCancellationNote();
+        }
+        String r = appt.getCancellationReason();
+        return r == null || r.isBlank() || r.matches("[A-Z0-9_]+") ? null : r;
     }
 
     private String serviceMessageOf(Long serviceId) {
