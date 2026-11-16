@@ -57,8 +57,9 @@ public class PublicStudioController {
     }
 
     @GetMapping("/{studioId}")
-    public PublicStudioDetailDto getStudio(@PathVariable long studioId) {
-        return studios.findStudio(studioId).orElseThrow(StudioNotFoundException::new);
+    public PublicStudioDetailDto getStudio(
+            @PathVariable long studioId, @RequestParam(defaultValue = "true") boolean nextFree) {
+        return studios.findStudio(studioId, nextFree).orElseThrow(StudioNotFoundException::new);
     }
 
     @ResponseStatus(HttpStatus.NOT_FOUND)

@@ -413,6 +413,16 @@ public class PublicStudioService {
     // Returns empty when there is no such business (the controller maps that to 404).
     // -------------------------------------------------------------------------
     public Optional<PublicStudioDetailDto> findStudio(long studioId) {
+        return findStudio(studioId, true);
+    }
+
+    /**
+     * {@code withNextFree=false} skips the per-master "next free" scan — the expensive part of
+     * this answer (~0.5 s on a busy salon when its cache is cold). The salon page asks that
+     * way first, to know at once whether the salon exists (404) and to paint, then streams in
+     * the full answer.
+     */
+    public Optional<PublicStudioDetailDto> findStudio(long studioId, boolean withNextFree) {
         String sql =
                 "SELECT b.id, b.name, b.address, b.latitude, b.longitude, b.description, b.phone, "
                         + "b.website, b.category, "
@@ -470,7 +480,8 @@ public class PublicStudioService {
 
         // Step 2 & 3: Fetch services and staff after the ResultSet is closed.
         List<PublicServiceDto> services = fetchServices(studioId);
-        List<PublicStaffDto> staff = withNextFree(studioId, fetchStaff(studioId));
+        List<PublicStaffDto> staff =
+                withNextFree ? withNextFree(studioId, fetchStaff(studioId)) : fetchStaff(studioId);
         List<ReviewDto> reviews = reviewService.getReviewsByBusinessId(studioId);
 
         log.debug("Fetched studio {} with {} services, {} staff, and {} reviews in multiple queries",
