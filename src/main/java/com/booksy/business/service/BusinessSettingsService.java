@@ -82,4 +82,16 @@ public class BusinessSettingsService implements BusinessBookingRulesApi {
                         : new BookingRules(0, 365, true, false),
                 businessId);
     }
+
+    @Override
+    public java.time.ZoneId zone(long businessId) {
+        try {
+            String tz = jdbc.query("SELECT timezone FROM businesses WHERE id = ?",
+                    rs -> rs.next() ? rs.getString(1) : null, businessId);
+            if (tz != null && !tz.isBlank()) return java.time.ZoneId.of(tz.trim());
+        } catch (Exception e) {
+            // Unknown zone id or lookup failure: fall through to the market default.
+        }
+        return BusinessBookingRulesApi.super.zone(businessId);
+    }
 }

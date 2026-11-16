@@ -45,6 +45,9 @@ public class BookingScheduleValidator {
     private final ServiceCatalogApi serviceCatalogApi;
     private final BusinessBookingRulesApi bookingRulesApi;
 
+    /** Overridable in tests; production always reads the real (UTC) instant. */
+    java.time.Clock clock = java.time.Clock.systemUTC();
+
     /** Throws 422 for the first violated rule (kept for callers that cannot override). */
     public void validate(long businessId, long staffId, LocalDate date, LocalTime start, LocalTime end) {
         List<BookingConflict> found = collect(businessId, staffId, date, start, end);
@@ -62,13 +65,16 @@ public class BookingScheduleValidator {
         // #292: the business's booking-window policy (lead time + how far ahead).
         BusinessBookingRulesApi.BookingRules rules = bookingRulesApi.rules(businessId);
         LocalDateTime slot = LocalDateTime.of(date, start);
+        // LR-09: measured on the salon's clock — the server runs UTC, the slot is salon-local.
+        java.time.ZoneId zone = bookingRulesApi.zone(businessId);
+        LocalDateTime salonNow = SalonClock.now(zone != null ? zone : SalonClock.MARKET_DEFAULT, clock);
         if (rules.minLeadTimeMinutes() > 0
-                && slot.isBefore(LocalDateTime.now().plusMinutes(rules.minLeadTimeMinutes()))) {
+                && slot.isBefore(salonNow.plusMinutes(rules.minLeadTimeMinutes()))) {
             out.add(BookingConflict.of("MIN_LEAD_TIME",
                     "Bookings must be made at least " + rules.minLeadTimeMinutes() + " minutes ahead",
                     Map.of("minutes", rules.minLeadTimeMinutes())));
         }
-        if (date.isAfter(LocalDate.now().plusDays(rules.maxAdvanceDays()))) {
+        if (date.isAfter(salonNow.toLocalDate().plusDays(rules.maxAdvanceDays()))) {
             out.add(BookingConflict.of("MAX_ADVANCE",
                     "Bookings cannot be made more than " + rules.maxAdvanceDays() + " days ahead",
                     Map.of("days", rules.maxAdvanceDays())));

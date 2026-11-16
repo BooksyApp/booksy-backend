@@ -57,7 +57,7 @@ public class AvailabilityCalculationService {
      */
     @Transactional(readOnly = true)
     public ServiceAvailability calculateServiceAvailability(int studioId, int serviceId, int daysAhead) {
-        LocalDate startDate = LocalDate.now();
+        LocalDate startDate = LocalDate.now(zoneOf(studioId)); // LR-09: the salon's today
         LocalDate endDate = startDate.plusDays(Math.max(0, daysAhead - 1)); // #146: inclusive loop -> exactly daysAhead days
         log.debug("Availability studioId={} serviceId={} {}..{}", studioId, serviceId, startDate, endDate);
 
@@ -130,7 +130,7 @@ public class AvailabilityCalculationService {
         } catch (Exception e) {
             log.warn("Timezone lookup failed for business {}: {}", studioId, e.toString());
         }
-        return java.time.ZoneId.systemDefault();
+        return SalonClock.MARKET_DEFAULT; // LR-09: never the UTC server zone
     }
 
     private Integer maxDaysAhead(int studioId) {
@@ -333,7 +333,7 @@ public class AvailabilityCalculationService {
     private AvailableDate calculateDateAvailability(int studioId, int serviceId,
             List<AvailableMaster> staffList, LocalDate date, int serviceDurationMinutes) {
 
-        if (date.isBefore(LocalDate.now())) {
+        if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             AvailableDate emptyDate = new AvailableDate();
             emptyDate.setDate(date.toString());
             emptyDate.setHasAvailability(false);

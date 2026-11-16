@@ -531,17 +531,7 @@ public class CustomerBookingService {
 
             // The salon's own clock. "Two hours' notice" means two hours where the salon
             // is, not where the server happens to run.
-            java.time.ZoneId zone = java.time.ZoneId.of("Europe/Warsaw");
-            try {
-                java.util.List<String> tz = jdbcTemplate.queryForList(
-                        "SELECT timezone FROM businesses WHERE id = ?", String.class, businessId);
-                if (!tz.isEmpty() && tz.get(0) != null && !tz.get(0).isBlank()) {
-                    zone = java.time.ZoneId.of(tz.get(0));
-                }
-            } catch (Exception ignored) {
-                // Keep the default rather than fail a booking over a timezone lookup.
-            }
-            java.time.LocalDateTime now = java.time.LocalDateTime.now(zone);
+            java.time.LocalDateTime now = SalonClock.nowAt(jdbcTemplate, businessId);
 
             if (noticeRaw != null) {
                 long notice = ((Number) noticeRaw).longValue();
@@ -786,11 +776,10 @@ public class CustomerBookingService {
                             + "this service must start early enough to end before midnight");
         }
 
-        // Reject bookings in the past. now() is the salon wall-clock (container
-        // TZ=Europe/Warsaw), so this holds even for direct API calls that bypass
-        // the app's slot list (which already hides past times).
+        // Reject bookings in the past, on the salon's clock (LR-09; the server runs UTC),
+        // so this holds even for direct API calls that bypass the app's slot list.
         LocalDateTime when = LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
-        if (when.isBefore(LocalDateTime.now())) {
+        if (when.isBefore(SalonClock.nowAt(jdbcTemplate, appt.getBusinessId()))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot book a time in the past");
         }
 
@@ -1171,8 +1160,11 @@ public class CustomerBookingService {
         // Cancellation itself always stays allowed (matching Fresha/Booksy); a late fee is
         // now computed and recorded on the appointment for the business to see/collect —
         // this does not auto-charge a stored card, which is a separate capability.
+        // LR-09: hours of notice on the salon's clock — on UTC a Baku cancellation looked
+        // four hours earlier than it was and could escape the late fee.
         long hoursBeforeStart = java.time.Duration.between(
-                LocalDateTime.now(), LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime())).toHours();
+                SalonClock.nowAt(jdbcTemplate, appt.getBusinessId()),
+                LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime())).toHours();
         BigDecimal fee = businessPolicyApi.cancellationFee(appt.getBusinessId(), Math.max(0, hoursBeforeStart));
         if (fee.signum() > 0) {
             appt.setCancellationFee(fee);
@@ -1243,10 +1235,10 @@ public class CustomerBookingService {
             newEnd = TimeParsing.parseTime(req.endTime(), "endTime");
         }
 
-        // Reject rescheduling into the past (salon wall-clock via container TZ).
+        // Reject rescheduling into the past, on the salon's clock (LR-09).
         if (newDate != null && newStart != null) {
             LocalDateTime when = LocalDateTime.of(newDate, newStart);
-            if (when.isBefore(LocalDateTime.now())) {
+            if (when.isBefore(SalonClock.nowAt(jdbcTemplate, appt.getBusinessId()))) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST, "Cannot reschedule to a time in the past");
             }

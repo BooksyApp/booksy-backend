@@ -165,12 +165,12 @@ public class BookingController {
             @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
                     required = false) Boolean canOverride) {
         validateWindow(request);
-        // Validate appointment date is not in the past
-        if (request.appointmentDate().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create bookings in the past");
-        }
-        // #152: also reject a time earlier today (the customer path already does this).
-        if (request.appointmentDate().isEqual(LocalDate.now()) && request.startTime().isBefore(LocalTime.now())) {
+        // Validate appointment date/time is not in the past (#152) — in the salon's own clock
+        // (LR-09): the server runs UTC, so at 07:00 in Baku a 05:00 slot read as "future".
+        LocalDateTime salonNow = com.booksy.booking.service.SalonClock.nowAt(jdbc, request.businessId());
+        if (request.appointmentDate().isBefore(salonNow.toLocalDate())
+                || (request.appointmentDate().isEqual(salonNow.toLocalDate())
+                        && request.startTime().isBefore(salonNow.toLocalTime()))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create bookings in the past");
         }
         if (request.notes() != null && request.notes().length() > 2000) {
@@ -339,16 +339,8 @@ public class BookingController {
         // marked a no-show — which can carry a fee and counts against the client's
         // eligibility to book again.
         if (existing.getAppointmentDate() != null && existing.getStartTime() != null) {
-            String tz = jdbc.query("SELECT timezone FROM businesses WHERE id = ?",
-                    rs -> rs.next() ? rs.getString(1) : null, existing.getBusinessId());
-            java.time.ZoneId zone;
-            try {
-                zone = tz == null || tz.isBlank() ? java.time.ZoneId.of("UTC") : java.time.ZoneId.of(tz);
-            } catch (Exception e) {
-                zone = java.time.ZoneId.of("UTC");
-            }
             if (java.time.LocalDateTime.of(existing.getAppointmentDate(), existing.getStartTime())
-                    .isAfter(java.time.LocalDateTime.now(zone))) {
+                    .isAfter(com.booksy.booking.service.SalonClock.nowAt(jdbc, existing.getBusinessId()))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "This appointment has not started yet — a no-show can only be recorded once it has.");
             }

@@ -71,10 +71,47 @@ public class AppointmentReminderService {
         return hours;
     }
 
-    private void sendForLeadTime(int hoursAhead) {
-        LocalDateTime windowStart = LocalDateTime.now().plusHours(hoursAhead);
-        LocalDateTime windowEnd = windowStart.plusMinutes(reminderWindowMinutes);
+    /** Overridable in tests; production reads the real (UTC) instant. */
+    java.time.Clock clock = java.time.Clock.systemUTC();
 
+    /**
+     * LR-09: appointment times are salon-local, the server runs UTC. One window per zone
+     * in use, each measured from "now" in that zone — a single UTC window reminded Baku
+     * (UTC+4) customers 28 hours ahead instead of 24.
+     */
+    private java.util.Set<java.time.ZoneId> zonesInUse() {
+        java.util.Set<java.time.ZoneId> zones = new java.util.LinkedHashSet<>();
+        try {
+            for (String tz : jdbc.queryForList("SELECT DISTINCT timezone FROM businesses", String.class)) {
+                zones.add(SalonClock.parseZone(tz));
+            }
+        } catch (Exception e) {
+            log.debug("Reminder zone lookup failed: {}", e.toString());
+        }
+        if (zones.isEmpty()) zones.add(SalonClock.MARKET_DEFAULT);
+        return zones;
+    }
+
+    private void sendForLeadTime(int hoursAhead) {
+        java.util.Map<Long, java.time.ZoneId> zoneByBusiness = new java.util.HashMap<>();
+        for (java.time.ZoneId zone : zonesInUse()) {
+            LocalDateTime[] window = SalonClock.reminderWindow(zone, clock, hoursAhead, reminderWindowMinutes);
+            for (Appointment appt : dueBetween(window[0], window[1])) {
+                // Only salons in this zone: another zone's appointment at the same wall-clock
+                // time is due at a different instant.
+                java.time.ZoneId own = zoneByBusiness.computeIfAbsent(
+                        appt.getBusinessId(), id -> SalonClock.zoneOf(jdbc, id));
+                if (!own.equals(zone)) continue;
+                // Only for salons that chose this lead time. Without the check a salon on 48h
+                // would also be caught by the 24h pass and its customers reminded twice.
+                if (notificationSettings.reminderHoursBefore(appt.getBusinessId()) != hoursAhead) continue;
+                sendOne(appt);
+            }
+        }
+    }
+
+    /** Appointments not yet reminded that start in the salon-local [start, end) window. */
+    private List<Appointment> dueBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         // The window can span midnight (e.g. 23:50 -> 00:05) — in that case there are
         // two distinct dates to check, each with its own time sub-range.
         List<Appointment> due;
@@ -87,15 +124,8 @@ public class AppointmentReminderService {
             due.addAll(appointmentRepository.findNeedingReminderOn(
                     windowEnd.toLocalDate(), LocalTime.MIDNIGHT, windowEnd.toLocalTime()));
         }
-
-        if (due.isEmpty()) return;
-        log.info("Sending {} appointment reminder(s) for the {}h-ahead window", due.size(), hoursAhead);
-        for (Appointment appt : due) {
-            // Only for salons that chose this lead time. Without the check a salon on 48h
-            // would also be caught by the 24h pass and its customers reminded twice.
-            if (notificationSettings.reminderHoursBefore(appt.getBusinessId()) != hoursAhead) continue;
-            sendOne(appt);
-        }
+        if (!due.isEmpty()) log.info("{} appointment(s) in reminder window {}..{}", due.size(), windowStart, windowEnd);
+        return due;
     }
 
     private void sendOne(Appointment appt) {
