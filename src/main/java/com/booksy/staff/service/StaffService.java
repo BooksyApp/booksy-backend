@@ -109,6 +109,7 @@ public class StaffService {
 
         List<StaffWorkingHours> hours = saveWorkingHours(staff.getId(), request.schedule());
         log.info("Created staff id={} with {} working hour entries", staff.getId(), hours.size());
+        staffInvites.linkOwnerIfSelf(staff.getId()); // LR-03: the owner as their own staff
 
         // #55: the button that triggers this reads "ADD AND SEND INVITE". Honour it.
         if (Boolean.TRUE.equals(request.inviteAndCreateAccount())) {

@@ -37,12 +37,13 @@ class StaffServiceTest {
     private StaffRepository staffRepo;
     private StaffWorkingHoursRepository hoursRepo;
     private StaffService svc;
+    private StaffInviteService invites;
 
     @BeforeEach
     void setUp() {
         staffRepo = mock(StaffRepository.class);
         hoursRepo = mock(StaffWorkingHoursRepository.class);
-        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class), mock(StaffInviteService.class));
+        svc = new StaffService(staffRepo, hoursRepo, mock(com.booksy.booking.api.StaffAppointmentsApi.class), invites = mock(StaffInviteService.class));
 
         lenient().when(staffRepo.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(hoursRepo.saveAll(any()))
@@ -55,6 +56,17 @@ class StaffServiceTest {
                 .email("aylin@x.test").phone("501112233").position("Hair Stylist")
                 .isActive(true).role("STAFF")
                 .build();
+    }
+
+    @Test
+    void createLinksTheOwnersOwnStaffRowToTheirAccount() { // LR-03 "Only me"
+        when(staffRepo.save(any())).thenAnswer(i -> {
+            Staff st = i.getArgument(0);
+            st.setId(42L);
+            return st;
+        });
+        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, false, null));
+        verify(invites).linkOwnerIfSelf(42L);
     }
 
     @Test

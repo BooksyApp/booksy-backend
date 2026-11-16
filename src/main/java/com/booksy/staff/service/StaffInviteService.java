@@ -186,4 +186,23 @@ public class StaffInviteService {
             throw new IllegalStateException(e);
         }
     }
+
+    /**
+     * LR-03: the salon owner added themselves as staff ("Only me", or under Team with their own
+     * email). Link the row to the owner's account so "my calendar" works, as an accepted invite
+     * would. Only when the staff email is the owner's sign-in email, the row is unlinked and
+     * the owner is not already on this salon's team.
+     *
+     * @return true when the row was linked
+     */
+    public boolean linkOwnerIfSelf(long staffId) {
+        int n = jdbc.update("UPDATE staff s SET user_id = b.owner_id, updated_at = NOW() "
+                + "FROM businesses b JOIN users u ON u.id = b.owner_id "
+                + "WHERE s.id = ? AND s.business_id = b.id AND s.user_id IS NULL "
+                + "AND s.email IS NOT NULL AND LOWER(TRIM(s.email)) = LOWER(u.email) "
+                + "AND NOT EXISTS (SELECT 1 FROM staff o WHERE o.business_id = b.id AND o.user_id = b.owner_id)",
+                staffId);
+        if (n > 0) log.info("Staff id={} linked to the salon owner's account", staffId);
+        return n > 0;
+    }
 }
