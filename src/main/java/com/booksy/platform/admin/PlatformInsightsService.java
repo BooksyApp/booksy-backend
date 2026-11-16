@@ -55,6 +55,7 @@ public class PlatformInsightsService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("business", business);
+        out.put("liveCheck", SalonLiveCheck.of(jdbc, id)); // LR-17 / PO-5
 
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put("staff", count("SELECT COUNT(*) FROM staff WHERE business_id = ? AND is_active = true", id));

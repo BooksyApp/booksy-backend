@@ -98,9 +98,15 @@ public class PlatformAdminService {
     // ----- businesses -----
 
     public List<Map<String, Object>> businesses(String query, String country, String status) {
+        return businesses(query, country, status, null);
+    }
+
+    /** As above; {@code cohort} "ilk100" = any İlk 100 status, or one status (LR-17 / PO-4). */
+    public List<Map<String, Object>> businesses(String query, String country, String status, String cohort) {
         StringBuilder sql = new StringBuilder(
                 "SELECT b.id, b.name, b.address, b.country_code, b.currency, b.status, b.created_at, "
                 + "b.suspended_at, b.suspended_reason, b.online_booking_enabled, b.category, "
+                + "b.ilk100_status, b.ilk100_seat, b.ilk100_live_at, "
                 + "(SELECT COUNT(*) FROM staff s WHERE s.business_id = b.id) AS staff_count, "
                 + "(SELECT COUNT(*) FROM services sv WHERE sv.business_id = b.id) AS service_count, "
                 + "(SELECT COUNT(*) FROM appointments a WHERE a.business_id = b.id) AS booking_count, "
@@ -124,6 +130,12 @@ public class PlatformAdminService {
             sql.append(" AND b.suspended_at IS NOT NULL");
         } else if ("active".equalsIgnoreCase(status)) {
             sql.append(" AND b.suspended_at IS NULL");
+        }
+        if ("ilk100".equalsIgnoreCase(cohort)) {
+            sql.append(" AND b.ilk100_status IS NOT NULL");
+        } else if (cohort != null && ILK100_STATUSES.contains(cohort.toLowerCase())) {
+            sql.append(" AND b.ilk100_status = ?");
+            args.add(cohort.toLowerCase());
         }
         sql.append(" ORDER BY b.created_at DESC LIMIT 500");
         return jdbc.queryForList(sql.toString(), args.toArray());
@@ -158,6 +170,43 @@ public class PlatformAdminService {
         if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
         audit(actor, suspended ? "business.suspend" : "business.restore", "business", String.valueOf(id), reason);
         log.info("Business {} {} by platform admin", id, suspended ? "suspended" : "restored");
+    }
+
+    static final java.util.Set<String> ILK100_STATUSES =
+            java.util.Set.of("applied", "accepted", "live", "waitlist", "declined");
+
+    /**
+     * LR-17 / PO-4: put a salon in (or take it out of) the İlk 100 cohort. A null status
+     * clears all three fields. A seat already held by another salon is a 409.
+     */
+    public void setIlk100(String actor, long id, String status, Integer seat, String liveAt) {
+        String st = status == null || status.isBlank() ? null : status.trim().toLowerCase();
+        if (st != null && !ILK100_STATUSES.contains(st)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown İlk 100 status");
+        }
+        if (seat != null && (seat < 1 || seat > 100)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seat must be 1-100");
+        }
+        java.time.LocalDate live;
+        try {
+            live = liveAt == null || liveAt.isBlank() ? null : java.time.LocalDate.parse(liveAt.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "liveAt must be YYYY-MM-DD");
+        }
+        if (st == null) {
+            seat = null;
+            live = null;
+        }
+        int n;
+        try {
+            n = jdbc.update("UPDATE businesses SET ilk100_status = ?, ilk100_seat = ?, ilk100_live_at = ? WHERE id = ?",
+                    st, seat, live, id);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Seat " + seat + " is already taken");
+        }
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
+        audit(actor, "business.ilk100", "business", String.valueOf(id),
+                st == null ? "cleared" : st + (seat == null ? "" : " seat " + seat) + (live == null ? "" : " live " + live));
     }
 
     /** Moving a salon to a country also moves it to that country's money and clock. */

@@ -293,8 +293,24 @@ public class PlatformAdminController {
     @GetMapping("/businesses")
     public List<Map<String, Object>> businesses(@RequestParam(required = false) String query,
                                                 @RequestParam(required = false) String country,
-                                                @RequestParam(required = false) String status) {
-        return admin.businesses(query, country, status);
+                                                @RequestParam(required = false) String status,
+                                                @RequestParam(required = false) String cohort) {
+        return admin.businesses(query, country, status, cohort);
+    }
+
+    /** LR-17 / PO-4: İlk 100 cohort status, seat and go-live date ({status: null} clears). */
+    @PutMapping("/businesses/{id}/ilk100")
+    public ResponseEntity<Void> setIlk100(Authentication auth, @PathVariable long id,
+                                          @RequestBody Map<String, Object> body) {
+        Object seat = body.get("seat");
+        Integer seatNo;
+        try {
+            seatNo = seat == null || String.valueOf(seat).isBlank() ? null : Integer.valueOf(String.valueOf(seat).trim());
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Seat must be a number");
+        }
+        admin.setIlk100(actor(auth), id, str(body.get("status")), seatNo, str(body.get("liveAt")));
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/businesses/{id}")
