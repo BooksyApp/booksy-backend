@@ -855,7 +855,15 @@ public class EmailTemplateService {
      * layout, with the footer in the recipient's own language.
      */
     public Rendered renderPlain(String email, String subject, String body) {
+        return renderPlain(email, subject, body, null);
+    }
+
+    /** With a signed unsubscribe link: it goes in the text, and EmailTemplate lifts it into the footer. */
+    public Rendered renderPlain(String email, String subject, String body, String unsubscribeUrl) {
         String lang = accountLang(email, null);
+        if (unsubscribeUrl != null) {
+            body = body.stripTrailing() + "\n\n" + m(lang, "email.footer.unsubscribe") + ": " + unsubscribeUrl;
+        }
         boolean formal = isBusinessAccount(email);
         String html = EmailTemplate.html(subject, body, base(), lang,
                 footer(lang, hasAccount(email) ? "email.footer.account" : "email.footer.support", null, formal, null),

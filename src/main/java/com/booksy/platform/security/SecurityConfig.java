@@ -101,6 +101,8 @@ public class SecurityConfig {
                         // click rate counting only signed-in taps would understate what the
                         // salon paid for. Kept in lock-step with PublicRoutes.
                         "/api/public/promotions/*/click",
+                        // One-click unsubscribe from an emailed, HMAC-signed link.
+                        "/api/public/unsubscribe",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
                 // Support without an account: open a ticket, or read/reply by the signed email link.

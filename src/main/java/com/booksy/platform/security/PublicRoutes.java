@@ -33,6 +33,8 @@ public final class PublicRoutes {
                      // answered 401 and nobody who had forgotten a password could reset it.
                      || path.equals("/api/public/auth/password/forgot")
                      || path.equals("/api/public/auth/password/reset")
+                     // Unsubscribe link in a marketing email; guarded by its signed token.
+                     || path.equals("/api/public/unsubscribe")
                      // UX-2: a five-minute slot hold taken before the customer has an account.
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
                      // Support without an account (the replies path is guarded by a signed token).

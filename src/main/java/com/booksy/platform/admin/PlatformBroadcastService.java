@@ -74,6 +74,13 @@ public class PlatformBroadcastService {
             + "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE LOWER(a.client_email) = LOWER(u.email) "
             + "                AND a.appointment_date >= CURRENT_DATE - 120)" + CUSTOMER_OPTED_IN);
 
+    /** Promotional audiences and the consent their unsubscribe link withdraws; service mail has no link. */
+    private static final Map<String, String> UNSUBSCRIBE_TYPE = Map.of(
+            "customers", "marketing_email",
+            "customers-active", "marketing_email",
+            "customers-lapsed", "marketing_email",
+            "salon-owners-stalled", "owner_tips");
+
     private final JdbcTemplate jdbc;
     private final PlatformAdminService admin;
     private final PlatformMessageApi messages;
@@ -107,7 +114,7 @@ public class PlatformBroadcastService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That audience is empty right now");
         }
 
-        int queued = messages.broadcastEmail(emails, subject, body);
+        int queued = messages.broadcastEmail(emails, subject, body, UNSUBSCRIBE_TYPE.get(audience));
         int pushed = alsoPush ? messages.broadcastPush(emails, subject, body) : 0;
 
         admin.audit(actor, "broadcast.send", "audience", audience,

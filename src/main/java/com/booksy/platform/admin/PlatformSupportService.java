@@ -46,6 +46,15 @@ public class PlatformSupportService {
         this.sessionState = sessionState;
     }
 
+    // A-04: the admin's cancel goes through the booking module so the customer and the salon
+    // hear about it. Setter-injected for the same reason as above.
+    private com.booksy.booking.api.PlatformBookingApi platformBookings;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlatformBookings(com.booksy.booking.api.PlatformBookingApi platformBookings) {
+        this.platformBookings = platformBookings;
+    }
+
     /** Columns support is allowed to correct. Anything not listed here is not editable. */
     private static final Map<String, String> BUSINESS_FIELDS = Map.ofEntries(
             Map.entry("name", "name"),
@@ -118,8 +127,14 @@ public class PlatformSupportService {
                     time instanceof java.sql.Time t ? t.toLocalTime() : null,
                     zone, next);
         }
-        jdbc.update("UPDATE appointments SET status = ?, updated_at = now() WHERE id = ?", next, bookingId);
-        admin.audit(actor, "booking.status", "booking", String.valueOf(bookingId),
+        boolean cancelling = next.equals("CANCELLED") && !"CANCELLED".equals(String.valueOf(booking.get("status")));
+        if (cancelling && platformBookings != null) {
+            // A-04: same side effects as a salon cancellation (email, salon alert, live calendar, waitlist).
+            platformBookings.cancelByPlatform(bookingId, reason);
+        } else {
+            jdbc.update("UPDATE appointments SET status = ?, updated_at = now() WHERE id = ?", next, bookingId);
+        }
+        admin.audit(actor, cancelling ? "booking.cancel" : "booking.status", "booking", String.valueOf(bookingId),
                 booking.get("status") + " -> " + next + (reason == null || reason.isBlank() ? "" : " (" + reason + ")"));
     }
 

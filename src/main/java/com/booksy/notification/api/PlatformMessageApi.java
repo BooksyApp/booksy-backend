@@ -21,6 +21,16 @@ public interface PlatformMessageApi {
     int broadcastEmail(List<String> recipientEmails, String subject, String body);
 
     /**
+     * Same, for promotional mail: each message carries a signed one-click unsubscribe link
+     * that withdraws {@code unsubscribeConsentType} (marketing_email or owner_tips).
+     * A null type sends a plain service message with no link.
+     */
+    default int broadcastEmail(List<String> recipientEmails, String subject, String body,
+                               String unsubscribeConsentType) {
+        return broadcastEmail(recipientEmails, subject, body);
+    }
+
+    /**
      * The password-reset email, written by the notification module in the account's own
      * language (saved language, else its salon's country default, else English).
      *

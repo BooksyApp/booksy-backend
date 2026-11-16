@@ -26,9 +26,15 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final PushNotificationSender pushSender;
     private final SmsNotificationSender smsSender;
     private final EmailTemplateService templates;
+    private final com.booksy.platform.consent.UnsubscribeLinks unsubscribeLinks;
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
+        return broadcastEmail(recipientEmails, subject, body, null);
+    }
+
+    @Override
+    public int broadcastEmail(List<String> recipientEmails, String subject, String body, String unsubscribeType) {
         if (recipientEmails == null || recipientEmails.isEmpty()) return 0;
         int queued = 0;
         for (String email : recipientEmails) {
@@ -37,8 +43,9 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                 // Laid out now, with the footer in this recipient's language; text stays as written.
                 String packed;
                 try {
-                    EmailTemplateService.Rendered r = templates.renderPlain(email.trim(), subject, body);
-                    packed = com.booksy.notification.email.EmailEnvelope.pack(body, r.html(), null);
+                    String link = unsubscribeType == null ? null : unsubscribeLinks.url(email, unsubscribeType);
+                    EmailTemplateService.Rendered r = templates.renderPlain(email.trim(), subject, body, link);
+                    packed = com.booksy.notification.email.EmailEnvelope.pack(r.text(), r.html(), null);
                 } catch (Exception ex) {
                     packed = body;
                 }
