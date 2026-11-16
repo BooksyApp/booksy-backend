@@ -203,6 +203,14 @@ public class BookingController {
         if (request.clientName() != null && !request.clientName().isBlank()) {
             created.setClientName(request.clientName().trim());
         }
+        // H-01: a visitId may only join a visit of this salon. Visit-wide reads and partial
+        // cancels key on visit_id, so a foreign one would splice two tenants together.
+        if (request.visitId() != null) {
+            if (appointments.visitBelongsToOtherBusiness(request.visitId(), created.getBusinessId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown visit");
+            }
+            created.setVisitId(request.visitId());
+        }
 
         long id = appointments.insertIfSlotFree(created, values(request), LocalDateTime.now(), override);
         created.setId(id);
@@ -619,7 +627,10 @@ public class BookingController {
             String idempotencyKey,
             // Salon override: {confirm: true, reason?}. Honoured only for a caller with the
             // BOOKING_OVERRIDE permission; ignored when there are no conflicts.
-            OverrideRequest override
+            OverrideRequest override,
+            // H-01: the hub books a multi-service visit as one POST per service, all with the
+            // same client-generated visitId, so it groups exactly like a web cart (#281).
+            java.util.UUID visitId
     ) {}
 
     /**

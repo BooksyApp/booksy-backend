@@ -47,9 +47,46 @@ class BookingWriteGuardsTest {
     }
 
     private static BookingController.BookingRequest req(int businessId, int serviceId) {
+        return req(businessId, serviceId, null);
+    }
+
+    private static BookingController.BookingRequest req(int businessId, int serviceId, java.util.UUID visitId) {
         return new BookingController.BookingRequest(businessId, 0, null, serviceId,
                 LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
-                "A", null, null, null, null, null, null, null);
+                "A", null, null, null, null, null, null, null, visitId);
+    }
+
+    @Test
+    void createStampsTheVisitIdSoHubServicesGroupIntoOneVisit() { // H-01
+        java.util.UUID visit = java.util.UUID.randomUUID();
+        when(appts.serviceSnapshot(anyLong(), anyLong()))
+                .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
+        when(appts.visitBelongsToOtherBusiness(visit, 1L)).thenReturn(false);
+        Appointment created = controller.createBooking(req(1, 5, visit), null, null);
+        ArgumentCaptor<Appointment> saved = ArgumentCaptor.forClass(Appointment.class);
+        verify(appts).insertIfSlotFree(saved.capture(), any(), any(), any());
+        assertThat(saved.getValue().getVisitId()).isEqualTo(visit);
+        assertThat(created.getVisitId()).isEqualTo(visit);
+    }
+
+    @Test
+    void createWithoutVisitIdStaysAStandaloneBooking() { // H-01
+        when(appts.serviceSnapshot(anyLong(), anyLong()))
+                .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
+        Appointment created = controller.createBooking(req(1, 5), null, null);
+        assertThat(created.getVisitId()).isNull();
+    }
+
+    @Test
+    void createRejectsAVisitIdOfAnotherSalon() { // H-01: no cross-tenant visit splicing
+        java.util.UUID foreign = java.util.UUID.randomUUID();
+        when(appts.serviceSnapshot(anyLong(), anyLong()))
+                .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
+        when(appts.visitBelongsToOtherBusiness(foreign, 1L)).thenReturn(true);
+        assertThatThrownBy(() -> controller.createBooking(req(1, 5, foreign), null, null))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400");
+        verify(appts, org.mockito.Mockito.never()).insertIfSlotFree(any(), any(), any(), any());
     }
 
     private static Appointment appt(long id, long businessId, long serviceId) {

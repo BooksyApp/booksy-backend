@@ -334,6 +334,7 @@ public class BookingAppointmentService {
             args.add(override != null); args.add(override == null ? null : override.reason());
             args.add(override == null ? null : override.userId()); args.add(override == null ? null : override.userName());
             args.add(override == null ? null : Timestamp.valueOf(override.at()));
+            args.add(a.getVisitId()); // H-01: null unless one service of a multi-service visit
             String guard = "";
             if (override == null) {
                 guard = "WHERE NOT EXISTS ("
@@ -346,8 +347,9 @@ public class BookingAppointmentService {
             id = jdbc.queryForObject(
                 "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, start_time, end_time, "
                 + "status, payment_status, created_at, updated_at, service_name, client_name, client_phone, client_email, price, "
-                + "color, notes, idempotency_key, override_applied, override_reason, override_by, override_by_name, override_at) "
-                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+                + "color, notes, idempotency_key, override_applied, override_reason, override_by, override_by_name, override_at, "
+                + "visit_id) "
+                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
                 + guard + "RETURNING id",
                 Number.class, args.toArray());
         } catch (EmptyResultDataAccessException e) {
@@ -425,6 +427,14 @@ public class BookingAppointmentService {
     public void markStatus(long bookingId, String status) {
         jdbc.update("UPDATE appointments SET status = ?, updated_at = ? WHERE id = ?",
                 status, Timestamp.valueOf(LocalDateTime.now()), bookingId);
+    }
+
+    /** H-01: true when {@code visitId} already groups appointments of a different salon. */
+    public boolean visitBelongsToOtherBusiness(java.util.UUID visitId, long businessId) {
+        Boolean foreign = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM appointments WHERE visit_id = ? AND business_id <> ?)",
+                Boolean.class, visitId, businessId);
+        return Boolean.TRUE.equals(foreign);
     }
 
     /** The other appointments of a multi-service visit, in time order (the given one excluded). */
