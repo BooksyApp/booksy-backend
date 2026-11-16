@@ -77,6 +77,9 @@ class SlotHoldServiceTest {
         when(timeOff.timeOffFor(anyLong(), any(), any())).thenReturn(List.of());
         when(appts.findByBusinessIdAndAppointmentDate(anyLong(), any())).thenReturn(List.of());
 
+        // Hold expiry is judged against this clock, not the wall clock: the fixed NOW made
+        // "NOW + 120 s" an already-expired hold after 09:02 UTC, so the test failed every evening.
+        availability.clock = clock;
         holds = new SlotHoldService(jdbc, availability, catalog, clock);
     }
 
@@ -104,14 +107,14 @@ class SlotHoldServiceTest {
 
     @Test
     void theSameHolderStillSeesItsOwnSlotAsFree() {
-        stubHolds(hold("A", Instant.now().plusSeconds(120)));
+        stubHolds(hold("A", NOW.plusSeconds(120)));
 
         assertThat(slotsFor("A")).contains("10:00");
     }
 
     @Test
     void anExpiredHoldIsIgnored() {
-        stubHolds(hold("A", Instant.now().minusSeconds(1)));
+        stubHolds(hold("A", NOW.minusSeconds(1)));
 
         assertThat(slotsFor("B")).contains("10:00");
     }
@@ -165,7 +168,7 @@ class SlotHoldServiceTest {
 
     @Test
     void holdingATimeSomeoneElseHoldsIs409() {
-        stubHolds(hold("A", Instant.now().plusSeconds(120)));
+        stubHolds(hold("A", NOW.plusSeconds(120)));
 
         assertThatThrownBy(() -> holds.hold(5, List.of(1L), 0, 7, day, LocalTime.of(10, 0), "B"))
                 .isInstanceOfSatisfying(ResponseStatusException.class,

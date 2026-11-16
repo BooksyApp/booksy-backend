@@ -488,7 +488,7 @@ public class AvailabilityCalculationService {
     private List<Appointment> heldAsAppointments(int businessId, LocalDate date, String holderKey) {
         List<Appointment> out = new ArrayList<>();
         try {
-            java.time.Instant now = java.time.Instant.now();
+            java.time.Instant now = clock.instant(); // testable; was Instant.now()
             List<SlotHoldService.HoldRow> rows = SlotHoldService.holdsOn(jdbcTemplate, businessId, date);
             if (rows == null) return out;
             for (SlotHoldService.HoldRow h : rows) {
