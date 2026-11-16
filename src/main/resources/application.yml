@@ -287,3 +287,10 @@ geo:
 # optional dedicated secret for the signed guest links (defaults to the JWT secret).
 support:
   ops-email: ${SUPPORT_OPS_EMAIL:}
+
+# UUID migration phase 2 gate (NumericIdLeakGuard + WS interceptor): off | log | fail.
+# "log" on the uuid/phase2 branch so every staging run lists the remaining numeric ids
+# (WARN "ID-LEAK" + X-Booqi-Id-Leak header). Set BOOQI_IDS_LEAK_GUARD=off before production.
+booqi:
+  ids:
+    leak-guard: ${BOOQI_IDS_LEAK_GUARD:log}
