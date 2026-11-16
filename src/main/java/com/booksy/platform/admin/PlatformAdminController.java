@@ -166,6 +166,7 @@ public class PlatformAdminController {
     // ----- risk, reach, and rollout -----
 
     /** Signals worth a person's attention. Nothing here accuses anyone of anything. */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, keys = {@com.booksy.platform.ids.api.IdsOut.Key(name = "referrerId", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Key(name = "referredId", kind = com.booksy.platform.ids.api.PublicIdKind.USER)}, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "refundHeavy", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/risk")
     public Map<String, Object> risk() {
         return risk.signals();
@@ -265,6 +266,7 @@ public class PlatformAdminController {
      * transfer — would be an admin moving money on a hunch; the screen exists to say which
      * salon to chase or which booking to look at in Stripe.
      */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "rows", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "salonsNotOnboarded", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/payments")
     public Map<String, Object> payments(@RequestParam(required = false) String state,
                                         @RequestParam(required = false) String query,
@@ -462,12 +464,14 @@ public class PlatformAdminController {
         return insights.customerDetail(id);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "topBusinesses", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/finance")
     public Map<String, Object> finance(@RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to) {
         return insights.finance(from, to);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // rows carry business_id (well-known), no own id
     @GetMapping("/subscriptions")
     public List<Map<String, Object>> subscriptions(@RequestParam(required = false) String status) {
         return insights.subscriptions(status);
@@ -507,11 +511,13 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "topReferrers", kind = com.booksy.platform.ids.api.PublicIdKind.USER)})
     @GetMapping("/growth")
     public Map<String, Object> growth() {
         return insights.growth();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "businesses", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "customers", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "staff", kind = com.booksy.platform.ids.api.PublicIdKind.STAFF), @com.booksy.platform.ids.api.IdsOut.Nest(key = "bookings", kind = com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)})
     @GetMapping("/search")
     public Map<String, Object> search(@RequestParam(required = false) String query) {
         return insights.search(query);
@@ -525,17 +531,20 @@ public class PlatformAdminController {
     // ----- running the marketplace -----
 
     /** Salons that signed up and never became bookable, and salons that went quiet. */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "blocked", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "goneQuiet", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/activation")
     public Map<String, Object> activation() {
         return ops.activation();
     }
 
     /** Cohorts, repeat rate, and the salons customers are being let down by. */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "qualityByBusiness", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/retention")
     public Map<String, Object> retention() {
         return ops.retention();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.REVIEW, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "needsLook", kind = com.booksy.platform.ids.api.PublicIdKind.REVIEW), @com.booksy.platform.ids.api.IdsOut.Nest(key = "hidden", kind = com.booksy.platform.ids.api.PublicIdKind.REVIEW)})
     @GetMapping("/moderation")
     public Map<String, Object> moderation() {
         return ops.moderation();
@@ -555,6 +564,7 @@ public class PlatformAdminController {
         return ops.integrations();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "lockedOut", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "busiestSessions", kind = com.booksy.platform.ids.api.PublicIdKind.USER)})
     @GetMapping("/security")
     public Map<String, Object> security() {
         return ops.security();
