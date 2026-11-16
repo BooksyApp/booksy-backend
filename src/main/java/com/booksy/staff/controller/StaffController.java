@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdRefs;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.dto.StaffCreateRequest;
 import com.booksy.staff.dto.StaffDto;
@@ -19,10 +21,12 @@ import com.booksy.staff.service.StaffService;
 @RequestMapping("/api/staff")
 @RequiredArgsConstructor
 @Slf4j
+@IdsOut(PublicIdKind.STAFF)
 public class StaffController {
 
     private final StaffService staffService;
     private final com.booksy.staff.service.BusinessRoleService roles;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
     /**
      * GET /api/staff/{staffId}
@@ -133,8 +137,7 @@ public class StaffController {
         log.info("PUT /api/staff/{}/role", id);
         // One of the salon's roles by id; an old tier name (OWNER / MANAGER / STAFF) still works.
         Object roleId = body.get("roleId");
-        long rid = roleId instanceof Number n ? n.longValue()
-                : roleId != null ? Long.parseLong(String.valueOf(roleId))
+        long rid = roleId != null ? IdRefs.toId(publicIds, PublicIdKind.BUSINESS_ROLE, roleId)
                 : roles.roleIdForTier(id, body.get("role") == null ? null : String.valueOf(body.get("role")));
         return ResponseEntity.ok(roles.assign(id, rid));
     }

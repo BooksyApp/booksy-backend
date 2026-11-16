@@ -11,15 +11,19 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.catalog.dto.*;
 import com.booksy.catalog.service.ServiceCatalogService;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdRefs;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 // Service catalog REST endpoints (services, categories, addons, quick-sale).
 @RestController
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.SERVICE)
 public class ServiceCatalogController {
 
     private final ServiceCatalogService catalogService;
     private final com.booksy.catalog.service.ServiceDiscountService discounts;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
     // ----- offers -----
 
@@ -47,13 +51,13 @@ public class ServiceCatalogController {
         return Map.of("services", changed);
     }
 
-    private static long businessIdOf(Map<String, Object> body) {
+    private long businessIdOf(Map<String, Object> body) {
         Object value = body.get("businessId");
         if (value == null) {
             throw new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "businessId is required");
         }
-        return Long.parseLong(String.valueOf(value));
+        return IdRefs.toId(publicIds, PublicIdKind.BUSINESS, value);
     }
 
     private static Double doubleOrNull(Object value) {
@@ -73,6 +77,7 @@ public class ServiceCatalogController {
     }
 
     @GetMapping("/api/services/{serviceId}/staff")
+    @IdsOut(PublicIdKind.STAFF)
     public List<StaffRefDto> getStaffForService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId) {
         return catalogService.getStaffForService(serviceId);
     }
@@ -173,6 +178,7 @@ public class ServiceCatalogController {
      * businessId in the path lets the tenant filter enforce ownership.
      */
     @GetMapping("/api/services/assignments/business/{businessId}/staff/{staffId}")
+    @IdsOut(PublicIdKind.SERVICE)
     public List<Long> getServicesForStaff(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return catalogService.getServiceIdsForStaff(businessId, staffId);
     }
@@ -182,6 +188,7 @@ public class ServiceCatalogController {
      * Replace the set of services this staff member can perform. Returns the new set.
      */
     @PutMapping("/api/services/assignments/business/{businessId}/staff/{staffId}")
+    @IdsOut(PublicIdKind.SERVICE)
     public List<Long> setServicesForStaff(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
                                           @RequestBody StaffServicesRequest request) {
         catalogService.setStaffServices(businessId, staffId, request.serviceIds());
@@ -189,12 +196,14 @@ public class ServiceCatalogController {
     }
 
     @GetMapping("/api/categories/business/{businessId}")
+    @IdsOut(PublicIdKind.CATEGORY)
     public List<CategoryDto> getCategories(@PathVariable Long businessId) {
         return catalogService.getCategoriesByBusiness(businessId);
     }
 
     @PostMapping("/api/categories")
     @ResponseStatus(HttpStatus.CREATED)
+    @IdsOut(PublicIdKind.CATEGORY)
     public CategoryDto createCategory(@jakarta.validation.Valid @RequestBody CategoryRequest body) {
         if (body.businessId() == null) {
             throw new org.springframework.web.server.ResponseStatusException(
@@ -206,6 +215,7 @@ public class ServiceCatalogController {
     /** POST /api/categories/business/{businessId} — dashboard pattern */
     @PostMapping("/api/categories/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
+    @IdsOut(PublicIdKind.CATEGORY)
     public CategoryDto createCategoryForBusiness(@PathVariable Long businessId,
                                                   @jakarta.validation.Valid @RequestBody CategoryRequest body) {
         return catalogService.createCategory(businessId, requireName(body), body.description());
@@ -220,6 +230,7 @@ public class ServiceCatalogController {
 
     /** PUT /api/categories/{id}/business/{businessId} — dashboard pattern */
     @PutMapping("/api/categories/{id}/business/{businessId}")
+    @IdsOut(PublicIdKind.CATEGORY)
     public CategoryDto updateCategory(@PathVariable @IdOf(PublicIdKind.CATEGORY) Long id, @PathVariable Long businessId,
                                        @jakarta.validation.Valid @RequestBody CategoryRequest body) {
         return catalogService.updateCategory(id, businessId, body.name(), body.description());
@@ -250,6 +261,7 @@ public class ServiceCatalogController {
 
     /** GET /api/addons/business/{businessId} */
     @GetMapping("/api/addons/business/{businessId}")
+    @IdsOut(PublicIdKind.ADDON)
     public List<AddonDto> getAddonsByBusiness(@PathVariable Long businessId) {
         return catalogService.getAddonsByBusiness(businessId);
     }
@@ -257,6 +269,7 @@ public class ServiceCatalogController {
     /** POST /api/addons/business/{businessId} */
     @PostMapping("/api/addons/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
+    @IdsOut(PublicIdKind.ADDON)
     public AddonDto createAddon(@PathVariable Long businessId,
                                @jakarta.validation.Valid @RequestBody AddonRequest body) {
         return catalogService.createAddon(businessId, body);
@@ -264,6 +277,7 @@ public class ServiceCatalogController {
 
     /** PUT /api/addons/{id}/business/{businessId} */
     @PutMapping("/api/addons/{id}/business/{businessId}")
+    @IdsOut(PublicIdKind.ADDON)
     public AddonDto updateAddon(@PathVariable @IdOf(PublicIdKind.ADDON) Long id, @PathVariable Long businessId,
                                @jakarta.validation.Valid @RequestBody AddonRequest body) {
         return catalogService.updateAddon(id, businessId, body);
@@ -280,14 +294,18 @@ public class ServiceCatalogController {
 
     /** GET /api/quick-sale/business/{businessId} */
     @GetMapping("/api/quick-sale/business/{businessId}")
+    @IdsOut(PublicIdKind.QUICK_SALE_ITEM)
     public List<QuickSaleItemDto> getQuickSaleItems(@PathVariable Long businessId) {
         return catalogService.getQuickSaleItems(businessId);
     }
 
     /** PUT /api/quick-sale/business/{businessId} — body: array of service IDs */
     @PutMapping("/api/quick-sale/business/{businessId}")
+    @IdsOut(PublicIdKind.QUICK_SALE_ITEM)
     public List<QuickSaleItemDto> updateQuickSaleItems(@PathVariable Long businessId,
-                                                        @RequestBody List<Long> serviceIds) {
-        return catalogService.updateQuickSaleItems(businessId, serviceIds);
+                                                        @RequestBody List<Object> serviceIds) {
+        List<Long> ids = serviceIds == null ? List.of()
+                : serviceIds.stream().map(v -> IdRefs.toId(publicIds, PublicIdKind.SERVICE, v)).toList();
+        return catalogService.updateQuickSaleItems(businessId, ids);
     }
 }

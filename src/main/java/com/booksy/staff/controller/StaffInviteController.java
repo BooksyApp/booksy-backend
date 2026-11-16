@@ -10,11 +10,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.service.StaffInviteService;
 
 @RestController
 @RequiredArgsConstructor
+@IdsOut(value = PublicIdKind.STAFF_INVITE, keys = {@IdsOut.Key(name = "staffId", kind = PublicIdKind.STAFF)})
 public class StaffInviteController {
 
     private final StaffInviteService invites;

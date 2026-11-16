@@ -12,11 +12,13 @@ import com.booksy.catalog.dto.ResourceTypeDto;
 import com.booksy.catalog.dto.ResourceTypeRequest;
 import com.booksy.catalog.service.ResourceTypeService;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #282: business-scoped CRUD for shared physical resource pools (rooms, equipment). */
 @RestController
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.RESOURCE_TYPE)
 public class ResourceTypeController {
 
     private final ResourceTypeService resourceTypeService;

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.storage.ImageStorage;
 
@@ -26,6 +27,7 @@ import com.booksy.platform.storage.ImageStorage;
  * owner and team members whose role has SETTINGS.
  */
 @RestController
+@IdsOut(PublicIdKind.BUSINESS_PHOTO)
 public class BusinessPhotoController {
 
     static final int MAX_PHOTOS = 12;

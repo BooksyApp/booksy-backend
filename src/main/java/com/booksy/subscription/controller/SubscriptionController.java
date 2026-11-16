@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.subscription.config.StripeBillingProperties;
 import com.booksy.subscription.dto.SubscriptionCheckoutRequest;
 import com.booksy.subscription.dto.SubscriptionStatusDto;
@@ -23,6 +25,7 @@ import com.booksy.subscription.service.SubscriptionWebhookService;
  */
 @RestController
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.BUSINESS)
 public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;

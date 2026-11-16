@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.notification.api.BookingNotification;
 import com.booksy.notification.api.BookingNotificationApi;
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * salon-hub: "Request Reviews".
@@ -37,6 +39,7 @@ import com.booksy.notification.api.BookingNotificationApi;
 @RequestMapping("/api/businesses/{businessId}/review-requests")
 @RequiredArgsConstructor
 @Slf4j
+@IdsOut(PublicIdKind.REVIEW)
 public class ReviewRequestController {
 
     private static final int WINDOW_DAYS = 30;

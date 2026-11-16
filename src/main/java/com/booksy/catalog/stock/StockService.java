@@ -36,7 +36,7 @@ public class StockService {
 
     public List<Map<String, Object>> recipe(long businessId, long serviceId) {
         return jdbc.queryForList(
-                "SELECT sp.id, sp.product_id, p.name, p.sku, sp.quantity, p.quantity_on_hand "
+                "SELECT p.public_id AS id, sp.product_id, p.name, p.sku, sp.quantity, p.quantity_on_hand "
                 + "FROM service_products sp JOIN products p ON p.id = sp.product_id "
                 + "WHERE sp.service_id = ? AND p.business_id = ? ORDER BY p.name",
                 serviceId, businessId);

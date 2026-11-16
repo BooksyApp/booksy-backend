@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.dto.ShiftCreateRequest;
 import com.booksy.staff.dto.ShiftUpdateRequest;
@@ -24,6 +25,7 @@ import com.booksy.staff.service.ShiftService;
 @RestController
 @RequestMapping("/api/shifts")
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.SHIFT)
 public class ShiftController {
 
     private final ShiftService shifts;

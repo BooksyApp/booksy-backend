@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -16,6 +17,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  */
 @RestController
 @RequestMapping("/api/invitations")
+@IdsOut(PublicIdKind.INVITATION)
 public class InvitationController {
 
     private final InvitationService invitations;

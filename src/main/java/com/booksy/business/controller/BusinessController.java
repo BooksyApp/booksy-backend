@@ -19,11 +19,13 @@ import com.booksy.business.service.BusinessService;
 import com.booksy.business.service.BusinessSettingsService;
 import com.booksy.business.service.PanelSalonResolver;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 @Slf4j
 @RestController
 @RequestMapping("/api/businesses")
+@IdsOut(value = PublicIdKind.BUSINESS, keys = {@IdsOut.Key(name = "myStaffId", kind = PublicIdKind.STAFF), @IdsOut.Key(name = "parentBusinessId", kind = PublicIdKind.BUSINESS)})
 public class BusinessController {
 
     private final BusinessService businessService;

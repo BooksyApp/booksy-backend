@@ -15,12 +15,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.service.BusinessRoleService;
 
 /** A salon's roles. Writes are owner-only (TenantAuthorizationFilter / TeamPermissions). */
 @RestController
 @RequiredArgsConstructor
+@IdsOut(value = PublicIdKind.BUSINESS_ROLE, keys = {@IdsOut.Key(name = "memberIds", kind = PublicIdKind.STAFF)})
 public class BusinessRoleController {
 
     private final BusinessRoleService roles;

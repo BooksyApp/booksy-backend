@@ -1,6 +1,7 @@
 package com.booksy.business.controller;
 
 import jakarta.validation.Valid;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.booksy.business.dto.OnboardingDto;
 import com.booksy.business.dto.OnboardingUpdateRequest;
 import com.booksy.business.service.OnboardingService;
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #288: the business setup wizard state. Tenant-scoped — {@code /api/onboarding:@self}
@@ -21,6 +24,7 @@ import com.booksy.business.service.OnboardingService;
 @RestController
 @RequestMapping("/api/onboarding")
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.BUSINESS)
 public class OnboardingController {
 
     private final OnboardingService onboarding;

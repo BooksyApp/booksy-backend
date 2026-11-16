@@ -1,4 +1,6 @@
 package com.booksy.staff.dto;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #72: typed body for {@code POST /api/shifts/business/{businessId}}, replacing the
@@ -8,7 +10,7 @@ package com.booksy.staff.dto;
  * accepted formats are unchanged.
  */
 public record ShiftCreateRequest(
-        Long staffId,
+        @IdOf(PublicIdKind.STAFF) Long staffId,
         String shiftDate,
         String date,
         String startTime,

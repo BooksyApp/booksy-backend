@@ -8,6 +8,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdRefs;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -15,6 +17,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  */
 @RestController
 @RequestMapping("/api/businesses/{businessId}")
+@IdsOut(value = PublicIdKind.CLIENT, nested = {@IdsOut.Nest(key = "notes", kind = PublicIdKind.CLIENT_NOTE), @IdsOut.Nest(key = "photos", kind = PublicIdKind.CLIENT_PHOTO)})
 public class SalonDayController {
 
     private final ClientRecordService clients;
@@ -22,9 +25,12 @@ public class SalonDayController {
     private final DaySheetService daySheet;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
 
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
+
     public SalonDayController(ClientRecordService clients, ExpenseService expenses, DaySheetService daySheet,
-                              com.booksy.booking.api.BookingRefs bookingRefs) {
+                              com.booksy.booking.api.BookingRefs bookingRefs, com.booksy.platform.ids.api.PublicIds publicIds) {
         this.bookingRefs = bookingRefs;
+        this.publicIds = publicIds;
         this.clients = clients;
         this.expenses = expenses;
         this.daySheet = daySheet;
@@ -38,11 +44,13 @@ public class SalonDayController {
     }
 
     @GetMapping("/clients/{clientId}/alerts")
+    @IdsOut(PublicIdKind.CLIENT_NOTE)
     public List<Map<String, Object>> clientAlerts(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         return clients.alerts(businessId, clientId);
     }
 
     @PostMapping("/clients/{clientId}/notes")
+    @IdsOut(PublicIdKind.CLIENT_NOTE)
     public Map<String, Object> addNote(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                        @RequestBody NoteRequest body) {
         return clients.addNote(businessId, clientId, body.kind(), body.body(),
@@ -50,9 +58,10 @@ public class SalonDayController {
     }
 
     public record NoteRequest(String kind, String body, Boolean pinned, String appointmentId,
-                              Long authorId, String authorName) {}
+                              @IdOf(PublicIdKind.USER) Long authorId, String authorName) {}
 
     @PutMapping("/client-notes/{noteId}")
+    @IdsOut(PublicIdKind.CLIENT_NOTE)
     public Map<String, Object> updateNote(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT_NOTE) long noteId,
                                           @RequestBody NoteUpdate body) {
         return clients.updateNote(businessId, noteId, body.body(), body.pinned());
@@ -66,6 +75,7 @@ public class SalonDayController {
     }
 
     @PostMapping("/clients/{clientId}/photos")
+    @IdsOut(PublicIdKind.CLIENT_PHOTO)
     public Map<String, Object> addPhoto(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                         @RequestBody PhotoRequest body) {
         return clients.addPhoto(businessId, clientId, body.url(), body.kind(), body.caption(), bookingRefs.resolveOrNull(body.appointmentId()));
@@ -81,6 +91,7 @@ public class SalonDayController {
     // ----- expenses -----
 
     @GetMapping("/expenses")
+    @IdsOut(PublicIdKind.EXPENSE)
     public List<Map<String, Object>> expenses(
             @PathVariable long businessId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -90,8 +101,9 @@ public class SalonDayController {
     }
 
     @PostMapping("/expenses")
+    @IdsOut(PublicIdKind.EXPENSE)
     public Map<String, Object> addExpense(@PathVariable long businessId, @RequestBody Map<String, Object> body) {
-        return expenses.add(businessId, body);
+        return expenses.add(businessId, IdRefs.withId(publicIds, body, "supplierId", PublicIdKind.SUPPLIER));
     }
 
     @DeleteMapping("/expenses/{expenseId}")
@@ -100,6 +112,7 @@ public class SalonDayController {
     }
 
     @GetMapping("/profit-and-loss")
+    @IdsOut(PublicIdKind.EXPENSE)
     public Map<String, Object> profitAndLoss(
             @PathVariable long businessId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -110,6 +123,7 @@ public class SalonDayController {
     // ----- the printed sheet -----
 
     @GetMapping("/day-sheet")
+    @IdsOut(value = PublicIdKind.APPOINTMENT, nested = {@IdsOut.Nest(key = "working", kind = PublicIdKind.STAFF), @IdsOut.Nest(key = "business", kind = PublicIdKind.BUSINESS)})
     public Map<String, Object> daySheet(@PathVariable long businessId,
                                         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return daySheet.forDate(businessId, date);

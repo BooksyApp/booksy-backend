@@ -6,6 +6,9 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * Request DTO for creating or updating a staff member.
  *
@@ -25,7 +28,7 @@ import jakarta.validation.constraints.Size;
  * </pre>
  */
 public record StaffCreateRequest(
-        @Positive(message = "businessId must be positive") Long businessId,
+        @Positive(message = "businessId must be positive") @IdOf(PublicIdKind.BUSINESS) Long businessId,
         @Size(max = 255, message = "name must be at most 255 characters") String name,
         @Email(message = "email must be valid") String email,
         @Size(max = 50) String phone,

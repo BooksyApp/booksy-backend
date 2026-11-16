@@ -14,6 +14,7 @@ import com.booksy.business.dto.PublicStudioDetailDto;
 import com.booksy.business.dto.PublicStudioDto;
 import com.booksy.business.service.PublicStudioService;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -22,6 +23,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  */
 @RestController
 @RequestMapping("/api/public/studios")
+@IdsOut(value = PublicIdKind.BUSINESS, nested = {@IdsOut.Nest(key = "services", kind = PublicIdKind.SERVICE), @IdsOut.Nest(key = "staff", kind = PublicIdKind.STAFF), @IdsOut.Nest(key = "reviews", kind = PublicIdKind.REVIEW)})
 public class PublicStudioController {
 
     private final PublicStudioService studios;

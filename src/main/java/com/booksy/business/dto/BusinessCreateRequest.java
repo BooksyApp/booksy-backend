@@ -4,6 +4,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * #72: typed body for {@code POST /api/businesses}. Defaults ({@code name ->
  * "My Business"}, the {@code address, city, country} assembly into a single
@@ -11,7 +14,7 @@ import jakarta.validation.constraints.Size;
  * The owner falls back to the {@code X-User-Id} header when {@code ownerId} is absent.
  */
 public record BusinessCreateRequest(
-        @Positive Long ownerId,
+        @Positive @IdOf(PublicIdKind.USER) Long ownerId,
         @Size(max = 255) String name,
         @NotBlank @Size(max = 100) String category,
         @Size(max = 500) String address,

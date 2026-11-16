@@ -9,10 +9,13 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /** #147: request-shape validation for service create/update. */
 public record ServiceCreateRequest(
-    @Positive(message = "businessId must be positive") Long businessId,
-    @Positive(message = "categoryId must be positive") Long categoryId,
+    @Positive(message = "businessId must be positive") @IdOf(PublicIdKind.BUSINESS) Long businessId,
+    @Positive(message = "categoryId must be positive") @IdOf(PublicIdKind.CATEGORY) Long categoryId,
     @Size(max = 255, message = "name must be at most 255 characters") String name,
     String description,
     @Positive(message = "durationMinutes must be positive") Integer durationMinutes,
@@ -22,7 +25,7 @@ public record ServiceCreateRequest(
     @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "color must be a #RRGGBB hex value") String color,
     @Size(max = 2048) @Pattern(regexp = "^https?://\\S+$", message = "imageUrl must be an http(s) URL") String imageUrl,
     String priceType,
-    List<Long> staffIds,
+    @IdOf(PublicIdKind.STAFF) List<Long> staffIds,
     Boolean isVisible,
     Boolean mobileService,
     Boolean virtualAppointment,
@@ -33,7 +36,7 @@ public record ServiceCreateRequest(
     @PositiveOrZero Integer processingAfter,
     LocalDate availableFrom,   // #277: nullable = always available
     LocalDate availableTo,
-    Long resourceTypeId,   // #282: optional — a shared physical resource this service requires
+    @IdOf(PublicIdKind.RESOURCE_TYPE) Long resourceTypeId,   // #282: optional — a shared physical resource this service requires
     Boolean isClass,   // #280: multiple clients may book the same staff+date+time slot
     @Positive(message = "maxParticipants must be positive") Integer maxParticipants,
     @jakarta.validation.Valid @Size(max = 10) List<ServiceQuestion> questions,   // asked at booking

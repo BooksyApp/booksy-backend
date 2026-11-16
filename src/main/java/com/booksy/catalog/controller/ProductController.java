@@ -12,12 +12,14 @@ import com.booksy.catalog.dto.ProductDto;
 import com.booksy.catalog.dto.ProductRequest;
 import com.booksy.catalog.service.ProductService;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #290: real retail-product/stock management — CRUD plus a low-stock view. */
 @RestController
 @RequestMapping("/api/products")
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.PRODUCT)
 public class ProductController {
 
     private final ProductService service;

@@ -16,6 +16,7 @@ import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.service.ReviewService;
 import com.booksy.business.service.ReviewService.RatingSummary;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -29,6 +30,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  */
 @RestController
 @RequestMapping("/api/reviews")
+@IdsOut(PublicIdKind.REVIEW)
 public class ReviewController {
 
     private final ReviewService reviews;

@@ -2,6 +2,9 @@ package com.booksy.invitation;
 
 import jakarta.validation.constraints.Size;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * #72: typed body for {@code POST /api/invitations}, replacing the raw
  * {@code Map<String,Object>}. Keys and coercion match the previous behaviour —
@@ -13,7 +16,7 @@ import jakarta.validation.constraints.Size;
  * value used to surface as a 500 from Postgres; it is now a 400).
  */
 public record InvitationCreateRequest(
-        Long businessId,
+        @IdOf(PublicIdKind.BUSINESS) Long businessId,
         @Size(max = 255) String clientEmail,
         @Size(max = 255) String clientName,
         @Size(max = 100) String referralCode,

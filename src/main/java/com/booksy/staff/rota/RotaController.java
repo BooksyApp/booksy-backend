@@ -9,6 +9,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -19,6 +20,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  */
 @RestController
 @RequestMapping("/api/businesses/{businessId}")
+@IdsOut(value = PublicIdKind.BUSINESS, nested = {@IdsOut.Nest(key = "staff", kind = PublicIdKind.STAFF)})
 public class RotaController {
 
     private final RotaService rota;
@@ -40,11 +42,12 @@ public class RotaController {
     }
 
     @PutMapping("/rota/shifts")
+    @IdsOut(PublicIdKind.SHIFT)
     public Map<String, Object> setShift(@PathVariable long businessId, @RequestBody ShiftRequest body) {
         return rota.setShift(businessId, body.staffId(), body.date(), body.start(), body.end(), body.notes());
     }
 
-    public record ShiftRequest(long staffId,
+    public record ShiftRequest(@IdOf(PublicIdKind.STAFF) long staffId,
                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                String start, String end, String notes) {}
 
@@ -63,17 +66,19 @@ public class RotaController {
     }
 
     @GetMapping("/rota/blocks")
+    @IdsOut(PublicIdKind.RECURRING_BLOCK)
     public List<Map<String, Object>> blocks(@PathVariable long businessId) {
         return rota.blocks(businessId);
     }
 
     @PostMapping("/rota/blocks")
+    @IdsOut(PublicIdKind.RECURRING_BLOCK)
     public Map<String, Object> addBlock(@PathVariable long businessId, @RequestBody BlockRequest body) {
         return rota.addBlock(businessId, body.staffId(), body.label(), body.days(),
                 body.start(), body.end(), body.validFrom(), body.validTo());
     }
 
-    public record BlockRequest(Long staffId, String label, List<Integer> days, String start, String end,
+    public record BlockRequest(@IdOf(PublicIdKind.STAFF) Long staffId, String label, List<Integer> days, String start, String end,
                                String validFrom, String validTo) {}
 
     @DeleteMapping("/rota/blocks/{blockId}")
@@ -84,6 +89,7 @@ public class RotaController {
     // ----- timesheets -----
 
     @GetMapping("/timesheets")
+    @IdsOut(value = PublicIdKind.BUSINESS, nested = {@IdsOut.Nest(key = "entries", kind = PublicIdKind.TIME_ENTRY)})
     public Map<String, Object> timesheets(
             @PathVariable long businessId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -92,24 +98,28 @@ public class RotaController {
     }
 
     @GetMapping("/timesheets/open")
+    @IdsOut(PublicIdKind.TIME_ENTRY)
     public List<Map<String, Object>> clockedIn(@PathVariable long businessId) {
         return timesheets.open(businessId);
     }
 
     @PostMapping("/timesheets/clock-in")
+    @IdsOut(PublicIdKind.TIME_ENTRY)
     public Map<String, Object> clockIn(@PathVariable long businessId, @RequestBody ClockRequest body) {
         return timesheets.clockIn(businessId, body.staffId());
     }
 
     @PostMapping("/timesheets/clock-out")
+    @IdsOut(PublicIdKind.TIME_ENTRY)
     public Map<String, Object> clockOut(@PathVariable long businessId, @RequestBody ClockRequest body) {
         return timesheets.clockOut(businessId, body.staffId(),
                 body.breakMinutes() != null ? body.breakMinutes() : 0);
     }
 
-    public record ClockRequest(long staffId, Integer breakMinutes) {}
+    public record ClockRequest(@IdOf(PublicIdKind.STAFF) long staffId, Integer breakMinutes) {}
 
     @PutMapping("/timesheets/{entryId}")
+    @IdsOut(PublicIdKind.TIME_ENTRY)
     public Map<String, Object> correctEntry(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.TIME_ENTRY) long entryId,
                                             @RequestBody CorrectionRequest body) {
         return timesheets.correct(businessId, entryId, body.clockIn(), body.clockOut(),
@@ -117,21 +127,24 @@ public class RotaController {
     }
 
     public record CorrectionRequest(String clockIn, String clockOut, Integer breakMinutes,
-                                    String note, Long editorId) {}
+                                    String note, @IdOf(PublicIdKind.USER) Long editorId) {}
 
     // ----- payroll -----
 
     @GetMapping("/payroll")
+    @IdsOut(PublicIdKind.PAYROLL_RUN)
     public List<Map<String, Object>> payrollRuns(@PathVariable long businessId) {
         return payroll.list(businessId);
     }
 
     @GetMapping("/payroll/{runId}")
+    @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
     public Map<String, Object> payrollRun(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
         return payroll.get(businessId, runId);
     }
 
     @PostMapping("/payroll")
+    @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
     public Map<String, Object> buildPayroll(
             @PathVariable long businessId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -140,6 +153,7 @@ public class RotaController {
     }
 
     @PutMapping("/payroll/{runId}/lines/{lineId}")
+    @IdsOut(PublicIdKind.PAYROLL_LINE)
     public Map<String, Object> adjustLine(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
                                           @PathVariable @IdOf(PublicIdKind.PAYROLL_LINE) long lineId, @RequestBody AdjustRequest body) {
         return payroll.adjust(businessId, runId, lineId, body.amount(), body.note());
@@ -148,14 +162,16 @@ public class RotaController {
     public record AdjustRequest(BigDecimal amount, String note) {}
 
     @PostMapping("/payroll/{runId}/approve")
+    @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
     public Map<String, Object> approvePayroll(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
                                               @RequestBody(required = false) ApproveRequest body) {
         return payroll.approve(businessId, runId, body != null ? body.approverId() : null);
     }
 
-    public record ApproveRequest(Long approverId) {}
+    public record ApproveRequest(@IdOf(PublicIdKind.USER) Long approverId) {}
 
     @PostMapping("/payroll/{runId}/paid")
+    @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
     public Map<String, Object> markPayrollPaid(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
         return payroll.markPaid(businessId, runId);
     }

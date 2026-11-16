@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.service.ReviewService;
 import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
@@ -26,6 +27,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RestController
 @RequestMapping("/api/businesses/{businessId}/reviews")
 @RequiredArgsConstructor
+@IdsOut(PublicIdKind.REVIEW)
 public class BusinessReviewController {
 
     private final ReviewService reviews;
