@@ -47,7 +47,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                         + "VALUES (?, 'PLATFORM_BROADCAST', 'PENDING', ?, ?) RETURNING id",
                         Long.class, email.trim(), subject, packed);
                 if (id != null) {
-                    sender.deliver(id);
+                    deliverAfterCommit(id);
                     queued++;
                 }
             } catch (Exception e) {
@@ -79,6 +79,26 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                 () -> templates.renderSalonCampaign(email.trim(), businessId, salonName, subject, body));
     }
 
+    /**
+     * The async sender reads the row on another thread and connection. Called inside the
+     * caller's transaction (a staff invite, a broadcast), that read ran before the commit,
+     * found nothing and gave up, so the mail waited for the 5-minute PENDING sweep. Hand it
+     * over once the row is committed; outside a transaction send straight away.
+     */
+    private void deliverAfterCommit(Long id) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sender.deliver(id);
+                        }
+                    });
+        } else {
+            sender.deliver(id);
+        }
+    }
+
     private static boolean deliverable(String email) {
         return email != null && !email.isBlank() && !email.contains("@booqi.invalid");
     }
@@ -94,7 +114,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                     Long.class, email.trim(), type, r.subject(),
                     com.booksy.notification.email.EmailEnvelope.pack(r.text(), r.html(), r.ics()));
             if (id == null) return false;
-            sender.deliver(id);
+            deliverAfterCommit(id);
             return true;
         } catch (Exception e) {
             log.warn("Could not queue {} email to {}: {}", type, com.booksy.platform.LogMask.email(email), e.toString());

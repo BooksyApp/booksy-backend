@@ -57,8 +57,8 @@ public class PasswordResetService {
     @Value("${auth.password-reset.ttl-minutes:60}")
     private long ttlMinutes;
 
-    /** Where the link points. The app claims this path, so the link opens the app if it is installed. */
-    @Value("${auth.password-reset.link-base:https://srv1946733.hstgr.cloud/reset-password}")
+    /** Where the link points: the site this deployment runs on (SITE_URL), not a fixed host. */
+    @Value("${auth.password-reset.link-base:${app.site-url}/reset-password}")
     private String linkBase;
 
     private static final SecureRandom RANDOM = new SecureRandom();
