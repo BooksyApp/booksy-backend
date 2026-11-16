@@ -45,7 +45,7 @@ public class ReferralController {
     }
 
     @GetMapping("/codes/owner/{ownerId}")
-    public Map<String, Object> codeForOwner(@PathVariable long ownerId) {
+    public Map<String, Object> codeForOwner(@PathVariable @IdOf(PublicIdKind.USER) long ownerId) {
         return referrals.findByOwner(ownerId);
     }
 
