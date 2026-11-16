@@ -219,7 +219,9 @@ class NotificationServiceTest {
         assertThat(cap.getAllValues()).allSatisfy(l -> {
             assertThat(l.getType()).isEqualTo("SALON_NEW");
             assertThat(l.getSubject()).startsWith("New booking: Casey · Haircut");
-            assertThat(l.getBody()).contains("/manage/3/calendar?date=2026-01-15");
+            // No SalonSlugs in this hand-built service: the panel link falls back to the hub front door,
+            // never to a numeric id (SalonOnboardingEmailTemplateTest covers the keyed link).
+            assertThat(l.getBody()).contains("https://business.getbooqi.tech/").doesNotContain("/manage/3");
         });
     }
 

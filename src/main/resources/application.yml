@@ -265,7 +265,7 @@ app:
     enabled: ${ONLINE_PAYMENTS_ENABLED:false}   # first release: pay at the salon only (2026-11-14)
   uploads:
     dir: ${UPLOADS_DIR:./uploads}   # prod: a Docker volume (deploy/docker-compose.prod.yml)
-  hub-url: ${HUB_URL:https://srv1946733.hstgr.cloud/manage}
+  hub-url: ${HUB_URL:https://business.getbooqi.tech}
   site-url: ${SITE_URL:https://srv1946733.hstgr.cloud}
   oauth:
     google-client-ids: ${GOOGLE_CLIENT_IDS:}

@@ -14,7 +14,7 @@ logging:
 # Links inside emails point at the local apps while developing (prod keeps the real domain
 # from application.yml). Env vars still win.
 app:
-  hub-url: ${HUB_URL:http://localhost:5173/manage}
+  hub-url: ${HUB_URL:http://localhost:5173}
   site-url: ${SITE_URL:http://localhost:3000}
   # Salon photos in emails ("/api/public/uploads/..") are served by the API, not the site, in dev.
   api-public-url: ${API_PUBLIC_URL:http://localhost:8090}

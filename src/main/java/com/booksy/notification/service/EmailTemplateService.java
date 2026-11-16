@@ -53,6 +53,10 @@ public class EmailTemplateService {
     @org.springframework.beans.factory.annotation.Value("${app.site-url:https://srv1946733.hstgr.cloud}")
     private String siteUrl = "https://srv1946733.hstgr.cloud";
 
+    /** The salon panel's origin (HUB_URL), e.g. https://business.getbooqi.tech. */
+    @org.springframework.beans.factory.annotation.Value("${app.hub-url:https://business.getbooqi.tech}")
+    private String hubUrl = "https://business.getbooqi.tech";
+
     /** Where people can write to us; shown in every footer. */
     @org.springframework.beans.factory.annotation.Value("${notification.email.support-address:support@booqi.app}")
     private String supportEmail = "support@booqi.app";
@@ -196,6 +200,16 @@ public class EmailTemplateService {
         if (e.businessName() != null && !e.businessName().isBlank()) return e.businessName();
         Facts f = facts(e.bookingId());
         return f != null && f.businessName() != null ? f.businessName() : us(l);
+    }
+
+    /**
+     * A page of the salon's panel: {@code <hub>/<slug>_<publicId>/<page>}. The numeric id never
+     * goes into a URL; when the key cannot be read the link opens the panel's front door.
+     */
+    private String panelUrl(Long businessId, String page) {
+        String hub = hubUrl == null ? "" : hubUrl.replaceAll("/+$", "");
+        if (businessId == null || salonSlugs == null) return hub + "/";
+        return salonSlugs.panelKeyFor(businessId).map(k -> hub + "/" + k + page).orElse(hub + "/");
     }
 
     private String base() {
@@ -832,7 +846,7 @@ public class EmailTemplateService {
         String lang = accountLang(email, businessId);
         String k = reminder ? "email.onboarding.reminder." : "email.onboarding.welcome.";
         String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
-        String link = base() + "/manage" + (businessId == null ? "" : "/" + businessId);
+        String link = panelUrl(businessId, "/calendar");
         String subject = m(lang, k + "subject", name);
         EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, k + "preheader", name), logoUrl())
                 .kicker(m(lang, "email.onboarding.eyebrow") + " · " + name)
@@ -929,7 +943,7 @@ public class EmailTemplateService {
         if (a.cancelReason() != null && !a.cancelReason().isBlank()) {
             rows.add(new Row(m(lang, "salon.alert.label.reason"), a.cancelReason().trim()));
         }
-        String url = base() + "/manage/" + a.businessId() + "/calendar" + (a.date() == null ? "" : "?date=" + a.date());
+        String url = panelUrl(a.businessId(), "/calendar" + (a.date() == null ? "" : "?date=" + a.date()));
         String salon = f != null && f.businessName() != null ? f.businessName() : "";
         EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, key + ".headline", client), logoUrl())
                 .kicker(salon.isEmpty() ? m(lang, "salon.alert.eyebrow") : m(lang, "salon.alert.eyebrow") + " · " + salon)

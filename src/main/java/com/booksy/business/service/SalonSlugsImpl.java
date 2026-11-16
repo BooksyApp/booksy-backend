@@ -55,6 +55,15 @@ public class SalonSlugsImpl implements SalonSlugs {
     }
 
     @Override
+    public Optional<String> panelKeyFor(long businessId) {
+        return jdbc.query("SELECT name, public_id FROM businesses WHERE id = ?",
+                rs -> rs.next()
+                        ? Optional.ofNullable(SalonSlugs.panelKey(rs.getString(1), rs.getObject(2, java.util.UUID.class)))
+                        : Optional.<String>empty(),
+                businessId);
+    }
+
+    @Override
     public Map<Long, String> slugsFor(Collection<Long> businessIds) {
         Map<Long, String> out = new HashMap<>();
         if (businessIds == null || businessIds.isEmpty()) return out;

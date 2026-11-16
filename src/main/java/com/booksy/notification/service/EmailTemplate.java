@@ -110,7 +110,7 @@ final class EmailTemplate {
         if (url.contains("accept-invite")) return "Join the team";
         if (url.contains("/activity")) return "View your booking";
         if (url.contains("/salon/")) return "Book now";
-        if (url.contains("/manage")) return "Open booqi";
+        if (url.contains("/manage") || url.contains("business.")) return "Open booqi";
         return "Open";
     }
 }

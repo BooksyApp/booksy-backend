@@ -1,3 +1,4 @@
+-- V143: V142 was taken twice in parallel (booking_source, fb7be3e); this one moved (lead decision).
 -- business.getbooqi.tech: the salon panel's URLs are /<name-slug>_<public_id>/..., never the
 -- sequential id. Same convention as appointments.public_id (V119) and the app-wide UUID plan:
 -- the bigint PK stays internal, public_id is what leaves the server. Existing rows backfilled.

@@ -62,4 +62,7 @@ public interface SalonSlugs {
     Optional<String> slugFor(long businessId);
 
     Map<Long, String> slugsFor(Collection<Long> businessIds);
+
+    /** The salon panel's URL segment ({@code <slug>_<publicId>}) for links in salon emails. */
+    Optional<String> panelKeyFor(long businessId);
 }

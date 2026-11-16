@@ -39,7 +39,7 @@ public class StaffInviteService {
     private final PlatformMessageApi messages;
     private final StaffAccountApi accounts;
 
-    @Value("${app.hub-url:https://srv1946733.hstgr.cloud/manage}")
+    @Value("${app.hub-url:https://business.getbooqi.tech}")
     private String hubUrl;
 
     @Value("${staff.invite.ttl-days:7}")

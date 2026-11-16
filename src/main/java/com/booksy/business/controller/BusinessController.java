@@ -17,6 +17,7 @@ import com.booksy.business.dto.BusinessSettingsUpdateRequest;
 import com.booksy.business.dto.BusinessUpdateRequest;
 import com.booksy.business.service.BusinessService;
 import com.booksy.business.service.BusinessSettingsService;
+import com.booksy.business.service.PanelSalonResolver;
 
 @Slf4j
 @RestController
@@ -25,10 +26,32 @@ public class BusinessController {
 
     private final BusinessService businessService;
     private final BusinessSettingsService settingsService;
+    private final PanelSalonResolver panelSalons;
 
-    public BusinessController(BusinessService businessService, BusinessSettingsService settingsService) {
+    public BusinessController(BusinessService businessService, BusinessSettingsService settingsService,
+            PanelSalonResolver panelSalons) {
         this.businessService = businessService;
         this.settingsService = settingsService;
+        this.panelSalons = panelSalons;
+    }
+
+    /**
+     * GET /api/businesses/panel/{key} — the salon behind a panel URL segment
+     * ({@code <slug>_<publicId>}) for its owner or team only; 404 for anyone else (never 403,
+     * so a guessed key does not confirm a salon exists). {@code canonical=false} means the
+     * slug is stale and the client should move to {@code panelKey}.
+     */
+    @GetMapping("/panel/{key}")
+    public ResponseEntity<Map<String, Object>> resolvePanel(@PathVariable String key,
+            @RequestHeader(value = "X-User-Id", required = false) String callerId) {
+        long userId;
+        try {
+            userId = Long.parseLong(callerId == null ? "" : callerId.trim());
+        } catch (NumberFormatException e) {
+            return ResponseEntity.notFound().build();
+        }
+        return panelSalons.resolve(userId, key).map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     /** GET /api/businesses/{id}/settings — branding + booking rules (#292). */
