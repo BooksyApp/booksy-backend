@@ -108,7 +108,7 @@ public class TipService {
 
     public List<Map<String, Object>> list(long businessId, Long staffId, String from, String to) {
         return jdbc.queryForList(
-                "SELECT t.id, t.sale_id, (SELECT ap.public_id FROM appointments ap WHERE ap.id = t.booking_id) AS booking_id, t.staff_id, s.name AS staff_name, "
+                "SELECT t.sale_id, (SELECT ap.public_id FROM appointments ap WHERE ap.id = t.booking_id) AS booking_id, t.staff_id, s.name AS staff_name, "
                 + "t.amount, t.method, t.paid_out, t.paid_out_at, t.created_at "
                 + "FROM sale_tips t LEFT JOIN staff s ON s.id = t.staff_id "
                 + "WHERE t.business_id = ? AND (?::bigint IS NULL OR t.staff_id = ?::bigint) "

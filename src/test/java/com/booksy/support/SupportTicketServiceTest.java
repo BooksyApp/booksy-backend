@@ -39,7 +39,8 @@ class SupportTicketServiceTest {
     private final SupportMailer mailer = mock(SupportMailer.class);
     private final BookingRefs bookingRefs = mock(BookingRefs.class);
     private final GuestLinks links = new GuestLinks("test-secret", "http://site");
-    private final SupportTicketService service = new SupportTicketService(repo, mailer, links, bookingRefs);
+    private final SupportTicketService service = new SupportTicketService(repo, mailer, links, bookingRefs,
+            mock(com.booksy.platform.ids.api.PublicIds.class));
 
     private static SupportTicket ticket(long id, RequesterType type, Long userId, Long businessId, TicketStatus status) {
         Instant now = Instant.now();

@@ -32,25 +32,31 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class MembershipController {
 
     private final MembershipService memberships;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
     // ----- salon side -----
 
+    @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @GetMapping("/api/businesses/{businessId}/memberships")
     public List<Map<String, Object>> list(@PathVariable long businessId,
                                           @RequestParam(defaultValue = "false") boolean activeOnly) {
         return memberships.listForBusiness(businessId, activeOnly);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @PostMapping("/api/businesses/{businessId}/memberships")
     public ResponseEntity<Map<String, Object>> create(@PathVariable long businessId,
                                                       @RequestBody Map<String, Object> body) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(memberships.create(businessId, body));
+        return ResponseEntity.status(HttpStatus.CREATED).body(memberships.create(businessId,
+                GrowthIdsOut.in(publicIds, body, Map.of("serviceId", PublicIdKind.SERVICE), businessId)));
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @PutMapping("/api/businesses/{businessId}/memberships/{id}")
     public Map<String, Object> update(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                       @RequestBody Map<String, Object> body) {
-        return memberships.update(businessId, id, body);
+        return memberships.update(businessId, id,
+                GrowthIdsOut.in(publicIds, body, Map.of("serviceId", PublicIdKind.SERVICE), businessId));
     }
 
     @DeleteMapping("/api/businesses/{businessId}/memberships/{id}")
@@ -60,20 +66,24 @@ public class MembershipController {
     }
 
     /** The services a plan covers. An empty list means every service at the salon. */
+    @GrowthIdsOut.Out(PublicIdKind.SERVICE)
     @GetMapping("/api/businesses/{businessId}/memberships/{id}/services")
     public List<Long> services(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
         return memberships.servicesOf(id);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.SERVICE)
     @PutMapping("/api/businesses/{businessId}/memberships/{id}/services")
     public List<Long> setServices(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                   @RequestBody Map<String, Object> body) {
-        Object ids = body.get("serviceIds");
+        Object ids = GrowthIdsOut.in(publicIds, body, Map.of("serviceIds", PublicIdKind.SERVICE), businessId)
+                .get("serviceIds");
         memberships.setServices(businessId, id,
                 ids instanceof List<?> list ? new java.util.ArrayList<Object>(list) : List.of());
         return memberships.servicesOf(id);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @GetMapping("/api/businesses/{businessId}/memberships/members")
     public List<Map<String, Object>> members(@PathVariable long businessId) {
         return memberships.membersOf(businessId);
@@ -81,25 +91,30 @@ public class MembershipController {
 
     // ----- customer side -----
 
+    @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @GetMapping("/api/customer/memberships")
     public List<Map<String, Object>> mine(Authentication auth) {
         return memberships.forCustomer(requireEmail(auth));
     }
 
     /** What a salon offers, for the customer looking at its profile. */
+    @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @GetMapping("/api/customer/memberships/offered")
     public List<Map<String, Object>> offered(Authentication auth, @RequestParam long businessId) {
         requireEmail(auth);
         return memberships.listForBusiness(businessId, true);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @PostMapping("/api/customer/memberships/join")
     public Map<String, Object> join(Authentication auth, @RequestBody Map<String, Object> body) {
         Object id = body.get("membershipId");
         if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "membershipId is required");
-        return memberships.join(requireEmail(auth), Long.parseLong(String.valueOf(id)));
+        // Any salon's plan: resolved unscoped; join() checks the plan is active and offered.
+        return memberships.join(requireEmail(auth), GrowthIdsOut.in(publicIds, PublicIdKind.MEMBERSHIP, id, null));
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @PostMapping("/api/customer/memberships/{id}/cancel")
     public Map<String, Object> cancel(Authentication auth, @PathVariable @IdOf(PublicIdKind.CLIENT_MEMBERSHIP) long id) {
         return memberships.cancel(requireEmail(auth), id);

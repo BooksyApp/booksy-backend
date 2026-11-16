@@ -1,7 +1,7 @@
 package com.booksy.growth.dto;
 
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.NotBlank;
 
 /** #301: a client buys a package. */
-public record BuyPackageRequest(@NotNull @Positive Long clientId, @NotNull @Positive Long packageId) {}
+/** Ids are the legacy number or the public UUID (UUID migration), resolved by the controller. */
+public record BuyPackageRequest(@NotBlank String clientId, @NotBlank String packageId) {}

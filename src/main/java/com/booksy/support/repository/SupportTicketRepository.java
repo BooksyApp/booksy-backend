@@ -57,7 +57,7 @@ public class SupportTicketRepository {
             ts(rs, "last_message_at"), ts(rs, "created_at"), ts(rs, "updated_at"), ts(rs, "resolved_at"));
 
     static final RowMapper<SupportMessage> MESSAGE = (rs, n) -> new SupportMessage(
-            rs.getLong("id"), rs.getLong("ticket_id"), AuthorType.valueOf(rs.getString("author_type")),
+            rs.getLong("id"), rs.getObject("public_id", java.util.UUID.class), rs.getLong("ticket_id"), AuthorType.valueOf(rs.getString("author_type")),
             lng(rs, "author_id"), rs.getString("author_name"), rs.getString("body"),
             rs.getBoolean("internal"), ts(rs, "created_at"));
 
@@ -133,7 +133,7 @@ public class SupportTicketRepository {
     }
 
     public List<SupportMessage> messages(long ticketId, boolean includeInternal) {
-        return jdbc.query("SELECT id, ticket_id, author_type, author_id, author_name, body, internal, created_at "
+        return jdbc.query("SELECT id, public_id, ticket_id, author_type, author_id, author_name, body, internal, created_at "
                 + "FROM support_messages WHERE ticket_id = ?" + (includeInternal ? "" : " AND internal = FALSE")
                 + " ORDER BY created_at, id", MESSAGE, ticketId);
     }

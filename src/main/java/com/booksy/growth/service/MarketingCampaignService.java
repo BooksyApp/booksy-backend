@@ -160,8 +160,9 @@ public class MarketingCampaignService {
     }
 
     public List<Map<String, Object>> recipients(long campaignId) {
+        // No id: an internal row, never exposed (UUID phase 2); client_id is flipped to its UUID.
         return jdbc.queryForList(
-                "SELECT id, client_id, email, phone, status, error FROM marketing_campaign_recipients "
+                "SELECT client_id, email, phone, status, error FROM marketing_campaign_recipients "
                 + "WHERE campaign_id = ? ORDER BY status, id", campaignId);
     }
 

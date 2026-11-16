@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
 /** #301: define a prepaid session package. */
 public record ServicePackageRequest(
         @NotBlank @Size(max = 255) String name,
-        @Positive Long serviceId,
+        Object serviceId,   // number or public UUID, resolved by the controller
         @NotNull @Positive Integer sessionsTotal,
         @NotNull @PositiveOrZero BigDecimal price,
         Boolean active

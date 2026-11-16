@@ -27,11 +27,11 @@ public class PackageService {
     }
 
     @Transactional
-    public Map<String, Object> createPackage(long businessId, ServicePackageRequest req) {
+    public Map<String, Object> createPackage(long businessId, ServicePackageRequest req, Long serviceId) {
         Long id = jdbc.queryForObject(
                 "INSERT INTO service_packages (business_id, name, service_id, sessions_total, price, active) "
                 + "VALUES (?, ?, ?, ?, ?, COALESCE(?, true)) RETURNING id",
-                Long.class, businessId, req.name(), req.serviceId(), req.sessionsTotal(), req.price(), req.active());
+                Long.class, businessId, req.name(), serviceId, req.sessionsTotal(), req.price(), req.active());
         return jdbc.queryForMap("SELECT * FROM service_packages WHERE id = ?", id);
     }
 

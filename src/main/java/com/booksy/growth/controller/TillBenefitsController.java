@@ -29,6 +29,7 @@ public class TillBenefitsController {
     private final JdbcTemplate jdbc;
     private final LoyaltyService loyalty;
 
+    @GrowthIdsOut.Out(nested = {"memberships=CLIENT_MEMBERSHIP", "packages=CLIENT_PACKAGE", "giftCards=GIFT_CARD"})
     @GetMapping("/api/businesses/{businessId}/clients/{clientId}/benefits")
     public Map<String, Object> benefits(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         Map<String, Object> out = new LinkedHashMap<>();

@@ -51,6 +51,7 @@ public class PromotionController {
      * <p>Returns it PENDING with the total to charge. Placement does not begin until the
      * money is confirmed — a declined card must not buy a week at the top of the list.
      */
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping
     public Map<String, Object> buy(@PathVariable long businessId,
                                    @RequestBody BuyRequest body,
@@ -99,17 +100,20 @@ public class PromotionController {
     }
 
     /** Stop delivering. The paused days are added back to the end when it resumes. */
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping("/{promotionId}/pause")
     public Map<String, Object> pause(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         return promotions.pause(businessId, promotionId);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping("/{promotionId}/resume")
     public Map<String, Object> resume(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         return promotions.resume(businessId, promotionId);
     }
 
     /** Change the daily rate of a campaign that is already running. */
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping("/{promotionId}/budget")
     public Map<String, Object> budget(@PathVariable long businessId,
                                       @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
@@ -118,12 +122,14 @@ public class PromotionController {
     }
 
     /** What this salon has bought, and what each one returned. */
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @GetMapping("/history")
     public List<Map<String, Object>> history(@PathVariable long businessId) {
         return promotions.history(businessId);
     }
 
     /** The daily chart behind one promotion — the thing the salon actually paid to see. */
+    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @GetMapping("/{promotionId}/daily")
     public List<Map<String, Object>> daily(@PathVariable long businessId,
                                            @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {

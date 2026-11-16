@@ -32,17 +32,20 @@ public class PromoController {
         this.promos = promos;
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.PROMO_CODE)
     @PostMapping("/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@PathVariable long businessId, @Valid @RequestBody PromoCodeRequest body) {
         return promos.create(businessId, body);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.PROMO_CODE)
     @GetMapping("/business/{businessId}")
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return promos.list(businessId);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.PROMO_CODE)
     @DeleteMapping("/business/{businessId}/{id}")
     public Map<String, Object> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PROMO_CODE) long id) {
         return promos.deactivate(businessId, id);

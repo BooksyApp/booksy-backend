@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.growth.dto.IssueGiftCardRequest;
 import com.booksy.growth.dto.RedeemGiftCardRequest;
 import com.booksy.growth.service.GiftCardService;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #301: gift cards.
@@ -23,15 +24,18 @@ import com.booksy.growth.service.GiftCardService;
 public class GiftCardController {
 
     private final GiftCardService giftCards;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
-    public GiftCardController(GiftCardService giftCards) {
+    public GiftCardController(GiftCardService giftCards, com.booksy.platform.ids.api.PublicIds publicIds) {
         this.giftCards = giftCards;
+        this.publicIds = publicIds;
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.GIFT_CARD)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> issue(@Valid @RequestBody IssueGiftCardRequest body) {
-        return giftCards.issue(body.businessId(), body.amount(), body.email(), body.expiresAt());
+        return giftCards.issue(GrowthIdsOut.in(publicIds, PublicIdKind.BUSINESS, body.businessId(), null), body.amount(), body.email(), body.expiresAt());
     }
 
     /**
@@ -39,11 +43,13 @@ public class GiftCardController {
      * businessId is checked against the caller by TenantAuthorizationFilter and against
      * the card here; another salon's code answers 404 like a code that does not exist.
      */
+    @GrowthIdsOut.Out(PublicIdKind.GIFT_CARD)
     @GetMapping("/{code}")
     public Map<String, Object> lookup(@PathVariable String code, @RequestParam long businessId) {
         return giftCards.lookupForBusiness(code, businessId);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.GIFT_CARD)
     @PostMapping("/{code}/redeem")
     public Map<String, Object> redeem(@PathVariable String code, @RequestParam long businessId,
             @Valid @RequestBody RedeemGiftCardRequest body) {

@@ -7,6 +7,6 @@ import java.time.Instant;
  * people: those are ops' working fields.
  */
 public record TicketView(String ref, String requesterType, String category, String subject, String status,
-                         String name, String email, String bookingRef, Long businessId,
+                         String name, String email, String bookingRef, java.util.UUID businessId,
                          Instant createdAt, Instant updatedAt, Instant lastMessageAt, Instant resolvedAt) {
 }

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.growth.service.ReferralService;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * customer-app: the referral programme from the side of the person doing the referring.
@@ -41,6 +42,7 @@ public class CustomerReferralController {
     private final JdbcTemplate jdbc;
 
     /** Every code this customer holds, across the salons they have visited. */
+    @GrowthIdsOut.Out(PublicIdKind.REFERRAL_CODE)
     @GetMapping
     public List<Map<String, Object>> myCodes(Authentication auth) {
         String email = requireEmail(auth);
@@ -64,6 +66,7 @@ public class CustomerReferralController {
      * salon that runs no referral programme has none, and the honest answer is that there
      * is nothing to share rather than a code that can never pay out.
      */
+    @GrowthIdsOut.Out(PublicIdKind.REFERRAL_CODE)
     @GetMapping("/my-code")
     public Map<String, Object> myCode(Authentication auth, @RequestParam long businessId) {
         String email = requireEmail(auth);
@@ -111,6 +114,7 @@ public class CustomerReferralController {
     }
 
     /** Redeem someone else's code. The reward is settled later, once this visit is paid for. */
+    @GrowthIdsOut.Out(PublicIdKind.REFERRAL_USAGE)
     @PostMapping("/redeem")
     public Map<String, Object> redeem(Authentication auth, @RequestBody Map<String, Object> body) {
         String email = requireEmail(auth);

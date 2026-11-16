@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.api.BookingRefs;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
 import com.booksy.support.dto.CreateTicketRequest;
 import com.booksy.support.dto.GuestTicketRequest;
 import com.booksy.support.dto.MessageView;
@@ -44,6 +46,7 @@ public class SupportTicketService {
     private final SupportMailer mailer;
     private final GuestLinks guestLinks;
     private final BookingRefs bookingRefs;
+    private final PublicIds publicIds;
 
     /** Who is asking, resolved once per request from the verified user id. */
     public record Requester(long userId, String email, String name, RequesterType type, Long businessId,
@@ -204,8 +207,18 @@ public class SupportTicketService {
 
     TicketView view(SupportTicket t) {
         return new TicketView(t.ref(), t.requesterType().name(), t.category().name(), t.subject(), t.status().name(),
-                t.name(), t.email(), bookingRef(t.relatedBookingId()), t.businessId(),
+                t.name(), t.email(), bookingRef(t.relatedBookingId()), publicId(PublicIdKind.BUSINESS, t.businessId()),
                 t.createdAt(), t.updatedAt(), t.lastMessageAt(), t.resolvedAt());
+    }
+
+    /** UUID phase 2: responses carry the public id, never the internal one. */
+    java.util.UUID publicId(PublicIdKind kind, Long id) {
+        if (id == null) return null;
+        try {
+            return publicIds.toPublic(kind, id);
+        } catch (RuntimeException gone) {   // row deleted since: show nothing rather than fail the ticket
+            return null;
+        }
     }
 
     String bookingRef(Long bookingId) {
@@ -218,7 +231,7 @@ public class SupportTicketService {
     }
 
     static MessageView messageView(SupportMessage m) {
-        return new MessageView(m.id(), m.authorType().name(), m.authorType() == AuthorType.ADMIN ? "Booqi" : m.authorName(),
+        return new MessageView(m.publicId(), m.authorType().name(), m.authorType() == AuthorType.ADMIN ? "Booqi" : m.authorName(),
                 m.body(), m.internal(), m.createdAt());
     }
 

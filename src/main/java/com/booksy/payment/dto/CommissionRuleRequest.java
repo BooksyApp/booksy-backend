@@ -15,9 +15,9 @@ import jakarta.validation.constraints.Size;
  * (#176), which a record cannot express.
  */
 public record CommissionRuleRequest(
-        Long businessId,
-        Long staffId,
-        Long serviceId,
+        @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+        @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId,
+        @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.booksy.payment.IdOfJson.class) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
         @Size(max = 50) String category,
         @Size(max = 20) String type,
         BigDecimal value,

@@ -1,5 +1,6 @@
 package com.booksy.growth.controller;
 
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,6 +38,7 @@ public class CustomerWalletController {
 
     private final JdbcTemplate jdbc;
 
+    @GrowthIdsOut.Out(nested = {"packages=CLIENT_PACKAGE"})
     @GetMapping
     public Map<String, Object> wallet(Authentication auth) {
         String email = requireEmail(auth);

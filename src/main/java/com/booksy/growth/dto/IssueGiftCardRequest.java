@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Positive;
 
 /** #301: issue a gift card. */
 public record IssueGiftCardRequest(
-        @NotNull @Positive Long businessId,
+        @NotNull Object businessId,   // number or public UUID
         @NotNull @Positive BigDecimal amount,
         @Email String email,
         LocalDateTime expiresAt

@@ -32,6 +32,7 @@ public class LoyaltySettingsController {
 
     private final JdbcTemplate jdbc;
     private final com.booksy.growth.service.LoyaltyService loyalty;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
     @GetMapping("/api/businesses/{businessId}/loyalty-settings")
     public Map<String, Object> get(@PathVariable long businessId) {
@@ -62,7 +63,7 @@ public class LoyaltySettingsController {
         }
         if (body.containsKey("rewardServiceId")) {
             jdbc.update("UPDATE businesses SET loyalty_reward_service_id = ? WHERE id = ?",
-                    longOrNull(body.get("rewardServiceId")), businessId);
+                    GrowthIdsOut.in(publicIds, PublicIdKind.SERVICE, body.get("rewardServiceId"), businessId), businessId);
         }
         return get(businessId);
     }

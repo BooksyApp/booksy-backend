@@ -26,16 +26,20 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class LoyaltyCardController {
 
     private final LoyaltyCardService cards;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
+    @GrowthIdsOut.Out(PublicIdKind.LOYALTY_CARD)
     @GetMapping
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return cards.list(businessId);
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.LOYALTY_CARD)
     @PostMapping
     public ResponseEntity<Map<String, Object>> create(@PathVariable long businessId,
                                                       @RequestBody Map<String, Object> body) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(cards.create(businessId, body));
+        return ResponseEntity.status(HttpStatus.CREATED).body(cards.create(businessId,
+                GrowthIdsOut.in(publicIds, body, Map.of("rewardServiceId", PublicIdKind.SERVICE), businessId)));
     }
 
     @DeleteMapping("/{cardId}")
@@ -44,12 +48,15 @@ public class LoyaltyCardController {
         return ResponseEntity.noContent().build();
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.LOYALTY_CARD)
     @PutMapping("/{cardId}/style")
     public Map<String, Object> restyle(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId,
                                        @RequestBody Map<String, Object> body) {
-        return cards.restyle(businessId, cardId, body);
+        return cards.restyle(businessId, cardId,
+                GrowthIdsOut.in(publicIds, body, Map.of("rewardServiceId", PublicIdKind.SERVICE), businessId));
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.CLIENT_LOYALTY_CARD)
     @GetMapping("/{cardId}/holders")
     public List<Map<String, Object>> holders(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId) {
         return cards.holders(businessId, cardId);

@@ -28,6 +28,7 @@ public class MarketingCampaignController {
         this.campaigns = campaigns;
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.MARKETING_CAMPAIGN)
     @GetMapping("/business/{businessId}")
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return campaigns.list(businessId);
@@ -40,6 +41,7 @@ public class MarketingCampaignController {
         return campaigns.preview(businessId, segment.toUpperCase(), channel.toUpperCase());
     }
 
+    @GrowthIdsOut.Out(PublicIdKind.MARKETING_CAMPAIGN)
     @PostMapping("/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@PathVariable long businessId, @RequestBody Map<String, Object> body) {
@@ -47,6 +49,7 @@ public class MarketingCampaignController {
     }
 
     /** Freeze the recipient list and hand off for delivery. */
+    @GrowthIdsOut.Out(PublicIdKind.MARKETING_CAMPAIGN)
     @PostMapping("/business/{businessId}/{campaignId}/queue")
     public Map<String, Object> queue(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MARKETING_CAMPAIGN) long campaignId) {
         return campaigns.queue(businessId, campaignId);

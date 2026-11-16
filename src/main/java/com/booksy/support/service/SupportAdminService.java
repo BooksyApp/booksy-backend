@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.support.api.SupportTicketApi;
 import com.booksy.support.dto.AdminTicketList;
 import com.booksy.support.dto.AdminTicketThread;
@@ -94,7 +95,8 @@ public class SupportAdminService implements SupportTicketApi {
     }
 
     private AdminTicketView view(SupportTicket t) {
-        return new AdminTicketView(t.ref(), t.requesterType().name(), t.userId(), t.businessId(),
+        return new AdminTicketView(t.ref(), t.requesterType().name(), tickets.publicId(PublicIdKind.USER, t.userId()),
+                tickets.publicId(PublicIdKind.BUSINESS, t.businessId()),
                 repo.businessName(t.businessId()).orElse(null), t.email(), t.name(), t.category().name(), t.subject(),
                 t.status().name(), t.priority().name(), t.assignee(), tickets.bookingRef(t.relatedBookingId()),
                 t.locale(), t.lastAuthorType().name(), repo.messageCount(t.id()),

@@ -73,10 +73,15 @@ public class ReferralService {
         return toCodeDto(rows.get(0));
     }
 
-    /** The code belonging to one referrer, used by the client app to show "your code". */
-    public Map<String, Object> findByOwner(long ownerId) {
+    /**
+     * The salon owner's own (UNIVERSAL) code. owner_id is a users id only for UNIVERSAL codes —
+     * CLIENT_REFERRAL owners are clients and BUSINESS_REFERRAL owners are salons — so the kind
+     * is checked explicitly: a user id must never match another kind's row by coincidence.
+     */
+    public Map<String, Object> findByOwner(long ownerUserId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                CODE_SELECT + "WHERE owner_id = ? AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1", ownerId);
+                CODE_SELECT + "WHERE owner_id = ? AND type = 'UNIVERSAL' AND status = 'ACTIVE' "
+                        + "ORDER BY created_at DESC LIMIT 1", ownerUserId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No referral code for this owner");
         return toCodeDto(rows.get(0));
     }
