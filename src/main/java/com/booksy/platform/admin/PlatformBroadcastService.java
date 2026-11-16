@@ -48,14 +48,15 @@ public class PlatformBroadcastService {
     /**
      * R02 G4: a customer the salon brought is the salon's, not booqi's audience. Someone who
      * has booked, and every one of whose bookings came through a salon's own channel (its link,
-     * its QR code, or entered by the salon in the hub), never gets booqi's marketing. One booking
+     * its QR code, entered by the salon in the hub, or by booqi's admin on the salon's behalf)
+     * never gets booqi's marketing. A booking through the API (booqi's own app) keeps them. One booking
      * through booqi (the marketplace, or the generic "web" / unknown of older rows) is enough to
      * stay; so is having no booking at all (they signed up on booqi).
      */
     private static final String NOT_SALON_BROUGHT =
             " AND NOT (EXISTS (SELECT 1 FROM appointments sb WHERE LOWER(sb.client_email) = LOWER(u.email)) "
             + "AND NOT EXISTS (SELECT 1 FROM appointments sb WHERE LOWER(sb.client_email) = LOWER(u.email) "
-            + "AND (sb.booking_source IS NULL OR sb.booking_source NOT IN ('web_link', 'qr', 'hub'))))";
+            + "AND (sb.booking_source IS NULL OR sb.booking_source NOT IN ('web_link', 'qr', 'hub', 'admin'))))";
 
     /** Promotional mail to customers needs a recorded opt-in; no record means no consent. */
     private static final String CUSTOMER_OPTED_IN =
