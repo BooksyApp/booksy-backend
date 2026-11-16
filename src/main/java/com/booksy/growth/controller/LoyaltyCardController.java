@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.growth.service.LoyaltyCardService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** Stamp cards, from the salon's side. Under /api/businesses so the tenant filter applies. */
 @RestController
@@ -37,32 +39,32 @@ public class LoyaltyCardController {
     }
 
     @DeleteMapping("/{cardId}")
-    public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable long cardId) {
+    public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId) {
         cards.deactivate(businessId, cardId);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{cardId}/style")
-    public Map<String, Object> restyle(@PathVariable long businessId, @PathVariable long cardId,
+    public Map<String, Object> restyle(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId,
                                        @RequestBody Map<String, Object> body) {
         return cards.restyle(businessId, cardId, body);
     }
 
     @GetMapping("/{cardId}/holders")
-    public List<Map<String, Object>> holders(@PathVariable long businessId, @PathVariable long cardId) {
+    public List<Map<String, Object>> holders(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId) {
         return cards.holders(businessId, cardId);
     }
 
     @PostMapping("/{cardId}/holders/{clientId}")
-    public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable long cardId,
-                                         @PathVariable long clientId) {
+    public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId,
+                                         @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         cards.addHolder(businessId, cardId, clientId);
         return Map.of("added", true);
     }
 
     @PostMapping("/{cardId}/holders/{clientId}/stamp")
-    public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable long cardId,
-                                     @PathVariable long clientId,
+    public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.LOYALTY_CARD) long cardId,
+                                     @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                      @RequestBody(required = false) Map<String, Object> body) {
         int delta = body == null || body.get("delta") == null ? 1
                 : Integer.parseInt(String.valueOf(body.get("delta")).trim());

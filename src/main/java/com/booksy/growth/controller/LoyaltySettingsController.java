@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * The salon's loyalty rules: points per unit spent, and the stamp card.
  *
@@ -113,7 +116,7 @@ public class LoyaltySettingsController {
 
     /** Puts a client on the card. Idempotent: an existing holder is left as they are. */
     @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}")
-    public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable long clientId) {
+    public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         Integer exists = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM loyalty_accounts WHERE business_id = ? AND client_id = ?",
                 Integer.class, businessId, clientId);
@@ -129,7 +132,7 @@ public class LoyaltySettingsController {
      * The reward is granted the moment the card is full, exactly as a paid visit does it.
      */
     @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}/stamp")
-    public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable long clientId,
+    public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                      @RequestBody(required = false) Map<String, Object> body) {
         int delta = body == null || body.get("delta") == null ? 1
                 : Integer.parseInt(String.valueOf(body.get("delta")).trim());

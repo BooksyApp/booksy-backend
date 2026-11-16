@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.growth.dto.BuyPackageRequest;
 import com.booksy.growth.dto.ServicePackageRequest;
 import com.booksy.growth.service.PackageService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #301: prepaid session packages.
@@ -48,7 +50,7 @@ public class PackageController {
     }
 
     @GetMapping("/client/{clientId}")
-    public List<Map<String, Object>> forClient(@PathVariable long clientId) {
+    public List<Map<String, Object>> forClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         return packages.listForClient(clientId);
     }
 }

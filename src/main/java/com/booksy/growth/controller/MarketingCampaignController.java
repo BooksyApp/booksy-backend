@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.growth.service.MarketingCampaignService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** salon-hub #46: real campaigns, replacing a page of hardcoded demo figures. */
 @RestController
@@ -46,12 +48,12 @@ public class MarketingCampaignController {
 
     /** Freeze the recipient list and hand off for delivery. */
     @PostMapping("/business/{businessId}/{campaignId}/queue")
-    public Map<String, Object> queue(@PathVariable long businessId, @PathVariable long campaignId) {
+    public Map<String, Object> queue(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MARKETING_CAMPAIGN) long campaignId) {
         return campaigns.queue(businessId, campaignId);
     }
 
     @GetMapping("/{campaignId}/recipients")
-    public List<Map<String, Object>> recipients(@PathVariable long campaignId) {
+    public List<Map<String, Object>> recipients(@PathVariable @IdOf(PublicIdKind.MARKETING_CAMPAIGN) long campaignId) {
         return campaigns.recipients(campaignId);
     }
 }

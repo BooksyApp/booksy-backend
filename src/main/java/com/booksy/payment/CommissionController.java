@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.payment.dto.CommissionRuleRequest;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Commission Rules — define what % or flat fee each staff member earns per category.
@@ -47,7 +49,7 @@ public class CommissionController {
 
     @GetMapping("/api/commission-rules/business/{businessId}/staff/{staffId}")
     public List<Map<String, Object>> getRulesByStaff(@PathVariable Long businessId,
-                                                     @PathVariable Long staffId) {
+                                                     @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return commissions.rulesByStaff(businessId, staffId);
     }
 
@@ -58,18 +60,18 @@ public class CommissionController {
     }
 
     @PutMapping("/api/commission-rules/{id}")
-    public Map<String, Object> updateRule(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    public Map<String, Object> updateRule(@PathVariable @IdOf(PublicIdKind.COMMISSION_RULE) Long id, @RequestBody Map<String, Object> body) {
         return commissions.updateRule(id, body);
     }
 
     @PutMapping("/api/commission-rules/{id}/deactivate")
-    public Map<String, Object> deactivateRule(@PathVariable Long id) {
+    public Map<String, Object> deactivateRule(@PathVariable @IdOf(PublicIdKind.COMMISSION_RULE) Long id) {
         return commissions.deactivateRule(id);
     }
 
     @DeleteMapping("/api/commission-rules/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteRule(@PathVariable Long id) {
+    public void deleteRule(@PathVariable @IdOf(PublicIdKind.COMMISSION_RULE) Long id) {
         commissions.deleteRule(id);
     }
 
@@ -83,24 +85,24 @@ public class CommissionController {
 
     @GetMapping("/api/commissions/business/{businessId}/staff/{staffId}")
     public List<Map<String, Object>> getCommissions(@PathVariable Long businessId,
-                                                    @PathVariable Long staffId) {
+                                                    @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return commissions.commissions(businessId, staffId);
     }
 
     @GetMapping("/api/commissions/business/{businessId}/staff/{staffId}/pending")
     public List<Map<String, Object>> getPendingCommissions(@PathVariable Long businessId,
-                                                           @PathVariable Long staffId) {
+                                                           @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return commissions.pendingCommissions(businessId, staffId);
     }
 
     @GetMapping("/api/commissions/business/{businessId}/staff/{staffId}/total-pending")
     public Map<String, Object> getTotalPending(@PathVariable Long businessId,
-                                               @PathVariable Long staffId) {
+                                               @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return commissions.totalPending(businessId, staffId);
     }
 
     @PutMapping("/api/commissions/{id}/cancel")
-    public Map<String, Object> cancelCommission(@PathVariable Long id) {
+    public Map<String, Object> cancelCommission(@PathVariable @IdOf(PublicIdKind.COMMISSION) Long id) {
         return commissions.cancelCommission(id);
     }
 

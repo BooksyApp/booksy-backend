@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.growth.service.ReferralService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * salon-hub #32: the Referral Program page was dead on arrival — referralService.ts
@@ -79,7 +81,7 @@ public class ReferralController {
      * and pay the referrer if so. Safe to call repeatedly — a settled usage is rejected.
      */
     @PutMapping("/usages/{usageId}/process")
-    public Map<String, Object> process(@PathVariable long usageId) {
+    public Map<String, Object> process(@PathVariable @IdOf(PublicIdKind.REFERRAL_USAGE) long usageId) {
         return referrals.process(usageId);
     }
 }

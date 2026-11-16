@@ -8,6 +8,9 @@ import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * The salon's money, past the point where Stripe stops caring: payouts, tips, the cash
  * drawer, invoices and kept deposits.
@@ -61,7 +64,7 @@ public class MoneyController {
     }
 
     @GetMapping("/payouts/{batchId}")
-    public Map<String, Object> payout(@PathVariable long businessId, @PathVariable long batchId) {
+    public Map<String, Object> payout(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYOUT_BATCH) long batchId) {
         return payouts.batch(businessId, batchId);
     }
 
@@ -74,7 +77,7 @@ public class MoneyController {
     }
 
     @PutMapping("/payouts/{batchId}/status")
-    public Map<String, Object> payoutStatus(@PathVariable long businessId, @PathVariable long batchId,
+    public Map<String, Object> payoutStatus(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYOUT_BATCH) long batchId,
                                             @RequestBody PayoutStatusRequest body) {
         return payouts.markStatus(businessId, batchId, body.status(), body.reference());
     }
@@ -92,7 +95,7 @@ public class MoneyController {
 
     @GetMapping("/tips/lines")
     public List<Map<String, Object>> tipLines(@PathVariable long businessId,
-                                              @RequestParam(required = false) Long staffId,
+                                              @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Long staffId,
                                               @RequestParam(required = false) String from,
                                               @RequestParam(required = false) String to) {
         return tips.list(businessId, staffId, from, to);
@@ -134,7 +137,7 @@ public class MoneyController {
     public record DrawerOpenRequest(BigDecimal openingFloat, Long staffId) {}
 
     @PostMapping("/cash-drawer/{sessionId}/close")
-    public Map<String, Object> closeDrawer(@PathVariable long businessId, @PathVariable long sessionId,
+    public Map<String, Object> closeDrawer(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CASH_DRAWER_SESSION) long sessionId,
                                            @RequestBody DrawerCloseRequest body) {
         return drawer.close(businessId, sessionId, body.countedCash(), body.staffId(), body.notes());
     }
@@ -142,7 +145,7 @@ public class MoneyController {
     public record DrawerCloseRequest(BigDecimal countedCash, Long staffId, String notes) {}
 
     @PostMapping("/cash-drawer/{sessionId}/movements")
-    public Map<String, Object> drawerMovement(@PathVariable long businessId, @PathVariable long sessionId,
+    public Map<String, Object> drawerMovement(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CASH_DRAWER_SESSION) long sessionId,
                                               @RequestBody DrawerMovementRequest body) {
         return drawer.move(businessId, sessionId, body.direction(), body.amount(), body.reason(), body.staffId());
     }
@@ -159,7 +162,7 @@ public class MoneyController {
     }
 
     @GetMapping("/invoices/{invoiceId}")
-    public Map<String, Object> invoice(@PathVariable long businessId, @PathVariable long invoiceId) {
+    public Map<String, Object> invoice(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.INVOICE) long invoiceId) {
         return invoices.get(businessId, invoiceId);
     }
 
@@ -174,7 +177,7 @@ public class MoneyController {
                                  String buyerTaxNumber, String buyerEmail) {}
 
     @PostMapping("/invoices/{invoiceId}/void")
-    public Map<String, Object> voidInvoice(@PathVariable long businessId, @PathVariable long invoiceId,
+    public Map<String, Object> voidInvoice(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.INVOICE) long invoiceId,
                                            @RequestBody(required = false) VoidRequest body) {
         return invoices.voidInvoice(businessId, invoiceId, body != null ? body.reason() : null);
     }

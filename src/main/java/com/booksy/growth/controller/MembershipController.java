@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.growth.service.MembershipService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Memberships from both sides: the salon defining plans, and the customer holding them.
@@ -46,25 +48,25 @@ public class MembershipController {
     }
 
     @PutMapping("/api/businesses/{businessId}/memberships/{id}")
-    public Map<String, Object> update(@PathVariable long businessId, @PathVariable long id,
+    public Map<String, Object> update(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                       @RequestBody Map<String, Object> body) {
         return memberships.update(businessId, id, body);
     }
 
     @DeleteMapping("/api/businesses/{businessId}/memberships/{id}")
-    public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable long id) {
+    public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
         memberships.deactivate(businessId, id);
         return ResponseEntity.noContent().build();
     }
 
     /** The services a plan covers. An empty list means every service at the salon. */
     @GetMapping("/api/businesses/{businessId}/memberships/{id}/services")
-    public List<Long> services(@PathVariable long businessId, @PathVariable long id) {
+    public List<Long> services(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
         return memberships.servicesOf(id);
     }
 
     @PutMapping("/api/businesses/{businessId}/memberships/{id}/services")
-    public List<Long> setServices(@PathVariable long businessId, @PathVariable long id,
+    public List<Long> setServices(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                   @RequestBody Map<String, Object> body) {
         Object ids = body.get("serviceIds");
         memberships.setServices(businessId, id,
@@ -99,7 +101,7 @@ public class MembershipController {
     }
 
     @PostMapping("/api/customer/memberships/{id}/cancel")
-    public Map<String, Object> cancel(Authentication auth, @PathVariable long id) {
+    public Map<String, Object> cancel(Authentication auth, @PathVariable @IdOf(PublicIdKind.CLIENT_MEMBERSHIP) long id) {
         return memberships.cancel(requireEmail(auth), id);
     }
 

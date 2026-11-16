@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.growth.service.PromotionService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * A salon buying promoted placement, and reading what it bought (#128).
@@ -65,7 +67,7 @@ public class PromotionController {
      */
     @PostMapping("/{promotionId}/activate")
     public Map<String, Object> activate(@PathVariable long businessId,
-                                        @PathVariable long promotionId,
+                                        @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
                                         @RequestBody(required = false) ActivateRequest body) {
         promotions.activate(promotionId, body == null ? null : body.paymentIntentId());
         return promotions.quote(businessId, null, 7);
@@ -79,7 +81,7 @@ public class PromotionController {
      */
     @PostMapping("/{promotionId}/checkout")
     public Map<String, Object> checkout(@PathVariable long businessId,
-                                        @PathVariable long promotionId,
+                                        @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
                                         @RequestBody(required = false) CheckoutRequest body,
                                         java.security.Principal principal) {
         String url = promotions.checkoutUrl(businessId, promotionId,
@@ -91,26 +93,26 @@ public class PromotionController {
 
     /** Drop a reservation that was never paid for, so a new one can be started. */
     @PostMapping("/{promotionId}/discard")
-    public Map<String, Object> discard(@PathVariable long businessId, @PathVariable long promotionId) {
+    public Map<String, Object> discard(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         promotions.discard(businessId, promotionId);
         return promotions.quote(businessId, null, 7);
     }
 
     /** Stop delivering. The paused days are added back to the end when it resumes. */
     @PostMapping("/{promotionId}/pause")
-    public Map<String, Object> pause(@PathVariable long businessId, @PathVariable long promotionId) {
+    public Map<String, Object> pause(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         return promotions.pause(businessId, promotionId);
     }
 
     @PostMapping("/{promotionId}/resume")
-    public Map<String, Object> resume(@PathVariable long businessId, @PathVariable long promotionId) {
+    public Map<String, Object> resume(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         return promotions.resume(businessId, promotionId);
     }
 
     /** Change the daily rate of a campaign that is already running. */
     @PostMapping("/{promotionId}/budget")
     public Map<String, Object> budget(@PathVariable long businessId,
-                                      @PathVariable long promotionId,
+                                      @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
                                       @RequestBody BuyRequest body) {
         return promotions.changeBudget(businessId, promotionId, body.dailyBudget());
     }
@@ -124,7 +126,7 @@ public class PromotionController {
     /** The daily chart behind one promotion — the thing the salon actually paid to see. */
     @GetMapping("/{promotionId}/daily")
     public List<Map<String, Object>> daily(@PathVariable long businessId,
-                                           @PathVariable long promotionId) {
+                                           @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
         return promotions.daily(businessId, promotionId);
     }
 

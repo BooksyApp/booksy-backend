@@ -11,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.payment.dto.CommissionPaymentRequest;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #17 (salon-hub): recording that a business paid a staff member (settling pending
@@ -36,13 +38,13 @@ public class CommissionPaymentController {
 
     @GetMapping("/business/{businessId}/staff/{staffId}")
     public List<Map<String, Object>> getPaymentsByStaff(@PathVariable Long businessId,
-                                                         @PathVariable Long staffId) {
+                                                         @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return payments.paymentsByStaff(businessId, staffId);
     }
 
     @GetMapping("/business/{businessId}/staff/{staffId}/date-range")
     public List<Map<String, Object>> getPaymentsByDateRange(
-            @PathVariable Long businessId, @PathVariable Long staffId,
+            @PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         return payments.paymentsByDateRange(businessId, staffId, startDate, endDate);
@@ -54,12 +56,12 @@ public class CommissionPaymentController {
     }
 
     @PutMapping("/{id}/status")
-    public Map<String, Object> updateStatus(@PathVariable Long id, @RequestParam String status) {
+    public Map<String, Object> updateStatus(@PathVariable @IdOf(PublicIdKind.COMMISSION_PAYMENT) Long id, @RequestParam String status) {
         return payments.updateStatus(id, status);
     }
 
     @PutMapping("/{id}/cancel")
-    public Map<String, Object> cancelPayment(@PathVariable Long id) {
+    public Map<String, Object> cancelPayment(@PathVariable @IdOf(PublicIdKind.COMMISSION_PAYMENT) Long id) {
         return payments.cancelPayment(id);
     }
 }

@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.growth.service.LoyaltyService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Everything the till needs to know about one client before it can price a bill: what
@@ -28,7 +30,7 @@ public class TillBenefitsController {
     private final LoyaltyService loyalty;
 
     @GetMapping("/api/businesses/{businessId}/clients/{clientId}/benefits")
-    public Map<String, Object> benefits(@PathVariable long businessId, @PathVariable long clientId) {
+    public Map<String, Object> benefits(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("points", loyalty.balance(businessId, clientId));
         out.putAll(loyalty.visitReward(businessId, clientId));

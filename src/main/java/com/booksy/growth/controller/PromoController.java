@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.growth.dto.PromoCodeRequest;
 import com.booksy.growth.service.PromoService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #303: promo codes, tenant-scoped by the {@code /business/{id}} path segment.
@@ -42,7 +44,7 @@ public class PromoController {
     }
 
     @DeleteMapping("/business/{businessId}/{id}")
-    public Map<String, Object> deactivate(@PathVariable long businessId, @PathVariable long id) {
+    public Map<String, Object> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PROMO_CODE) long id) {
         return promos.deactivate(businessId, id);
     }
 
