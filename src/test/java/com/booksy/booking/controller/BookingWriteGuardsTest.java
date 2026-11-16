@@ -98,7 +98,7 @@ class BookingWriteGuardsTest {
         java.util.UUID foreign = java.util.UUID.randomUUID();
         when(appts.serviceSnapshot(anyLong(), anyLong()))
                 .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
-        when(appts.visitBelongsElsewhere(foreign, 1L, null, null, null, null)).thenReturn(true);
+        when(appts.visitBelongsElsewhere(foreign, 1L, null, null, "A", null)).thenReturn(true);
         assertThatThrownBy(() -> controller.createBooking(req(1, 5, foreign), null, null))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400");
