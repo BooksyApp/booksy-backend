@@ -28,7 +28,7 @@ import java.util.UUID;
  * <p>With {@link #WELL_KNOWN} (Eng B): {@code flip(ids, rows, PublicIdKind.SALE)} maps {@code id}
  * to the given kind and every well-known reference key (businessId, staffId, serviceId…) by name;
  * {@code extra} adds or overrides keys. The {@code id} kind is always explicit, never defaulted.
- * Records/DTOs: inject {@link Flipper}, which turns them into a Map tree with the application's
+ * Records/DTOs: inject {@code platform.ids.web.PublicIdFlipper}, which turns them into a Map tree with the application's
  * own ObjectMapper first (so dates and numbers serialize exactly as before).
  */
 public final class PublicIdFlip {
@@ -88,6 +88,16 @@ public final class PublicIdFlip {
 
     /** As {@link #flip(PublicIds, Object, PublicIdKind)}; {@code extra} adds or overrides keys. */
     public static <T> T flip(PublicIds ids, T body, PublicIdKind idKind, Map<String, PublicIdKind> extra) {
+        return flip(ids, body, idKind, extra, Map.of());
+    }
+
+    /**
+     * As above; {@code nestedIds} gives the {@code id} kind of the objects under a key
+     * ({@code "services" -> SERVICE} for {@code {id, services:[{id}]}}). {@code id} is mapped at the
+     * root (each element of a root list) and under these keys only; any other nested id stays as is.
+     */
+    public static <T> T flip(PublicIds ids, T body, PublicIdKind idKind, Map<String, PublicIdKind> extra,
+            Map<String, PublicIdKind> nestedIds) {
         Map<String, PublicIdKind> keys = new HashMap<>();
         WELL_KNOWN.forEach((k, v) -> {
             keys.put(k, v);
@@ -96,49 +106,15 @@ public final class PublicIdFlip {
         keys.remove("id");
         if (idKind != null) keys.put("id", idKind);
         keys.putAll(extra);
-        return flip(ids, body, keys);
+        return flipNested(ids, body, keys, nestedIds);
     }
 
-    /**
-     * The Spring-side entry point: also takes records/DTOs (and lists of them), converted to a
-     * Map tree with the application's ObjectMapper before the ids are flipped.
-     */
-    @org.springframework.stereotype.Component
-    public static class Flipper {
-        private final PublicIds ids;
-        private final com.fasterxml.jackson.databind.ObjectMapper mapper;
-
-        public Flipper(PublicIds ids, com.fasterxml.jackson.databind.ObjectMapper mapper) {
-            this.ids = ids;
-            this.mapper = mapper;
-        }
-
-        public <T> T flip(Object body, PublicIdKind idKind) {
-            return flip(body, idKind, Map.of());
-        }
-
-        @SuppressWarnings("unchecked")
-        public <T> T flip(Object body, PublicIdKind idKind, Map<String, PublicIdKind> extra) {
-            if (body == null) return null;
-            Object tree = isTree(body) ? body : mapper.convertValue(body, Object.class);
-            return (T) PublicIdFlip.flip(ids, tree, idKind, extra);
-        }
-
-        private static boolean isTree(Object o) {
-            if (o instanceof Map<?, ?> m) return m.values().stream().allMatch(Flipper::isTreeValue);
-            if (o instanceof Collection<?> c) return c.stream().allMatch(Flipper::isTreeValue);
-            return false;
-        }
-
-        private static boolean isTreeValue(Object v) {
-            return v == null || v instanceof CharSequence || v instanceof Number || v instanceof Boolean
-                    || v instanceof UUID || v instanceof Enum<?> || v instanceof java.util.Date
-                    || v instanceof java.time.temporal.TemporalAccessor || isTree(v);
-        }
+    public static <T> T flip(PublicIds ids, T body, Map<String, PublicIdKind> keys) {
+        return flipNested(ids, body, keys, Map.of());
     }
 
     @SuppressWarnings("unchecked")
-    public static <T> T flip(PublicIds ids, T body, Map<String, PublicIdKind> keys) {
+    private static <T> T flipNested(PublicIds ids, T body, Map<String, PublicIdKind> keys, Map<String, PublicIdKind> nested) {
         if (body == null || keys.isEmpty()) return body;
         Map<String, PublicIdKind> byKey = new HashMap<>();
         keys.forEach((k, v) -> {
@@ -146,10 +122,10 @@ public final class PublicIdFlip {
             byKey.put(snake(k), v);
         });
         Map<PublicIdKind, Set<Long>> wanted = new HashMap<>();
-        collect(body, byKey, wanted);
+        collect(body, byKey, nested, wanted);
         Map<PublicIdKind, Map<Long, UUID>> resolved = new HashMap<>();
         wanted.forEach((kind, set) -> resolved.put(kind, ids.toPublicAll(kind, set)));
-        return (T) rewrite(body, byKey, resolved);
+        return (T) rewrite(body, byKey, nested, resolved);
     }
 
     static String snake(String camel) {
@@ -161,7 +137,23 @@ public final class PublicIdFlip {
         return sb.toString().toLowerCase(Locale.ROOT);
     }
 
-    private static void collect(Object n, Map<String, PublicIdKind> byKey, Map<PublicIdKind, Set<Long>> out) {
+    /**
+     * The keys for the objects under {@code key}. {@code id} is root-only: below the root it is the
+     * nested kind when one is given, otherwise it is NOT mapped (a sale's items[].id is a sale item,
+     * and resolving it as a sale could return another row's UUID) — it stays numeric for the leak
+     * guard to report.
+     */
+    private static Map<String, PublicIdKind> child(String key, Map<String, PublicIdKind> byKey, Map<String, PublicIdKind> nested) {
+        PublicIdKind k = nested.get(key);
+        if (k == null && !byKey.containsKey("id")) return byKey;
+        Map<String, PublicIdKind> m = new HashMap<>(byKey);
+        if (k == null) m.remove("id");
+        else m.put("id", k);
+        return m;
+    }
+
+    private static void collect(Object n, Map<String, PublicIdKind> byKey, Map<String, PublicIdKind> nested,
+            Map<PublicIdKind, Set<Long>> out) {
         if (n instanceof Map<?, ?> m) {
             for (Map.Entry<?, ?> e : m.entrySet()) {
                 PublicIdKind kind = byKey.get(String.valueOf(e.getKey()));
@@ -171,15 +163,16 @@ public final class PublicIdFlip {
                 } else if (kind != null && v instanceof Collection<?> c && c.stream().allMatch(x -> x == null || x instanceof Number)) {
                     for (Object x : c) if (x != null) out.computeIfAbsent(kind, k -> new HashSet<>()).add(((Number) x).longValue());
                 } else {
-                    collect(v, byKey, out);
+                    collect(v, child(String.valueOf(e.getKey()), byKey, nested), nested, out);
                 }
             }
         } else if (n instanceof Collection<?> c) {
-            for (Object x : c) collect(x, byKey, out);
+            for (Object x : c) collect(x, byKey, nested, out);
         }
     }
 
-    private static Object rewrite(Object n, Map<String, PublicIdKind> byKey, Map<PublicIdKind, Map<Long, UUID>> res) {
+    private static Object rewrite(Object n, Map<String, PublicIdKind> byKey, Map<String, PublicIdKind> nested,
+            Map<PublicIdKind, Map<Long, UUID>> res) {
         if (n instanceof Map<?, ?> m) {
             Map<Object, Object> copy = new java.util.LinkedHashMap<>();
             for (Map.Entry<?, ?> e : m.entrySet()) {
@@ -192,14 +185,14 @@ public final class PublicIdFlip {
                     for (Object x : c) l.add(x == null ? null : str(res.get(kind).get(((Number) x).longValue())));
                     copy.put(e.getKey(), l);
                 } else {
-                    copy.put(e.getKey(), rewrite(v, byKey, res));
+                    copy.put(e.getKey(), rewrite(v, child(String.valueOf(e.getKey()), byKey, nested), nested, res));
                 }
             }
             return copy;
         }
         if (n instanceof List<?> l) {
             List<Object> out = new ArrayList<>(l.size());
-            for (Object x : l) out.add(rewrite(x, byKey, res));
+            for (Object x : l) out.add(rewrite(x, byKey, nested, res));
             return out;
         }
         return n;

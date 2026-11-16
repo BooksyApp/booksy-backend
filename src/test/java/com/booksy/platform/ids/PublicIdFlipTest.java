@@ -78,7 +78,7 @@ class PublicIdFlipTest {
         when(ids.toPublicAll(eq(PublicIdKind.STAFF), any())).thenReturn(Map.of(7L, T7));
         com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper()
                 .findAndRegisterModules().disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        PublicIdFlip.Flipper flipper = new PublicIdFlip.Flipper(ids, om);
+        com.booksy.platform.ids.web.PublicIdFlipper flipper = new com.booksy.platform.ids.web.PublicIdFlipper(ids, om);
 
         List<Map<String, Object>> out = flipper.flip(
                 List.of(new SvcDto(1L, 4L, List.of(7L), java.time.LocalDate.of(2026, 11, 16), "Cut")), PublicIdKind.SERVICE);
@@ -97,5 +97,22 @@ class PublicIdFlipTest {
         when(ids.toPublicAll(any(), any())).thenReturn(Map.of());
         Map<String, Object> out = PublicIdFlip.flip(ids, new HashMap<>(Map.of("id", 5L, "name", "x")), (PublicIdKind) null);
         assertThat(out.get("id")).isEqualTo(5L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void idIsRootOnlyUnlessNested() {
+        PublicIds ids = mock(PublicIds.class);
+        UUID st = UUID.fromString("00000000-0000-4000-8000-0000000000aa");
+        when(ids.toPublicAll(eq(PublicIdKind.SALE), any())).thenReturn(Map.of(1L, S1));
+        when(ids.toPublicAll(eq(PublicIdKind.STAFF), any())).thenReturn(Map.of(2L, st));
+        Map<String, Object> sale = new LinkedHashMap<>();
+        sale.put("id", 1L);
+        sale.put("items", List.of(new HashMap<>(Map.of("id", 2L))));
+        sale.put("staff", List.of(new HashMap<>(Map.of("id", 2L))));
+        Map<String, Object> out = PublicIdFlip.flip(ids, sale, PublicIdKind.SALE, Map.of(), Map.of("staff", PublicIdKind.STAFF));
+        assertThat(out.get("id")).isEqualTo(S1.toString());
+        assertThat(((List<Map<String, Object>>) out.get("items")).get(0).get("id")).isEqualTo(2L);   // not a sale: untouched
+        assertThat(((List<Map<String, Object>>) out.get("staff")).get(0).get("id")).isEqualTo(st.toString());
     }
 }
