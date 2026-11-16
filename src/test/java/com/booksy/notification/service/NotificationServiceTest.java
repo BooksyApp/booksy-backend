@@ -38,6 +38,10 @@ class NotificationServiceTest {
         smsSender = mock(SmsNotificationSender.class);
         jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         when(logRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
+        // The booking an alert is about still exists unless a test says otherwise (review R-2).
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT status FROM appointments"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("CONFIRMED"));
         when(deviceTokenRepo.findByOwnerEmailAndActiveTrue(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.List.of());
         var messageSource = new org.springframework.context.support.ResourceBundleMessageSource();
@@ -217,6 +221,77 @@ class NotificationServiceTest {
             assertThat(l.getSubject()).startsWith("New booking: Casey · Haircut");
             assertThat(l.getBody()).contains("/manage/3/calendar?date=2026-01-15");
         });
+    }
+
+    private void ownerEmail() {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("owner_id"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("owner@salon.test"));
+    }
+
+    private void inVisit() {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT visit_id::text"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of("11111111-2222-3333-4444-555555555555"));
+        ReflectionTestUtils.setField(svc, "visitSettleMs", 0L);
+    }
+
+    @Test
+    @DisplayName("review R-2: no 'new booking' email for a booking deleted before the alert ran")
+    void salonNewAlertSkipsADeletedBooking() {
+        ownerEmail();
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT status FROM appointments"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(java.util.List.of());
+        svc.sendSalonAlert(salonAlert("NEW"));
+        verify(logRepo, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("review R-2: no 'new booking' email for a web cart rolled back (rows gone)")
+    void salonNewAlertSkipsARolledBackVisit() {
+        ownerEmail();
+        inVisit();
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("WHERE visit_id = ?::uuid"),
+                org.mockito.ArgumentMatchers.<Object[]>any())).thenReturn(java.util.List.of());
+        svc.sendSalonAlert(salonAlert("NEW"));
+        verify(logRepo, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("review R-4: visit rows unreadable — the salon still hears about this booking")
+    void salonAlertFallsBackWhenVisitRowsFail() {
+        ownerEmail();
+        inVisit();
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("WHERE visit_id = ?::uuid"),
+                org.mockito.ArgumentMatchers.<Object[]>any())).thenThrow(new RuntimeException("db down"));
+        svc.sendSalonAlert(salonAlert("NEW"));
+        verify(logRepo).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("review R-3: a later, separate cancellation in the same visit is told to the salon")
+    void secondSeparateCancellationInAVisitIsSent() {
+        ownerEmail();
+        inVisit();
+        // An earlier SALON_CANCELLED for the visit exists (per-visit check would say "told")...
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("n.type = ? AND"),
+                org.mockito.ArgumentMatchers.eq(Long.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(1L);
+        // ...but none after THIS booking was cancelled.
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("COALESCE(me.cancelled_at"),
+                org.mockito.ArgumentMatchers.eq(Long.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(0L);
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("WHERE visit_id = ?::uuid"),
+                org.mockito.ArgumentMatchers.<Object[]>any())).thenReturn(java.util.List.of(
+                        java.util.Map.of("service_name", "Cut", "start_time", java.sql.Time.valueOf("10:00:00"),
+                                "end_time", java.sql.Time.valueOf("11:00:00"), "price", new BigDecimal("10.00"),
+                                "status", "CONFIRMED"),
+                        java.util.Map.of("service_name", "Colour", "start_time", java.sql.Time.valueOf("11:00:00"),
+                                "end_time", java.sql.Time.valueOf("12:00:00"), "price", new BigDecimal("20.00"),
+                                "status", "CANCELLED")));
+        svc.sendSalonAlert(salonAlert("CANCELLED"));
+        verify(logRepo).save(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

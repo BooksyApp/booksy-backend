@@ -293,11 +293,20 @@ public class NotificationService {
             return new NotificationResult(true, "Disabled by business settings");
         }
         boolean reschedule = com.booksy.notification.api.SalonBookingAlert.RESCHEDULED.equals(kind);
+        boolean cancel = com.booksy.notification.api.SalonBookingAlert.CANCELLED.equals(kind);
+        boolean isNew = !reschedule && !cancel;
         String visitId = reschedule ? null : visitIdOf(a.bookingId());
-        if (visitId == null) return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
+        if (visitId == null) {
+            // Review R-2: a booking rolled back (deleted) or cancelled before this ran is no news.
+            if (isNew && !bookingStillStands(a.bookingId())) return new NotificationResult(true, "Booking gone");
+            return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
+        }
         if (visitLocks.size() > 1000) visitLocks.clear();
         synchronized (visitLocks.computeIfAbsent("salon:" + visitId, k -> new Object())) {
-            if (visitAlreadyNotified(visitId, type)) {
+            // Review R-3: a cancellation is "already told" only when an earlier visit email went
+            // out after THIS service was cancelled; a later, separate cancellation is news.
+            boolean told = cancel ? salonCancelAlreadyCovered(visitId, a.bookingId()) : visitAlreadyNotified(visitId, type);
+            if (told) {
                 log.info("{} for visit {} already sent — skipping booking {}", type, visitId, a.bookingId());
                 return new NotificationResult(true, "Duplicate visit notification suppressed");
             }
@@ -309,9 +318,15 @@ public class NotificationService {
                 }
             }
             java.util.List<VisitRow> rows = visitRows(visitId);
-            boolean cancel = com.booksy.notification.api.SalonBookingAlert.CANCELLED.equals(kind);
+            // Review R-4: rows unreadable — still tell the salon about this one booking.
+            if (rows == null) return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
             java.util.List<VisitRow> counted = rows.stream()
                     .filter(r -> cancel == "CANCELLED".equalsIgnoreCase(r.status())).toList();
+            // Review R-2: a web cart that failed halfway deletes its rows — nothing new to report.
+            if (isNew && (counted.isEmpty() || !bookingStillStands(a.bookingId()))) {
+                log.info("{} for visit {} skipped: the visit was rolled back", type, visitId);
+                return new NotificationResult(true, "Visit rolled back");
+            }
             if (counted.size() < 2) return sendSalonAlertOne(a, type, a.serviceName(), a.start(), a.end(), a.price());
             java.time.LocalTime start = counted.stream().map(VisitRow::start).filter(java.util.Objects::nonNull)
                     .min(java.util.Comparator.naturalOrder()).orElse(a.start());
@@ -322,6 +337,31 @@ public class NotificationService {
                     : a.price();
             return sendSalonAlertOne(a, type, String.join(" + ", counted.stream().map(VisitRow::service).toList()),
                     start, end, total);
+        }
+    }
+
+    /** The booking still exists and is not cancelled. */
+    private boolean bookingStillStands(Long bookingId) {
+        if (bookingId == null) return true;
+        try {
+            java.util.List<String> st = jdbc.queryForList("SELECT status FROM appointments WHERE id = ?", String.class, bookingId);
+            return !st.isEmpty() && !"CANCELLED".equalsIgnoreCase(st.get(0));
+        } catch (Exception e) {
+            return true; // unknown: send, as before
+        }
+    }
+
+    /** A salon "cancelled" email for this visit was logged after this booking was cancelled. */
+    private boolean salonCancelAlreadyCovered(String visitId, Long bookingId) {
+        try {
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM notification_log n "
+                    + "JOIN appointments v ON v.id = n.booking_id JOIN appointments me ON me.id = ? "
+                    + "WHERE v.visit_id = ?::uuid AND n.type = 'SALON_CANCELLED' AND n.status <> 'FAILED' "
+                    + "AND n.created_at >= COALESCE(me.cancelled_at, me.updated_at)",
+                    Long.class, bookingId, visitId);
+            return n != null && n > 0;
+        } catch (Exception e) {
+            return false;
         }
     }
 
