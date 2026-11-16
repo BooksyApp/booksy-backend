@@ -48,6 +48,9 @@ public class AvailabilityCalculationService {
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;   // booking policy lookup
 
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
+
+    /** Overridable in tests; production reads the real (UTC) instant. */
+    java.time.Clock clock = java.time.Clock.systemUTC();
     private static final int[] ZERO_PAD = {0, 0};
 
     /**
@@ -217,9 +220,11 @@ public class AvailabilityCalculationService {
         }
 
         TreeSet<LocalTime> slots = new TreeSet<>();
+        java.time.LocalDateTime salonNow = SalonClock.now(zoneOf(studioId), clock); // LR-09
         for (AvailableMaster staff : staffList) {
             addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
-                    duration, visitTotal, interval, padBefore, padAfter, padByService, info.parallelClients());
+                    duration, visitTotal, interval, padBefore, padAfter, padByService, info.parallelClients(),
+                    salonNow);
         }
         // A time that has already passed today is not a slot. Only whole past dates were
         // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
@@ -256,7 +261,7 @@ public class AvailabilityCalculationService {
     private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
             BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
             List<Appointment> appointments, int duration, int visitTotal, int interval, int padBefore, int padAfter,
-            Map<Long, int[]> padByService, int parallelClients) {
+            Map<Long, int[]> padByService, int parallelClients, java.time.LocalDateTime salonNow) {
 
         StaffResponse sd = getStaffDetailsSync(staff.getId());
         if (sd == null) return;
@@ -280,12 +285,10 @@ public class AvailabilityCalculationService {
                     && a.getStartTime() != null && a.getEndTime() != null)
             .collect(Collectors.toList());
 
-        boolean isToday = date.equals(LocalDate.now());
-        LocalTime now = LocalTime.now();
         int step = interval > 0 ? interval : (duration > 0 ? duration : 60);
 
         for (LocalTime t = effStart; !t.plusMinutes(visitTotal).isAfter(effEnd); t = t.plusMinutes(step)) {
-            if (isToday && t.isBefore(now)) continue;
+            if (slotAlreadyStarted(date, t, salonNow)) continue;
             // Partial-day time-off narrows the day rather than blocking it.
             LocalTime slotEndActive = t.plusMinutes(duration);
             boolean offBlocked = false;
@@ -322,6 +325,15 @@ public class AvailabilityCalculationService {
         if (minutes <= 0) return t;
         long s = t.toSecondOfDay() - minutes * 60L;
         return s <= 0 ? LocalTime.MIN : LocalTime.ofSecondOfDay(s);
+    }
+
+    /**
+     * LR-09: a slot that has started on the salon's clock is not offered. "Today" used to
+     * be the server's (UTC) date, so between 00:00 and 04:00 in Baku the UTC date was still
+     * yesterday, nothing counted as today, and the night's past slots stayed on offer.
+     */
+    static boolean slotAlreadyStarted(LocalDate date, LocalTime start, java.time.LocalDateTime salonNow) {
+        return date.equals(salonNow.toLocalDate()) && start.isBefore(salonNow.toLocalTime());
     }
 
     private static LocalTime plusClamped(LocalTime t, int minutes) {

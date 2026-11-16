@@ -89,4 +89,18 @@ class SalonClockTest {
         assertThat(v.collect(1L, 7L, DAY, LocalTime.of(9, 0), LocalTime.of(10, 0)))
                 .extracting(BookingConflict::type).doesNotContain("MIN_LEAD_TIME");
     }
+
+    @Test
+    @DisplayName("01:30 in Baku (21:30 UTC the day before): earlier slots today are gone, later ones stay")
+    void availabilityTodayIsTheSalonsDate() {
+        Clock lateUtc = Clock.fixed(Instant.parse("2026-11-15T21:30:00Z"), ZoneOffset.UTC);
+        LocalDateTime salonNow = SalonClock.now(BAKU, lateUtc);
+        assertThat(AvailabilityCalculationService.slotAlreadyStarted(DAY, LocalTime.of(1, 0), salonNow)).isTrue();
+        assertThat(AvailabilityCalculationService.slotAlreadyStarted(DAY, LocalTime.of(2, 0), salonNow)).isFalse();
+        // Yesterday's date (the UTC one) is not "today" for the salon any more.
+        assertThat(AvailabilityCalculationService.slotAlreadyStarted(DAY.minusDays(1), LocalTime.of(1, 0), salonNow))
+                .isFalse();
+        // The old server-date check: UTC date 15 Nov, so 16 Nov 01:00 was never filtered.
+        assertThat(LocalDate.now(lateUtc)).isEqualTo(DAY.minusDays(1));
+    }
 }
