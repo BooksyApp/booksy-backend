@@ -207,7 +207,7 @@ public class BookingController {
         // cancels key on visit_id, so a foreign one would splice two tenants together.
         if (request.visitId() != null) {
             if (appointments.visitBelongsElsewhere(request.visitId(), created.getBusinessId(),
-                    request.clientId(), request.clientEmail())) {
+                    request.clientId(), request.clientEmail(), request.clientName(), request.clientPhone())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown visit");
             }
             created.setVisitId(request.visitId());

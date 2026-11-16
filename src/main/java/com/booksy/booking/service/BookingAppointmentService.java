@@ -435,21 +435,32 @@ public class BookingAppointmentService {
     }
 
     /**
-     * H-01 / review R-7: true when {@code visitId} already groups appointments of a different
-     * salon, or of a different client (client id or email) — one visit is one client.
+     * H-01 / review R-7 / R-7b: true when {@code visitId} already groups appointments of a different
+     * salon, or of a different client (client id or email). Walk-ins with no id and no email are told
+     * apart by name and phone, so two anonymous walk-ins cannot be spliced into one visit.
      */
-    public boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail) {
-        return visitBelongsElsewhere(visitId, businessId, clientId, clientEmail, true);
+    public boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail,
+                                         String clientName, String clientPhone) {
+        return visitBelongsElsewhere(visitId, businessId, clientId, clientEmail, clientName, clientPhone, true);
     }
 
     private boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail,
                                           boolean sameClient) {
+        return visitBelongsElsewhere(visitId, businessId, clientId, clientEmail, null, null, sameClient);
+    }
+
+    private boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail,
+                                          String clientName, String clientPhone, boolean sameClient) {
         String sql = "SELECT EXISTS (SELECT 1 FROM appointments WHERE visit_id = ? AND (business_id <> ?"
                 + (sameClient ? " OR COALESCE(client_id, -1) <> COALESCE(?, -1)"
-                        + " OR LOWER(COALESCE(client_email, '')) <> LOWER(COALESCE(?, ''))" : "")
+                        + " OR LOWER(COALESCE(client_email, '')) <> LOWER(COALESCE(?, ''))"
+                        + " OR (client_id IS NULL AND COALESCE(client_email, '') = ''"
+                        + " AND (LOWER(TRIM(COALESCE(client_name, ''))) <> LOWER(TRIM(COALESCE(?, '')))"
+                        + " OR TRIM(COALESCE(client_phone, '')) <> TRIM(COALESCE(?, ''))))" : "")
                 + "))";
         Object[] args = sameClient
-                ? new Object[] {visitId, businessId, clientId, clientEmail == null ? null : clientEmail.trim()}
+                ? new Object[] {visitId, businessId, clientId, clientEmail == null ? null : clientEmail.trim(),
+                        clientName, clientPhone}
                 : new Object[] {visitId, businessId};
         return Boolean.TRUE.equals(jdbc.queryForObject(sql, Boolean.class, args));
     }

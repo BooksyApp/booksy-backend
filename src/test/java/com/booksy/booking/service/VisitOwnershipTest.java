@@ -1,6 +1,7 @@
 package com.booksy.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -19,14 +20,26 @@ class VisitOwnershipTest {
     @Test
     void anotherClientsVisitCountsAsElsewhere() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
-                .thenReturn(true);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
         UUID v = UUID.randomUUID();
-        assertThat(new BookingAppointmentService(jdbc).visitBelongsElsewhere(v, 1L, 7, " A@x.test ")).isTrue();
+        assertThat(new BookingAppointmentService(jdbc).visitBelongsElsewhere(v, 1L, 7, " A@x.test ", "Ann", "555")).isTrue();
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), eq(v), eq(1L), eq(7), eq("A@x.test"));
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), args.capture());
+        assertThat(args.getValue()).containsExactly(v, 1L, 7, "A@x.test", "Ann", "555");
         assertThat(sql.getValue()).contains("business_id <> ?").contains("COALESCE(client_id, -1) <> COALESCE(?, -1)")
                 .contains("LOWER(COALESCE(client_email, ''))");
+    }
+
+    /** R-7b: two walk-ins with no id/email are told apart by name and phone. */
+    @Test
+    void anonymousWalkInsAreComparedByNameAndPhone() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(false);
+        new BookingAppointmentService(jdbc).visitBelongsElsewhere(UUID.randomUUID(), 1L, null, null, "Ann", null);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), any(Object[].class));
+        assertThat(sql.getValue()).contains("client_id IS NULL AND COALESCE(client_email, '') = ''")
+                .contains("LOWER(TRIM(COALESCE(client_name, '')))").contains("client_phone");
     }
 }
