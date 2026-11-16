@@ -3,9 +3,9 @@ package com.booksy.auth.dto;
 public record AuthResponse(
         String accessToken,
         String refreshToken,
-        Long userId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.USER) Long userId,
         String fullName,
         String email,
         String role,
-        Long businessId   // #113: the caller's primary business, or null if they own none yet
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId   // #113: the caller's primary business, or null if they own none yet
 ) {}

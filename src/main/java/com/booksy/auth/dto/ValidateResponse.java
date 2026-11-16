@@ -5,7 +5,7 @@ public record ValidateResponse(
         UserInfo user
 ) {
     public record UserInfo(
-            Long id,
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.USER) Long id,
             String email,
             String fullName,
             String role
