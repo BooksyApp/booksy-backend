@@ -82,6 +82,11 @@ public class GlobalExceptionHandler {
             java.time.format.DateTimeParseException.class
     })
     public ProblemDetail handleBadRequest(Exception ex) {
+        // UUID phase 2: an unknown public id inside a JSON body (IdOfJsonModule) arrives wrapped
+        // in HttpMessageNotReadableException; it is a 404 like the same id in the path.
+        for (Throwable c = ex.getCause(); c != null; c = c.getCause()) {
+            if (c instanceof com.booksy.platform.ids.api.PublicIdNotFoundException nf) return handlePublicIdNotFound(nf);
+        }
         log.debug("400 bad request: {}", ex.toString());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed or invalid request");
     }

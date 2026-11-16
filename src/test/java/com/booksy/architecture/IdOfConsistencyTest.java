@@ -29,38 +29,8 @@ import com.booksy.platform.ids.api.PublicIdKind;
 class IdOfConsistencyTest {
 
     /** Parameter name → the only kind it may carry. Names not listed (e.g. "id") are free. */
-    private static final Map<String, PublicIdKind> BY_NAME = Map.ofEntries(
-            Map.entry("businessId", PublicIdKind.BUSINESS),
-            Map.entry("studioId", PublicIdKind.BUSINESS),
-            Map.entry("salonId", PublicIdKind.BUSINESS),
-            Map.entry("staffId", PublicIdKind.STAFF),
-            Map.entry("clientId", PublicIdKind.CLIENT),
-            Map.entry("serviceId", PublicIdKind.SERVICE),
-            Map.entry("userId", PublicIdKind.USER),
-            Map.entry("ownerId", PublicIdKind.USER),
-            Map.entry("promotionId", PublicIdKind.SALON_PROMOTION),
-            Map.entry("cardId", PublicIdKind.LOYALTY_CARD),
-            Map.entry("categoryId", PublicIdKind.CATEGORY),
-            Map.entry("addonId", PublicIdKind.ADDON),
-            Map.entry("reviewId", PublicIdKind.REVIEW),
-            Map.entry("appointmentId", PublicIdKind.APPOINTMENT),
-            Map.entry("bookingId", PublicIdKind.APPOINTMENT),
-            Map.entry("saleId", PublicIdKind.SALE),
-            Map.entry("invoiceId", PublicIdKind.INVOICE),
-            Map.entry("supplierId", PublicIdKind.SUPPLIER),
-            Map.entry("productId", PublicIdKind.PRODUCT),
-            Map.entry("roleId", PublicIdKind.BUSINESS_ROLE),
-            Map.entry("noteId", PublicIdKind.CLIENT_NOTE),
-            Map.entry("campaignId", PublicIdKind.MARKETING_CAMPAIGN),
-            Map.entry("orderId", PublicIdKind.PURCHASE_ORDER),
-            Map.entry("lineId", PublicIdKind.PAYROLL_LINE),
-            Map.entry("runId", PublicIdKind.PAYROLL_RUN),
-            Map.entry("batchId", PublicIdKind.PAYOUT_BATCH),
-            Map.entry("expenseId", PublicIdKind.EXPENSE),
-            Map.entry("blockId", PublicIdKind.RECURRING_BLOCK),
-            Map.entry("entryId", PublicIdKind.TIME_ENTRY),
-            Map.entry("sessionId", PublicIdKind.CASH_DRAWER_SESSION),
-            Map.entry("usageId", PublicIdKind.REFERRAL_USAGE));
+    // The same names the output side flips (PublicIdFlip.WELL_KNOWN), so input and output agree.
+    private static final Map<String, PublicIdKind> BY_NAME = com.booksy.platform.ids.api.PublicIdFlip.WELL_KNOWN;
 
     @Test
     void idOfKindMatchesParameterName() {

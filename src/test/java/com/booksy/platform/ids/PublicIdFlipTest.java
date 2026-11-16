@@ -65,4 +65,37 @@ class PublicIdFlipTest {
         Map<String, Object> out = PublicIdFlip.flip(ids, Map.of("id", 5L), Map.of("id", PublicIdKind.SALE));
         assertThat(out.get("id")).isNull();
     }
+
+    record SvcDto(Long id, Long businessId, List<Long> staffIds, java.time.LocalDate since, String name) {}
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void wellKnownKeysAndRecordsThroughTheFlipper() {
+        PublicIds ids = mock(PublicIds.class);
+        UUID b = UUID.fromString("00000000-0000-4000-8000-0000000000bb");
+        when(ids.toPublicAll(eq(PublicIdKind.SERVICE), any())).thenReturn(Map.of(1L, S1));
+        when(ids.toPublicAll(eq(PublicIdKind.BUSINESS), any())).thenReturn(Map.of(4L, b));
+        when(ids.toPublicAll(eq(PublicIdKind.STAFF), any())).thenReturn(Map.of(7L, T7));
+        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules().disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        PublicIdFlip.Flipper flipper = new PublicIdFlip.Flipper(ids, om);
+
+        List<Map<String, Object>> out = flipper.flip(
+                List.of(new SvcDto(1L, 4L, List.of(7L), java.time.LocalDate.of(2026, 11, 16), "Cut")), PublicIdKind.SERVICE);
+
+        Map<String, Object> r = out.get(0);
+        assertThat(r.get("id")).isEqualTo(S1.toString());
+        assertThat(r.get("businessId")).isEqualTo(b.toString());
+        assertThat(r.get("staffIds")).isEqualTo(List.of(T7.toString()));
+        assertThat(r.get("since")).isEqualTo("2026-11-16");
+        assertThat(r.get("name")).isEqualTo("Cut");
+    }
+
+    @Test
+    void idIsNeverDefaulted() {
+        PublicIds ids = mock(PublicIds.class);
+        when(ids.toPublicAll(any(), any())).thenReturn(Map.of());
+        Map<String, Object> out = PublicIdFlip.flip(ids, new HashMap<>(Map.of("id", 5L, "name", "x")), (PublicIdKind) null);
+        assertThat(out.get("id")).isEqualTo(5L);
+    }
 }
