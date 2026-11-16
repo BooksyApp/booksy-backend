@@ -23,6 +23,7 @@ public class WaitlistEntry {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.WAITLIST_ENTRY) // JSON: public UUID
     private Long id;
 
     /**
@@ -36,12 +37,15 @@ public class WaitlistEntry {
     private java.util.UUID publicId;
 
     @Column(name = "business_id", nullable = false)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private Long businessId;
 
     @Column(name = "staff_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) // JSON: public UUID
     private Long staffId;   // null = any staff member for this service
 
     @Column(name = "service_id", nullable = false)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) // JSON: public UUID
     private Long serviceId;
 
     @Column(name = "client_name", nullable = false)

@@ -23,6 +23,7 @@ public class User {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.USER) // JSON: public UUID
     private Long id;
 
     /**
@@ -66,6 +67,7 @@ public class User {
     // businessId instead of 0. An owner may have several businesses; this is the
     // default one and TenantAuthorizationFilter still verifies ownership for others.
     @Column(name = "business_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private Long businessId;
 
     @Column(nullable = false)

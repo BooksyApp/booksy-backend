@@ -61,6 +61,10 @@ import com.booksy.platform.web.PageBounds;
 public class BookingController {
 
     private final SimpMessagingTemplate messagingTemplate;
+
+    /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.booking.service.AppointmentTopics appointmentTopics;
     private final BookingNotificationApi bookingNotifications;
     private final BookingScheduleValidator scheduleValidator;
     private final BusinessClientDirectory businessClients; // #153
@@ -567,9 +571,8 @@ public class BookingController {
         // #125: don't emit realtime/notification side-effects until the DB write commits —
         // a rolled-back transaction must not tell every connected client the booking changed.
         afterCommit(() -> {
-            messagingTemplate.convertAndSend("/topic/appointments/" + appointment.getBusinessId(), appointment);
-            messagingTemplate.convertAndSend(
-                    "/topic/appointments/" + appointment.getBusinessId() + "/staff/" + appointment.getStaffId(), appointment);
+            if (appointmentTopics != null) appointmentTopics.publish(appointment);
+            else com.booksy.booking.service.AppointmentTopics.legacy(messagingTemplate, appointment);
         });
     }
 

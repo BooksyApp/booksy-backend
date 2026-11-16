@@ -25,6 +25,7 @@ public class BusinessHours {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_HOURS) // JSON: public UUID
     private Long id;
 
     /**
@@ -41,6 +42,7 @@ public class BusinessHours {
     private Long version = 0L;
 
     @Column(name = "business_id", nullable = false)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private Long businessId;
 
     @Column(name = "day_of_week", nullable = false, length = 20)

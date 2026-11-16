@@ -51,6 +51,10 @@ public class CustomerBookingService {
     private final AppointmentRepository appointmentRepository;
     private final JdbcTemplate jdbcTemplate;
     private final SimpMessagingTemplate messagingTemplate;
+
+    /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AppointmentTopics appointmentTopics;
     private final BookingNotificationApi bookingNotifications;
     private final BusinessPolicyApi businessPolicyApi;   // #308
     private final WaitlistService waitlistService;   // #279
@@ -1639,9 +1643,8 @@ public class CustomerBookingService {
         if (appt == null) {
             return;
         }
-        messagingTemplate.convertAndSend("/topic/appointments/" + appt.getBusinessId(), appt);
-        messagingTemplate.convertAndSend(
-                "/topic/appointments/" + appt.getBusinessId() + "/staff/" + appt.getStaffId(), appt);
+        if (appointmentTopics != null) appointmentTopics.publish(appt);
+        else com.booksy.booking.service.AppointmentTopics.legacy(messagingTemplate, appt);
     }
 
     /**

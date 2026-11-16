@@ -37,6 +37,12 @@ public class JdbcPublicIds implements PublicIds {
             .maximumSize(50_000)
             .build();
 
+    /** id → public_id, also immutable. Serializing an entity list hits this, not the database. */
+    private final Cache<String, UUID> reverse = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(30))
+            .maximumSize(200_000)
+            .build();
+
     public JdbcPublicIds(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
@@ -88,9 +94,12 @@ public class JdbcPublicIds implements PublicIds {
 
     @Override
     public UUID toPublic(PublicIdKind kind, long id) {
+        UUID cached = reverse.getIfPresent(kind.name() + ":" + id);
+        if (cached != null) return cached;
         UUID u = jdbc.query("SELECT public_id FROM " + kind.table() + " WHERE id = ?",
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, id);
         if (u == null) throw new IllegalStateException(kind + " " + id + " has no public id");
+        reverse.put(kind.name() + ":" + id, u);
         return u;
     }
 
@@ -98,14 +107,24 @@ public class JdbcPublicIds implements PublicIds {
     public Map<Long, UUID> toPublicAll(PublicIdKind kind, Collection<Long> ids) {
         Map<Long, UUID> out = new HashMap<>();
         if (ids == null || ids.isEmpty()) return out;
-        List<Long> list = List.copyOf(new LinkedHashSet<>(ids));
+        List<Long> missing = new java.util.ArrayList<>();
+        for (Long id : new LinkedHashSet<>(ids)) {
+            if (id == null) continue;
+            UUID cached = reverse.getIfPresent(kind.name() + ":" + id);
+            if (cached != null) out.put(id, cached);
+            else missing.add(id);
+        }
+        if (missing.isEmpty()) return out;
         String sql = "SELECT id, public_id FROM " + kind.table() + " WHERE id = ANY (?)";
         jdbc.query(con -> {
             var ps = con.prepareStatement(sql);
-            ps.setArray(1, con.createArrayOf("bigint", list.toArray()));
+            ps.setArray(1, con.createArrayOf("bigint", missing.toArray()));
             return ps;
         }, rs -> {
-            out.put(rs.getLong(1), rs.getObject(2, UUID.class));
+            long id = rs.getLong(1);
+            UUID u = rs.getObject(2, UUID.class);
+            out.put(id, u);
+            reverse.put(kind.name() + ":" + id, u);
         });
         return out;
     }

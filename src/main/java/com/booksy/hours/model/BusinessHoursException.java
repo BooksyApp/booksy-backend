@@ -29,6 +29,7 @@ public class BusinessHoursException {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_HOURS_EXCEPTION) // JSON: public UUID
     private Long id;
 
     /**
@@ -42,6 +43,7 @@ public class BusinessHoursException {
     private java.util.UUID publicId;
 
     @Column(name = "business_id", nullable = false)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private Long businessId;
 
     @Column(name = "start_date", nullable = false)

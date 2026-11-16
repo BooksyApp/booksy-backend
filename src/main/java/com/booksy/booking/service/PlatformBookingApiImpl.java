@@ -24,6 +24,10 @@ public class PlatformBookingApiImpl implements PlatformBookingApi {
     private final JdbcTemplate jdbc;
     private final BookingAppointmentService appointments;
     private final SimpMessagingTemplate messagingTemplate;
+
+    /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AppointmentTopics appointmentTopics;
     private final BookingNotificationApi bookingNotifications;
     private final WaitlistService waitlistService;
 
@@ -45,9 +49,8 @@ public class PlatformBookingApiImpl implements PlatformBookingApi {
         }
         appt.setStatus("CANCELLED");
         try {
-            messagingTemplate.convertAndSend("/topic/appointments/" + appt.getBusinessId(), appt);
-            messagingTemplate.convertAndSend(
-                    "/topic/appointments/" + appt.getBusinessId() + "/staff/" + appt.getStaffId(), appt);
+            if (appointmentTopics != null) appointmentTopics.publish(appt);
+            else com.booksy.booking.service.AppointmentTopics.legacy(messagingTemplate, appt);
         } catch (Exception e) {
             log.warn("Live calendar push failed for platform-cancelled booking {}: {}", bookingId, e.toString());
         }

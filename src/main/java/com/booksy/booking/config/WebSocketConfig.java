@@ -131,6 +131,27 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final com.fasterxml.jackson.databind.ObjectMapper LEAK_MAPPER =
             new com.fasterxml.jackson.databind.ObjectMapper();
 
+    /** The application's ObjectMapper (with the @IdOf → public UUID module); null in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    /**
+     * STOMP payloads go through the SAME ObjectMapper as REST. The broker's default converter
+     * builds its own mapper, so a pushed Appointment carried numeric ids that REST no longer
+     * returns (UUID phase 2).
+     */
+    @Override
+    public boolean configureMessageConverters(List<org.springframework.messaging.converter.MessageConverter> converters) {
+        if (objectMapper == null) return true;
+        converters.add(new org.springframework.messaging.converter.StringMessageConverter());
+        converters.add(new org.springframework.messaging.converter.ByteArrayMessageConverter());
+        org.springframework.messaging.converter.MappingJackson2MessageConverter json =
+                new org.springframework.messaging.converter.MappingJackson2MessageConverter();
+        json.setObjectMapper(objectMapper);
+        converters.add(json);
+        return false;
+    }
+
     /** UUID phase 2 gate: the same numeric-id check as REST responses, on every outgoing frame. */
     @Override
     public void configureClientOutboundChannel(ChannelRegistration registration) {

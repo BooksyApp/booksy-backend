@@ -17,6 +17,7 @@ public class NotificationLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.NOTIFICATION_LOG) // JSON: public UUID
     private Long id;
 
     /**
@@ -30,6 +31,7 @@ public class NotificationLog {
     private java.util.UUID publicId;
 
     @Column(name = "booking_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT) // JSON: public UUID
     private Long bookingId;
 
     @Column(name = "recipient_email")

@@ -50,15 +50,19 @@ public class Appointment {
     // service); the primitive getters return 0 for a SQL NULL, which is the same
     // "unassigned" sentinel the code has always used on the read path.
     @Column(name = "business_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private long businessId;
 
     @Column(name = "staff_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) // JSON: public UUID
     private long staffId;
 
     @Column(name = "client_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.CLIENT) // JSON: public UUID
     private Long clientId;
 
     @Column(name = "service_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) // JSON: public UUID
     private long serviceId;
 
     @Column(name = "appointment_date", nullable = false)   // #129
@@ -219,6 +223,7 @@ public class Appointment {
     private String promoCode;
 
     @Column(name = "resource_type_id")   // #282: which shared physical resource this appointment reserved, if any
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.RESOURCE_TYPE) // JSON: public UUID
     private Long resourceTypeId;
 
     // #280: snapshot of the service's isClass flag, so the no_overlap_booking

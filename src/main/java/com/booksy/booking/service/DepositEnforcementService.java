@@ -35,6 +35,10 @@ public class DepositEnforcementService {
 
     private final AppointmentRepository appointmentRepository;
     private final SimpMessagingTemplate messagingTemplate;
+
+    /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AppointmentTopics appointmentTopics;
     private final BookingNotificationApi bookingNotifications;
     private final WaitlistService waitlistService;
 
@@ -82,9 +86,8 @@ public class DepositEnforcementService {
      * admin BookingController publishes to, so the freed slot disappears without a refresh.
      */
     private void broadcast(Appointment appt) {
-        messagingTemplate.convertAndSend("/topic/appointments/" + appt.getBusinessId(), appt);
-        messagingTemplate.convertAndSend(
-                "/topic/appointments/" + appt.getBusinessId() + "/staff/" + appt.getStaffId(), appt);
+        if (appointmentTopics != null) appointmentTopics.publish(appt);
+        else com.booksy.booking.service.AppointmentTopics.legacy(messagingTemplate, appt);
     }
 
     /** Fire the same booking-cancelled notification the manual cancel path sends. */

@@ -20,6 +20,7 @@ import lombok.ToString;
 public class TimeOff {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.TIME_OFF) // JSON: public UUID
     private Long id;
 
     /**
@@ -36,9 +37,11 @@ public class TimeOff {
     private Long version = 0L;
 
     @Column(name = "business_id")
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) // JSON: public UUID
     private Long businessId;
 
     @Column(name = "staff_id", nullable = false)
+    @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) // JSON: public UUID
     private Long staffId;
 
     @Column(name = "start_date", nullable = false)
