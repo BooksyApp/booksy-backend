@@ -70,6 +70,18 @@ class StaffServiceTest {
     }
 
     @Test
+    void theOwnerAddingThemselvesWithInviteIsLinkedNotInvited() { // review R-1
+        when(staffRepo.save(any())).thenAnswer(i -> {
+            Staff st = i.getArgument(0);
+            st.setId(43L);
+            return st;
+        });
+        when(invites.linkOwnerIfSelf(43L)).thenReturn(true);
+        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, true, null));
+        verify(invites, never()).invite(anyLong());
+    }
+
+    @Test
     void updateOmittingEveryOptionalFieldChangesNothing() {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
         when(hoursRepo.findByStaffId(1L)).thenReturn(
