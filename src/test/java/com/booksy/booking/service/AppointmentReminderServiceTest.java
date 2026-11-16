@@ -34,13 +34,22 @@ class AppointmentReminderServiceTest {
 
     private final AppointmentReminderService svc = new AppointmentReminderService(repo, notifications, settings, jdbc);
 
+    /** Noon in Baku: the 24 h window (12:00-12:15 tomorrow) never crosses midnight. */
+    private static final java.time.Instant NOON_BAKU = java.time.Instant.parse("2026-11-20T08:00:00Z");
+
+    {
+        // The real clock made these tests flaky: near salon-local midnight the window spans two
+        // dates, the repository is asked twice and every stubbed appointment comes back twice.
+        svc.clock = java.time.Clock.fixed(NOON_BAKU, java.time.ZoneOffset.UTC);
+    }
+
     private Appointment appt(long id) {
         Appointment a = new Appointment();
         a.setId(id);
         a.setClientEmail("cust@x.test");
         a.setClientName("Cust");
         a.setServiceName("Cut");
-        a.setAppointmentDate(LocalDate.now().plusDays(1));
+        a.setAppointmentDate(LocalDate.of(2026, 11, 21));
         a.setStartTime(LocalTime.of(10, 0));
         a.setEndTime(LocalTime.of(11, 0));
         a.setStatus("CONFIRMED");
@@ -97,5 +106,19 @@ class AppointmentReminderServiceTest {
         // Only the appointment whose notification succeeded gets marked sent.
         verify(repo).save(ok);
         verify(repo, never()).save(bad);
+    }
+
+    @Test
+    void aWindowAcrossSalonMidnightAsksForBothDates() {
+        // 19:55 UTC = 23:55 in Baku; the 24 h window is 23:55 tomorrow .. 00:10 the day after.
+        svc.clock = java.time.Clock.fixed(java.time.Instant.parse("2026-11-20T19:55:00Z"), java.time.ZoneOffset.UTC);
+        ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
+        ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
+        when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of());
+
+        svc.sendDueReminders();
+
+        verify(repo).findNeedingReminderOn(LocalDate.of(2026, 11, 21), LocalTime.of(23, 55), LocalTime.MAX);
+        verify(repo).findNeedingReminderOn(LocalDate.of(2026, 11, 22), LocalTime.MIDNIGHT, LocalTime.of(0, 10));
     }
 }
