@@ -108,6 +108,52 @@ public class AppointmentReminderService {
                 if (notificationSettings.reminderHoursBefore(appt.getBusinessId()) != hoursAhead) continue;
                 sendOne(appt);
             }
+            catchUp(zone, hoursAhead, zoneByBusiness);
+        }
+    }
+
+    /** No catch-up for appointments closer than this: a reminder minutes before is noise. */
+    static final int CATCH_UP_MIN_HOURS = 2;
+
+    /**
+     * Review R-6: a reminder whose moment passed while no instance was sweeping (a deploy, a
+     * window shift such as LR-09's) was never sent. Remind, once, appointments that already
+     * existed when their reminder was due and still have reminder_sent = false, starting
+     * between CATCH_UP_MIN_HOURS and the lead time from now. A booking made inside the lead
+     * time is left alone, as before. reminder_sent makes this idempotent.
+     */
+    private void catchUp(java.time.ZoneId zone, int hoursAhead, java.util.Map<Long, java.time.ZoneId> zoneByBusiness) {
+        if (hoursAhead <= CATCH_UP_MIN_HOURS) return;
+        LocalDateTime now = LocalDateTime.now(clock.withZone(zone));
+        LocalDateTime from = now.plusHours(CATCH_UP_MIN_HOURS);
+        LocalDateTime to = now.plusHours(hoursAhead);
+        for (java.time.LocalDate d = from.toLocalDate(); !d.isAfter(to.toLocalDate()); d = d.plusDays(1)) {
+            LocalTime a = d.equals(from.toLocalDate()) ? from.toLocalTime() : LocalTime.MIDNIGHT;
+            LocalTime b = d.equals(to.toLocalDate()) ? to.toLocalTime() : LocalTime.MAX;
+            if (!a.isBefore(b)) continue;
+            for (Appointment appt : appointmentRepository.findNeedingReminderOn(d, a, b)) {
+                java.time.ZoneId own = zoneByBusiness.computeIfAbsent(
+                        appt.getBusinessId(), id -> SalonClock.zoneOf(jdbc, id));
+                if (!own.equals(zone)) continue;
+                if (notificationSettings.reminderHoursBefore(appt.getBusinessId()) != hoursAhead) continue;
+                java.time.Instant dueAt = LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime())
+                        .atZone(zone).minusHours(hoursAhead).toInstant();
+                if (!existedBefore(appt.getId(), dueAt)) continue;
+                log.info("Catch-up reminder for appointment {} (its reminder time passed unsent)", appt.getId());
+                sendOne(appt);
+            }
+        }
+    }
+
+    /** The appointment row was created before {@code instant} (created_at is UTC). */
+    private boolean existedBefore(Long id, java.time.Instant instant) {
+        try {
+            List<java.sql.Timestamp> c = jdbc.queryForList(
+                    "SELECT created_at FROM appointments WHERE id = ?", java.sql.Timestamp.class, id);
+            return !c.isEmpty() && c.get(0) != null
+                    && c.get(0).toLocalDateTime().toInstant(java.time.ZoneOffset.UTC).isBefore(instant);
+        } catch (Exception e) {
+            return false;
         }
     }
 

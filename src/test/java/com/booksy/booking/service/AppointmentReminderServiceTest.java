@@ -121,4 +121,40 @@ class AppointmentReminderServiceTest {
         verify(repo).findNeedingReminderOn(LocalDate.of(2026, 11, 21), LocalTime.of(23, 55), LocalTime.MAX);
         verify(repo).findNeedingReminderOn(LocalDate.of(2026, 11, 22), LocalTime.MIDNIGHT, LocalTime.of(0, 10));
     }
+
+    private void catchUpCandidate(Appointment a, java.time.LocalDateTime createdUtc) {
+        ReflectionTestUtils.setField(svc, "reminderHoursBefore", 24);
+        ReflectionTestUtils.setField(svc, "reminderWindowMinutes", 15);
+        when(settings.reminderHoursBefore(org.mockito.ArgumentMatchers.anyLong())).thenReturn(24);
+        when(repo.findNeedingReminderOn(any(), any(), any())).thenReturn(List.of());
+        // Noon in Baku: the catch-up range is 14:00 today .. 12:00 tomorrow.
+        when(repo.findNeedingReminderOn(LocalDate.of(2026, 11, 21), LocalTime.MIDNIGHT, LocalTime.of(12, 0)))
+                .thenReturn(List.of(a));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT created_at"),
+                org.mockito.ArgumentMatchers.eq(java.sql.Timestamp.class), org.mockito.ArgumentMatchers.<Object[]>any()))
+                .thenReturn(List.of(java.sql.Timestamp.valueOf(createdUtc)));
+    }
+
+    @Test
+    void aMissedReminderIsCaughtUpOnce() { // review R-6
+        Appointment a = appt(5L);
+        a.setStartTime(LocalTime.of(8, 0)); // tomorrow 08:00 Baku: its 24 h reminder was due today 08:00
+        catchUpCandidate(a, java.time.LocalDateTime.of(2026, 11, 18, 9, 0));
+
+        svc.sendDueReminders();
+
+        verify(notifications).bookingReminder(any(BookingNotification.class));
+        assertThat(a.isReminderSent()).isTrue();
+    }
+
+    @Test
+    void aBookingMadeInsideTheLeadTimeIsNotCaughtUp() { // review R-6
+        Appointment a = appt(6L);
+        a.setStartTime(LocalTime.of(8, 0));
+        catchUpCandidate(a, java.time.LocalDateTime.of(2026, 11, 20, 7, 30)); // booked 11:30 Baku today
+
+        svc.sendDueReminders();
+
+        verify(notifications, never()).bookingReminder(any());
+    }
 }
