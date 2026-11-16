@@ -187,6 +187,13 @@ booking:
   deposit-enforcement-window-minutes: ${BOOKING_DEPOSIT_WINDOW_MINUTES:5}
   deposit-enforcement-cron: ${BOOKING_DEPOSIT_ENFORCEMENT_CRON:0 * * * * *}
 
+# Test accounts' email goes to this SMTP sink (Mailpit) instead of the real provider; blank =
+# test mail is not sent at all (logged, status SUPPRESSED).
+mail:
+  test-sink:
+    host: ${MAIL_TEST_SINK_HOST:}
+    port: ${MAIL_TEST_SINK_PORT:1025}
+
 notification:
   email:
     # #496: never default to a domain we do not own. booksy.com belongs to another
