@@ -52,7 +52,8 @@ class PlatformBroadcastConsentTest {
     @Test
     void salonBroughtCustomersNeverGetBooqiMarketing() {
         // R02 G4: only the salon's own channels -> excluded; one booqi booking -> included.
-        for (String e : List.of("link@x.test", "mixed@x.test", "legacy@x.test", "fresh@x.test", "noconsent@x.test")) {
+        for (String e : List.of("link@x.test", "mixed@x.test", "legacy@x.test", "fresh@x.test", "noconsent@x.test",
+                "admin@x.test", "api@x.test")) {
             customer(e);
             consent(e, "marketing_email", !e.startsWith("noconsent"), "2026-01-01");
         }
@@ -63,11 +64,14 @@ class PlatformBroadcastConsentTest {
         booked("mixed@x.test", "web_marketplace");
         booked("legacy@x.test", null);
         booked("noconsent@x.test", "web_marketplace");
+        booked("admin@x.test", "admin"); // made for the salon by booqi's admin: the salon's client
+        booked("admin@x.test", "hub");
+        booked("api@x.test", "api"); // booqi's own app: stays
 
         assertThat(service.recipients("customers", null))
-                .containsExactlyInAnyOrder("mixed@x.test", "legacy@x.test", "fresh@x.test");
+                .containsExactlyInAnyOrder("mixed@x.test", "legacy@x.test", "fresh@x.test", "api@x.test");
         assertThat(service.recipients("customers-active", null))
-                .containsExactlyInAnyOrder("mixed@x.test", "legacy@x.test");
+                .containsExactlyInAnyOrder("mixed@x.test", "legacy@x.test", "api@x.test");
     }
 
     @Test
