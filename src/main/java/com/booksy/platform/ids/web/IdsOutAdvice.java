@@ -41,14 +41,13 @@ public class IdsOutAdvice implements ResponseBodyAdvice<Object> {
         if (body instanceof org.springframework.http.ProblemDetail || body instanceof CharSequence) return body;
         if (body instanceof java.util.Collection<?> c && !c.isEmpty() && c.stream().allMatch(x -> x instanceof Number)) {
             // A bare list of ids (e.g. the services assigned to a staff member): ids of value().
-            Map<String, Object> wrapped = flipper.flip(Map.of("ids", body), null, Map.of("ids", spec.value()));
-            return wrapped.get("ids");
+            return flipper.flipToTree(Map.of("ids", body), null, Map.of("ids", spec.value()), Map.of()).get("ids");
         }
         Map<String, PublicIdKind> keys = new HashMap<>();
         for (IdsOut.Key k : spec.keys()) keys.put(k.name(), k.kind());
         Map<String, PublicIdKind> nested = new HashMap<>();
         for (IdsOut.Nest n : spec.nested()) nested.put(n.key(), n.kind());
-        return flipper.flip(body, spec.value(), keys, nested);
+        return flipper.flipToTree(body, spec.value(), keys, nested);
     }
 
     static IdsOut spec(MethodParameter returnType) {

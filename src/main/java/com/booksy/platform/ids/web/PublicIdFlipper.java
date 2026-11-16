@@ -40,6 +40,16 @@ public class PublicIdFlipper {
         return (T) PublicIdFlip.flip(ids, tree, idKind, extra, nestedIds);
     }
 
+    /**
+     * As {@link #flip(Object, PublicIdKind, Map, Map)}, as a JsonNode: the form a ResponseBodyAdvice
+     * must return, because Spring serializes a body with the handler's DECLARED type when the
+     * value is assignable to it (a Map list declared as {@code List<SomeDto>} would fail).
+     */
+    public com.fasterxml.jackson.databind.JsonNode flipToTree(Object body, PublicIdKind idKind, Map<String, PublicIdKind> extra,
+            Map<String, PublicIdKind> nestedIds) {
+        return mapper.valueToTree(flip(body, idKind, extra, nestedIds));
+    }
+
     private static boolean isTree(Object o) {
         if (o instanceof Map<?, ?> m) return m.values().stream().allMatch(PublicIdFlipper::isTreeValue);
         if (o instanceof Collection<?> c) return c.stream().allMatch(PublicIdFlipper::isTreeValue);
