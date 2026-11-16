@@ -85,12 +85,23 @@ public class MarketingCampaignService {
         return out;
     }
 
+    /** The values the table's CHECK constraints accept (V73). */
+    static final java.util.Set<String> CHANNELS = java.util.Set.of("EMAIL", "SMS");
+    static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_90D", "TOP_SPENDERS");
+
     @Transactional
     public Map<String, Object> create(long businessId, Map<String, Object> body) {
         String channel = req(body.get("channel"), "channel is required").toUpperCase();
         String segment = req(body.get("segment"), "segment is required").toUpperCase();
         String name = req(body.get("name"), "name is required");
         String text = req(body.get("body"), "body is required");
+        // H-06: an unknown value was a 409 "data integrity" from the CHECK constraint.
+        if (!CHANNELS.contains(channel)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown channel: " + channel);
+        }
+        if (!SEGMENTS.contains(segment)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + segment);
+        }
 
         Long id = jdbc.queryForObject(
                 "INSERT INTO marketing_campaigns (business_id, name, channel, segment, subject, body, status) "
