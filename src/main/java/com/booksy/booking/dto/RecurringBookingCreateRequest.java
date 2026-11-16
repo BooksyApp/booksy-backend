@@ -29,4 +29,13 @@ public record RecurringBookingCreateRequest(
         /** Carried onto every occurrence: one decision, taken once, for the whole series. */
         @Size(max = 1000) String notes,
         @Size(max = 16) String paymentPreference,
-        @Size(max = 32) String giftCardCode) {}
+        @Size(max = 32) String giftCardCode,
+        @Size(max = 32) String source) {  // R02: see CustomerBookingCreateRequest.source
+
+    public RecurringBookingCreateRequest(Long businessId, Long serviceId, Integer staffId, String clientName,
+            String appointmentDate, String startTime, String endTime, List<Long> addonIds, String locale,
+            String recurrence, String notes, String paymentPreference, String giftCardCode) {
+        this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
+                recurrence, notes, paymentPreference, giftCardCode, null);
+    }
+}

@@ -28,4 +28,13 @@ public record CartBookingCreateRequest(
         @Size(max = 32) String giftCardCode,
         /** UX-2: see CustomerBookingCreateRequest. One hold covers the whole visit. */
         @Size(max = 64) String holdId,
-        @Size(max = 64) String holderKey) {}
+        @Size(max = 64) String holderKey,
+        @Size(max = 32) String source) {  // R02: see CustomerBookingCreateRequest.source
+
+    public CartBookingCreateRequest(Long businessId, String clientName, String appointmentDate, String startTime,
+            String locale, List<CartBookingItemRequest> items, String notes, String paymentPreference,
+            String giftCardCode, String holdId, String holderKey) {
+        this(businessId, clientName, appointmentDate, startTime, locale, items, notes, paymentPreference,
+                giftCardCode, holdId, holderKey, null);
+    }
+}

@@ -274,7 +274,8 @@ public class CustomerBookingService {
             CustomerBookingCreateRequest occurrenceReq = new CustomerBookingCreateRequest(
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
-                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(), null, null);
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(), null, null, null, null,
+                    req.source());
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -365,7 +366,7 @@ public class CustomerBookingService {
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
-                    req.holdId(), req.holderKey(), null, item.answers());
+                    req.holdId(), req.holderKey(), null, item.answers(), req.source());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -563,7 +564,7 @@ public class CustomerBookingService {
         Appointment appt = new Appointment();
         appt.setSeriesId(seriesId);   // #278: null for a normal, non-recurring booking
         appt.setVisitId(visitId);   // #281: null unless this is one item of a multi-service visit
-        appt.setBookingSource("web");   // A-25: the customer booked online through booqi
+        appt.setBookingSource(BookingSources.customer(req.source()));   // A-25 / R02: online, by channel
         // #131: businessId/serviceId must be present and > 0 — defaulting to 0 produced
         // orphaned appointment rows that referenced no business or service.
         appt.setBusinessId(req.businessId());

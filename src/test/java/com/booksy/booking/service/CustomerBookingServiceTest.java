@@ -797,4 +797,21 @@ class CustomerBookingServiceTest {
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("being booked by someone else");
         verify(slotHolds, org.mockito.Mockito.never()).consume(any(), any());
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(value = {"qr,qr", "web_link,web_link", "WEB_MARKETPLACE,web_marketplace",
+            "hub,web", "admin,web", "x,web", "NULL,web"}, nullValues = "NULL")
+    void r02OnlineBookingRecordsOnlyAllowlistedChannels(String sent, String stored) {
+        stubServiceFound();
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        CustomerBookingCreateRequest base = create(7, futureDate, "10:00");
+        CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(base.businessId(), base.serviceId(),
+                base.staffId(), base.clientName(), base.appointmentDate(), base.startTime(), null, null, null, null,
+                null, null, null, null, null, null, null, null, null, sent);
+        svc.create(EMAIL, req);
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo).save(saved.capture());
+        assertThat(saved.getValue().getBookingSource()).isEqualTo(stored);
+    }
 }
