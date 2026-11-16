@@ -1,10 +1,11 @@
 package com.booksy.booking.service;
 
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Component;
+
 import com.booksy.booking.model.Appointment;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.ids.api.PublicIds;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.stereotype.Component;
 
 /**
  * The live-calendar push, in one place. UUID phase 2: topics are keyed by PUBLIC ids —

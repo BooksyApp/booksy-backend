@@ -7,9 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.booksy.platform.ids.api.IdOf;
-import com.booksy.platform.ids.api.PublicIdKind;
-import com.booksy.platform.ids.api.PublicIds;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.BeanDescription;
 import com.fasterxml.jackson.databind.JsonSerializer;
@@ -22,6 +19,10 @@ import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
 
 /**
  * UUID phase 2, output side for entities, records and DTOs: a {@code long}/{@code Long}/{@code int}

@@ -10,12 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.booksy.platform.ids.api.IdOf;
-import com.booksy.platform.ids.api.PublicIdKind;
-import com.booksy.platform.ids.api.PublicIds;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
 
 class IdOfJsonSerializationTest {
 
