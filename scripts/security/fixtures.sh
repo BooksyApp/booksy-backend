@@ -1,12 +1,18 @@
 #!/bin/sh
 # Prints the fixture ids of salon B / customer B as JSON for authz_matrix.py.
 # usage: PSQL="docker compose exec -T postgres psql -U booksy booksy_platform" fixtures.sh <businessIdB> <custBEmail> [businessIdA]
+# (salon ids as number or public UUID)
 # Besides the numeric ids it prints "uuid_of": {"<table>:<id>": "<public_id>"} for every fixture row
 # whose table has a public_id column, so `authz_matrix.py run --ids=uuid` can address them by UUID.
 # Read-only: SELECTs only.
 B="$1"; CE="$2"; A="$3"
 q() { $PSQL -Atc "$1" 2>/dev/null | head -1; }
 qa() { $PSQL -Atc "$1" 2>/dev/null; }
+# Since UUID phase 2 the API (and so STATE) hands out public ids: accept either form.
+num() { case "$1" in ''|*[!0-9]*) [ -n "$1" ] && q "SELECT id FROM $2 WHERE public_id::text = '$1'" ;; *) echo "$1" ;; esac; }
+B=$(num "$B" businesses); A=$(num "$A" businesses)
+case "$B" in ''|*[!0-9]*) echo "fixtures.sh: unknown salon B" >&2; exit 1 ;; esac
+case "$CE" in *"'"*) echo "fixtures.sh: bad email" >&2; exit 1 ;; esac
 UU=""
 uu() {  # uu <table> <numeric id>: remember that row's public_id, if the table has one
   [ -n "$2" ] || return 0

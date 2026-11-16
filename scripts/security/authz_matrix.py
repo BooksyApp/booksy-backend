@@ -14,11 +14,13 @@ Phases (stdlib only, Python 3.10+):
           -> creates accounts + fixtures, writes STATE (chmod 600; holds passwords/tokens)
           The caller then grants ADMIN to state["admin_email"] (SQL) and writes the
           fixture ids of salon B / customer B to FIXTURES (see fixtures.sh).
-  run     API=... STATE=... FIXTURES=/work/fixtures.json SRC=<backend repo> OUT=/work/out [--ids=uuid]
+  run     API=... STATE=... FIXTURES=/work/fixtures.json SRC=<backend repo> OUT=/work/out [--ids=numeric]
           -> OUT/results.json, OUT/summary.md; exit 1 when any FAIL.
-          --ids=uuid sends every fixture id (path, ?businessId=, body businessId) as its public_id,
-          taken from FIXTURES["uuid_of"] (fixtures.sh); default --ids=numeric.
+          Default --ids=uuid sends every fixture id (path, ?businessId=, body businessId) as its
+          public_id, taken from FIXTURES["uuid_of"] (fixtures.sh); --ids=numeric sends the number.
 
+LEAK: a response (any actor) carried X-Booqi-Id-Leak or, without the header, an integer
+id/*Id/*_id key in a 2xx JSON body. It fails the run like FAIL (UUID phase 2 gate).
 Verdicts for an actor that must be refused: PASS (401/403), PASS-404 (not found — the
 service scoped it away), FAIL (2xx — access granted), REVIEW (400/409/422/5xx — the
 request reached the handler without a tenant decision; read the code).
@@ -36,12 +38,45 @@ import urllib.request
 API = os.environ.get("API", "http://app:8080").rstrip("/")
 MAILPIT = os.environ.get("MAILPIT", "http://mailpit:8025").rstrip("/")
 STATE = os.environ.get("STATE", "/work/state.json")
-# How fixture ids are sent: "numeric" (default) or "uuid" (their public_id, UUID migration phase 1+).
-# Set with `run --ids=uuid` or IDS=uuid.
-IDS = os.environ.get("IDS", "numeric")
+# How fixture ids are sent: "uuid" (default since UUID phase 2: their public_id) or "numeric"
+# (legacy input, accepted until phase 3). Set with `run --ids=numeric` or IDS=numeric.
+IDS = os.environ.get("IDS", "uuid")
 
 
 # ---------------------------------------------------------------- http
+# UUID phase 2 gate: the backend (booqi.ids.leak-guard=log) marks every JSON response that still
+# carries a numeric id with this header; LAST holds the header of the latest call().
+LEAK_HEADER = "X-Booqi-Id-Leak"
+LAST = {"leak": None}
+ID_KEY = re.compile(r"^(id|.*Id|.*_id)$")
+IDS_KEY = re.compile(r"^(.*Ids|.*_ids)$")
+
+
+def body_leaks(txt):
+    """Fallback for a backend without the guard: integer id / *Id / *_id values (and integer
+    *Ids arrays) anywhere in a JSON body. Same rule as NumericIdScanner."""
+    try:
+        root = json.loads(txt)
+    except Exception:
+        return []
+    out = []
+
+    def walk(n, path):
+        if isinstance(n, dict):
+            for k, v in n.items():
+                if isinstance(v, int) and not isinstance(v, bool) and ID_KEY.match(k):
+                    out.append(f"{path}.{k}")
+                elif isinstance(v, list) and IDS_KEY.match(k) and any(isinstance(x, int) and not isinstance(x, bool) for x in v):
+                    out.append(f"{path}.{k}[]")
+                else:
+                    walk(v, f"{path}.{k}")
+        elif isinstance(n, list):
+            for i, v in enumerate(n[:50]):
+                walk(v, f"{path}[{i}]")
+    walk(root, "$")
+    return out
+
+
 def call(method, path, body=None, token=None, raw=None, ctype="application/json", retries=6):
     url = path if path.startswith("http") else API + path
     data = None
@@ -57,9 +92,11 @@ def call(method, path, body=None, token=None, raw=None, ctype="application/json"
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 txt = r.read().decode("utf-8", "replace")
+                LAST["leak"] = r.headers.get(LEAK_HEADER)
                 return r.status, txt
         except urllib.error.HTTPError as e:
             txt = e.read().decode("utf-8", "replace")
+            LAST["leak"] = e.headers.get(LEAK_HEADER) if e.headers else None
             if e.code == 429 and attempt < retries - 1:
                 time.sleep(12)
                 continue
@@ -445,14 +482,18 @@ def run():
                 q += ("&" if "?" in q else "?") + f"businessId={B}"
             body = None if r["method"] in ("GET", "DELETE") else {"businessId": B}
             code, txt = call(r["method"], q, body, tok[actor])
+            leak = LAST["leak"] or (", ".join(body_leaks(txt)[:3]) if 200 <= code < 300 else "")
+            v = verdict(exp, code, missing, txt)
+            if leak and not v.startswith("FAIL"):
+                v = "LEAK"   # the body is checked, not only the status (plan risk #4)
             results.append({"method": r["method"], "route": r["path"], "class": r["class"], "actor": actor,
-                            "expected": exp, "status": code, "verdict": verdict(exp, code, missing, txt),
+                            "expected": exp, "status": code, "verdict": v, "leak": leak or "",
                             "missingFixture": missing, "uuidFallback": sorted(set(nouuid)),
-                            "snippet": txt[:160] if verdict(exp, code, missing, txt) in ("FAIL", "REVIEW") else ""})
+                            "snippet": txt[:160] if v in ("FAIL", "REVIEW") else ""})
             time.sleep(0.03)
     json.dump(results, open(os.path.join(out, "results.json"), "w"), indent=1)
     summarize(results, routes, out)
-    return 1 if any(x["verdict"].startswith("FAIL") for x in results) else 0
+    return 1 if any(x["verdict"].startswith("FAIL") or x["verdict"] == "LEAK" for x in results) else 0
 
 
 def summarize(results, routes, out):
@@ -463,6 +504,9 @@ def summarize(results, routes, out):
              "| verdict | count |", "|---|---|"] + [f"| {k} | {v} |" for k, v in sorted(c.items())]
     cls = Counter(r["class"] for r in routes)
     lines += ["", "Routes by class: " + ", ".join(f"{k} {v}" for k, v in sorted(cls.items())), ""]
+    leaks = sorted({(x["method"], x["route"], x["leak"]) for x in results if x["verdict"] == "LEAK"})
+    lines += [f"## LEAK — numeric id in the response ({len(leaks)} routes)", "", "| method | route | first leak |", "|---|---|---|"]
+    lines += [f"| {m} | `{r}` | {l[:90].replace('|', '/')} |" for m, r, l in leaks] + [""]
     for title, keep in (("FAIL", lambda v: v.startswith("FAIL")), ("REVIEW", lambda v: v == "REVIEW")):
         rows = [x for x in results if keep(x["verdict"])]
         lines += [f"## {title} ({len(rows)})", "", "| method | route | actor | status | fixture missing | body |", "|---|---|---|---|---|---|"]
