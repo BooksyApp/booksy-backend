@@ -65,4 +65,28 @@ class SalonOnboardingEmailsTest {
         verify(messages).sendSalonOnboarding("owner@x.test", 7L, "Studio", true, List.of("staff"));
         verify(messages, never()).sendSalonOnboarding(any(), eq(8L), any(), anyBoolean(), any());
     }
+
+    @Test
+    void existingSalonsAreMarkedAsAlreadyEmailedAtRollout() throws Exception { // LR-16 / V139
+        String sql;
+        try (var in = getClass().getResourceAsStream(
+                "/db/migration/V139__onboarding_emails_skip_existing_salons.sql")) {
+            sql = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String body = sql.replaceAll("(?m)^--.*$", "").toLowerCase();
+        // Every existing row, both emails, without overwriting a real send time.
+        org.assertj.core.api.Assertions.assertThat(body)
+                .contains("update businesses")
+                .contains("onboarding_welcome_sent_at  = coalesce(onboarding_welcome_sent_at, now())")
+                .contains("onboarding_reminder_sent_at = coalesce(onboarding_reminder_sent_at, now())")
+                .doesNotContain("where");
+    }
+
+    @Test
+    void theSweepOnlyPicksSalonsWhoseEmailWasNeverMarked() {
+        job.sendWelcomes();
+        job.sendReminders();
+        verify(jdbc).queryForList(contains("WHERE onboarding_welcome_sent_at IS NULL"), eq(Long.class));
+        verify(jdbc).queryForList(contains("AND onboarding_reminder_sent_at IS NULL"), eq(Long.class));
+    }
 }

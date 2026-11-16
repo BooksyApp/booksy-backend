@@ -16,9 +16,10 @@ import com.booksy.notification.api.PlatformMessageApi;
  * link into the panel and what is still missing), and, if customers still cannot book the
  * salon 72 hours later, one reminder. Each email is claimed with a conditional UPDATE before
  * it is sent, so re-runs, restarts and a second app instance during a deploy swap never send
- * either one twice. Salons that existed before this shipped are left alone: only a salon
- * created in the last two days gets a welcome, and only a salon that got the welcome gets the
- * reminder.
+ * either one twice. Salons that existed before this shipped are left alone: V139 marked both
+ * emails as sent for every salon present at that moment, so the sweep (IS NULL only) picks
+ * up just the salons created afterwards. On top of that only a salon created in the last two
+ * days gets a welcome, and only a salon that got the welcome gets the reminder.
  */
 @Component
 public class SalonOnboardingEmails {
