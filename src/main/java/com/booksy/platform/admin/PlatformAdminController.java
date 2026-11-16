@@ -114,11 +114,13 @@ public class PlatformAdminController {
 
     // ----- blocklist, verification, payouts, live -----
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BLOCKLIST_ENTRY)
     @GetMapping("/blocklist")
     public List<Map<String, Object>> blocklist() {
         return trust.blocklist();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BLOCKLIST_ENTRY)
     @PostMapping("/blocklist")
     public ResponseEntity<Void> block(Authentication auth, @RequestBody Map<String, Object> body) {
         trust.block(actor(auth), str(body.get("kind")), str(body.get("value")), str(body.get("reason")),
@@ -126,8 +128,9 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BLOCKLIST_ENTRY)
     @DeleteMapping("/blocklist/{id}")
-    public ResponseEntity<Void> unblock(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> unblock(Authentication auth, @PathVariable @IdOf(PublicIdKind.BLOCKLIST_ENTRY) long id) {
         trust.unblock(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -190,17 +193,20 @@ public class PlatformAdminController {
         return broadcast.impersonate(actor(auth), id, str(body.get("reason")));
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.FEATURE_FLAG)
     @GetMapping("/flags")
     public List<Map<String, Object>> flags() {
         return flags.all();
     }
 
     /** What one salon actually gets, and which rule decided it. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.FEATURE_FLAG)
     @GetMapping("/flags/resolve")
     public Map<String, Object> resolveFlags(@RequestParam(required = false) Long businessId) {
         return flags.resolveFor(businessId);
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.FEATURE_FLAG)
     @PutMapping("/flags")
     public ResponseEntity<Void> setFlag(Authentication auth, @RequestBody Map<String, Object> body) {
         flags.set(actor(auth), str(body.get("key")), str(body.get("scopeType")), str(body.get("scopeId")),
@@ -208,8 +214,9 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.FEATURE_FLAG)
     @DeleteMapping("/flags/{id}")
-    public ResponseEntity<Void> removeFlag(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> removeFlag(Authentication auth, @PathVariable @IdOf(PublicIdKind.FEATURE_FLAG) long id) {
         flags.remove(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -287,19 +294,22 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_CATEGORY)
     @GetMapping("/categories")
     public List<Map<String, Object>> categories() {
         return admin.categories();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_CATEGORY)
     @PostMapping("/categories")
     public ResponseEntity<Void> saveCategory(Authentication auth, @RequestBody Map<String, Object> body) {
         admin.saveCategory(actor(auth), body);
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_CATEGORY)
     @DeleteMapping("/categories/{id}")
-    public ResponseEntity<Void> deleteCategory(Authentication auth, @PathVariable long id) {
+    public ResponseEntity<Void> deleteCategory(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS_CATEGORY) long id) {
         admin.deleteCategory(actor(auth), id);
         return ResponseEntity.noContent().build();
     }
@@ -480,14 +490,16 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_CATEGORY)
     @PutMapping("/categories/{id}/active")
-    public ResponseEntity<Void> setCategoryActive(Authentication auth, @PathVariable long id,
+    public ResponseEntity<Void> setCategoryActive(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS_CATEGORY) long id,
                                                   @RequestBody Map<String, Object> body) {
         admin.setCategoryActive(actor(auth), id, Boolean.TRUE.equals(body.get("active")));
         return ResponseEntity.noContent().build();
     }
 
     /** The ids in the order they should appear in the apps. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_CATEGORY)
     @PutMapping("/categories/order")
     public ResponseEntity<Void> reorderCategories(Authentication auth, @RequestBody Map<String, Object> body) {
         Object ids = body.get("ids");

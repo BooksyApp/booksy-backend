@@ -393,7 +393,7 @@ public class PlatformAdminService {
                     str(body.get("nameAz")), str(body.get("nameRu")), str(body.get("namePl")));
             audit(actor, "category.create", "category", slug, name);
         } else {
-            long categoryId = Long.parseLong(String.valueOf(id));
+            long categoryId = categoryIdOf(id);
             // Renaming has to carry the salons with it: `businesses.category` holds the
             // name, not an id, so a rename alone would orphan every salon in it.
             List<String> old = jdbc.queryForList(
@@ -430,10 +430,21 @@ public class PlatformAdminService {
         int order = 10;
         for (Object id : ids) {
             jdbc.update("UPDATE business_categories SET sort_order = ? WHERE id = ?",
-                    order, Long.parseLong(String.valueOf(id)));
+                    order, categoryIdOf(id));
             order += 10;
         }
         audit(actor, "category.reorder", "category", null, String.valueOf(ids.size()) + " categories");
+    }
+
+    /** UUID phase 2: a category reference from the admin is its public id (a number still works). */
+    private long categoryIdOf(Object raw) {
+        com.booksy.platform.ids.api.IdRef ref = com.booksy.platform.ids.api.IdRef.parse(String.valueOf(raw).trim());
+        if (ref == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not a category id");
+        if (!ref.isUuid()) return ref.numeric();
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM business_categories WHERE public_id = ?", Long.class, ref.uuid());
+        if (ids.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such category");
+        return ids.get(0);
     }
 
     /** "Brows & lashes" -> "brows-lashes". Deterministic, so the same name maps back. */

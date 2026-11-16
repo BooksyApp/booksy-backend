@@ -74,7 +74,11 @@ public enum PublicIdKind {
     PURCHASE_ORDER_LINE("purchase_order_lines", null),
     SALE_ITEM("sale_items", null),
     SALE_PAYMENT("sale_payments", null),
-    SUPPORT_MESSAGE("support_messages", null);
+    SUPPORT_MESSAGE("support_messages", null),
+    // V152: platform-managed (admin) tables.
+    BUSINESS_CATEGORY("business_categories", null),
+    FEATURE_FLAG("feature_flags", null),
+    BLOCKLIST_ENTRY("blocklist", null);
 
     private final String table;
     private final String scopeColumn;

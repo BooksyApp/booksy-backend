@@ -30,14 +30,22 @@ public class FeatureFlagService {
 
     /** Every flag with its global default and each override, for the back office. */
     public List<Map<String, Object>> all() {
-        return jdbc.queryForList(
+        List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT f.*, "
                 + "CASE WHEN f.scope_type = 'business' "
                 + "     THEN (SELECT b.name FROM businesses b WHERE b.id::text = f.scope_id) "
                 + "     WHEN f.scope_type = 'country' "
                 + "     THEN (SELECT c.name FROM supported_countries c WHERE c.code = f.scope_id) "
                 + "     END AS scope_name "
+                + ", (SELECT b.public_id::text FROM businesses b WHERE f.scope_type = 'business' "
+                + "    AND b.id::text = f.scope_id) AS scope_business_ref "
                 + "FROM feature_flags f ORDER BY f.flag_key, f.scope_type DESC, f.scope_id");
+        // UUID phase 2: a salon-scoped override names the salon by its public id, never the number.
+        for (Map<String, Object> r : rows) {
+            Object ref = r.remove("scope_business_ref");
+            if ("business".equals(r.get("scope_type"))) r.put("scope_id", ref);
+        }
+        return rows;
     }
 
     /**
@@ -114,6 +122,13 @@ public class FeatureFlagService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Scope is global, country or business");
         }
         String id = "global".equals(scope) ? "*" : (scopeId == null ? "" : scopeId.trim());
+        if ("business".equals(scope) && com.booksy.platform.ids.api.IdRef.isCanonicalUuid(id)) {
+            // The admin sends the salon's public id; the flag row keeps the internal one.
+            List<Long> internal = jdbc.queryForList(
+                    "SELECT id FROM businesses WHERE public_id = ?::uuid", Long.class, id);
+            if (internal.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such salon");
+            id = String.valueOf(internal.get(0));
+        }
         if (!"global".equals(scope) && id.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Say which country or salon");
         }
