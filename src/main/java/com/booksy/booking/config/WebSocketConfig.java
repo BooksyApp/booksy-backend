@@ -122,6 +122,38 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .withSockJS();
     }
 
+    @Value("${booqi.ids.leak-guard:off}")
+    private String leakGuard = "off";
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper LEAK_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** UUID phase 2 gate: the same numeric-id check as REST responses, on every outgoing frame. */
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(Message<?> message, MessageChannel channel) {
+                if ("off".equalsIgnoreCase(leakGuard) || !(message.getPayload() instanceof byte[] bytes)
+                        || bytes.length == 0) {
+                    return message;
+                }
+                try {
+                    List<String> leaks = com.booksy.platform.ids.web.NumericIdScanner.leaks(
+                            LEAK_MAPPER.readTree(bytes), java.util.Set.of());
+                    if (!leaks.isEmpty()) {
+                        log.warn("ID-LEAK {} numeric id(s) in WS frame to {} — {}", leaks.size(),
+                                StompHeaderAccessor.wrap(message).getDestination(),
+                                leaks.subList(0, Math.min(5, leaks.size())));
+                    }
+                } catch (Exception ignored) {
+                    // not JSON (CONNECTED/heartbeat frames) — nothing to check
+                }
+                return message;
+            }
+        });
+    }
+
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(new ChannelInterceptor() {
