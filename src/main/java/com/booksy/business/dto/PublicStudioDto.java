@@ -82,7 +82,12 @@ public record PublicStudioDto(
         /** The city, from the coordinates (CityLocator), or null when not near a known one. */
         String city,
         /** IANA zone of the salon (businesses.timezone), for "open now". */
-        String timezone
+        String timezone,
+        /**
+         * LR-14: "live" when the salon is a live member of the İlk 100 cohort, else null.
+         * Other cohort states (applied, waitlist, declined…) are internal and never sent.
+         */
+        String ilk100Status
 ) {
     /** A service picked out because it matches the search text; price is what the customer pays. */
     public record MatchedService(String name, double price, int durationMinutes) {}

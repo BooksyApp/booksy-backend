@@ -338,6 +338,7 @@ public class PublicStudioService {
         Map<Long, String> slugById = slugsOf(rows.stream().map(StudioRow::id).toList());
         Map<Long, String> logoById = logosOf(rows.stream().map(StudioRow::id).toList());
         Map<Long, String> zoneById = zonesOf(rows.stream().map(StudioRow::id).toList());
+        java.util.Set<Long> ilk100Live = ilk100LiveOf(rows.stream().map(StudioRow::id).toList());
         return rows.stream().map(row -> {
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
@@ -401,7 +402,8 @@ public class PublicStudioService {
                     bayesianScore(ratingByBusiness.get(row.id()), globalMean),
                     bestMatch(bizServices, q),
                     CityLocator.cityOf(row.latitude(), row.longitude()),
-                    zoneById.get(row.id()));
+                    zoneById.get(row.id()),
+                    ilk100Live.contains(row.id()) ? "live" : null);
         }).toList();
     }
 
@@ -506,7 +508,30 @@ public class PublicStudioService {
                 CityLocator.cityOf(row.latitude(), row.longitude()),
                 zonesOf(List.of(row.id())).get(row.id()),
                 jdbcTemplate.queryForList("SELECT brand_color FROM businesses WHERE id = ?", String.class, studioId)
-                        .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null)));
+                        .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null),
+                ilk100LiveOf(List.of(row.id())).contains(row.id()) ? "live" : null));
+    }
+
+    /**
+     * LR-14: ids of live İlk 100 members (V138 {@code ilk100_status = 'live'}). Only "live"
+     * is public — the badge and the home rail; any other state is the admin's business.
+     * Empty (never an error) on a database without the column yet.
+     */
+    private java.util.Set<Long> ilk100LiveOf(java.util.Collection<Long> ids) {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        if (ids == null || ids.isEmpty()) return out;
+        Long[] arr = ids.toArray(new Long[0]);
+        try {
+            jdbcTemplate.query(con -> {
+                var ps = con.prepareStatement(
+                        "SELECT id FROM businesses WHERE id = ANY(?) AND ilk100_status = 'live'");
+                ps.setArray(1, con.createArrayOf("bigint", arr));
+                return ps;
+            }, (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.add(rs.getLong(1)));
+        } catch (org.springframework.dao.DataAccessException e) {
+            log.debug("İlk 100 lookup skipped: {}", e.toString());
+        }
+        return out;
     }
 
     private Map<Long, String> zonesOf(java.util.Collection<Long> ids) {

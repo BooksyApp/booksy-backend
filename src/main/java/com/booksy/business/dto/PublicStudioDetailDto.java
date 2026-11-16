@@ -61,5 +61,7 @@ public record PublicStudioDetailDto(
         /** IANA zone of the salon (businesses.timezone), for "open now" / "closes at". */
         String timezone,
         /** The salon's own accent colour (#RRGGBB) from Branding, or null. */
-        String brandColor
+        String brandColor,
+        /** LR-14: "live" for a live İlk 100 member, else null (other states stay internal). */
+        String ilk100Status
 ) {}
