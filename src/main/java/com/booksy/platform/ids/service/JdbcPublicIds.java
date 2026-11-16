@@ -117,9 +117,20 @@ public class JdbcPublicIds implements PublicIds {
         if (cached != null) return cached;
         String tenantCol = kind.tenantScoped() ? kind.scopeColumn() : "NULL::bigint";
         Row row = jdbc.query("SELECT id, " + tenantCol + " FROM " + kind.table() + " WHERE public_id = ?",
-                rs -> rs.next() ? new Row(rs.getLong(1), (Long) rs.getObject(2, Long.class)) : null, publicId);
+                JdbcPublicIds::readRow, publicId);
         if (row != null) cache.put(key, row);
         return row;
+    }
+
+    /**
+     * The tenant column is int4 on some tables (clients) and int8 on others: getObject(.., Long)
+     * throws on int4, so read it as a long and check for NULL.
+     */
+    static Row readRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        if (!rs.next()) return null;
+        long id = rs.getLong(1);
+        long tenant = rs.getLong(2);
+        return new Row(id, rs.wasNull() ? null : tenant);
     }
 
     private static void requireScoped(PublicIdKind kind) {

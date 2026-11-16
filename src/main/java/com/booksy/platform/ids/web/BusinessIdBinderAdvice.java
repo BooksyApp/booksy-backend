@@ -30,17 +30,22 @@ public class BusinessIdBinderAdvice {
 
     @InitBinder("businessId")
     public void businessId(WebDataBinder binder) {
-        binder.registerCustomEditor(Long.class, new BusinessIdEditor(publicIds, true));
-        binder.registerCustomEditor(long.class, new BusinessIdEditor(publicIds, false));
+        binder.registerCustomEditor(Long.class, new BusinessIdEditor(publicIds, true, false));
+        binder.registerCustomEditor(long.class, new BusinessIdEditor(publicIds, false, false));
+        // Some controllers (analytics, sales, clients, bookings) still type it as int.
+        binder.registerCustomEditor(Integer.class, new BusinessIdEditor(publicIds, true, true));
+        binder.registerCustomEditor(int.class, new BusinessIdEditor(publicIds, false, true));
     }
 
     static final class BusinessIdEditor extends PropertyEditorSupport {
         private final PublicIds publicIds;
         private final boolean nullable;
+        private final boolean asInt;
 
-        BusinessIdEditor(PublicIds publicIds, boolean nullable) {
+        BusinessIdEditor(PublicIds publicIds, boolean nullable, boolean asInt) {
             this.publicIds = publicIds;
             this.nullable = nullable;
+            this.asInt = asInt;
         }
 
         @Override
@@ -53,7 +58,8 @@ public class BusinessIdBinderAdvice {
             }
             IdRef ref = IdRef.parse(t);
             if (ref == null) throw new IllegalArgumentException("Not a business id");
-            setValue(ref.isUuid() ? publicIds.resolveBusiness(ref.uuid()) : ref.numeric());
+            long id = ref.isUuid() ? publicIds.resolveBusiness(ref.uuid()) : ref.numeric();
+            setValue(asInt ? (Object) Math.toIntExact(id) : (Object) id);
         }
     }
 }

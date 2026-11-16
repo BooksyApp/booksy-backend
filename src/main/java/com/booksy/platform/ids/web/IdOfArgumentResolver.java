@@ -43,7 +43,8 @@ public class IdOfArgumentResolver implements HandlerMethodArgumentResolver {
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
         Class<?> t = parameter.getParameterType();
-        return parameter.hasParameterAnnotation(IdOf.class) && (t == Long.class || t == long.class);
+        return parameter.hasParameterAnnotation(IdOf.class)
+                && (t == Long.class || t == long.class || t == Integer.class || t == int.class);
     }
 
     @Override
@@ -71,17 +72,23 @@ public class IdOfArgumentResolver implements HandlerMethodArgumentResolver {
             throw new IllegalStateException("@IdOf needs @PathVariable or @RequestParam: " + parameter);
         }
         if (raw == null || raw.isBlank()) {
-            if (required || parameter.getParameterType() == long.class) {
+            if (required || parameter.getParameterType().isPrimitive()) {
                 throw new IllegalArgumentException("Missing id " + parameter.getParameterName());
             }
             return null;
         }
         IdRef ref = IdRef.parse(raw.trim());
         if (ref == null) throw new IllegalArgumentException("Not an id: " + parameter.getParameterName());
-        if (!ref.isUuid()) return ref.numeric();
-        IdOf idOf = parameter.getParameterAnnotation(IdOf.class);
-        return publicIds.find(idOf.value(), ref.uuid())
-                .orElseThrow(() -> new PublicIdNotFoundException(idOf.value(), ref.uuid()));
+        long id;
+        if (ref.isUuid()) {
+            IdOf idOf = parameter.getParameterAnnotation(IdOf.class);
+            id = publicIds.find(idOf.value(), ref.uuid())
+                    .orElseThrow(() -> new PublicIdNotFoundException(idOf.value(), ref.uuid()));
+        } else {
+            id = ref.numeric();
+        }
+        Class<?> t = parameter.getParameterType();
+        return (t == Integer.class || t == int.class) ? (Object) Math.toIntExact(id) : (Object) id;
     }
 
     /** Puts {@link IdOfArgumentResolver} ahead of the built-in resolvers. */

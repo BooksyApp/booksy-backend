@@ -41,6 +41,11 @@ class BusinessIdBinderAdviceTest {
             return "id=" + businessId;
         }
 
+        @GetMapping("/t/int/business/{businessId}")
+        String asInt(@PathVariable("businessId") int businessId) {
+            return "int=" + businessId;
+        }
+
         @GetMapping("/t/other/{id}")
         String other(@PathVariable("id") Long id) {
             return "id=" + id;
@@ -76,6 +81,9 @@ class BusinessIdBinderAdviceTest {
         mvc.perform(get("/t/business/" + SALON_UUID)).andExpect(status().isOk()).andExpect(content().string("id=42"));
         mvc.perform(get("/t/business/" + SALON_UUID.toString().toUpperCase())).andExpect(content().string("id=42"));
         mvc.perform(get("/t/q").param("businessId", SALON_UUID.toString())).andExpect(content().string("id=42"));
+        mvc.perform(get("/t/int/business/" + SALON_UUID)).andExpect(status().isOk()).andExpect(content().string("int=42"));
+        mvc.perform(get("/t/int/business/42")).andExpect(content().string("int=42"));
+        mvc.perform(get("/t/int/business/0x2A")).andExpect(status().isBadRequest());
     }
 
     @Test

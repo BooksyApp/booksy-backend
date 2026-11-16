@@ -48,6 +48,11 @@ class IdOfArgumentResolverTest {
             return "id=" + staffId;
         }
 
+        @GetMapping("/t/svc/{serviceId}")
+        String asInt(@PathVariable("serviceId") @IdOf(PublicIdKind.SERVICE) int serviceId) {
+            return "id=" + serviceId;
+        }
+
         @GetMapping("/t/plain/{id}")
         String plain(@PathVariable("id") long id) {
             return "id=" + id;
@@ -61,6 +66,7 @@ class IdOfArgumentResolverTest {
         PublicIds ids = mock(PublicIds.class);
         when(ids.find(any(), any())).thenReturn(Optional.empty());
         when(ids.find(eq(PublicIdKind.CLIENT), eq(CLIENT_UUID))).thenReturn(Optional.of(17L));
+        when(ids.find(eq(PublicIdKind.SERVICE), eq(CLIENT_UUID))).thenReturn(Optional.of(23L));
         var adapterFirst = IdOfArgumentResolver.Registration.idOfArgumentResolverFirst(ids);
         mvc = MockMvcBuilders.standaloneSetup(new Probe())
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -79,6 +85,8 @@ class IdOfArgumentResolverTest {
         mvc.perform(get("/t/clients/" + CLIENT_UUID)).andExpect(status().isOk()).andExpect(content().string("id=17"));
         mvc.perform(get("/t/clients/" + CLIENT_UUID.toString().toUpperCase())).andExpect(content().string("id=17"));
         mvc.perform(get("/t/staff/9")).andExpect(content().string("id=9"));
+        mvc.perform(get("/t/svc/23")).andExpect(content().string("id=23"));
+        mvc.perform(get("/t/svc/" + CLIENT_UUID)).andExpect(status().isOk()).andExpect(content().string("id=23"));
         mvc.perform(get("/t/q").param("staffId", "9")).andExpect(content().string("id=9"));
         mvc.perform(get("/t/q")).andExpect(content().string("id=null"));
         mvc.perform(get("/t/q").param("staffId", "0x9")).andExpect(status().isBadRequest());

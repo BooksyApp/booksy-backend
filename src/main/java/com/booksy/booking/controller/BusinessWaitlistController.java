@@ -41,7 +41,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.DeleteMapping("/business/{businessId}/{id}")
     @org.springframework.web.bind.annotation.ResponseStatus(
             org.springframework.http.HttpStatus.NO_CONTENT)
-    public void remove(@PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long businessId, @PathVariable Long id) {
+    public void remove(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
         service.removeForBusiness(businessId, id);
     }
 }

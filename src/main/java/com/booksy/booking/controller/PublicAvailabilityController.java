@@ -11,6 +11,8 @@ import com.booksy.booking.dto.DailySlots;
 import com.booksy.booking.dto.ServiceAvailability;
 import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.AvailabilityCalculationService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 // Public availability + real slot endpoints for the customer app.
 @RestController
@@ -27,8 +29,8 @@ public class PublicAvailabilityController {
     /** Coarse per-date availability over the next {@code daysAhead} days. */
     @GetMapping("/availability")
     public ResponseEntity<ServiceAvailability> getServiceAvailability(
-            @PathVariable int studioId,
-            @PathVariable int serviceId,
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId,
+            @PathVariable @IdOf(PublicIdKind.SERVICE) int serviceId,
             @RequestParam(defaultValue = "30") int daysAhead) {
 
         log.info("Availability request: studioId={}, serviceId={}, daysAhead={}", studioId, serviceId, daysAhead);
@@ -55,8 +57,8 @@ public class PublicAvailabilityController {
      */
     @GetMapping("/staff-availability")
     public ResponseEntity<java.util.List<java.util.Map<String, Object>>> getStaffAvailability(
-            @PathVariable int studioId,
-            @PathVariable int serviceId,
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId,
+            @PathVariable @IdOf(PublicIdKind.SERVICE) int serviceId,
             @RequestParam String date,
             @RequestParam(defaultValue = "14") int daysAhead) {
 
@@ -112,10 +114,10 @@ public class PublicAvailabilityController {
     /** Real bookable start times (HH:mm) for a single date, optionally one staff member. */
     @GetMapping("/slots")
     public ResponseEntity<DailySlots> getDailySlots(
-            @PathVariable int studioId,
-            @PathVariable int serviceId,
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId,
+            @PathVariable @IdOf(PublicIdKind.SERVICE) int serviceId,
             @RequestParam String date,
-            @RequestParam(required = false) Integer staffId,
+            @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Integer staffId,
             @RequestParam(defaultValue = "0") int extraMinutes,
             // UX-2: the browser's hold key — its own slot hold shows as free, others' as busy.
             @RequestParam(required = false) String holderKey) {

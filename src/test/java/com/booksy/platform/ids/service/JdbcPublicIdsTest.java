@@ -118,4 +118,32 @@ class JdbcPublicIdsTest {
                 .isInstanceOf(PublicIdNotFoundException.class);
         assertThat(ids.resolveAll(PublicIdKind.STAFF, List.of(), SALON)).isEmpty();
     }
+
+    @Test
+    @DisplayName("readRow: the tenant column may be int4 (clients) or int8; NULL stays null")
+    void readRowHandlesInt4Int8AndNull() throws Exception {
+        // int4 column: the driver's getObject(.., Long.class) throws, getLong works
+        ResultSet int4 = mock(ResultSet.class);
+        when(int4.next()).thenReturn(true);
+        when(int4.getLong(1)).thenReturn(311L);
+        when(int4.getLong(2)).thenReturn(42L);
+        when(int4.getObject(2, Long.class)).thenThrow(new java.sql.SQLException("Cannot convert int4 to Long"));
+        assertThat(JdbcPublicIds.readRow(int4)).isEqualTo(new JdbcPublicIds.Row(311, 42L));
+
+        ResultSet int8 = mock(ResultSet.class);
+        when(int8.next()).thenReturn(true);
+        when(int8.getLong(1)).thenReturn(7L);
+        when(int8.getLong(2)).thenReturn(5_000_000_000L);
+        assertThat(JdbcPublicIds.readRow(int8)).isEqualTo(new JdbcPublicIds.Row(7, 5_000_000_000L));
+
+        ResultSet unscoped = mock(ResultSet.class);
+        when(unscoped.next()).thenReturn(true);
+        when(unscoped.getLong(1)).thenReturn(9L);
+        when(unscoped.getLong(2)).thenReturn(0L);
+        when(unscoped.wasNull()).thenReturn(true);
+        assertThat(JdbcPublicIds.readRow(unscoped).tenant()).isNull();
+
+        ResultSet empty = mock(ResultSet.class);
+        assertThat(JdbcPublicIds.readRow(empty)).isNull();
+    }
 }

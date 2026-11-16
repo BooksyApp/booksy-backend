@@ -40,7 +40,7 @@ public class BusinessClientHistoryController {
     }
 
     @GetMapping("/api/businesses/{businessId}/clients/{clientId}/appointments")
-    public List<Map<String, Object>> appointments(@PathVariable @IdOf(PublicIdKind.CLIENT) long businessId, @PathVariable long clientId) {
+    public List<Map<String, Object>> appointments(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         return jdbc.queryForList(
                 "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.end_time, a.status, a.payment_status, "
                 + "a.price, a.notes, s.name AS service_name, st.name AS staff_name "

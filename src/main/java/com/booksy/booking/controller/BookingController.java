@@ -136,7 +136,7 @@ public class BookingController {
     @GetMapping
     public List<Appointment> getAllBookings(
             @RequestParam(required = true) Integer businessId,
-            @RequestParam(required = false) Integer staffId,
+            @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Integer staffId,
             @RequestParam(required = false) LocalDate date,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,

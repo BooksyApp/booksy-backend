@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.booking.service.SlotHoldService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.util.TimeParsing;
 
 /** UX-2: hold a time for five minutes while the customer confirms. Public — no account yet. */
@@ -36,7 +38,7 @@ public class PublicSlotHoldController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public HoldResponse create(@PathVariable int studioId, @RequestBody @jakarta.validation.Valid HoldRequest body) {
+    public HoldResponse create(@PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId, @RequestBody @jakarta.validation.Valid HoldRequest body) {
         List<Long> ids = body.serviceIds() != null && !body.serviceIds().isEmpty()
                 ? body.serviceIds()
                 : (body.serviceId() != null ? List.of(body.serviceId()) : List.of());
@@ -48,7 +50,7 @@ public class PublicSlotHoldController {
 
     @DeleteMapping("/{holdId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void release(@PathVariable int studioId, @PathVariable String holdId,
+    public void release(@PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId, @PathVariable String holdId,
                         @RequestParam String holderKey) {
         try {
             holds.release(UUID.fromString(holdId), holderKey);
