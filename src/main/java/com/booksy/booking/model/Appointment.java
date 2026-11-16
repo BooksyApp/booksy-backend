@@ -158,6 +158,10 @@ public class Appointment {
     @Column(name = "cancelled_by")
     private String cancelledBy;
 
+    /** A-25: web | hub | admin | api — set once at creation; NULL for bookings older than V142. */
+    @Column(name = "booking_source", updatable = false)
+    private String bookingSource;
+
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
@@ -322,6 +326,8 @@ public class Appointment {
     public String getCancellationReason() { return cancellationReason; }
     public String getCancellationNote() { return cancellationNote; }
     public String getCancelledBy() { return cancelledBy; }
+    public String getBookingSource() { return bookingSource; }
+    public void setBookingSource(String bookingSource) { this.bookingSource = bookingSource; }
     public LocalDateTime getCancelledAt() { return cancelledAt; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public boolean isDepositPaid() { return depositPaid; }

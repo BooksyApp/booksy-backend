@@ -348,8 +348,8 @@ public class BookingAppointmentService {
                 "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, start_time, end_time, "
                 + "status, payment_status, created_at, updated_at, service_name, client_name, client_phone, client_email, price, "
                 + "color, notes, idempotency_key, override_applied, override_reason, override_by, override_by_name, override_at, "
-                + "visit_id) "
-                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+                + "visit_id, booking_source) "
+                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hub' "
                 + guard + "RETURNING id",
                 Number.class, args.toArray());
         } catch (EmptyResultDataAccessException e) {

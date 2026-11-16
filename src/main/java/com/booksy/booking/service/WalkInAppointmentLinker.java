@@ -87,8 +87,8 @@ public class WalkInAppointmentLinker {
         return jdbc.queryForObject(
                 "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, " +
                 "start_time, end_time, status, payment_status, service_name, client_name, client_phone, " +
-                "client_email, price, notes, created_at, updated_at) " +
-                "VALUES (?,?,?,?,?::date,?,?,'COMPLETED','PAID',?,?,?,?,?,?,NOW(),NOW()) RETURNING id",
+                "client_email, price, notes, created_at, updated_at, booking_source) " +
+                "VALUES (?,?,?,?,?::date,?,?,'COMPLETED','PAID',?,?,?,?,?,?,NOW(),NOW(),'hub') RETURNING id",
                 Long.class,
                 businessId, staffId, clientId,
                 firstServiceId,

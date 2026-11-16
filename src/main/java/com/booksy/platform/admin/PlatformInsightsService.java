@@ -245,6 +245,15 @@ public class PlatformInsightsService {
                 + "    AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id)"
                 + ") t GROUP BY method ORDER BY amount DESC", start, end, start, end));
 
+        // A-25: who made the bookings in this window — booqi online (web) vs the salon (hub).
+        // 'unknown' is everything created before booking_source was recorded (V142).
+        out.put("bySource", rows(
+                "SELECT COALESCE(a.booking_source, 'unknown') AS source, COUNT(*) AS bookings, "
+                + "COUNT(*) FILTER (WHERE a.status NOT IN ('CANCELLED', 'NO_SHOW')) AS kept, "
+                + "COALESCE(SUM(a.price) FILTER (WHERE a.status NOT IN ('CANCELLED', 'NO_SHOW')), 0) AS value "
+                + "FROM appointments a WHERE a.created_at::date BETWEEN ? AND ? "
+                + "GROUP BY 1 ORDER BY bookings DESC", start, end));
+
         out.put("topBusinesses", rows(
                 "SELECT b.id, b.name, b.country_code, b.currency, COALESCE(SUM(s.total), 0) AS gross, "
                 + "COUNT(s.id) AS sales "

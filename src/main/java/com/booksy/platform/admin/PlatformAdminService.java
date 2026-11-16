@@ -467,7 +467,7 @@ public class PlatformAdminService {
     public List<Map<String, Object>> bookings(String query, String status, Long businessId, String from, String to) {
         StringBuilder sql = new StringBuilder(
                 "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.end_time, a.status, a.payment_status, "
-                + "a.price, a.client_name, a.client_email, a.created_at, "
+                + "a.price, a.client_name, a.client_email, a.created_at, a.booking_source, "
                 + "b.id AS business_id, b.name AS business_name, s.name AS service_name, st.name AS staff_name "
                 + "FROM appointments a "
                 + "JOIN businesses b ON b.id = a.business_id "
