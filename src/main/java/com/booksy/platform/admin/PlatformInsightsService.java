@@ -31,6 +31,16 @@ import org.springframework.web.server.ResponseStatusException;
 @Slf4j
 public class PlatformInsightsService {
 
+    /** Real SMTP traffic only: test-account mail (routed_to set) is not platform health. */
+    static final String NOTIFICATIONS_24H_SQL =
+            "SELECT status, COUNT(*) AS n FROM notification_log "
+            + "WHERE created_at >= now() - interval '24 hours' AND routed_to IS NULL GROUP BY status ORDER BY n DESC";
+
+    static final String NOTIFICATION_FAILURES_SQL =
+            "SELECT type, error_message, created_at FROM notification_log "
+            + "WHERE status NOT IN ('SENT', 'SUPPRESSED') AND routed_to IS NULL "
+            + "AND created_at >= now() - interval '7 days' ORDER BY created_at DESC LIMIT 20";
+
     private final JdbcTemplate jdbc;
     private final PlatformAdminService admin;
 
@@ -479,14 +489,9 @@ public class PlatformInsightsService {
         volume.put("reviews", count("SELECT COUNT(*) FROM reviews"));
         out.put("volume", volume);
 
-        out.put("notifications24h", rows(
-                "SELECT CASE WHEN routed_to IS NULL THEN status ELSE status || ' · ' || routed_to END AS status, COUNT(*) AS n FROM notification_log "
-                + "WHERE created_at >= now() - interval '24 hours' GROUP BY status ORDER BY n DESC"));
+        out.put("notifications24h", rows(NOTIFICATIONS_24H_SQL));
 
-        out.put("notificationFailures", rows(
-                "SELECT type, error_message, created_at FROM notification_log "
-                + "WHERE status NOT IN ('SENT', 'SUPPRESSED') AND created_at >= now() - interval '7 days' "
-                + "ORDER BY created_at DESC LIMIT 20"));
+        out.put("notificationFailures", rows(NOTIFICATION_FAILURES_SQL));
 
         // A booking whose day has passed and which nobody ever confirmed or closed. The
         // no-show sweeper should have taken these; a growing number means it is not running.
