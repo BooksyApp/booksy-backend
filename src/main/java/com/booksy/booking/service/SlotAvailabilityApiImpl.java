@@ -23,6 +23,8 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
     private final AvailabilityCalculationService availability;
     // Search filter and "next free" hints are read paths: cached by availability version.
     private final AvailabilityCache cache;
+    // Review R-8: "today" is the salon's day, not the UTC server's (Baku is UTC+4).
+    private final SalonClock salonClock;
 
     @Override
     public long availabilityVersion(long businessId) {
@@ -53,7 +55,7 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
     @Override
     public LocalDateTime nextFree(long businessId, long staffId, List<Long> serviceIds, int daysAhead) {
         if (serviceIds == null || serviceIds.isEmpty()) return null;
-        LocalDate start = LocalDate.now();
+        LocalDate start = salonClock.today(businessId);
         for (int d = 0; d < Math.max(1, daysAhead); d++) {
             LocalDate day = start.plusDays(d);
             LocalTime best = null;
