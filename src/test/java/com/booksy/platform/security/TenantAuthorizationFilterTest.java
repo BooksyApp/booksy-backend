@@ -183,4 +183,111 @@ class TenantAuthorizationFilterTest {
         assertThat(run("GET", "/api/calendar/staff/7/token", teamUser)).isEqualTo(200);
         assertThat(run("GET", "/api/calendar/staff/8/token", teamUser)).isEqualTo(403);
     }
+
+    // ---- UUID migration plan risk #1/#2: unrecognised ids are DENIED, never skipped ----
+
+    private static final java.util.UUID SALON_UUID = java.util.UUID.fromString("0b6f3c1e-2a4d-4e5f-9a8b-7c6d5e4f3a2b");
+    private static final java.util.UUID STAFF_UUID = java.util.UUID.fromString("5d1e8f20-3b4c-4d5e-8f60-718293a4b5c6");
+    private static final java.util.UUID FOREIGN_STAFF_UUID = java.util.UUID.fromString("6e2f9031-4c5d-4e6f-9071-8293a4b5c6d7");
+
+    private void stubPublicIds() {
+        // unknown public ids resolve to nothing (stubbed first; the specific ones below win)
+        doReturn(null).when(jdbc).query(contains("WHERE public_id"), any(ResultSetExtractor.class), any());
+        doReturn(BUSINESS).when(jdbc).query(contains("FROM businesses WHERE public_id"), any(ResultSetExtractor.class), eq(SALON_UUID));
+        doReturn(new long[] {7L, BUSINESS}).when(jdbc)
+                .query(contains("FROM staff WHERE public_id"), any(ResultSetExtractor.class), eq(STAFF_UUID));
+        doReturn(new long[] {8L, 99L}).when(jdbc)
+                .query(contains("FROM staff WHERE public_id"), any(ResultSetExtractor.class), eq(FOREIGN_STAFF_UUID));
+    }
+
+    @Test
+    @DisplayName("a mapped prefix followed by a non-id segment is denied (0x5, 5abc, +5 were skipped → IDOR)")
+    void garbageResourceIdDenied() throws Exception {
+        for (String bad : new String[] {"0x5", "5abc", "+5", "1-2-3-4-5", "5.0"}) {
+            assertThat(run("PUT", "/api/services/" + bad, OWNER)).as(bad).isEqualTo(403);
+        }
+        // literal sub-routes are still routes, not ids
+        assertThat(run("POST", "/api/staff/business/42", OWNER)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("matrix params and %-escapes cannot hide a mapped path from the ownership check")
+    void normalizedPathIsChecked() throws Exception {
+        assertThat(run("PUT", "/api/services;x=1/5", OTHER_USER)).isEqualTo(403);
+        assertThat(run("PUT", "/api/%73ervices/5", OTHER_USER)).isEqualTo(403);
+        assertThat(run("PUT", "/api//services/5", OTHER_USER)).isEqualTo(403);
+        assertThat(run("PUT", "/api/services/%35", OTHER_USER)).isEqualTo(403);
+        assertThat(run("PUT", "/api/services/5%2F6", OWNER)).isEqualTo(403);
+        assertThat(run("PUT", "/api/services/%zz", OWNER)).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("garbage businessId in path, query or body is denied (was: skipped and left to the controller)")
+    void garbageBusinessIdDenied() throws Exception {
+        assertThat(run("GET", "/api/services/business/abc", OWNER)).isEqualTo(403);
+        assertThat(run("GET", "/api/services/business/0x2A", OWNER)).isEqualTo(403);
+        assertThat(runWith("GET", "/api/reports", OWNER, "abc", null)).isEqualTo(403);
+        assertThat(runWith("GET", "/api/reports", OWNER, "0x2A", null)).isEqualTo(403);
+        assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":\"garbage\"}")).isEqualTo(403);
+        assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":{\"id\":42}}")).isEqualTo(403);
+        assertThat(run("GET", "/api/codes/owner/abc", OWNER)).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("a quoted numeric body businessId (Jackson binds it) is checked like a number")
+    void quotedBodyBusinessIdChecked() throws Exception {
+        assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":\"99\"}")).isEqualTo(403);
+        assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":\"42\"}")).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("salon public UUID: owner passes; another user, or an unknown UUID, gets 404")
+    void businessUuid() throws Exception {
+        stubPublicIds();
+        assertThat(run("GET", "/api/services/business/" + SALON_UUID, OWNER)).isEqualTo(200);
+        assertThat(run("GET", "/api/businesses/" + SALON_UUID, OWNER)).isEqualTo(200);
+        assertThat(runWith("GET", "/api/reports", OWNER, SALON_UUID.toString(), null)).isEqualTo(200);
+        assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":\"" + SALON_UUID + "\"}")).isEqualTo(200);
+
+        assertThat(run("GET", "/api/services/business/" + SALON_UUID, OTHER_USER)).isEqualTo(404);
+        assertThat(run("GET", "/api/businesses/" + SALON_UUID, OTHER_USER)).isEqualTo(404);
+        assertThat(runWith("POST", "/api/things", OTHER_USER, null, "{\"businessId\":\"" + SALON_UUID + "\"}")).isEqualTo(404);
+        assertThat(run("GET", "/api/services/business/" + java.util.UUID.randomUUID(), OWNER)).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("resource public UUID: resolved to its salon; other tenant's UUID → 404, unknown → 404")
+    void resourceUuid() throws Exception {
+        stubPublicIds();
+        assertThat(run("PUT", "/api/staff/" + STAFF_UUID, OWNER)).isEqualTo(200);
+        assertThat(run("PUT", "/api/staff/" + STAFF_UUID.toString().toUpperCase(), OWNER)).isEqualTo(200);
+        assertThat(run("PUT", "/api/staff/" + STAFF_UUID, OTHER_USER)).isEqualTo(404);
+        assertThat(run("PUT", "/api/staff/" + FOREIGN_STAFF_UUID, OWNER)).isEqualTo(404);
+        assertThat(run("PUT", "/api/staff/" + java.util.UUID.randomUUID(), OWNER)).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("team role limits still apply when the salon or resource is addressed by UUID")
+    void teamRulesApplyToUuidPaths() throws Exception {
+        stubPublicIds();
+        long teamUser = 300L;
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of()))
+                .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
+        // MONEY-only route, member has no MONEY
+        assertThat(run("GET", "/api/businesses/42/cash-drawer/history", teamUser)).isEqualTo(403);
+        assertThat(run("GET", "/api/businesses/" + SALON_UUID + "/cash-drawer/history", teamUser)).isEqualTo(403);
+        // owner-only role change, addressed by the staff UUID
+        assertThat(run("PUT", "/api/staff/" + STAFF_UUID + "/role", teamUser)).isEqualTo(403);
+        // SETTINGS route with an id the filter does not resolve still matches the \d+ rule
+        assertThat(run("DELETE", "/api/businesses/" + SALON_UUID + "/photos/" + java.util.UUID.randomUUID(), teamUser))
+                .isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("normalizePath: what Spring routes, not the raw URI")
+    void normalize() {
+        assertThat(TenantAuthorizationFilter.normalizePath("/api//staff;jsessionid=1/%37/")).isEqualTo("/api/staff/7");
+        assertThat(TenantAuthorizationFilter.Resolution.shapePath("/api/businesses/42/photos/x.png"))
+                .isEqualTo("/api/businesses/42/photos/0");
+    }
 }

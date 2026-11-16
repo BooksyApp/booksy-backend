@@ -45,6 +45,8 @@ class TenantRouteCoverageTest {
             Map.entry("GET /api/referrals/codes/{code}", "a referral code is a shareable marketing code"),
             Map.entry("POST /api/notifications/booking-event", "ADMIN only in SecurityConfig (SEC-22)"),
             Map.entry("GET /api/notifications/health", "static UP"),
+            Map.entry("GET /api/businesses/panel/{key}",
+                    "PanelSalonResolver matches public_id AND (owner_id = caller OR active staff of caller); else 404"),
             Map.entry("POST /api/notifications/device-tokens", "scoped to the caller's own user id"),
             Map.entry("DELETE /api/notifications/device-tokens", "scoped to the caller's own user id"),
             Map.entry("POST /api/uploads", "stored under the caller's own user id; attach checks ownership"),

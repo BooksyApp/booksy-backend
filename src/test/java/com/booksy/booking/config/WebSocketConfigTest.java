@@ -28,6 +28,9 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
  */
 class WebSocketConfigTest {
 
+    private static final java.util.UUID BIZ_UUID = java.util.UUID.fromString("0b6f3c1e-2a4d-4e5f-9a8b-7c6d5e4f3a2b");
+    private static final java.util.UUID STAFF_UUID = java.util.UUID.fromString("5d1e8f20-3b4c-4d5e-8f60-718293a4b5c6");
+
     private JdbcTemplate jdbc;
     private WebSocketConfig config;
 
@@ -40,7 +43,14 @@ class WebSocketConfigTest {
         when(jdbc.query(anyString(), any(ResultSetExtractor.class), any()))
                 .thenAnswer(inv -> {
                     Object[] args = inv.getArguments();
-                    long id = ((Number) args[args.length - 1]).longValue();
+                    Object last = args[args.length - 1];
+                    // public_id → id lookups: only BIZ_UUID (business 10) and STAFF_UUID (staff 9) exist
+                    if (last instanceof java.util.UUID u) {
+                        if (u.equals(BIZ_UUID)) return 10L;
+                        if (u.equals(STAFF_UUID)) return 9L;
+                        return null;
+                    }
+                    long id = ((Number) last).longValue();
                     return id == 10L ? 1L : null;
                 });
     }
@@ -117,5 +127,40 @@ class WebSocketConfigTest {
         assertThatCode(() -> config.authorizeSubscription(
                 subscribe("/topic/system/announcements", null, null)))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("UUID topics: the salon's owner may subscribe; anyone else, or an unknown UUID, is denied")
+    void uuidTopics() {
+        assertThatCode(() -> config.authorizeSubscription(subscribe("/topic/appointments/" + BIZ_UUID, 1L, "OWNER")))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> config.authorizeSubscription(
+                subscribe("/topic/appointments/" + BIZ_UUID + "/staff/" + STAFF_UUID, 1L, "OWNER")))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/topic/appointments/" + BIZ_UUID, 2L, "OWNER")))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> config.authorizeSubscription(
+                subscribe("/topic/sales/" + java.util.UUID.randomUUID(), 1L, "OWNER")))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    @DisplayName("garbage ids in a tenant topic are denied, not skipped (plan risk #3)")
+    void garbageTopicIdsDenied() {
+        for (String dest : new String[] {"/topic/appointments/0x0A", "/topic/appointments/10abc", "/topic/sales/+10",
+            "/topic/appointments/10/staff/abc", "/topic/time-off/1-2-3-4-5"}) {
+            assertThatThrownBy(() -> config.authorizeSubscription(subscribe(dest, 1L, "OWNER")))
+                    .as(dest).isInstanceOf(MessagingException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("broker patterns and non-canonical destinations cannot fan out across tenants")
+    void patternDestinationsDenied() {
+        for (String dest : new String[] {"/topic/**", "/topic/*/10", "/topic/appointments/*", "/topic//appointments/10",
+            "/topic/appointments/10/", "/topic/./appointments/10", "/topic/{x}"}) {
+            assertThatThrownBy(() -> config.authorizeSubscription(subscribe(dest, 1L, "OWNER")))
+                    .as(dest).isInstanceOf(MessagingException.class);
+        }
     }
 }

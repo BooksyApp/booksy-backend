@@ -57,13 +57,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // families but from which no businessId can be extracted is denied, not allowed.
     private static final Pattern TENANT_FAMILY =
             Pattern.compile("^/topic/(?:appointments|sales|time-off)(?:/.*)?$");
-    // /topic/{appointments|sales|time-off}/{businessId}
+    // /topic/{appointments|sales|time-off}/{businessId}. The id segment is captured whatever it
+    // is and then parsed strictly (IdRef: plain number or canonical UUID); an id that does not
+    // parse or resolve leaves the destination unresolved, which is denied below — never skipped.
     private static final Pattern BIZ_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off)/(\\d+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off)/([^/]+)$");
     // /topic/appointments/{businessId}/staff/{staffId} — the businessId is right there
     // in the destination; that is the tenant whose data the subscriber would receive.
     private static final Pattern BIZ_STAFF_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off)/(\\d+)/staff/(\\d+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off)/([^/]+)/staff/([^/]+)$");
+
+    private static final Pattern CANONICAL_DEST = Pattern.compile("^(?:/[A-Za-z0-9_.-]+)+$");
 
     private final JdbcTemplate jdbc;
 
@@ -168,6 +172,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     void authorizeSubscription(StompHeaderAccessor acc) {
         String dest = acc.getDestination();
         if (dest == null) return;
+        // The simple broker treats a subscription destination as an Ant pattern and ignores
+        // empty segments, so "/topic/**", "/topic/*/10" or "/topic//appointments/10" would
+        // receive tenant topics while dodging every regex below. Only plain, canonical
+        // destinations may be subscribed to.
+        if (!CANONICAL_DEST.matcher(dest).matches() || dest.contains("/./") || dest.contains("/../")
+                || dest.endsWith("/.") || dest.endsWith("/..")) {
+            log.debug("WS SUBSCRIBE denied: non-canonical destination {}", dest);
+            throw new MessagingException("Not authorized to subscribe to " + dest);
+        }
         Long businessId = businessIdForDestination(dest);
         if (businessId == null) {
             // A destination inside a tenant-scoped family that we could not resolve to a
@@ -215,7 +228,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
         long staffId = ((Number) row.get("id")).longValue();
         Matcher own = BIZ_STAFF_TOPIC.matcher(dest);
-        if (own.matches() && Long.parseLong(own.group(2)) == staffId) return true;
+        if (own.matches()) {
+            Long topicStaff = refId(own.group(2), "staff");
+            if (topicStaff != null && topicStaff == staffId) return true;
+        }
         if (dest.startsWith("/topic/sales/")) return perms.contains("TILL") || perms.contains("SALES_VIEW");
         // Time off already shows on everyone's calendar as blocked time. Refusing it was
         // worse than useless: a refused SUBSCRIBE makes STOMP drop the whole connection,
@@ -226,11 +242,28 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     Long businessIdForDestination(String dest) {
         Matcher bsm = BIZ_STAFF_TOPIC.matcher(dest);
-        if (bsm.matches()) return Long.parseLong(bsm.group(1));
+        if (bsm.matches()) {
+            // The staff segment must be a valid id too, or the whole destination is unresolved.
+            if (com.booksy.platform.ids.api.IdRef.parse(bsm.group(2)) == null) return null;
+            return refId(bsm.group(1), "businesses");
+        }
 
         Matcher bm = BIZ_TOPIC.matcher(dest);
-        if (bm.matches()) return Long.parseLong(bm.group(1));
+        if (bm.matches()) return refId(bm.group(1), "businesses");
         return null;
+    }
+
+    /**
+     * A topic id segment: a plain number, or a public UUID of {@code table} (UUID migration,
+     * phase 1). Null when it is neither or the UUID is unknown — the caller then denies.
+     */
+    private Long refId(String raw, String table) {
+        com.booksy.platform.ids.api.IdRef ref = com.booksy.platform.ids.api.IdRef.parse(raw);
+        if (ref == null) return null;
+        if (!ref.isUuid()) return ref.numeric();
+        // table is one of two literals above, never input.
+        return jdbc.query("SELECT id FROM " + table + " WHERE public_id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, ref.uuid());
     }
 
     /** Fails closed: an unknown or ownerless business is not owned by anyone over WS. */
