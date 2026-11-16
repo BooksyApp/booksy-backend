@@ -69,6 +69,10 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
     // stop working before its 24h expiry. Re-check users.is_active on every request,
     // cached briefly so it costs one small query per user per minute, not per request.
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** Resolves the token's public userId; null in unit tests (numeric claims still work). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.ids.api.PublicIds publicIds;
     private final AccessTokenDenylist denylist;   // #75/#77
 
     private final UserSessionState sessions;
@@ -171,14 +175,15 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
         String email = claims.getSubject();
 
         // #25: reject a token whose user has since been deactivated.
+        Long internalUserId = null;
         if (userId != null) {
-            long uid;
-            try {
-                uid = Long.parseLong(String.valueOf(userId));
-            } catch (NumberFormatException nfe) {
+            Long resolved = TokenIdentity.internalId(userId, com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
+            if (resolved == null) {
                 unauthorized(response, path, "Malformed identity in token");
                 return;
             }
+            long uid = resolved;
+            internalUserId = resolved;
             String refused = refusal(uid, claims.getIssuedAt());
             if (refused != null) {
                 unauthorized(response, path, refused);
@@ -186,7 +191,8 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
-        if (userId != null) wrapped.putIdentity(USER_ID_HEADER, String.valueOf(userId));
+        // The trusted header always carries the INTERNAL id (UUID phase 2: the claim is public).
+        if (internalUserId != null) wrapped.putIdentity(USER_ID_HEADER, String.valueOf(internalUserId));
         if (role != null) wrapped.putIdentity(USER_ROLE_HEADER, role);
         if (email != null) wrapped.putIdentity(USER_EMAIL_HEADER, email);
 

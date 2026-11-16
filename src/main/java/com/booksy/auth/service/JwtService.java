@@ -52,8 +52,10 @@ public class JwtService {
                 .id(UUID.randomUUID().toString())          // jti — enables per-token tracking/revocation
                 .subject(email)
                 .claim("role", role)
-                .claim("userId", userId)
-                .claim("businessId", businessId != null ? businessId : 0)
+                // UUID phase 2: public ids only — the internal number never reaches the client.
+                .claim("userId", publicOf(com.booksy.platform.ids.api.PublicIdKind.USER, userId))
+                .claim("businessId", businessId == null || businessId == 0
+                        ? null : publicOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS, businessId))
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(getSigningKey())
@@ -61,6 +63,16 @@ public class JwtService {
 
         log.info("Generated access token for user [{}] with role [{}], expires at [{}]", com.booksy.platform.LogMask.email(email), role, expiry);
         return token;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.ids.api.PublicIds publicIds;
+
+    /** The row's public UUID as a string; unit tests without a PublicIds bean keep the number. */
+    private Object publicOf(com.booksy.platform.ids.api.PublicIdKind kind, Long id) {
+        if (id == null) return null;
+        if (publicIds == null) return id;
+        return publicIds.toPublic(kind, id).toString();
     }
 
     /**

@@ -43,6 +43,10 @@ public class AuthService {
     private final BlocklistGuard blocklist;
     private final com.booksy.platform.security.AccessTokenDenylist accessTokenDenylist;   // #75/#77
     private final com.booksy.business.api.BusinessProvisioningApi businessProvisioning;   // #230
+
+    /** UUID phase 2: the token's userId claim is public; tests without the bean keep numbers. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.ids.api.PublicIds publicIds;
     // ENG-2: optional so a bare AuthService (tests) still builds; null = nothing is logged.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.platform.consent.ConsentLogService consentLog;
@@ -403,7 +407,8 @@ public class AuthService {
         }
         String email = claims.getSubject();
         String role = claims.get("role", String.class);
-        Long userId = claims.get("userId", Long.class);
+        Long userId = com.booksy.platform.security.TokenIdentity.internalId(
+                claims.get("userId"), com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
 
         // Optionally fetch fresh user data to ensure account is still active
         User user = userRepository.findByEmail(email).orElse(null);
@@ -443,7 +448,8 @@ public class AuthService {
         if (raw != null && !raw.isBlank()) {
             try {
                 Claims c = jwtService.parseToken(raw);
-                Long userId = c.get("userId", Long.class);
+                Long userId = com.booksy.platform.security.TokenIdentity.internalId(
+                        c.get("userId"), com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
                 accessTokenDenylist.revoke(c.getId(), userId,
                         c.getExpiration() != null ? c.getExpiration().toInstant() : null);
             } catch (Exception e) {

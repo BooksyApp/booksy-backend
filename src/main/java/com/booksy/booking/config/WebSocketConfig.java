@@ -71,6 +71,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JdbcTemplate jdbc;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.ids.api.PublicIds publicIds;
+
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
     private String jwtSecret;
 
@@ -192,7 +195,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             }
             Object userId = claims.get("userId");
             String role = claims.get("role", String.class);
-            if (userId != null) attrs.put("userId", Long.valueOf(String.valueOf(userId)));
+            Long internal = com.booksy.platform.security.TokenIdentity.internalId(
+                    userId, com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
+            if (internal != null) attrs.put("userId", internal);
             if (role != null) attrs.put("role", role);
         } catch (Exception e) {
             // Leave the session unauthenticated — SUBSCRIBE to tenant topics will be denied.

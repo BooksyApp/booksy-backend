@@ -173,7 +173,7 @@ class AuthServiceTest {
     void logoutRevokesAccessToken() {
         io.jsonwebtoken.Claims claims = mock(io.jsonwebtoken.Claims.class);
         when(claims.getId()).thenReturn("jti-123");
-        when(claims.get("userId", Long.class)).thenReturn(7L);
+        when(claims.get("userId")).thenReturn(7L); // numeric claim of a pre-UUID token still works
         when(claims.getExpiration()).thenReturn(new java.util.Date(System.currentTimeMillis() + 60_000));
         when(jwt.extractRawToken("Bearer abc")).thenReturn("abc");
         when(jwt.parseToken("abc")).thenReturn(claims);
