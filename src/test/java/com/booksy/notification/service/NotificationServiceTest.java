@@ -99,6 +99,37 @@ class NotificationServiceTest {
         assertThat(log.getBody()).contains("30.00 USD").doesNotContain("$30.00");
     }
 
+    private void visitOf(String... statuses) {
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("SELECT visit_id::text"),
+                org.mockito.ArgumentMatchers.eq(String.class), org.mockito.ArgumentMatchers.any(Object[].class)))
+                .thenReturn(java.util.List.of("11111111-2222-3333-4444-555555555555"));
+        java.util.List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < statuses.length; i++) {
+            rows.add(java.util.Map.of("service_name", "S" + i, "start_time", java.sql.Time.valueOf((10 + i) + ":00:00"),
+                    "end_time", java.sql.Time.valueOf((11 + i) + ":00:00"), "price", new BigDecimal("10.00"),
+                    "status", statuses[i]));
+        }
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("WHERE visit_id = ?::uuid"),
+                org.mockito.ArgumentMatchers.any(Object[].class))).thenReturn(rows);
+        ReflectionTestUtils.setField(svc, "visitSettleMs", 0L);
+    }
+
+    @Test
+    @DisplayName("H-01: a multi-service visit gets one confirmation listing every service")
+    void visitConfirmationIsOneEmailForAllServices() {
+        visitOf("CONFIRMED", "CONFIRMED");
+        NotificationLog log = sendAndCapture("BOOKING_CONFIRMED");
+        assertThat(log.getBody()).contains("S0").contains("S1");
+    }
+
+    @Test
+    @DisplayName("H-01: no confirmation for a visit that was rolled back before it went out")
+    void rolledBackVisitGetsNoConfirmation() {
+        visitOf("CANCELLED", "CANCELLED");
+        svc.sendBookingNotification(event("BOOKING_CONFIRMED"));
+        verify(logRepo, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
     @Test
     @DisplayName("#210: with email enabled the row is persisted PENDING and handed to the async sender")
     void enabledPathQueuesInsteadOfBlocking() {

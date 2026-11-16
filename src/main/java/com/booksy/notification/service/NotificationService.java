@@ -96,7 +96,7 @@ public class NotificationService {
                         String.valueOf(r.get("status"))));
             }
         } catch (Exception e) {
-            // fall back to the single service
+            return null; // unknown: fall back to the single service
         }
         return out;
     }
@@ -139,7 +139,14 @@ public class NotificationService {
                 }
             }
             java.util.List<VisitRow> rows = visitRows(visitId);
-            if (rows.size() < 2) return sendOne(event);
+            // H-01: the visit was rolled back while this email waited (a service of it could not
+            // be booked, so the rest were removed): there is nothing to confirm any more.
+            if ("BOOKING_CONFIRMED".equals(type) && rows != null
+                    && rows.stream().allMatch(r -> "CANCELLED".equalsIgnoreCase(r.status()))) {
+                log.info("Visit {} was rolled back before its confirmation — not sending", visitId);
+                return new NotificationResult(true, "Visit rolled back");
+            }
+            if (rows == null || rows.size() < 2) return sendOne(event);
             boolean cancel = "BOOKING_CANCELLED".equals(type);
             boolean allCancelled = rows.stream().allMatch(r -> "CANCELLED".equalsIgnoreCase(r.status()));
             if (cancel && !allCancelled) return sendOne(event);   // part of the visit: its own email
