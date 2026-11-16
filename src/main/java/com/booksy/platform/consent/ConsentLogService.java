@@ -56,6 +56,7 @@ public class ConsentLogService {
      * value) they are blanked; the consent record itself stays.
      */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${consent.ip-purge-cron:0 40 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "consentIpPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     public void purgeOldNetworkData() {
         purgeOlderThan(ipRetentionDays);
     }

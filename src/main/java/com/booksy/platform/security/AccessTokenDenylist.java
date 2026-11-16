@@ -1,5 +1,9 @@
 package com.booksy.platform.security;
 
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.RequiredArgsConstructor;
@@ -7,10 +11,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.sql.Timestamp;
-import java.time.Duration;
-import java.time.Instant;
 
 /**
  * #75 / #77: the access-token kill switch. A revoked jti is rejected by the edge and
@@ -69,6 +69,7 @@ public class AccessTokenDenylist {
 
     /** Drop rows for tokens that have expired — they can't be replayed any more. */
     @Scheduled(cron = "${auth.revoked-token-purge-cron:0 20 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "revokedTokenPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     public void purgeExpired() {
         int n = jdbc.update("DELETE FROM revoked_access_tokens WHERE expires_at < NOW()");
         if (n > 0) {

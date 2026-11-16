@@ -44,6 +44,7 @@ public class NoShowSweeper {
     }
 
     @Scheduled(cron = "${booking.no-show-sweep-cron:0 */5 * * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "noShowSweep", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     @Transactional
     public void sweep() {
         if (!enabled) return;

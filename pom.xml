@@ -25,6 +25,7 @@
         <postgres-socket-factory.version>1.13.1</postgres-socket-factory.version>
         <lombok.version>1.18.46</lombok.version>
         <archunit.version>1.5.0</archunit.version>
+        <shedlock.version>5.16.0</shedlock.version>
         <bucket4j.version>8.10.1</bucket4j.version>
         <spotless.version>2.44.5</spotless.version>
         <!-- Override Spring Boot 3.1.5's managed 1.19.1: the bundled docker-java is too
@@ -48,6 +49,9 @@
         <!-- persistence -->
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-jpa</artifactId></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-jdbc</artifactId></dependency>
+        <!-- One run of each @Scheduled job across app instances (zero-downtime deploy overlap). -->
+        <dependency><groupId>net.javacrumbs.shedlock</groupId><artifactId>shedlock-spring</artifactId><version>${shedlock.version}</version></dependency>
+        <dependency><groupId>net.javacrumbs.shedlock</groupId><artifactId>shedlock-provider-jdbc-template</artifactId><version>${shedlock.version}</version></dependency>
         <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-core</artifactId></dependency>
         <!-- #229: Flyway 10 (pulled by Spring Boot 3.3) split DB support into separate modules -->
         <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId></dependency>

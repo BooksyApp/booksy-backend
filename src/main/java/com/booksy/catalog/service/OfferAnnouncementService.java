@@ -162,6 +162,7 @@ public class OfferAnnouncementService {
      * rather than purely on save.
      */
     @Scheduled(cron = "0 15 9 * * *")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "offerAnnouncements", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     public void announceOffersStartingToday() {
         try {
             List<Long> businesses = jdbc.queryForList(

@@ -45,6 +45,7 @@ public class AppointmentReminderService {
     private int reminderWindowMinutes;
 
     @Scheduled(cron = "${booking.reminder-cron:0 */15 * * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "appointmentReminders", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     @Transactional
     public void sendDueReminders() {
         // Salons choose their own lead time now (Setup > Notifications). Rather than

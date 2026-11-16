@@ -1,13 +1,13 @@
 package com.booksy.platform.web;
 
+import java.util.Optional;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.util.Optional;
 
 /**
  * #160: replay-safe POST creates. A caller passes an {@code Idempotency-Key} header;
@@ -49,6 +49,7 @@ public class IdempotencyGuard {
     }
 
     @Scheduled(cron = "${idempotency.purge-cron:0 45 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "idempotencyPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     public void purgeOld() {
         int n = jdbc.update("DELETE FROM idempotency_keys WHERE created_at < NOW() - INTERVAL '30 days'");
         if (n > 0) {

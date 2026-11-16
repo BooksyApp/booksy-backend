@@ -188,6 +188,7 @@ public class SlotHoldService {
 
     /** Expired holds are already ignored everywhere; this just keeps the table small. */
     @Scheduled(fixedDelayString = "${booking.slot-hold-sweep-ms:60000}", initialDelay = 45000)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "slotHoldSweep", lockAtMostFor = "PT5M", lockAtLeastFor = "PT30S")
     public void sweepExpired() {
         try {
             int n = jdbc.update("DELETE FROM slot_holds WHERE expires_at < ?",

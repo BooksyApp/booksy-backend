@@ -61,6 +61,7 @@ public class AuthService {
 
     /** #117: expired refresh tokens accumulate forever; clear them nightly. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${auth.refresh-token-purge-cron:0 15 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "refreshTokenPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     @Transactional
     public void purgeExpiredRefreshTokens() {
         refreshTokenRepository.deleteByExpiresAtBefore(LocalDateTime.now());

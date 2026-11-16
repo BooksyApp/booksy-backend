@@ -162,6 +162,7 @@ public class PasswordResetService {
 
     /** Expired links pile up forever otherwise; nothing reads them after the day they die. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${auth.password-reset.purge-cron:0 30 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "passwordResetPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     @Transactional
     public void purgeExpired() {
         int gone = jdbc.update("DELETE FROM password_reset_tokens WHERE expires_at < NOW() - INTERVAL '7 days'");

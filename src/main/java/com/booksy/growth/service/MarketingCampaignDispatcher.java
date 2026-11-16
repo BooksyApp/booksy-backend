@@ -37,6 +37,7 @@ public class MarketingCampaignDispatcher {
     private String siteUrl;
 
     @Scheduled(fixedDelayString = "${marketing.dispatch.delay-ms:60000}", initialDelay = 30000)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "marketingCampaignDispatch", lockAtMostFor = "PT10M", lockAtLeastFor = "PT30S")
     public void dispatch() {
         try {
             Integer sent;

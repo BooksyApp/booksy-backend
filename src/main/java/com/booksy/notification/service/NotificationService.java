@@ -17,6 +17,7 @@ public class NotificationService {
 
     /** #202: purge notification_log PII on a schedule. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${notification.log-purge-cron:0 30 3 * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "notificationLogPurge", lockAtMostFor = "PT30M", lockAtLeastFor = "PT5M")
     public void purgeOldLogs() {
         int deleted = logRepository.deleteOlderThan(java.time.LocalDateTime.now().minusDays(logRetentionDays));
         if (deleted > 0) log.info("Purged {} notification_log rows older than {} days", deleted, logRetentionDays);
@@ -454,6 +455,7 @@ public class NotificationService {
 
     /** #212: re-send notifications that failed transiently, up to a per-row attempt cap. */
     @org.springframework.scheduling.annotation.Scheduled(cron = "${notification.retry-cron:0 */5 * * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "notificationRetry", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     public void retryFailedDeliveries() {
         if (!emailEnabled) return;
         java.time.LocalDateTime notBefore = java.time.LocalDateTime.now().minusHours(retryMaxAgeHours);

@@ -37,6 +37,7 @@ public class SalonOnboardingEmails {
     }
 
     @Scheduled(fixedDelayString = "${onboarding.email-sweep-ms:300000}", initialDelay = 90000)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "salonOnboardingEmails", lockAtMostFor = "PT10M", lockAtLeastFor = "PT2M")
     public void sweep() {
         try {
             sendWelcomes();

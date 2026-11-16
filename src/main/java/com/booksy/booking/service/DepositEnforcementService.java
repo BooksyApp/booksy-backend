@@ -42,6 +42,7 @@ public class DepositEnforcementService {
     private int depositWindowMinutes;
 
     @Scheduled(cron = "${booking.deposit-enforcement-cron:0 */5 * * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "depositEnforcement", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     @Transactional
     public void cancelBookingsWithUnpaidDeposits() {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(depositWindowMinutes);

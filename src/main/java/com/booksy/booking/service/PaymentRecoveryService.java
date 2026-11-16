@@ -126,6 +126,7 @@ public class PaymentRecoveryService {
      * loses its queue on restart is worse than one that is five minutes late.
      */
     @Scheduled(cron = "${booking.payment-recovery.sweep-cron:0 */5 * * * *}")
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "paymentRecoverySweep", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     @Transactional
     public void sweep() {
         if (!sweepEnabled) {
