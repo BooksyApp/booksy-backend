@@ -177,7 +177,7 @@ def setup():
          "value": 10, "active": True}, t), "promo B")
     soft(*call("POST", "/api/gift-cards", {"businessId": bid, "amount": 50}, t), "gift card B")
     soft(*call("POST", f"/api/marketing/campaigns/business/{bid}", {"name": "Matrix", "channel": "EMAIL",
-         "segment": "ALL", "subject": "Hi", "body": "Hi"}, t), "campaign B")
+         "segment": "LAPSED_90D", "subject": "Hi", "body": "Hi"}, t), "campaign B")
     soft(*call("POST", f"/api/packages/business/{bid}", {"name": "Matrix 3x", "serviceId": B["serviceId"],
          "sessionsTotal": 3, "price": 50, "active": True}, t), "package B")
     soft(*call("POST", "/api/invitations", {"businessId": bid, "clientEmail": "mx-invitee@matrix.test",
@@ -192,7 +192,7 @@ def setup():
     soft(*call("POST", f"/api/businesses/{bid}/expenses", {"amount": 1, "category": "OTHER", "description": "mx",
          "date": tomorrow}, t), "expense B")
     soft(*call("POST", f"/api/businesses/{bid}/suppliers", {"name": "Matrix supplier"}, t), "supplier B")
-    soft(*call("POST", f"/api/businesses/{bid}/loyalty-cards", {"name": "Matrix card", "stampsRequired": 5}, t), "loyalty card B")
+    soft(*call("POST", f"/api/businesses/{bid}/loyalty-cards", {"name": "Matrix card", "visitsRequired": 5}, t), "loyalty card B")
     if B["staffId"]:
         soft(*call("POST", "/api/time-off", {"businessId": bid, "staffId": B["staffId"], "startDate": tomorrow,
              "endDate": tomorrow, "reason": "mx"}, t), "time off B")
@@ -338,6 +338,7 @@ def fill(template, fx, st, nouuid=None):
                      ("/api/products", "products", fx.get("products")), ("/api/promo-codes", "promo_codes", fx.get("promo_codes")),
                      ("/api/payments", "commission_payments", fx.get("commission_payments")),
                      ("/api/resource-types", "resource_types", fx.get("resource_types")),
+                     ("/api/businesses/{businessId}/memberships", "memberships", fx.get("memberships")),
                      ("/api/businesses", "businesses", B["businessId"]), ("/api/admin/users", "users", fx.get("custB_user")),
                      ("/api/admin/customers", "users", fx.get("custB_user")), ("/api/admin", "businesses", B["businessId"])]
     by_prefix = [("/api/customer/", fx.get("appointment_uuid"))]
