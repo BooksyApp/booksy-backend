@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.service.ReviewService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * A salon answering a review on its own page.
@@ -30,7 +32,7 @@ public class BusinessReviewController {
 
     /** Post or clear the salon's public answer. A blank reply removes it. */
     @PutMapping("/{reviewId}/reply")
-    public ReviewDto reply(@PathVariable long businessId, @PathVariable long reviewId,
+    public ReviewDto reply(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.REVIEW) long reviewId,
                            @RequestBody Map<String, Object> body) {
         Object reply = body.get("reply");
         return reviews.reply(businessId, reviewId, reply == null ? null : String.valueOf(reply));

@@ -1,12 +1,13 @@
 package com.booksy.catalog.model;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
+
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "quick_sale_items")
@@ -21,6 +22,16 @@ public class QuickSaleItem {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /**
+     * UUID migration (V147): the opaque id clients will see. Read-only — the database
+     * default assigns it and Hibernate reads it back after insert. Not serialized yet
+     * (phase 2 flips responses to it).
+     */
+    @jakarta.persistence.Column(name = "public_id", insertable = false, updatable = false)
+    @org.hibernate.annotations.Generated
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.UUID publicId;
 
     @jakarta.persistence.Version
     private Long version = 0L;

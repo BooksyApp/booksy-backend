@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.catalog.dto.*;
 import com.booksy.catalog.service.ServiceCatalogService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 // Service catalog REST endpoints (services, categories, addons, quick-sale).
 @RestController
@@ -29,7 +31,7 @@ public class ServiceCatalogController {
 
     /** Set the offer on one service, or clear it by sending no percent. */
     @PutMapping("/api/services/{serviceId}/discount")
-    public ResponseEntity<Void> setDiscount(@PathVariable Long serviceId,
+    public ResponseEntity<Void> setDiscount(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId,
                                             @RequestBody Map<String, Object> body) {
         discounts.set(businessIdOf(body), serviceId, doubleOrNull(body.get("percent")),
                 str(body.get("startsOn")), str(body.get("endsOn")), str(body.get("label")));
@@ -66,12 +68,12 @@ public class ServiceCatalogController {
     }
 
     @GetMapping("/api/services/{serviceId}")
-    public ServiceDto getService(@PathVariable Long serviceId) {
+    public ServiceDto getService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId) {
         return catalogService.getServiceById(serviceId);
     }
 
     @GetMapping("/api/services/{serviceId}/staff")
-    public List<StaffRefDto> getStaffForService(@PathVariable Long serviceId) {
+    public List<StaffRefDto> getStaffForService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId) {
         return catalogService.getStaffForService(serviceId);
     }
 
@@ -82,13 +84,13 @@ public class ServiceCatalogController {
 
     /** GET /api/public/studios/{studioId}/services — customer app public endpoint */
     @GetMapping("/api/public/studios/{studioId}/services")
-    public List<ServiceDto> getPublicServicesForStudio(@PathVariable Long studioId) {
+    public List<ServiceDto> getPublicServicesForStudio(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long studioId) {
         return catalogService.getPublicServicesByBusiness(studioId);
     }
 
     /** GET /api/public/salons/{salonId}/services — customer app fallback path */
     @GetMapping("/api/public/salons/{salonId}/services")
-    public List<ServiceDto> getPublicServicesForSalon(@PathVariable Long salonId) {
+    public List<ServiceDto> getPublicServicesForSalon(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long salonId) {
         return catalogService.getPublicServicesByBusiness(salonId);
     }
 
@@ -117,13 +119,13 @@ public class ServiceCatalogController {
     }
 
     @PutMapping("/api/services/{id}")
-    public ServiceDto updateService(@PathVariable Long id, @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
+    public ServiceDto updateService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id, @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         return catalogService.updateService(id, request);
     }
 
     /** PUT /api/services/{id}/business/{businessId} — dashboard pattern */
     @PutMapping("/api/services/{id}/business/{businessId}")
-    public ServiceDto updateServiceForBusiness(@PathVariable Long id,
+    public ServiceDto updateServiceForBusiness(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id,
                                                 @PathVariable Long businessId,
                                                 @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         // Merge path businessId into request so the service layer can validate ownership
@@ -142,26 +144,26 @@ public class ServiceCatalogController {
 
     @DeleteMapping("/api/services/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteService(@PathVariable Long id) {
+    public void deleteService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id) {
         catalogService.deactivateService(id);
     }
 
     /** DELETE /api/services/{id}/business/{businessId} — dashboard pattern */
     @DeleteMapping("/api/services/{id}/business/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteServiceForBusiness(@PathVariable Long id, @PathVariable Long businessId) {
+    public void deleteServiceForBusiness(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id, @PathVariable Long businessId) {
         catalogService.deactivateServiceForBusiness(id, businessId);
     }
 
     @PostMapping("/api/services/{serviceId}/staff/{staffId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)   // #135: idempotent link, no body to return
-    public void assignStaff(@PathVariable Long serviceId, @PathVariable Long staffId) {
+    public void assignStaff(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         catalogService.assignStaffToService(serviceId, staffId);
     }
 
     @DeleteMapping("/api/services/{serviceId}/staff/{staffId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeStaff(@PathVariable Long serviceId, @PathVariable Long staffId) {
+    public void removeStaff(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         catalogService.removeStaffFromService(serviceId, staffId);
     }
 
@@ -171,7 +173,7 @@ public class ServiceCatalogController {
      * businessId in the path lets the tenant filter enforce ownership.
      */
     @GetMapping("/api/services/assignments/business/{businessId}/staff/{staffId}")
-    public List<Long> getServicesForStaff(@PathVariable Long businessId, @PathVariable Long staffId) {
+    public List<Long> getServicesForStaff(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return catalogService.getServiceIdsForStaff(businessId, staffId);
     }
 
@@ -180,7 +182,7 @@ public class ServiceCatalogController {
      * Replace the set of services this staff member can perform. Returns the new set.
      */
     @PutMapping("/api/services/assignments/business/{businessId}/staff/{staffId}")
-    public List<Long> setServicesForStaff(@PathVariable Long businessId, @PathVariable Long staffId,
+    public List<Long> setServicesForStaff(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
                                           @RequestBody StaffServicesRequest request) {
         catalogService.setStaffServices(businessId, staffId, request.serviceIds());
         return catalogService.getServiceIdsForStaff(businessId, staffId);
@@ -218,7 +220,7 @@ public class ServiceCatalogController {
 
     /** PUT /api/categories/{id}/business/{businessId} — dashboard pattern */
     @PutMapping("/api/categories/{id}/business/{businessId}")
-    public CategoryDto updateCategory(@PathVariable Long id, @PathVariable Long businessId,
+    public CategoryDto updateCategory(@PathVariable @IdOf(PublicIdKind.CATEGORY) Long id, @PathVariable Long businessId,
                                        @jakarta.validation.Valid @RequestBody CategoryRequest body) {
         return catalogService.updateCategory(id, businessId, body.name(), body.description());
     }
@@ -226,7 +228,7 @@ public class ServiceCatalogController {
     /** DELETE /api/categories/{id}/business/{businessId} — dashboard pattern */
     @DeleteMapping("/api/categories/{id}/business/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteCategory(@PathVariable Long id, @PathVariable Long businessId) {
+    public void deleteCategory(@PathVariable @IdOf(PublicIdKind.CATEGORY) Long id, @PathVariable Long businessId) {
         catalogService.deleteCategory(id, businessId);
     }
 
@@ -234,13 +236,13 @@ public class ServiceCatalogController {
 
     /** GET /api/services/category/{categoryId} */
     @GetMapping("/api/services/category/{categoryId}")
-    public List<ServiceDto> getServicesByCategory(@PathVariable Long categoryId) {
+    public List<ServiceDto> getServicesByCategory(@PathVariable @IdOf(PublicIdKind.CATEGORY) Long categoryId) {
         return catalogService.getServicesByCategory(categoryId);
     }
 
     /** GET /api/services/{serviceId}/combo-items */
     @GetMapping("/api/services/{serviceId}/combo-items")
-    public List<Map<String, Object>> getComboItems(@PathVariable Long serviceId) {
+    public List<Map<String, Object>> getComboItems(@PathVariable @IdOf(PublicIdKind.SERVICE) Long serviceId) {
         return catalogService.getComboItems(serviceId);
     }
 
@@ -262,7 +264,7 @@ public class ServiceCatalogController {
 
     /** PUT /api/addons/{id}/business/{businessId} */
     @PutMapping("/api/addons/{id}/business/{businessId}")
-    public AddonDto updateAddon(@PathVariable Long id, @PathVariable Long businessId,
+    public AddonDto updateAddon(@PathVariable @IdOf(PublicIdKind.ADDON) Long id, @PathVariable Long businessId,
                                @jakarta.validation.Valid @RequestBody AddonRequest body) {
         return catalogService.updateAddon(id, businessId, body);
     }
@@ -270,7 +272,7 @@ public class ServiceCatalogController {
     /** DELETE /api/addons/{id}/business/{businessId} */
     @DeleteMapping("/api/addons/{id}/business/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteAddon(@PathVariable Long id, @PathVariable Long businessId) {
+    public void deleteAddon(@PathVariable @IdOf(PublicIdKind.ADDON) Long id, @PathVariable Long businessId) {
         catalogService.deleteAddon(id, businessId);
     }
 

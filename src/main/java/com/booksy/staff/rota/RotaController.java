@@ -8,6 +8,9 @@ import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * Who is working, what they worked, and what to pay them.
  *
@@ -46,7 +49,7 @@ public class RotaController {
                                String start, String end, String notes) {}
 
     @DeleteMapping("/rota/shifts")
-    public void clearShift(@PathVariable long businessId, @RequestParam long staffId,
+    public void clearShift(@PathVariable long businessId, @RequestParam @IdOf(PublicIdKind.STAFF) long staffId,
                            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         rota.clearShift(businessId, staffId, date);
     }
@@ -74,7 +77,7 @@ public class RotaController {
                                String validFrom, String validTo) {}
 
     @DeleteMapping("/rota/blocks/{blockId}")
-    public void removeBlock(@PathVariable long businessId, @PathVariable long blockId) {
+    public void removeBlock(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.RECURRING_BLOCK) long blockId) {
         rota.removeBlock(businessId, blockId);
     }
 
@@ -107,7 +110,7 @@ public class RotaController {
     public record ClockRequest(long staffId, Integer breakMinutes) {}
 
     @PutMapping("/timesheets/{entryId}")
-    public Map<String, Object> correctEntry(@PathVariable long businessId, @PathVariable long entryId,
+    public Map<String, Object> correctEntry(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.TIME_ENTRY) long entryId,
                                             @RequestBody CorrectionRequest body) {
         return timesheets.correct(businessId, entryId, body.clockIn(), body.clockOut(),
                 body.breakMinutes(), body.note(), body.editorId());
@@ -124,7 +127,7 @@ public class RotaController {
     }
 
     @GetMapping("/payroll/{runId}")
-    public Map<String, Object> payrollRun(@PathVariable long businessId, @PathVariable long runId) {
+    public Map<String, Object> payrollRun(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
         return payroll.get(businessId, runId);
     }
 
@@ -137,15 +140,15 @@ public class RotaController {
     }
 
     @PutMapping("/payroll/{runId}/lines/{lineId}")
-    public Map<String, Object> adjustLine(@PathVariable long businessId, @PathVariable long runId,
-                                          @PathVariable long lineId, @RequestBody AdjustRequest body) {
+    public Map<String, Object> adjustLine(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
+                                          @PathVariable @IdOf(PublicIdKind.PAYROLL_LINE) long lineId, @RequestBody AdjustRequest body) {
         return payroll.adjust(businessId, runId, lineId, body.amount(), body.note());
     }
 
     public record AdjustRequest(BigDecimal amount, String note) {}
 
     @PostMapping("/payroll/{runId}/approve")
-    public Map<String, Object> approvePayroll(@PathVariable long businessId, @PathVariable long runId,
+    public Map<String, Object> approvePayroll(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
                                               @RequestBody(required = false) ApproveRequest body) {
         return payroll.approve(businessId, runId, body != null ? body.approverId() : null);
     }
@@ -153,7 +156,7 @@ public class RotaController {
     public record ApproveRequest(Long approverId) {}
 
     @PostMapping("/payroll/{runId}/paid")
-    public Map<String, Object> markPayrollPaid(@PathVariable long businessId, @PathVariable long runId) {
+    public Map<String, Object> markPayrollPaid(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
         return payroll.markPaid(businessId, runId);
     }
 

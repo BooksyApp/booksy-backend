@@ -2,6 +2,7 @@ package com.booksy.business.config;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -11,18 +12,27 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.booksy.business.api.SalonSlugs;
+import com.booksy.platform.ids.api.IdRef;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
 
 /**
  * Lets every public salon endpoint take the salon's slug ({@code krakow-cuts_482913})
  * where it took the numeric id: {@code /api/public/studios/{ref}/...} is rewritten to the
  * id before routing, so the dozen controllers under that path need no change. Runs first,
  * before anything parses and caches the request path.
+ *
+ * UUID migration (phase 1): a canonical UUID is the salon's public id, not a slug. It is
+ * resolved through {@link PublicIds} and rewritten to the internal id like a slug, so every
+ * controller under the path (including ones that bind {@code int studioId}) accepts it; an
+ * unknown UUID is a 404. Plain numbers still pass through untouched.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -31,9 +41,11 @@ public class SalonSlugFilter extends OncePerRequestFilter {
     private static final Pattern PUBLIC_SALON = Pattern.compile("^(/api/public/(?:studios|salons)/)([^/]+)(.*)$");
 
     private final SalonSlugs slugs;
+    private final PublicIds publicIds;
 
-    public SalonSlugFilter(SalonSlugs slugs) {
+    public SalonSlugFilter(SalonSlugs slugs, @Lazy PublicIds publicIds) {
         this.slugs = slugs;
+        this.publicIds = publicIds;
     }
 
     @Override
@@ -46,7 +58,9 @@ public class SalonSlugFilter extends OncePerRequestFilter {
             return;
         }
         String ref = java.net.URLDecoder.decode(m.group(2), java.nio.charset.StandardCharsets.UTF_8);
-        Optional<Long> id = slugs.resolve(ref);
+        Optional<Long> id = IdRef.isCanonicalUuid(ref)
+                ? publicIds.find(PublicIdKind.BUSINESS, UUID.fromString(ref))
+                : slugs.resolve(ref);
         if (id.isEmpty()) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND, "Salon not found");
             return;

@@ -7,6 +7,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * Thin HTTP layer for {@code /api/invitations/**}. All SQL and authorization live
  * in {@link InvitationService} (#72).
@@ -40,7 +43,7 @@ public class InvitationController {
 
     /** GET /api/invitations/{id} */
     @GetMapping("/{id}")
-    public Map<String, Object> getById(@PathVariable Long id) {
+    public Map<String, Object> getById(@PathVariable @IdOf(PublicIdKind.INVITATION) Long id) {
         return invitations.getById(id);
     }
 
@@ -55,19 +58,19 @@ public class InvitationController {
 
     /** PUT /api/invitations/{id}/cancel */
     @PutMapping("/{id}/cancel")
-    public Map<String, Object> cancel(@PathVariable Long id) {
+    public Map<String, Object> cancel(@PathVariable @IdOf(PublicIdKind.INVITATION) Long id) {
         return invitations.cancel(id);
     }
 
     /** PUT /api/invitations/{id}/sent */
     @PutMapping("/{id}/sent")
-    public Map<String, Object> markSent(@PathVariable Long id) {
+    public Map<String, Object> markSent(@PathVariable @IdOf(PublicIdKind.INVITATION) Long id) {
         return invitations.markSent(id);
     }
 
     /** PUT /api/invitations/accept/{id} */
     @PutMapping("/accept/{id}")
-    public Map<String, Object> accept(@PathVariable Long id,
+    public Map<String, Object> accept(@PathVariable @IdOf(PublicIdKind.INVITATION) Long id,
                                       Authentication auth,
                                       @RequestHeader(value = "X-User-Role", required = false) String role) {
         return invitations.accept(id, auth != null ? auth.getName() : null, role);
@@ -76,7 +79,7 @@ public class InvitationController {
     /** DELETE /api/invitations/{id} */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable @IdOf(PublicIdKind.INVITATION) Long id) {
         invitations.delete(id);
     }
 }

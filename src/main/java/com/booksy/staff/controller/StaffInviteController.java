@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.service.StaffInviteService;
 
 @RestController
@@ -19,7 +21,7 @@ public class StaffInviteController {
 
     /** Owner/manager: (re)send the invitation. Tenant-checked through the /api/staff mapping. */
     @PostMapping("/api/staff/{id}/invite")
-    public Map<String, Object> invite(@PathVariable Long id) {
+    public Map<String, Object> invite(@PathVariable @IdOf(PublicIdKind.STAFF) Long id) {
         return invites.invite(id);
     }
 

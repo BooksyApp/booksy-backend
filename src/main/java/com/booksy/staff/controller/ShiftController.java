@@ -9,6 +9,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.dto.ShiftCreateRequest;
 import com.booksy.staff.dto.ShiftUpdateRequest;
 import com.booksy.staff.service.ShiftService;
@@ -37,7 +39,7 @@ public class ShiftController {
     /** GET /api/shifts/staff/{staffId}/date/{date} */
     @GetMapping("/staff/{staffId}/date/{date}")
     public List<Map<String, Object>> getShiftsByStaffAndDate(
-            @PathVariable Long staffId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return shifts.listByStaffAndDate(staffId, date);
     }
@@ -54,7 +56,7 @@ public class ShiftController {
     /** PUT /api/shifts/{id}/business/{businessId} */
     @PutMapping("/{id}/business/{businessId}")
     public Map<String, Object> updateShift(
-            @PathVariable Long id,
+            @PathVariable @IdOf(PublicIdKind.SHIFT) Long id,
             @PathVariable Long businessId,
             @jakarta.validation.Valid @RequestBody ShiftUpdateRequest body) {
         return shifts.update(id, businessId, body);
@@ -63,7 +65,7 @@ public class ShiftController {
     /** DELETE /api/shifts/{id}/business/{businessId} */
     @DeleteMapping("/{id}/business/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteShift(@PathVariable Long id, @PathVariable Long businessId) {
+    public void deleteShift(@PathVariable @IdOf(PublicIdKind.SHIFT) Long id, @PathVariable Long businessId) {
         shifts.delete(id, businessId);
     }
 }

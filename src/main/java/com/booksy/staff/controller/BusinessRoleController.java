@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.service.BusinessRoleService;
 
 /** A salon's roles. Writes are owner-only (TenantAuthorizationFilter / TeamPermissions). */
@@ -41,14 +43,14 @@ public class BusinessRoleController {
     }
 
     @PutMapping("/api/businesses/{businessId}/roles/{roleId}")
-    public Map<String, Object> update(@PathVariable long businessId, @PathVariable long roleId,
+    public Map<String, Object> update(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.BUSINESS_ROLE) long roleId,
                                       @RequestBody Map<String, Object> body) {
         return roles.update(businessId, roleId, body);
     }
 
     @DeleteMapping("/api/businesses/{businessId}/roles/{roleId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable long businessId, @PathVariable long roleId) {
+    public void delete(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.BUSINESS_ROLE) long roleId) {
         roles.delete(businessId, roleId);
     }
 }

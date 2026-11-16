@@ -7,6 +7,9 @@ import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * What the salon knows about its clients, what it spends, and the sheet it prints.
  */
@@ -30,17 +33,17 @@ public class SalonDayController {
     // ----- client records -----
 
     @GetMapping("/clients/{clientId}/record")
-    public Map<String, Object> clientRecord(@PathVariable long businessId, @PathVariable long clientId) {
+    public Map<String, Object> clientRecord(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         return clients.record(businessId, clientId);
     }
 
     @GetMapping("/clients/{clientId}/alerts")
-    public List<Map<String, Object>> clientAlerts(@PathVariable long businessId, @PathVariable long clientId) {
+    public List<Map<String, Object>> clientAlerts(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
         return clients.alerts(businessId, clientId);
     }
 
     @PostMapping("/clients/{clientId}/notes")
-    public Map<String, Object> addNote(@PathVariable long businessId, @PathVariable long clientId,
+    public Map<String, Object> addNote(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                        @RequestBody NoteRequest body) {
         return clients.addNote(businessId, clientId, body.kind(), body.body(),
                 Boolean.TRUE.equals(body.pinned()), bookingRefs.resolveOrNull(body.appointmentId()), body.authorId(), body.authorName());
@@ -50,7 +53,7 @@ public class SalonDayController {
                               Long authorId, String authorName) {}
 
     @PutMapping("/client-notes/{noteId}")
-    public Map<String, Object> updateNote(@PathVariable long businessId, @PathVariable long noteId,
+    public Map<String, Object> updateNote(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT_NOTE) long noteId,
                                           @RequestBody NoteUpdate body) {
         return clients.updateNote(businessId, noteId, body.body(), body.pinned());
     }
@@ -58,12 +61,12 @@ public class SalonDayController {
     public record NoteUpdate(String body, Boolean pinned) {}
 
     @DeleteMapping("/client-notes/{noteId}")
-    public void deleteNote(@PathVariable long businessId, @PathVariable long noteId) {
+    public void deleteNote(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT_NOTE) long noteId) {
         clients.deleteNote(businessId, noteId);
     }
 
     @PostMapping("/clients/{clientId}/photos")
-    public Map<String, Object> addPhoto(@PathVariable long businessId, @PathVariable long clientId,
+    public Map<String, Object> addPhoto(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                         @RequestBody PhotoRequest body) {
         return clients.addPhoto(businessId, clientId, body.url(), body.kind(), body.caption(), bookingRefs.resolveOrNull(body.appointmentId()));
     }
@@ -71,7 +74,7 @@ public class SalonDayController {
     public record PhotoRequest(String url, String kind, String caption, String appointmentId) {}
 
     @DeleteMapping("/client-photos/{photoId}")
-    public void deletePhoto(@PathVariable long businessId, @PathVariable long photoId) {
+    public void deletePhoto(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT_PHOTO) long photoId) {
         clients.deletePhoto(businessId, photoId);
     }
 
@@ -92,7 +95,7 @@ public class SalonDayController {
     }
 
     @DeleteMapping("/expenses/{expenseId}")
-    public void deleteExpense(@PathVariable long businessId, @PathVariable long expenseId) {
+    public void deleteExpense(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.EXPENSE) long expenseId) {
         expenses.delete(businessId, expenseId);
     }
 

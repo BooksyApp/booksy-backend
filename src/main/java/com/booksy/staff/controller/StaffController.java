@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.staff.dto.StaffCreateRequest;
 import com.booksy.staff.dto.StaffDto;
 import com.booksy.staff.service.StaffService;
@@ -27,7 +29,7 @@ public class StaffController {
      * Used by booking-service StaffClient to fetch a single staff member with working hours.
      */
     @GetMapping("/{staffId}")
-    public ResponseEntity<StaffDto> getStaffById(@PathVariable Long staffId) {
+    public ResponseEntity<StaffDto> getStaffById(@PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         log.debug("GET /api/staff/{}", staffId);
         return ResponseEntity.ok(staffService.getById(staffId));
     }
@@ -73,7 +75,7 @@ public class StaffController {
      * Verifies the staff's stored businessId matches the path businessId.
      */
     @GetMapping("/{id}/business/{businessId}")
-    public ResponseEntity<StaffDto> getStaffByIdAndBusiness(@PathVariable Long id,
+    public ResponseEntity<StaffDto> getStaffByIdAndBusiness(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
                                                               @PathVariable Long businessId) {
         Long storedBusinessId = staffService.getBusinessIdForStaff(id);
         if (storedBusinessId != null && !storedBusinessId.equals(businessId)) {
@@ -85,7 +87,7 @@ public class StaffController {
 
     /** GET /api/staff/{staffId}/working-hours — returns working hours for a staff member */
     @GetMapping("/{staffId}/working-hours")
-    public ResponseEntity<?> getWorkingHours(@PathVariable Long staffId) {
+    public ResponseEntity<?> getWorkingHours(@PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         StaffDto staff = staffService.getById(staffId);
         return ResponseEntity.ok(staff.workingHoursStart() != null
                 ? java.util.Map.of("workingHoursStart", staff.workingHoursStart(),
@@ -126,7 +128,7 @@ public class StaffController {
      * MANAGER/STAFF gating waits on staff login.
      */
     @PutMapping("/{id}/role")
-    public ResponseEntity<java.util.Map<String, Object>> setRole(@PathVariable Long id,
+    public ResponseEntity<java.util.Map<String, Object>> setRole(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
                                                                  @RequestBody java.util.Map<String, Object> body) {
         log.info("PUT /api/staff/{}/role", id);
         // One of the salon's roles by id; an old tier name (OWNER / MANAGER / STAFF) still works.
@@ -138,7 +140,7 @@ public class StaffController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<StaffDto> updateStaff(@PathVariable Long id,
+    public ResponseEntity<StaffDto> updateStaff(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
                                                  @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("PUT /api/staff/{}", id);
         if (request.businessId() != null) {
@@ -156,7 +158,7 @@ public class StaffController {
      * Verifies the staff's stored businessId matches the path businessId before updating.
      */
     @PutMapping("/{id}/business/{businessId}")
-    public ResponseEntity<StaffDto> updateStaffForBusiness(@PathVariable Long id,
+    public ResponseEntity<StaffDto> updateStaffForBusiness(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
                                                              @PathVariable Long businessId,
                                                              @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
         log.info("PUT /api/staff/{}/business/{}", id, businessId);
@@ -174,7 +176,7 @@ public class StaffController {
      * (caller must be authenticated at the gateway level).
      */
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deactivateStaff(@PathVariable Long id) {
+    public ResponseEntity<Void> deactivateStaff(@PathVariable @IdOf(PublicIdKind.STAFF) Long id) {
         log.info("DELETE /api/staff/{}", id);
         staffService.deactivate(id);
         return ResponseEntity.noContent().build();
@@ -185,7 +187,7 @@ public class StaffController {
      * Verifies the staff's stored businessId matches the path businessId before deleting.
      */
     @DeleteMapping("/{id}/business/{businessId}")
-    public ResponseEntity<Void> deactivateStaffForBusiness(@PathVariable Long id,
+    public ResponseEntity<Void> deactivateStaffForBusiness(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
                                                              @PathVariable Long businessId) {
         log.info("DELETE /api/staff/{}/business/{}", id, businessId);
         Long storedBusinessId = staffService.getBusinessIdForStaff(id);

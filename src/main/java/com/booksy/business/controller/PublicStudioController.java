@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.booksy.business.dto.PublicStudioDetailDto;
 import com.booksy.business.dto.PublicStudioDto;
 import com.booksy.business.service.PublicStudioService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Public studio discovery for the customer app. #72: all SQL / assembly lives in
@@ -58,7 +60,7 @@ public class PublicStudioController {
 
     @GetMapping("/{studioId}")
     public PublicStudioDetailDto getStudio(
-            @PathVariable long studioId, @RequestParam(defaultValue = "true") boolean nextFree) {
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId, @RequestParam(defaultValue = "true") boolean nextFree) {
         return studios.findStudio(studioId, nextFree).orElseThrow(StudioNotFoundException::new);
     }
 

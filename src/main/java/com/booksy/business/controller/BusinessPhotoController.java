@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.storage.ImageStorage;
 
 /**
@@ -68,7 +70,7 @@ public class BusinessPhotoController {
 
     @DeleteMapping("/api/businesses/{businessId}/photos/{photoId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void remove(@PathVariable long businessId, @PathVariable long photoId) {
+    public void remove(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.BUSINESS_PHOTO) long photoId) {
         if (jdbc.update("DELETE FROM business_photos WHERE id = ? AND business_id = ?", photoId, businessId) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found");
         }

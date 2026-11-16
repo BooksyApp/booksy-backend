@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.catalog.dto.ResourceTypeDto;
 import com.booksy.catalog.dto.ResourceTypeRequest;
 import com.booksy.catalog.service.ResourceTypeService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #282: business-scoped CRUD for shared physical resource pools (rooms, equipment). */
 @RestController
@@ -32,7 +34,7 @@ public class ResourceTypeController {
 
     @DeleteMapping("/api/resource-types/business/{businessId}/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deactivate(@PathVariable Long businessId, @PathVariable Long id) {
+    public void deactivate(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.RESOURCE_TYPE) Long id) {
         resourceTypeService.deactivate(businessId, id);
     }
 }

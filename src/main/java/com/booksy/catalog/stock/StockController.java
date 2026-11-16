@@ -6,6 +6,9 @@ import java.util.Map;
 
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+
 /**
  * Stock, what a service consumes of it, and where more of it comes from.
  */
@@ -30,7 +33,7 @@ public class StockController {
 
     @GetMapping("/stock/movements")
     public List<Map<String, Object>> movements(@PathVariable long businessId,
-                                               @RequestParam(required = false) Long productId,
+                                               @RequestParam(required = false) @IdOf(PublicIdKind.PRODUCT) Long productId,
                                                @RequestParam(defaultValue = "100") int limit) {
         return stock.movements(businessId, productId, limit);
     }
@@ -51,12 +54,12 @@ public class StockController {
     public record AdjustStockRequest(long productId, BigDecimal change, String reason, String note) {}
 
     @GetMapping("/services/{serviceId}/products")
-    public List<Map<String, Object>> recipe(@PathVariable long businessId, @PathVariable long serviceId) {
+    public List<Map<String, Object>> recipe(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId) {
         return stock.recipe(businessId, serviceId);
     }
 
     @PutMapping("/services/{serviceId}/products")
-    public Map<String, Object> setRecipe(@PathVariable long businessId, @PathVariable long serviceId,
+    public Map<String, Object> setRecipe(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId,
                                          @RequestBody RecipeRequest body) {
         return stock.setRecipeLine(businessId, serviceId, body.productId(), body.quantity());
     }
@@ -76,7 +79,7 @@ public class StockController {
     }
 
     @PutMapping("/suppliers/{supplierId}")
-    public Map<String, Object> updateSupplier(@PathVariable long businessId, @PathVariable long supplierId,
+    public Map<String, Object> updateSupplier(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SUPPLIER) long supplierId,
                                               @RequestBody Map<String, Object> body) {
         return suppliers.saveSupplier(businessId, supplierId, body);
     }
@@ -93,7 +96,7 @@ public class StockController {
     }
 
     @GetMapping("/purchase-orders/{orderId}")
-    public Map<String, Object> order(@PathVariable long businessId, @PathVariable long orderId) {
+    public Map<String, Object> order(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PURCHASE_ORDER) long orderId) {
         return suppliers.order(businessId, orderId);
     }
 
@@ -106,12 +109,12 @@ public class StockController {
                                List<Map<String, Object>> lines) {}
 
     @PostMapping("/purchase-orders/{orderId}/order")
-    public Map<String, Object> markOrdered(@PathVariable long businessId, @PathVariable long orderId) {
+    public Map<String, Object> markOrdered(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PURCHASE_ORDER) long orderId) {
         return suppliers.markOrdered(businessId, orderId);
     }
 
     @PostMapping("/purchase-orders/{orderId}/receive")
-    public Map<String, Object> receive(@PathVariable long businessId, @PathVariable long orderId,
+    public Map<String, Object> receive(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PURCHASE_ORDER) long orderId,
                                        @RequestBody ReceiveRequest body) {
         return suppliers.receive(businessId, orderId, body.lines());
     }

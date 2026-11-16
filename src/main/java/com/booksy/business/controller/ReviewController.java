@@ -15,6 +15,8 @@ import com.booksy.business.dto.CreateReviewRequest;
 import com.booksy.business.dto.ReviewDto;
 import com.booksy.business.service.ReviewService;
 import com.booksy.business.service.ReviewService.RatingSummary;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #299: business / staff reviews.
@@ -60,7 +62,7 @@ public class ReviewController {
 
     /** Revise a review already left. People change their minds; the rating should follow. */
     @PutMapping("/{reviewId}")
-    public ReviewDto update(@PathVariable long reviewId, @RequestBody Map<String, Object> body,
+    public ReviewDto update(@PathVariable @IdOf(PublicIdKind.REVIEW) long reviewId, @RequestBody Map<String, Object> body,
                             Authentication auth) {
         if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
@@ -79,7 +81,7 @@ public class ReviewController {
     }
 
     @GetMapping("/staff/{staffId}")
-    public List<ReviewDto> byStaff(@PathVariable Long staffId) {
+    public List<ReviewDto> byStaff(@PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return reviews.getReviewsByStaffId(staffId);
     }
 
@@ -89,7 +91,7 @@ public class ReviewController {
     }
 
     @GetMapping("/staff/{staffId}/summary")
-    public Map<String, Object> staffSummary(@PathVariable Long staffId) {
+    public Map<String, Object> staffSummary(@PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return toMap(reviews.staffSummary(staffId));
     }
 

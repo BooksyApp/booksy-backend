@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.catalog.dto.ProductDto;
 import com.booksy.catalog.dto.ProductRequest;
 import com.booksy.catalog.service.ProductService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /** #290: real retail-product/stock management — CRUD plus a low-stock view. */
 @RestController
@@ -37,12 +39,12 @@ public class ProductController {
     }
 
     @PutMapping("/{id}/business/{businessId}")
-    public ProductDto update(@PathVariable Long id, @PathVariable Long businessId, @Valid @RequestBody ProductRequest body) {
+    public ProductDto update(@PathVariable @IdOf(PublicIdKind.PRODUCT) Long id, @PathVariable Long businessId, @Valid @RequestBody ProductRequest body) {
         return service.update(id, businessId, body);
     }
 
     @DeleteMapping("/{id}/business/{businessId}")
-    public void delete(@PathVariable Long id, @PathVariable Long businessId) {
+    public void delete(@PathVariable @IdOf(PublicIdKind.PRODUCT) Long id, @PathVariable Long businessId) {
         service.delete(id, businessId);
     }
 }
