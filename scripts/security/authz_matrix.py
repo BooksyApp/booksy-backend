@@ -13,9 +13,11 @@ Phases (stdlib only, Python 3.10+):
   setup   API=http://app:8080 MAILPIT=http://mailpit:8025 STATE=/work/state.json
           -> creates accounts + fixtures, writes STATE (chmod 600; holds passwords/tokens)
           The caller then grants ADMIN to state["admin_email"] (SQL) and writes the
-          fixture ids of salon B / customer B to FIXTURES (see fixtures.sql).
-  run     API=... STATE=... FIXTURES=/work/fixtures.json SRC=<backend repo> OUT=/work/out
+          fixture ids of salon B / customer B to FIXTURES (see fixtures.sh).
+  run     API=... STATE=... FIXTURES=/work/fixtures.json SRC=<backend repo> OUT=/work/out [--ids=uuid]
           -> OUT/results.json, OUT/summary.md; exit 1 when any FAIL.
+          --ids=uuid sends every fixture id (path, ?businessId=, body businessId) as its public_id,
+          taken from FIXTURES["uuid_of"] (fixtures.sh); default --ids=numeric.
 
 Verdicts for an actor that must be refused: PASS (401/403), PASS-404 (not found — the
 service scoped it away), FAIL (2xx — access granted), REVIEW (400/409/422/5xx — the
@@ -34,6 +36,9 @@ import urllib.request
 API = os.environ.get("API", "http://app:8080").rstrip("/")
 MAILPIT = os.environ.get("MAILPIT", "http://mailpit:8025").rstrip("/")
 STATE = os.environ.get("STATE", "/work/state.json")
+# How fixture ids are sent: "numeric" (default) or "uuid" (their public_id, UUID migration phase 1+).
+# Set with `run --ids=uuid` or IDS=uuid.
+IDS = os.environ.get("IDS", "numeric")
 
 
 # ---------------------------------------------------------------- http
@@ -282,34 +287,60 @@ def classify(r, maps, exempt, self_scoped):
 ACTORS = ["anon", "custA", "custB", "ownerA", "ownerA+q", "staffA", "ownerB", "admin"]
 
 
-def fill(template, fx, st):
+def as_id(table, v, fx, nouuid):
+    """The value a fixture id is sent as: the number, or with --ids=uuid its public_id.
+    A row fixtures.sh had no UUID for is sent as the number and reported (uuidFallback)."""
+    if IDS != "uuid" or v is None or isinstance(v, str):
+        return v
+    u = (fx.get("uuid_of") or {}).get(f"{table}:{v}")
+    if u is None:
+        nouuid.append(table)
+        return v
+    return u
+
+
+def fill(template, fx, st, nouuid=None):
+    nouuid = [] if nouuid is None else nouuid
     B = st["ownerB"]
+    T = {  # path variable -> (table, numeric fixture id)
+        "businessId": ("businesses", B["businessId"]), "studioId": ("businesses", B["businessId"]),
+        "salonId": ("businesses", B["businessId"]), "ownerId": ("users", B["userId"]),
+        "userId": ("users", fx.get("custB_user")), "staffId": ("staff", B["staffId"]),
+        "clientId": ("clients", fx.get("clients")), "serviceId": ("services", B["serviceId"]),
+        "promotionId": ("salon_promotions", fx.get("salon_promotions")),
+        "cardId": ("loyalty_cards", fx.get("loyalty_cards")), "runId": ("payroll_runs", fx.get("payroll_runs")),
+        "orderId": ("purchase_orders", fx.get("purchase_orders")),
+        "batchId": ("payout_batches", fx.get("payout_batches")),
+        "sessionId": ("cash_drawer_sessions", fx.get("cash_drawer_sessions")),
+        "invoiceId": ("invoices", fx.get("invoices")), "noteId": ("client_notes", fx.get("client_notes")),
+        "photoId": ("client_photos", fx.get("client_photos")), "reviewId": ("reviews", fx.get("reviews")),
+        "campaignId": ("marketing_campaigns", fx.get("marketing_campaigns")),
+        "roleId": ("business_roles", fx.get("business_roles")), "supplierId": ("suppliers", fx.get("suppliers")),
+        "expenseId": ("expenses", fx.get("expenses")), "usageId": ("referral_usages", fx.get("referral_usages")),
+        "blockId": ("recurring_blocks", fx.get("recurring_blocks")), "entryId": ("time_entries", fx.get("time_entries")),
+        "lineId": ("payroll_lines", fx.get("payroll_lines")), "categoryId": ("categories", fx.get("categories")),
+    }
     ids = {
-        "businessId": B["businessId"], "studioId": B["businessId"], "salonId": B["businessId"],
-        "ownerId": B["userId"], "userId": fx.get("custB_user"), "staffId": B["staffId"],
-        "clientId": fx.get("clients"), "serviceId": B["serviceId"], "bookingId": fx.get("appointment_uuid"),
-        "appointmentId": fx.get("appointment_uuid"), "promotionId": fx.get("promotions"),
-        "cardId": fx.get("loyalty_cards"), "runId": fx.get("payroll_runs"), "orderId": fx.get("purchase_orders"),
-        "batchId": fx.get("payout_batches"), "sessionId": fx.get("cash_drawer_sessions"),
-        "invoiceId": fx.get("invoices"), "noteId": fx.get("client_notes"), "photoId": fx.get("client_photos"),
-        "reviewId": fx.get("reviews"), "campaignId": fx.get("marketing_campaigns"), "roleId": fx.get("business_roles"),
-        "supplierId": fx.get("suppliers"), "expenseId": fx.get("expenses"), "usageId": fx.get("referral_usages"),
-        "blockId": fx.get("rota_blocks"), "entryId": fx.get("timesheet_entries"), "lineId": fx.get("payroll_lines"),
-        "categoryId": fx.get("categories"), "category": "Matrix", "date": "2026-12-01", "provider": "google",
+        "bookingId": fx.get("appointment_uuid"), "appointmentId": fx.get("appointment_uuid"),
+        "category": "Matrix", "date": "2026-12-01", "provider": "google",
         "token": "matrix-not-a-token", "holdId": "1", "seriesId": "1", "name": "00000000-0000-0000-0000-000000000000.jpg",
         "ref": fx.get("support_ref"), "referralCode": fx.get("referral_code"),
     }
-    by_prefix = [("/api/customer/", fx.get("appointment_uuid")), ("/api/staff", B["staffId"]),
-                 ("/api/clients", fx.get("clients")), ("/api/services", B["serviceId"]),
-                 ("/api/categories", fx.get("categories")), ("/api/sales", fx.get("sales")),
-                 ("/api/invitations", fx.get("invitations")), ("/api/time-off", fx.get("time_off")),
-                 ("/api/shifts", fx.get("shifts")), ("/api/addons", fx.get("addons")),
-                 ("/api/commission-rules", fx.get("commission_rules")), ("/api/commissions", fx.get("commissions")),
-                 ("/api/business-hours-exceptions", fx.get("business_hours_exceptions")),
-                 ("/api/products", fx.get("products")), ("/api/promo-codes", fx.get("promo_codes")),
-                 ("/api/payments", fx.get("commission_payments")), ("/api/resource-types", fx.get("resource_types")),
-                 ("/api/businesses", B["businessId"]), ("/api/admin/users", fx.get("custB_user")),
-                 ("/api/admin/customers", fx.get("custB_user")), ("/api/admin", B["businessId"])]
+    prefix_tables = [("/api/staff", "staff", B["staffId"]),
+                     ("/api/clients", "clients", fx.get("clients")), ("/api/services", "services", B["serviceId"]),
+                     ("/api/categories", "categories", fx.get("categories")), ("/api/sales", "sales", fx.get("sales")),
+                     ("/api/invitations", "invitations", fx.get("invitations")),
+                     ("/api/time-off", "time_off", fx.get("time_off")), ("/api/shifts", "shifts", fx.get("shifts")),
+                     ("/api/addons", "addons", fx.get("addons")),
+                     ("/api/commission-rules", "commission_rules", fx.get("commission_rules")),
+                     ("/api/commissions", "commissions", fx.get("commissions")),
+                     ("/api/business-hours-exceptions", "business_hours_exceptions", fx.get("business_hours_exceptions")),
+                     ("/api/products", "products", fx.get("products")), ("/api/promo-codes", "promo_codes", fx.get("promo_codes")),
+                     ("/api/payments", "commission_payments", fx.get("commission_payments")),
+                     ("/api/resource-types", "resource_types", fx.get("resource_types")),
+                     ("/api/businesses", "businesses", B["businessId"]), ("/api/admin/users", "users", fx.get("custB_user")),
+                     ("/api/admin/customers", "users", fx.get("custB_user")), ("/api/admin", "businesses", B["businessId"])]
+    by_prefix = [("/api/customer/", fx.get("appointment_uuid"))]
     code = {"/api/gift-cards": fx.get("gift_code"), "/api/promo": fx.get("promo_code"),
             "/api/referrals": fx.get("referral_code")}
     missing = []
@@ -322,11 +353,18 @@ def fill(template, fx, st):
                 if template.startswith(pre):
                     v = val
                     break
+            else:
+                for pre, table, val in prefix_tables:
+                    if template.startswith(pre):
+                        v = as_id(table, val, fx, nouuid)
+                        break
         elif name == "code":
             for pre, val in code.items():
                 if template.startswith(pre):
                     v = val
                     break
+        elif name in T:
+            v = as_id(T[name][0], T[name][1], fx, nouuid)
         else:
             v = ids.get(name)
         if v is None:
@@ -384,10 +422,13 @@ def run():
     for a in ("custA", "custB", "ownerA", "ownerB", "admin", "staffA"):
         tok[a] = login(st[a]) if st.get(a, {}).get("password") else None
     tok["ownerA+q"] = tok["ownerA"]
-    A, B = st["ownerA"]["businessId"], st["ownerB"]["businessId"]
+    biz_fallback = []
+    A = as_id("businesses", st["ownerA"]["businessId"], fx, biz_fallback)
+    B = as_id("businesses", st["ownerB"]["businessId"], fx, biz_fallback)
     results = []
     for r in routes:
-        path, missing = fill(r["path"], fx, st)
+        nouuid = list(biz_fallback)
+        path, missing = fill(r["path"], fx, st, nouuid)
         for actor in ACTORS:
             if actor in ("staffA",) and not tok["staffA"]:
                 continue
@@ -405,7 +446,7 @@ def run():
             code, txt = call(r["method"], q, body, tok[actor])
             results.append({"method": r["method"], "route": r["path"], "class": r["class"], "actor": actor,
                             "expected": exp, "status": code, "verdict": verdict(exp, code, missing, txt),
-                            "missingFixture": missing,
+                            "missingFixture": missing, "uuidFallback": sorted(set(nouuid)),
                             "snippet": txt[:160] if verdict(exp, code, missing, txt) in ("FAIL", "REVIEW") else ""})
             time.sleep(0.03)
     json.dump(results, open(os.path.join(out, "results.json"), "w"), indent=1)
@@ -417,7 +458,7 @@ def summarize(results, routes, out):
     from collections import Counter
     c = Counter(x["verdict"] for x in results)
     lines = ["# Authorization matrix", "",
-             f"Routes: {len(routes)} · requests: {len(results)} · actors: {', '.join(ACTORS)}", "",
+             f"Routes: {len(routes)} · requests: {len(results)} · ids: {IDS} · actors: {', '.join(ACTORS)}", "",
              "| verdict | count |", "|---|---|"] + [f"| {k} | {v} |" for k, v in sorted(c.items())]
     cls = Counter(r["class"] for r in routes)
     lines += ["", "Routes by class: " + ", ".join(f"{k} {v}" for k, v in sorted(cls.items())), ""]
@@ -430,12 +471,22 @@ def summarize(results, routes, out):
         lines.append("")
     nofx = sorted({x["method"] + " " + x["route"] for x in results if x["missingFixture"]})
     lines += [f"## Routes run without a real fixture ({len(nofx)})", ""] + [f"- `{n}`" for n in nofx]
+    if IDS == "uuid":
+        fb = sorted({x["method"] + " " + x["route"] + " (" + ",".join(x["uuidFallback"]) + ")"
+                     for x in results if x.get("uuidFallback")})
+        lines += ["", f"## Routes sent a numeric id for lack of a UUID ({len(fb)})", ""] + [f"- `{n}`" for n in fb]
     open(os.path.join(out, "summary.md"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines[:12]))
 
 
 if __name__ == "__main__":
-    phase = sys.argv[1] if len(sys.argv) > 1 else "run"
+    args = [a for a in sys.argv[1:] if not a.startswith("--ids")]
+    for a in sys.argv[1:]:
+        if a.startswith("--ids="):
+            IDS = a.split("=", 1)[1]
+    if IDS not in ("numeric", "uuid"):
+        raise SystemExit("--ids must be numeric or uuid")
+    phase = args[0] if args else "run"
     if phase == "setup":
         setup()
     else:
