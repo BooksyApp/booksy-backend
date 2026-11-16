@@ -206,7 +206,8 @@ public class BookingController {
         // H-01: a visitId may only join a visit of this salon. Visit-wide reads and partial
         // cancels key on visit_id, so a foreign one would splice two tenants together.
         if (request.visitId() != null) {
-            if (appointments.visitBelongsToOtherBusiness(request.visitId(), created.getBusinessId())) {
+            if (appointments.visitBelongsElsewhere(request.visitId(), created.getBusinessId(),
+                    request.clientId(), request.clientEmail())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown visit");
             }
             created.setVisitId(request.visitId());

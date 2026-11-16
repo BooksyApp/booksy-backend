@@ -431,10 +431,27 @@ public class BookingAppointmentService {
 
     /** H-01: true when {@code visitId} already groups appointments of a different salon. */
     public boolean visitBelongsToOtherBusiness(java.util.UUID visitId, long businessId) {
-        Boolean foreign = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM appointments WHERE visit_id = ? AND business_id <> ?)",
-                Boolean.class, visitId, businessId);
-        return Boolean.TRUE.equals(foreign);
+        return visitBelongsElsewhere(visitId, businessId, null, null, false);
+    }
+
+    /**
+     * H-01 / review R-7: true when {@code visitId} already groups appointments of a different
+     * salon, or of a different client (client id or email) — one visit is one client.
+     */
+    public boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail) {
+        return visitBelongsElsewhere(visitId, businessId, clientId, clientEmail, true);
+    }
+
+    private boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail,
+                                          boolean sameClient) {
+        String sql = "SELECT EXISTS (SELECT 1 FROM appointments WHERE visit_id = ? AND (business_id <> ?"
+                + (sameClient ? " OR COALESCE(client_id, -1) <> COALESCE(?, -1)"
+                        + " OR LOWER(COALESCE(client_email, '')) <> LOWER(COALESCE(?, ''))" : "")
+                + "))";
+        Object[] args = sameClient
+                ? new Object[] {visitId, businessId, clientId, clientEmail == null ? null : clientEmail.trim()}
+                : new Object[] {visitId, businessId};
+        return Boolean.TRUE.equals(jdbc.queryForObject(sql, Boolean.class, args));
     }
 
     /** The other appointments of a multi-service visit, in time order (the given one excluded). */
