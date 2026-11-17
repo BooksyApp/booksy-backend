@@ -6,16 +6,17 @@ import static org.mockito.Mockito.when;
 
 import java.util.UUID;
 
-import com.booksy.platform.ids.api.IdOf;
-import com.booksy.platform.ids.api.PublicIdKind;
-import com.booksy.platform.ids.api.PublicIds;
-import com.booksy.staff.config.StaffJacksonConfig;
-import com.booksy.timeoff.config.TimeoffJacksonConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
+import com.booksy.staff.config.StaffJacksonConfig;
+import com.booksy.timeoff.config.TimeoffJacksonConfig;
 
 /**
  * Regression: two module-level Jackson2ObjectMapperBuilderCustomizers called
