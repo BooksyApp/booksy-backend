@@ -55,4 +55,16 @@ class BusinessClientDirectoryIdContractTest {
                 .contains("BEFORE INSERT ON appointments")
                 .contains("WHERE client_id IS NULL OR client_id = 0");   // and the existing ones are backfilled
     }
+
+    @Test
+    void bookingsAreMatchedToClientsByContactOnlyNeverByName() throws Exception {
+        String v156 = Files.readString(Path.of("src/main/resources/db/migration/V156__client_link_contact_only.sql"));
+        String fn = v156.substring(v156.indexOf("CREATE OR REPLACE FUNCTION booqi_client_for_booking"),
+                v156.indexOf("END $$;") + 7);
+        // Two people with the same name are two clients: no lookup on first/last name.
+        assertThat(fn).contains("LOWER(email) = e").contains("phone, ''), '[^0-9]', '', 'g') = pd")
+                .doesNotContain("first_name ||").doesNotContain("LOWER(n)");
+        // V155's name matches are split back apart.
+        assertThat(v156).contains("UPDATE appointments SET client_id = nid");
+    }
 }
