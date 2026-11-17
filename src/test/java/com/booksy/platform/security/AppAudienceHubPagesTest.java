@@ -1,0 +1,67 @@
+package com.booksy.platform.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Role isolation (2026-11-17): every salon-hub page must keep working with a hub token. The
+ * calls below are what the panel's pages send (salon-hub/src, ids replaced by 1): calendar,
+ * clients, till, team, hours, time-off, waitlist, catalog, campaigns, referral, reviews,
+ * support, settings. A new route group that takes one of these away from "hub" fails here.
+ */
+class AppAudienceHubPagesTest {
+
+    private static final List<String> HUB_CALLS = List.of(
+            // calendar
+            "GET /api/bookings/business/1", "GET /api/bookings/1", "POST /api/bookings", "PUT /api/bookings/1",
+            "DELETE /api/bookings/1", "GET /api/waitlist/business/1", "DELETE /api/waitlist/business/1/1",
+            "GET /api/time-off/business/1", "POST /api/time-off", "DELETE /api/time-off/1",
+            "GET /api/shifts/business/1/date/1", "POST /api/shifts/business/1", "DELETE /api/shifts/1/business/1",
+            // clients
+            "GET /api/clients/business/1", "POST /api/clients/business/1", "GET /api/businesses/1/client-visits",
+            // till / sales / gift cards / products
+            "GET /api/sales/1", "POST /api/sales", "DELETE /api/sales/1", "GET /api/gift-cards/1", "POST /api/gift-cards",
+            "GET /api/products/business/1", "POST /api/products/business/1", "DELETE /api/products/1/business/1",
+            // team, catalog
+            "GET /api/staff/business/1", "GET /api/staff/1/business/1", "POST /api/staff/1/invite",
+            "DELETE /api/staff/1/business/1", "GET /api/services/business/1", "POST /api/services/business/1",
+            "GET /api/services/1/combo-items", "DELETE /api/services/1/business/1",
+            // hours, settings, salon
+            "GET /api/business-hours/business/1", "PUT /api/business-hours/business/1",
+            "GET /api/business-hours-exceptions/business/1", "POST /api/business-hours-exceptions",
+            "GET /api/businesses/1", "PUT /api/businesses/1", "GET /api/businesses/1/settings",
+            "PUT /api/businesses/1/settings", "POST /api/businesses", "GET /api/businesses/panel/x",
+            // growth: campaigns, referral, reviews, support
+            "GET /api/marketing/campaigns/business/1", "POST /api/marketing/campaigns/business/1",
+            "GET /api/referrals/analytics/business/1", "POST /api/referrals/codes", "GET /api/referral/me",
+            "GET /api/reviews/business/1", "GET /api/support/tickets", "POST /api/support/tickets",
+            // session
+            "GET /api/auth/me", "POST /api/auth/validate", "POST /api/auth/logout");
+
+    @Test
+    @DisplayName("every salon-hub page's API calls accept a hub token")
+    void hubPagesAcceptHubToken() {
+        for (String call : HUB_CALLS) {
+            String[] mp = call.split(" ", 2);
+            assertThat(AppAudience.allowedFor(mp[0], mp[1])).as(call).contains(AppAudience.HUB);
+        }
+    }
+
+    @Test
+    @DisplayName("the same salon calls refuse a customer (web) and a back-office (admin) token")
+    void hubPagesRefuseOtherApps() {
+        for (String call : HUB_CALLS) {
+            String[] mp = call.split(" ", 2);
+            String path = mp[1];
+            boolean shared = path.startsWith("/api/auth") || path.startsWith("/api/support")
+                    || path.startsWith("/api/referral/") || (mp[0].equals("GET") && path.startsWith("/api/reviews"))
+                    || (mp[0].equals("GET") && path.startsWith("/api/business-hours/business"));
+            if (shared) continue;
+            assertThat(AppAudience.allowedFor(mp[0], path)).as(call).doesNotContain(AppAudience.WEB, AppAudience.ADMIN);
+        }
+    }
+}
