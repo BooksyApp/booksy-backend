@@ -60,6 +60,8 @@ final class TeamPermissions {
             r(On.READ, "^/api/clients/business/\\d+/export$", TeamPermission.MARKETING),
             r(On.READ, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_VIEW),
             r(On.READ, "^/api/bookings/business/\\d+/clients$", TeamPermission.CLIENTS_VIEW),
+            // FG-W1-01: tomorrow's WhatsApp reminders — whoever may work everyone's bookings.
+            r(On.ANY, "^/api/businesses/\\d+/whatsapp-reminders(/.*)?$", TeamPermission.BOOKINGS_ALL),
             r(On.WRITE, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_MANAGE),
 
             r(On.ANY, "^/api/(marketing|referrals|invitations)(/.*)?$", TeamPermission.MARKETING),
