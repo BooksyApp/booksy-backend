@@ -11,11 +11,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.Test;
+
 import com.booksy.platform.ids.api.InboundIds;
 import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.platform.ids.api.PublicIdNotFoundException;
 import com.booksy.platform.ids.api.PublicIds;
-import org.junit.jupiter.api.Test;
 
 class InboundIdsTest {
 
