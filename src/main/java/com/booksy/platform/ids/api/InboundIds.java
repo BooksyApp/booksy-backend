@@ -18,14 +18,23 @@ public final class InboundIds {
 
     private InboundIds() {}
 
-    @SuppressWarnings("unchecked")
     public static <T> T normalize(PublicIds ids, T body, Map<String, PublicIdKind> extra) {
+        return normalize(ids, body, extra, java.util.Set.of());
+    }
+
+    /**
+     * As above, but {@code keep} keys are left exactly as sent — for references the service
+     * already resolves itself from their public form (e.g. the till's appointment refs).
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T normalize(PublicIds ids, T body, Map<String, PublicIdKind> extra, java.util.Set<String> keep) {
         Map<String, PublicIdKind> keys = new HashMap<>();
         PublicIdFlip.WELL_KNOWN.forEach((k, v) -> {
             keys.put(k, v);
             keys.put(k + "s", v);
         });
         if (extra != null) keys.putAll(extra);
+        if (keep != null) keep.forEach(keys::remove);
         return (T) walk(ids, body, keys);
     }
 

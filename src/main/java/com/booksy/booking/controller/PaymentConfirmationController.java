@@ -44,7 +44,8 @@ public class PaymentConfirmationController {
             @RequestBody Map<String, Object> body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader) {
         return payments.confirmPayment(
-                publicIds == null ? body : com.booksy.platform.ids.api.InboundIds.normalize(publicIds, body, Map.of()),
+                publicIds == null ? body : com.booksy.platform.ids.api.InboundIds.normalize(publicIds, body, Map.of(),
+                        java.util.Set.of("appointmentId", "appointmentIds", "bookingId")),
                 idempotencyKeyHeader);
     }
 }
