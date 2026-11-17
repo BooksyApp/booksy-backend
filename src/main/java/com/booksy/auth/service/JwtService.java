@@ -46,9 +46,11 @@ public class JwtService {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtExpirationMs);
 
-        String token = Jwts.builder()
-                .issuer(issuer)
-                .audience().add(audience).and()
+        // ISO: the app this token is for (web | hub | admin) sits next to the API audience.
+        String app = com.booksy.platform.security.AppAudience.forRole(role);
+        var aud = Jwts.builder().issuer(issuer).audience().add(audience);
+        if (app != null) aud.add(app);
+        String token = aud.and()
                 .id(UUID.randomUUID().toString())          // jti — enables per-token tracking/revocation
                 .subject(email)
                 .claim("role", role)

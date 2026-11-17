@@ -226,4 +226,62 @@ class AuthServiceTest {
 
         assertThat(u.getFailedLoginCount()).isZero();
     }
+
+    // ---------------------------------------------------------------- ISO-01: one app per account
+
+    private User withRole(String role) {
+        return User.builder().id(1L).email("a@x.test").passwordHash("hash").role(role).isActive(true).emailVerified(true).build();
+    }
+
+    @Test
+    @DisplayName("ISO-01: an owner without a customer account cannot sign in to web → 403 ACCOUNT_IS_BUSINESS")
+    void ownerCannotSignInToWeb() {
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("BUSINESS_OWNER")));
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "web")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("403").hasMessageContaining("ACCOUNT_IS_BUSINESS");
+        org.mockito.Mockito.verify(refreshTokens, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    @DisplayName("ISO-01: admin on hub or web, customer on hub, owner on admin → 403 with the account's own app")
+    void wrongAppIsRefused() {
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("ADMIN")));
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "hub"))).hasMessageContaining("ACCOUNT_IS_ADMIN");
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "web"))).hasMessageContaining("ACCOUNT_IS_ADMIN");
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("CUSTOMER")));
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "hub"))).hasMessageContaining("ACCOUNT_IS_CUSTOMER");
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("BUSINESS_OWNER")));
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "admin"))).hasMessageContaining("ACCOUNT_IS_BUSINESS");
+    }
+
+    @Test
+    @DisplayName("ISO-01: each account signs in to its own app, and an old client without app still signs in")
+    void rightAppSignsIn() {
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("BUSINESS_OWNER")));
+        assertThat(svc.login(new LoginRequest("a@x.test", "pw", "hub"))).isNotNull();
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("STAFF")));
+        assertThat(svc.login(new LoginRequest("a@x.test", "pw", "HUB"))).isNotNull();
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("CUSTOMER")));
+        assertThat(svc.login(new LoginRequest("a@x.test", "pw", "web"))).isNotNull();
+        assertThat(svc.login(new LoginRequest("a@x.test", "pw"))).isNotNull();
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("ADMIN")));
+        assertThat(svc.login(new LoginRequest("a@x.test", "pw", "admin"))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("ISO-01: the app check runs after the password — a wrong password stays a plain 401")
+    void wrongPasswordStill401() {
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("BUSINESS_OWNER")));
+        when(encoder.matches(any(), any())).thenReturn(false);
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "bad", "web")))
+                .hasMessageContaining("401").hasMessageNotContaining("ACCOUNT_IS");
+    }
+
+    @Test
+    @DisplayName("ISO-01: an unknown app name → 400")
+    void unknownApp() {
+        when(users.findByEmail("a@x.test")).thenReturn(Optional.of(withRole("CUSTOMER")));
+        assertThatThrownBy(() -> svc.login(new LoginRequest("a@x.test", "pw", "mobile"))).hasMessageContaining("400");
+    }
 }

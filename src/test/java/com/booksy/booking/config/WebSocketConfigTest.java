@@ -61,6 +61,9 @@ class WebSocketConfigTest {
         Map<String, Object> attrs = new HashMap<>();
         if (userId != null) attrs.put("userId", userId);
         if (role != null) attrs.put("role", role);
+        String app = com.booksy.platform.security.AppAudience.forRole(role);
+        if (app == null && role != null) app = com.booksy.platform.security.AppAudience.HUB;   // "OWNER" in these tests
+        if (app != null) attrs.put("app", app);
         acc.setSessionAttributes(attrs);
         return acc;
     }
@@ -114,11 +117,19 @@ class WebSocketConfigTest {
     }
 
     @Test
-    @DisplayName("ADMIN bypasses ownership on any tenant topic")
-    void adminBypass() {
-        assertThatCode(() -> config.authorizeSubscription(
+    @DisplayName("ISO-03: an admin token no longer streams a salon's topics (impersonation does)")
+    void adminTokenRefusedOnTenantTopic() {
+        assertThatThrownBy(() -> config.authorizeSubscription(
                 subscribe("/topic/appointments/10/staff/9", 999L, "ADMIN")))
-                .doesNotThrowAnyException();
+                .isInstanceOf(org.springframework.messaging.MessagingException.class);
+    }
+
+    @Test
+    @DisplayName("ISO: a customer (web) token cannot subscribe to a salon topic, even its own salon's")
+    void customerTokenRefusedOnTenantTopic() {
+        StompHeaderAccessor acc = subscribe("/topic/appointments/10", 1L, "CUSTOMER");
+        assertThatThrownBy(() -> config.authorizeSubscription(acc))
+                .isInstanceOf(org.springframework.messaging.MessagingException.class);
     }
 
     @Test

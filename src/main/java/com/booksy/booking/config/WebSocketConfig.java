@@ -41,7 +41,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  *   - SUBSCRIBE: appointment/sales/time-off topics are keyed by businessId (or staffId,
  *     which resolves to a business). We only let a caller subscribe to a business they
  *     own — otherwise any anonymous client could stream every tenant's live
- *     appointments (client name/email/phone/price). ADMINs bypass.
+ *     appointments (client name/email/phone/price). Only hub tokens (ISO-03).
  *
  * Ownership is a single cheap query against the shared database.
  */
@@ -220,13 +220,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     userId, com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
             if (internal != null) attrs.put("userId", internal);
             if (role != null) attrs.put("role", role);
+            // ISO: which app the token was issued for; salon topics need a hub token.
+            String app = com.booksy.platform.security.AppAudience.of(claims);
+            if (app != null) attrs.put("app", app);
         } catch (Exception e) {
             // Leave the session unauthenticated — SUBSCRIBE to tenant topics will be denied.
             log.debug("WS CONNECT with invalid token: {}", e.getMessage());
         }
     }
 
-    /** Only allow subscribing to a business topic the caller owns (ADMIN bypasses). */
+    /** Only allow subscribing to a business topic the caller owns, with a salon-panel (hub) token. */
     void authorizeSubscription(StompHeaderAccessor acc) {
         String dest = acc.getDestination();
         if (dest == null) return;
@@ -253,8 +256,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
 
         Map<String, Object> attrs = acc.getSessionAttributes();
-        Object role = attrs == null ? null : attrs.get("role");
-        if ("ADMIN".equalsIgnoreCase(String.valueOf(role))) return;
+        Object app = attrs == null ? null : attrs.get("app");
+        // ISO-03: a customer (web) or back-office (admin) token never streams a salon's topics;
+        // ops see a salon live only through audited impersonation, which mints a hub token.
+        if (!com.booksy.platform.security.AppAudience.HUB.equals(app)) {
+            log.debug("WS SUBSCRIBE denied: app {} is not the salon panel for {}", app, dest);
+            throw new MessagingException("Not authorized to subscribe to " + dest);
+        }
 
         Object uid = attrs == null ? null : attrs.get("userId");
         if (!(uid instanceof Long) || !maySubscribe((Long) uid, businessId, dest)) {

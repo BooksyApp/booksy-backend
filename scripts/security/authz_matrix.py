@@ -5,8 +5,10 @@ booqi authorization matrix — every controller route x every actor, against a r
 Never point this at production. It creates test accounts, two salons and fixtures, then
 calls every route as: anonymous, customer A, customer B, owner of salon A, staff of
 salon A (low role), owner of salon B, platform admin — and compares with the expected
-policy. Salon B and customer B own the target data; everyone except owner B / admin
-must be refused. Writes are only sent as actors that are expected to be refused, with an
+policy. Salon B and customer B own the target data; everyone except owner B must be
+refused (an admin reaches salon data only through audited impersonation, ISO-03), and
+customer routes refuse every hub/admin token (ISO-02). The "App isolation" section signs
+every account in on all three apps and sends each token to the other apps' routes. Writes are only sent as actors that are expected to be refused, with an
 empty-ish body, so a correct API changes nothing.
 
 Phases (stdlib only, Python 3.10+):
@@ -416,7 +418,10 @@ def fill(template, fx, st, nouuid=None):
 FOREIGN_VARS = re.compile(r"\{(id|bookingId|appointmentId|seriesId|reviewId|ref|cardId)\}")
 
 
-def expected(cls, actor, template=""):
+HUB_OR_ADMIN = ("ownerA", "ownerB", "ownerA+q", "staffA", "admin")
+
+
+def expected(cls, actor, template="", method="GET"):
     """ 'deny' | 'allow' | 'any' for the target data of salon B / customer B. """
     if cls == "PUBLIC":
         return "any"
@@ -425,8 +430,12 @@ def expected(cls, actor, template=""):
     if cls == "ADMIN":
         return "allow" if actor == "admin" else "deny"
     if cls == "TENANT":
-        return "allow" if actor in ("ownerB", "admin") else "deny"
+        # ISO-03 (2026-11-17): an admin token no longer reads salon data; ops use impersonation.
+        return "allow" if actor == "ownerB" else "deny"
     if cls == "CUSTOMER":
+        # ISO-02: customer routes take only a web (customer) token. Reading reviews is shared with hub.
+        if actor in HUB_OR_ADMIN and not (method == "GET" and template.startswith("/api/reviews")):
+            return "deny"
         # custA must not reach a specific thing of custB's; their own lists are theirs.
         return "deny" if actor == "custA" and FOREIGN_VARS.search(template) else "any"
     return "any"  # SELF: scoped to the caller's own identity — only anonymous must be refused
@@ -472,7 +481,7 @@ def run():
                 continue
             if actor == "ownerA+q" and (r["class"] != "TENANT" or "{" not in r["path"]):
                 continue
-            exp = expected(r["class"], actor, r["path"])
+            exp = expected(r["class"], actor, r["path"], r["method"])
             if r["method"] != "GET" and exp != "deny":
                 continue   # writes only as actors that must be refused
             q = path
@@ -491,9 +500,47 @@ def run():
                             "missingFixture": missing, "uuidFallback": sorted(set(nouuid)),
                             "snippet": txt[:160] if v in ("FAIL", "REVIEW") else ""})
             time.sleep(0.03)
+    results += app_isolation(st, tok)
     json.dump(results, open(os.path.join(out, "results.json"), "w"), indent=1)
     summarize(results, routes, out)
     return 1 if any(x["verdict"].startswith("FAIL") or x["verdict"] == "LEAK" for x in results) else 0
+
+
+# ---------------------------------------------------------------- app isolation (ISO, 2026-11-17)
+APP_OF = {"custA": "web", "custB": "web", "ownerA": "hub", "ownerB": "hub", "staffA": "hub", "admin": "admin"}
+# One route per app surface: a token works only on its own app's routes (EdgeAuthenticationFilter).
+APP_PROBES = [("web", "GET", "/api/customer/bookings"), ("web", "GET", "/api/customer/favorites"),
+              ("hub", "GET", "/api/staff"), ("hub", "POST", "/api/businesses"),
+              ("admin", "GET", "/api/admin/overview")]
+
+
+def app_isolation(st, tok):
+    """Each account signs in only on its own app (login `app`), and each token is refused on the
+    other apps' routes (aud). Writes are only sent where they must be refused."""
+    rows = []
+    for actor, own in APP_OF.items():
+        acct = st.get(actor) or {}
+        if not acct.get("password"):
+            continue
+        for app in ("web", "hub", "admin"):
+            code, txt = call("POST", "/api/public/auth/login",
+                             {"emailOrPhone": acct["email"], "password": acct["password"], "app": app})
+            exp = "allow" if app == own else "deny"
+            v = "PASS" if (code == 200) == (exp == "allow") and (exp == "allow" or "ACCOUNT_IS_" in txt) else "FAIL"
+            rows.append({"method": "POST", "route": f"login app={app}", "class": "APP-LOGIN", "actor": actor,
+                         "expected": exp, "status": code, "verdict": v, "leak": "", "missingFixture": [],
+                         "uuidFallback": [], "snippet": txt[:160] if v == "FAIL" else ""})
+            time.sleep(0.2)
+        t = tok.get(actor)
+        for app, method, path in APP_PROBES:
+            if app == own or not t:
+                continue    # the matrix above covers a token on its own app
+            code, txt = call(method, path, {"category": "hair-salon", "name": "matrix-iso"} if method == "POST" else None, t)
+            v = "PASS" if code == 403 and "WRONG_APP" in txt else ("FAIL" if 200 <= code < 300 else "REVIEW")
+            rows.append({"method": method, "route": path, "class": f"APP-{app.upper()}", "actor": actor,
+                         "expected": "deny", "status": code, "verdict": v, "leak": "", "missingFixture": [],
+                         "uuidFallback": [], "snippet": txt[:160] if v != "PASS" else ""})
+    return rows
 
 
 def summarize(results, routes, out):
@@ -504,6 +551,11 @@ def summarize(results, routes, out):
              "| verdict | count |", "|---|---|"] + [f"| {k} | {v} |" for k, v in sorted(c.items())]
     cls = Counter(r["class"] for r in routes)
     lines += ["", "Routes by class: " + ", ".join(f"{k} {v}" for k, v in sorted(cls.items())), ""]
+    iso = [x for x in results if x["class"].startswith("APP-")]
+    lines += [f"## App isolation — login per app and token per app ({len(iso)}; "
+              f"{sum(1 for x in iso if x['verdict'] == 'PASS')} PASS)", "",
+              "| actor | call | expected | status | verdict |", "|---|---|---|---|---|"]
+    lines += [f"| {x['actor']} | {x['method']} {x['route']} | {x['expected']} | {x['status']} | {x['verdict']} |" for x in iso] + [""]
     leaks = sorted({(x["method"], x["route"], x["leak"]) for x in results if x["verdict"] == "LEAK"})
     lines += [f"## LEAK — numeric id in the response ({len(leaks)} routes)", "", "| method | route | first leak |", "|---|---|---|"]
     lines += [f"| {m} | `{r}` | {l[:90].replace('|', '/')} |" for m, r, l in leaks] + [""]

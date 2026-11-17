@@ -163,7 +163,10 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        if ("ADMIN".equalsIgnoreCase(role)) {
+        // ISO-03: only a token issued for the back office skips tenant checks. An admin reaches a
+        // salon's own data through audited impersonation, which mints that owner's hub token.
+        if ("ADMIN".equalsIgnoreCase(role)
+                && AppAudience.ADMIN.equals(request.getHeader(EdgeAuthenticationFilter.USER_APP_HEADER))) {
             chain.doFilter(request, response);
             return;
         }

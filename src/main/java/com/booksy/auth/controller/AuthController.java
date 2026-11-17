@@ -53,7 +53,7 @@ public class AuthController {
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "not configured");
         }
         var identity = oauthVerifier.verify(provider, request.idToken());
-        return ResponseEntity.ok(authService.oauthLogin(identity, request.firstName(), request.lastName()));
+        return ResponseEntity.ok(authService.oauthLogin(identity, request.firstName(), request.lastName(), request.app()));
     }
 
     /**
@@ -163,7 +163,7 @@ public class AuthController {
      * LoginRequest uses emailOrPhone — accept both field names via raw map.
      */
     @PostMapping("/api/auth/login")
-    public ResponseEntity<AuthResponse> loginAlias(@RequestBody java.util.Map<String, String> body) {
+    public ResponseEntity<?> loginAlias(@RequestBody java.util.Map<String, String> body) {
         String emailOrPhone = body.getOrDefault("emailOrPhone", body.get("email"));
         String password = body.get("password");
         if (emailOrPhone == null || emailOrPhone.isBlank() || password == null) {
@@ -171,10 +171,14 @@ public class AuthController {
         }
         log.info("POST /api/auth/login (alias) — [{}]", com.booksy.platform.LogMask.email(emailOrPhone));
         try {
-            AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password));
+            AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password, body.get("app")));
             return ResponseEntity.ok(response);
         } catch (org.springframework.web.server.ResponseStatusException ex) {
             // A real auth failure — return its status (401), don't let Security turn it into 403.
+            // ISO: a wrong-app refusal keeps its code so the app can point to the right one.
+            if (ex.getStatusCode().value() == 403 && ex.getReason() != null) {
+                return ResponseEntity.status(ex.getStatusCode()).body(java.util.Map.of("detail", ex.getReason()));
+            }
             return ResponseEntity.status(ex.getStatusCode()).build();
         }
         // #103: anything else is a server error — let it propagate as 500, not a fake 401.

@@ -1,0 +1,94 @@
+package com.booksy.platform.security;
+
+import java.util.Locale;
+import java.util.Set;
+
+import io.jsonwebtoken.Claims;
+
+/**
+ * ISO-01..05 (role isolation, 2026-11-17): every access token is issued for exactly one app,
+ * named in its {@code aud} next to the API audience, and each route group accepts only its app.
+ *
+ * <ul>
+ *   <li>{@code web}: customers (booqi-web, the customer app)</li>
+ *   <li>{@code hub}: salon owners and their team (salon-hub)</li>
+ *   <li>{@code admin}: booqi ops (booqi-admin)</li>
+ * </ul>
+ *
+ * A user has one role, so the app follows from the role. A token from before this change has no
+ * app in its aud and is read as its role's app until it expires (24 h).
+ */
+public final class AppAudience {
+
+    public static final String WEB = "web";
+    public static final String HUB = "hub";
+    public static final String ADMIN = "admin";
+
+    private static final Set<String> APPS = Set.of(WEB, HUB, ADMIN);
+    private static final Set<String> ANY = APPS;
+    private static final Set<String> ONLY_WEB = Set.of(WEB);
+    private static final Set<String> ONLY_HUB = Set.of(HUB);
+    private static final Set<String> ONLY_ADMIN = Set.of(ADMIN);
+    private static final Set<String> WEB_OR_HUB = Set.of(WEB, HUB);
+
+    private AppAudience() {}
+
+    /** The app an account of this role signs in to; null for an unknown role. */
+    public static String forRole(String role) {
+        if (role == null) return null;
+        return switch (role.toUpperCase(Locale.ROOT)) {
+            case "CUSTOMER" -> WEB;
+            case "BUSINESS_OWNER", "STAFF" -> HUB;
+            case "ADMIN" -> ADMIN;
+            default -> null;
+        };
+    }
+
+    /** A client-sent app name, lower-cased; null when blank; IllegalArgumentException when unknown. */
+    public static String parse(String app) {
+        if (app == null || app.isBlank()) return null;
+        String a = app.trim().toLowerCase(Locale.ROOT);
+        if (!APPS.contains(a)) throw new IllegalArgumentException("Unknown app");
+        return a;
+    }
+
+    /** The app this token was issued for: its aud entry, else (pre-change token) its role's app. */
+    public static String of(Claims claims) {
+        Set<String> aud = claims.getAudience();
+        if (aud != null) {
+            for (String a : aud) {
+                if (APPS.contains(a)) return a;
+            }
+        }
+        return forRole(claims.get("role", String.class));
+    }
+
+    /**
+     * The apps allowed to call this (normalised) path. Default is hub only: a new route is closed
+     * to customer and admin tokens until it is listed here.
+     */
+    public static Set<String> allowedFor(String method, String path) {
+        // Sign-in, profile, password, logout, refresh: every app.
+        if (under(path, "/api/auth")) return ANY;
+        // The platform back office.
+        if (under(path, "/api/admin") || under(path, "/actuator")
+                || path.equals("/api/notifications/booking-event")) {
+            return ONLY_ADMIN;
+        }
+        // Customer surface.
+        if (under(path, "/api/customer")) return ONLY_WEB;
+        if (under(path, "/api/reviews")) {
+            // Reading reviews is shared (hub shows its own); writing one is a customer's act.
+            return "GET".equalsIgnoreCase(method) ? WEB_OR_HUB : ONLY_WEB;
+        }
+        // Used by both apps, authorised in their services by the caller's own identity.
+        if (under(path, "/api/support") || under(path, "/api/referral")) return WEB_OR_HUB;
+        if ("GET".equalsIgnoreCase(method) && under(path, "/api/business-hours/business")) return WEB_OR_HUB;
+        // Everything else is the salon panel.
+        return ONLY_HUB;
+    }
+
+    private static boolean under(String path, String prefix) {
+        return path.equals(prefix) || path.startsWith(prefix + "/");
+    }
+}

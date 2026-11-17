@@ -1,14 +1,14 @@
 package com.booksy.platform.security;
 
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
-
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 
 /**
  * Makes the X-User-* identity headers readable ONLY as this wrapper was told to set them.
@@ -40,7 +40,8 @@ public class IdentityHeaderRequestWrapper extends HttpServletRequestWrapper {
         String n = name.toLowerCase();
         return n.equals(EdgeAuthenticationFilter.USER_ID_HEADER.toLowerCase())
                 || n.equals(EdgeAuthenticationFilter.USER_ROLE_HEADER.toLowerCase())
-                || n.equals(EdgeAuthenticationFilter.USER_EMAIL_HEADER.toLowerCase());
+                || n.equals(EdgeAuthenticationFilter.USER_EMAIL_HEADER.toLowerCase())
+                || n.equals(EdgeAuthenticationFilter.USER_APP_HEADER.toLowerCase());
     }
 
     @Override
@@ -73,6 +74,8 @@ public class IdentityHeaderRequestWrapper extends HttpServletRequestWrapper {
             names.add(EdgeAuthenticationFilter.USER_ROLE_HEADER);
         if (identity.containsKey(EdgeAuthenticationFilter.USER_EMAIL_HEADER.toLowerCase()))
             names.add(EdgeAuthenticationFilter.USER_EMAIL_HEADER);
+        if (identity.containsKey(EdgeAuthenticationFilter.USER_APP_HEADER.toLowerCase()))
+            names.add(EdgeAuthenticationFilter.USER_APP_HEADER);
         return Collections.enumeration(names);
     }
 }

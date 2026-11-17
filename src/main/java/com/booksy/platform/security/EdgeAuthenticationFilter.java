@@ -50,6 +50,8 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String USER_ID_HEADER = "X-User-Id";
     public static final String USER_ROLE_HEADER = "X-User-Role";
+    /** ISO: the app the token was issued for (web | hub | admin). */
+    public static final String USER_APP_HEADER = "X-User-App";
     public static final String USER_EMAIL_HEADER = "X-User-Email";
 
     @Value("${jwt.secret:local-dev-only-secret-change-in-prod!!}")
@@ -62,6 +64,10 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
     // anything else with the same key is not a sign-in to this API.
     @Value("${jwt.audience:booksy-api}")
     private String jwtAudience;
+
+    /** ISO: "enforce" (default) refuses a token on another app's routes; "log" only logs it. */
+    @Value("${security.app-isolation:enforce}")
+    private String appIsolationMode = "enforce";
 
     private volatile SecretKey key;
 
@@ -191,12 +197,39 @@ public class EdgeAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
+        // ISO-01..05: a token works only in the app it was issued for (customer APIs need a web
+        // token, the salon panel a hub token, the back office an admin token).
+        String app = AppAudience.of(claims);
+        String normalized;
+        try {
+            normalized = TenantAuthorizationFilter.normalizePath(path);
+        } catch (RuntimeException e) {
+            normalized = null;
+        }
+        java.util.Set<String> allowed = normalized == null ? java.util.Set.of() : AppAudience.allowedFor(method, normalized);
+        if (app == null || !allowed.contains(app)) {
+            log.info("app_isolation_denied method={} path={} role={} app={} mode={}",
+                    method, normalized, role, app, appIsolationMode);
+            if (!"log".equalsIgnoreCase(appIsolationMode)) {
+                wrongApp(response);
+                return;
+            }
+        }
+        if (app != null) wrapped.putIdentity(USER_APP_HEADER, app);
+
         // The trusted header always carries the INTERNAL id (UUID phase 2: the claim is public).
         if (internalUserId != null) wrapped.putIdentity(USER_ID_HEADER, String.valueOf(internalUserId));
         if (role != null) wrapped.putIdentity(USER_ROLE_HEADER, role);
         if (email != null) wrapped.putIdentity(USER_EMAIL_HEADER, email);
 
         chain.doFilter(wrapped, response);
+    }
+
+    private void wrongApp(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setContentType("application/json");
+        response.getWriter().write("{\"status\":403,\"error\":\"Forbidden\",\"code\":\"WRONG_APP\","
+                + "\"message\":\"This sign-in is for a different booqi app\"}");
     }
 
     private void unauthorized(HttpServletResponse response, String path, String reason) throws IOException {

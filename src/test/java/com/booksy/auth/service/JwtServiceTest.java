@@ -1,5 +1,13 @@
 package com.booksy.auth.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+
+import javax.crypto.SecretKey;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -8,13 +16,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-
-import javax.crypto.SecretKey;
-import java.nio.charset.StandardCharsets;
-import java.util.Date;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** #24: issued access tokens carry iss/aud/jti and parseToken validates them. */
 class JwtServiceTest {
@@ -66,5 +67,19 @@ class JwtServiceTest {
                 .signWith(key).compact();
 
         assertThatThrownBy(() -> jwt.parseToken(foreign)).isInstanceOf(JwtException.class);
+    }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("ISO: the token names its app next to the API audience; impersonation gets an owner's hub token")
+    void tokenCarriesTheRolesApp() {
+        org.assertj.core.api.Assertions.assertThat(jwt.parseToken(jwt.generateAccessToken("c@x.test", "CUSTOMER", 1L, null)).getAudience())
+                .containsExactlyInAnyOrder("booksy-api", "web");
+        // ImpersonationService.exchange mints the owner's token through this same call.
+        org.assertj.core.api.Assertions.assertThat(jwt.parseToken(jwt.generateAccessToken("o@x.test", "BUSINESS_OWNER", 2L, 7L)).getAudience())
+                .containsExactlyInAnyOrder("booksy-api", "hub");
+        org.assertj.core.api.Assertions.assertThat(jwt.parseToken(jwt.generateAccessToken("s@x.test", "STAFF", 3L, 7L)).getAudience())
+                .contains("hub");
+        org.assertj.core.api.Assertions.assertThat(jwt.parseToken(jwt.generateAccessToken("a@x.test", "ADMIN", 4L, null)).getAudience())
+                .containsExactlyInAnyOrder("booksy-api", "admin");
     }
 }

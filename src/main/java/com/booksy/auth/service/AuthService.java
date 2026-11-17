@@ -21,6 +21,7 @@ import com.booksy.auth.model.RefreshToken;
 import com.booksy.auth.model.User;
 import com.booksy.auth.repository.RefreshTokenRepository;
 import com.booksy.auth.repository.UserRepository;
+import com.booksy.platform.security.AppAudience;
 import com.booksy.platform.security.BlocklistGuard;
 
 @Slf4j
@@ -255,6 +256,7 @@ public class AuthService {
             user.setLockedUntil(null);
             userRepository.save(user);
         }
+        requireApp(user, request.app());   // ISO-01: after the password, so it reveals nothing to a guesser
         log.info("Login successful for user [{}]", user.getId());
         return buildAuthResponse(user);
     }
@@ -265,10 +267,20 @@ public class AuthService {
      */
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthResponse oauthLogin(OAuthIdentity id, String firstName, String lastName) {
+        return oauthLogin(id, firstName, lastName, null);
+    }
+
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthResponse oauthLogin(OAuthIdentity id, String firstName, String lastName, String app) {
+        String requestedApp = parseApp(app);
         String email = id.email();
         log.info("OAuth {} sign-in for [{}]", id.provider(), maskEmail(email));
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) {
+            // Google/Apple only ever creates a customer; the salon panel and the back office do not.
+            if (requestedApp != null && !AppAudience.WEB.equals(requestedApp)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NO_ACCOUNT_FOR_APP");
+            }
             if (blocklist.isBlocked(email, null)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
             }
@@ -298,6 +310,8 @@ public class AuthService {
         if (!Boolean.TRUE.equals(user.getIsActive()) || user.getDeletedAt() != null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid sign-in token");
         }
+        // ISO-01: before anything below changes the account (it may invalidate a password).
+        requireApp(user, requestedApp);
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Account temporarily locked due to repeated failed logins. Try again later.");
@@ -312,6 +326,33 @@ public class AuthService {
         user.setLockedUntil(null);
         userRepository.save(user);
         return buildAuthResponse(user);
+    }
+
+    /** A client-sent app name; 400 when it is not one of ours. */
+    private static String parseApp(String app) {
+        try {
+            return AppAudience.parse(app);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown app");
+        }
+    }
+
+    /**
+     * ISO-01: each app signs in only its own accounts. The reason is a code the app turns into
+     * its own words and a link to the right app ("this is a business account — sign in at ...").
+     */
+    private void requireApp(User user, String app) {
+        String requested = parseApp(app);
+        if (requested == null) return;
+        String own = AppAudience.forRole(user.getRole());
+        if (requested.equals(own)) return;
+        String code = own == null ? "ACCOUNT_NOT_FOR_THIS_APP" : switch (own) {
+            case AppAudience.WEB -> "ACCOUNT_IS_CUSTOMER";
+            case AppAudience.HUB -> "ACCOUNT_IS_BUSINESS";
+            default -> "ACCOUNT_IS_ADMIN";
+        };
+        log.info("Sign-in refused for user [{}]: {} account on the {} app", user.getId(), own, requested);
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, code);
     }
 
     private String unusablePasswordHash() {

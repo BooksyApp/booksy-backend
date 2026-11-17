@@ -73,4 +73,34 @@ class OAuthLoginTest {
                 .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode().value()).isEqualTo(404));
     }
+
+    @Test
+    void ownerEmailOnWebGoogleIsRefusedAndKeepsItsPassword() {
+        UserRepository users = mock(UserRepository.class);
+        JwtService jwt = mock(JwtService.class);
+        AuthService auth = new AuthService(users, mock(RefreshTokenRepository.class), jwt, mock(PasswordEncoder.class),
+                mock(BlocklistGuard.class), mock(AccessTokenDenylist.class), mock(com.booksy.business.api.BusinessProvisioningApi.class));
+        User owner = User.builder().id(5L).email("o@example.com").passwordHash("keep").role("BUSINESS_OWNER")
+                .isActive(true).emailVerified(false).build();
+        when(users.findByEmail("o@example.com")).thenReturn(java.util.Optional.of(owner));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> auth.oauthLogin(
+                        new OAuthIdentity("google", "sub", "o@example.com", "O", "W"), null, null, "web"))
+                .hasMessageContaining("403").hasMessageContaining("ACCOUNT_IS_BUSINESS");
+        assertThat(owner.getPasswordHash()).isEqualTo("keep");
+        org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void googleOnHubNeverCreatesAnAccount() {
+        UserRepository users = mock(UserRepository.class);
+        AuthService auth = new AuthService(users, mock(RefreshTokenRepository.class), mock(JwtService.class),
+                mock(PasswordEncoder.class), mock(BlocklistGuard.class), mock(AccessTokenDenylist.class),
+                mock(com.booksy.business.api.BusinessProvisioningApi.class));
+        when(users.findByEmail(any())).thenReturn(java.util.Optional.empty());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> auth.oauthLogin(
+                        new OAuthIdentity("google", "sub", "n@example.com", "N", "W"), null, null, "hub"))
+                .hasMessageContaining("403");
+        org.mockito.Mockito.verify(users, org.mockito.Mockito.never()).save(any());
+    }
 }

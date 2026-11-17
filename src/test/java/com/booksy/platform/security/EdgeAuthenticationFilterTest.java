@@ -88,13 +88,13 @@ class EdgeAuthenticationFilterTest {
     @DisplayName("(b) valid token → identity headers injected from the verified claims")
     void validTokenInjectsIdentity() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
-        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("Authorization", "Bearer " + token(42L, "BUSINESS_OWNER", "owner@salon.test"));
 
         HttpServletRequest fwd = run(req).forwarded();
 
         assertThat(fwd).isNotNull();
         assertThat(fwd.getHeader("X-User-Id")).isEqualTo("42");
-        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("BUSINESS_OWNER");
         assertThat(fwd.getHeader("X-User-Email")).isEqualTo("owner@salon.test");
     }
 
@@ -116,7 +116,7 @@ class EdgeAuthenticationFilterTest {
     @DisplayName("(d) client-supplied ADMIN header alongside a valid non-admin token is discarded")
     void spoofedAdminHeaderWithValidTokenIsDiscarded() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
-        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("Authorization", "Bearer " + token(42L, "BUSINESS_OWNER", "owner@salon.test"));
         req.addHeader("X-User-Id", "1");
         req.addHeader("X-User-Role", "ADMIN");
         req.addHeader("X-User-Email", "attacker@evil.test");
@@ -124,7 +124,7 @@ class EdgeAuthenticationFilterTest {
         HttpServletRequest fwd = run(req).forwarded();
 
         assertThat(fwd).isNotNull();
-        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("BUSINESS_OWNER");
         assertThat(fwd.getHeader("X-User-Id")).isEqualTo("42");
         assertThat(fwd.getHeader("X-User-Email")).isEqualTo("owner@salon.test");
     }
@@ -159,7 +159,7 @@ class EdgeAuthenticationFilterTest {
     @DisplayName("getHeaderNames() does not leak the client's identity headers either")
     void headerNamesDoNotLeakClientValues() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
-        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("Authorization", "Bearer " + token(42L, "BUSINESS_OWNER", "owner@salon.test"));
         req.addHeader("X-User-Role", "ADMIN");
 
         HttpServletRequest fwd = run(req).forwarded();
@@ -167,7 +167,7 @@ class EdgeAuthenticationFilterTest {
         var names = java.util.Collections.list(fwd.getHeaderNames());
         long roleHeaders = names.stream().filter(n -> n.equalsIgnoreCase("X-User-Role")).count();
         assertThat(roleHeaders).as("exactly one X-User-Role, ours").isEqualTo(1);
-        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("OWNER");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("BUSINESS_OWNER");
     }
 
     @Test
@@ -178,7 +178,7 @@ class EdgeAuthenticationFilterTest {
                 .issuer("booksy")
                 .subject("owner@salon.test")
                 .claim("userId", 42L)
-                .claim("role", "OWNER")
+                .claim("role", "BUSINESS_OWNER")
                 .expiration(new Date(System.currentTimeMillis() - 1000))
                 .signWith(key)
                 .compact();
@@ -218,13 +218,13 @@ class EdgeAuthenticationFilterTest {
 
         // With valid token → identity headers injected
         req = new MockHttpServletRequest("POST", "/api/public/bookings");
-        req.addHeader("Authorization", "Bearer " + token(99L, "CUSTOMER", "customer@app.test"));
+        req.addHeader("Authorization", "Bearer " + token(99L, "BUSINESS_OWNER", "customer@app.test"));
 
         HttpServletRequest fwd = run(req).forwarded();
 
         assertThat(fwd).isNotNull();
         assertThat(fwd.getHeader("X-User-Id")).isEqualTo("99");
-        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("CUSTOMER");
+        assertThat(fwd.getHeader("X-User-Role")).isEqualTo("BUSINESS_OWNER");
         assertThat(fwd.getHeader("X-User-Email")).isEqualTo("customer@app.test");
     }
 
@@ -238,7 +238,7 @@ class EdgeAuthenticationFilterTest {
                 .thenReturn(new UserSessionState.State(false, null));
 
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/staff");
-        req.addHeader("Authorization", "Bearer " + token(42L, "OWNER", "owner@salon.test"));
+        req.addHeader("Authorization", "Bearer " + token(42L, "BUSINESS_OWNER", "owner@salon.test"));
 
         Result r = run(req);
         assertThat(r.response().getStatus()).isEqualTo(401);
@@ -291,5 +291,90 @@ class EdgeAuthenticationFilterTest {
             assertThat(r.response().getStatus()).isEqualTo(401);
             assertThat(r.forwarded()).isNull();
         }
+    }
+
+    // ---------------------------------------------------------------- ISO: one app per token
+
+    private String appToken(long userId, String role, String app) {
+        SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8));
+        var aud = Jwts.builder().issuer("booksy").audience().add("booksy-api");
+        if (app != null) aud.add(app);
+        return aud.and().subject("u" + userId + "@x.test").claim("userId", userId).claim("role", role)
+                .expiration(new Date(System.currentTimeMillis() + 60_000)).signWith(key).compact();
+    }
+
+    private int status(String method, String path, String token) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.addHeader("Authorization", "Bearer " + token);
+        return run(req).response().getStatus();
+    }
+
+    @Test
+    @DisplayName("ISO-02: a hub (owner/staff) token on a customer endpoint → 403")
+    void hubTokenOnCustomerEndpoint() throws Exception {
+        assertThat(status("GET", "/api/customer/bookings", appToken(1, "BUSINESS_OWNER", "hub"))).isEqualTo(403);
+        assertThat(status("GET", "/api/customer/favorites", appToken(2, "STAFF", "hub"))).isEqualTo(403);
+        assertThat(status("POST", "/api/reviews", appToken(1, "BUSINESS_OWNER", "hub"))).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("ISO-02: an admin token on web customer endpoints → 403")
+    void adminTokenOnCustomerEndpoint() throws Exception {
+        assertThat(status("GET", "/api/customer/bookings", appToken(3, "ADMIN", "admin"))).isEqualTo(403);
+        assertThat(status("GET", "/api/customer/wallet", appToken(3, "ADMIN", "admin"))).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("ISO-03/04: customer and admin tokens on salon-panel routes → 403, incl. creating a salon")
+    void nonHubTokenOnHubRoutes() throws Exception {
+        assertThat(status("GET", "/api/businesses/24/settings", appToken(4, "CUSTOMER", "web"))).isEqualTo(403);
+        assertThat(status("POST", "/api/businesses", appToken(4, "CUSTOMER", "web"))).isEqualTo(403);
+        assertThat(status("GET", "/api/businesses/24/settings", appToken(3, "ADMIN", "admin"))).isEqualTo(403);
+        assertThat(status("GET", "/api/staff", appToken(3, "ADMIN", "admin"))).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("ISO: each app on its own routes and on shared ones is forwarded, with X-User-App")
+    void ownAppsPass() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/customer/bookings");
+        req.addHeader("Authorization", "Bearer " + appToken(4, "CUSTOMER", "web"));
+        req.addHeader("X-User-App", "admin");   // a client's copy is never read
+        HttpServletRequest fwd = run(req).forwarded();
+        assertThat(fwd).isNotNull();
+        assertThat(fwd.getHeader("X-User-App")).isEqualTo("web");
+
+        assertThat(run(withToken("GET", "/api/staff", appToken(1, "BUSINESS_OWNER", "hub"))).forwarded()).isNotNull();
+        assertThat(run(withToken("GET", "/api/admin/overview", appToken(3, "ADMIN", "admin"))).forwarded()).isNotNull();
+        assertThat(run(withToken("GET", "/api/auth/me", appToken(4, "CUSTOMER", "web"))).forwarded()).isNotNull();
+        assertThat(run(withToken("GET", "/api/support/tickets", appToken(1, "BUSINESS_OWNER", "hub"))).forwarded()).isNotNull();
+        assertThat(run(withToken("GET", "/api/support/tickets", appToken(4, "CUSTOMER", "web"))).forwarded()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("ISO: a token from before the change (no app in aud) counts as its role's app")
+    void legacyTokenUsesRoleApp() throws Exception {
+        assertThat(run(withToken("GET", "/api/customer/bookings", appToken(4, "CUSTOMER", null))).forwarded()).isNotNull();
+        assertThat(status("GET", "/api/customer/bookings", appToken(1, "BUSINESS_OWNER", null))).isEqualTo(403);
+        assertThat(status("GET", "/api/businesses/24", appToken(3, "ADMIN", null))).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("ISO: an encoded path cannot dodge the app gate")
+    void encodedPathIsNormalised() throws Exception {
+        assertThat(status("GET", "/api/%63ustomer/bookings", appToken(1, "BUSINESS_OWNER", "hub"))).isEqualTo(403);
+        assertThat(status("GET", "/api//customer;x/bookings", appToken(1, "BUSINESS_OWNER", "hub"))).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("ISO: log mode forwards a wrong-app call (rollout switch)")
+    void logModeForwards() throws Exception {
+        ReflectionTestUtils.setField(filter, "appIsolationMode", "log");
+        assertThat(run(withToken("GET", "/api/customer/bookings", appToken(1, "BUSINESS_OWNER", "hub"))).forwarded()).isNotNull();
+    }
+
+    private MockHttpServletRequest withToken(String method, String path, String token) {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.addHeader("Authorization", "Bearer " + token);
+        return req;
     }
 }
