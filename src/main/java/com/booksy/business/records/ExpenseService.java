@@ -75,14 +75,20 @@ public class ExpenseService {
     public Map<String, Object> profitAndLoss(long businessId, LocalDate from, LocalDate to) {
         Map<String, Object> out = new LinkedHashMap<>();
 
+        // FG-W1-08 AC1: revenue must equal the till. A sale refunded later leaves 'COMPLETED' for
+        // 'REFUNDED', so counting only COMPLETED takings while subtracting every refund took the
+        // same money off twice (staging: 20 taken, P&L said -10). Takings are every sale that
+        // was actually rung up; refunds are those of such sales (a cancelled sale nets to 0).
         BigDecimal takings = nz(jdbc.queryForObject(
                 "SELECT COALESCE(SUM(total), 0) FROM sales "
-                + "WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status = 'COMPLETED'",
+                + "WHERE business_id = ? AND sale_date BETWEEN ? AND ? "
+                + "AND status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
                 BigDecimal.class, businessId, from, to));
 
         BigDecimal refunds = nz(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount), 0) FROM refunds "
-                + "WHERE business_id = ? AND created_at::date BETWEEN ? AND ? AND status = 'COMPLETED'",
+                "SELECT COALESCE(SUM(r.amount), 0) FROM refunds r JOIN sales s ON s.id = r.sale_id "
+                + "WHERE r.business_id = ? AND r.created_at::date BETWEEN ? AND ? AND r.status = 'COMPLETED' "
+                + "AND s.status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
                 BigDecimal.class, businessId, from, to));
 
         BigDecimal wagesFromPayroll = nz(jdbc.queryForObject(
