@@ -158,6 +158,7 @@ public class PlatformAdminController {
     }
 
     /** Today, across the whole platform. The page you leave open. */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "busiestToday", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/live")
     public Map<String, Object> live() {
         return trust.live();
@@ -343,7 +344,7 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
-    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "owners", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "staff", kind = com.booksy.platform.ids.api.PublicIdKind.STAFF)})
     @GetMapping("/businesses/{id}")
     public Map<String, Object> business(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return admin.business(id);
@@ -451,14 +452,14 @@ public class PlatformAdminController {
     // ----- drill-downs, money, growth, health -----
 
     /** One salon opened up: owner, team, money, bookings, reviews, subscription. */
-    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "business", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "staff", kind = com.booksy.platform.ids.api.PublicIdKind.STAFF), @com.booksy.platform.ids.api.IdsOut.Nest(key = "services", kind = com.booksy.platform.ids.api.PublicIdKind.SERVICE), @com.booksy.platform.ids.api.IdsOut.Nest(key = "recentSales", kind = com.booksy.platform.ids.api.PublicIdKind.SALE)})
     @GetMapping("/businesses/{id}/detail")
     public Map<String, Object> businessDetail(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
         return insights.businessDetail(id);
     }
 
     /** One customer across every salon they have used. */
-    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "user", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "salons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/customers/{id}/detail")
     public Map<String, Object> customerDetail(@PathVariable @IdOf(PublicIdKind.USER) long id) {
         return insights.customerDetail(id);
@@ -564,7 +565,7 @@ public class PlatformAdminController {
         return ops.integrations();
     }
 
-    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "lockedOut", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "busiestSessions", kind = com.booksy.platform.ids.api.PublicIdKind.USER)})
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "lockedOut", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "busiestSessions", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "admins", kind = com.booksy.platform.ids.api.PublicIdKind.USER)})
     @GetMapping("/security")
     public Map<String, Object> security() {
         return ops.security();

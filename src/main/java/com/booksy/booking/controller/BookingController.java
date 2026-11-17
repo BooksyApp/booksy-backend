@@ -382,6 +382,7 @@ public class BookingController {
     }
 
     /** #153: shared with GET /api/clients/business/{id} — see BusinessClientDirectory. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.CLIENT)
     @GetMapping("/business/{businessId}/clients")
     public List<Map<String, Object>> getClientsByBusiness(@PathVariable long businessId,
             @RequestParam(required = false) Integer limit,

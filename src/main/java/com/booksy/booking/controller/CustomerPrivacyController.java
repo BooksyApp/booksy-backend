@@ -33,6 +33,7 @@ import com.booksy.booking.service.ClientService;
  * carries it: a customer is a client of each salon they have visited, and "stop
  * marketing to me" or "delete my data" does not mean "at this one salon".
  */
+@com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "account", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "profile", kind = com.booksy.platform.ids.api.PublicIdKind.CLIENT), @com.booksy.platform.ids.api.IdsOut.Nest(key = "appointments", kind = com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)})
 @RestController
 @RequestMapping("/api/customer/privacy")
 @RequiredArgsConstructor

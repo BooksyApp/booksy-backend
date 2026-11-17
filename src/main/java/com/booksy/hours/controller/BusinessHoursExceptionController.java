@@ -19,6 +19,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
  * custom-hours days) — the salon owner's counterpart to the weekly-recurring
  * schedule in {@link BusinessHoursController}.
  */
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS_HOURS_EXCEPTION)
 @RestController
 @RequestMapping("/api/business-hours-exceptions")
 @RequiredArgsConstructor

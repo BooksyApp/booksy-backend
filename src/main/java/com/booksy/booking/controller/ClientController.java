@@ -69,6 +69,7 @@ public class ClientController {
 
     /** GET /api/clients/{id}/export — GDPR data export (#296). */
     @GetMapping("/{id}/export")
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.CLIENT, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "profile", kind = com.booksy.platform.ids.api.PublicIdKind.CLIENT), @com.booksy.platform.ids.api.IdsOut.Nest(key = "appointments", kind = com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)})
     public Map<String, Object> exportClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long id) {
         return clients.export(id);
     }

@@ -21,6 +21,11 @@ public class AuditLogController {
 
     private final AuditLogService audit;
 
+    /**
+     * UUID phase 2: audit_log is internal (no public id) — its row id is dropped; business_id and
+     * actor_user_id leave as public UUIDs.
+     */
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, keys = @com.booksy.platform.ids.api.IdsOut.Key(name = "actorUserId", kind = com.booksy.platform.ids.api.PublicIdKind.USER))
     @GetMapping("/api/businesses/{businessId}/audit-log")
     public List<Map<String, Object>> forBusiness(
             @PathVariable long businessId,
@@ -28,6 +33,12 @@ public class AuditLogController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-        return audit.forBusiness(businessId, from, to, limit, offset);
+        return audit.forBusiness(businessId, from, to, limit, offset).stream()
+                .map(r -> {
+                    Map<String, Object> out = new java.util.LinkedHashMap<>(r);
+                    out.remove("id");
+                    return out;
+                })
+                .toList();
     }
 }
