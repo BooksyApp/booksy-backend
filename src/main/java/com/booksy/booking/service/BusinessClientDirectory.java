@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class BusinessClientDirectory {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BusinessClientDirectory.class);
+
     private final JdbcTemplate jdbc;
 
     /**
@@ -145,6 +147,13 @@ public class BusinessClientDirectory {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, businessId, now, now, now,
                 businessId, businessId, page.limit(), page.offset())) {
+            // Contract: every row is a client record with an id (V155 links every booking to one).
+            // A row without one has no public id to send — the hub calendar crashed on "id": null.
+            if (!(row.get("client_id") instanceof Number n) || n.longValue() <= 0) {
+                log.warn("client list of business {}: booking key {} has no client record, skipped",
+                        businessId, row.get("client_key"));
+                continue;
+            }
             out.add(toDto(row, businessId));
         }
         return out;
