@@ -226,6 +226,37 @@ public class AvailabilityCalculationService {
                     duration, visitTotal, interval, padBefore, padAfter, padByService, info.parallelClients(),
                     salonNow);
         }
+        // FG-W1-12: a group class takes several clients in the same session. Its sessions block
+        // the instructor like any booking, so the generic pass above closed them after the first
+        // participant; re-open each session's exact start while seats remain, close it when full.
+        java.util.Map<String, Integer> seatsLeft = null;
+        int[] cls = classCapacity(serviceId);
+        if (cls != null) {
+            int cap = cls[0];
+            java.util.Set<Integer> staffIds = staffList.stream().map(AvailableMaster::getId).collect(Collectors.toSet());
+            Map<String, Integer> perSession = new HashMap<>();
+            for (Appointment a : appointments) {
+                if (a.getServiceId() != serviceId || a.getStartTime() == null || !staffIds.contains((int) a.getStaffId())
+                        || (a.getStatus() != null && "CANCELLED".equalsIgnoreCase(a.getStatus()))) {
+                    continue;
+                }
+                perSession.merge(a.getStaffId() + "@" + a.getStartTime(), 1, Integer::sum);
+            }
+            Map<LocalTime, Integer> emptiest = new HashMap<>();  // start → least-enrolled session
+            for (Map.Entry<String, Integer> e : perSession.entrySet()) {
+                LocalTime start = LocalTime.parse(e.getKey().substring(e.getKey().indexOf('@') + 1));
+                emptiest.merge(start, e.getValue(), Math::min);
+            }
+            seatsLeft = new java.util.LinkedHashMap<>();
+            for (Map.Entry<LocalTime, Integer> e : emptiest.entrySet()) {
+                if (e.getValue() < cap) slots.add(e.getKey());
+                else slots.remove(e.getKey());
+            }
+            for (LocalTime t : slots) {
+                Integer least = emptiest.get(t);
+                seatsLeft.put(HHMM.format(t), least == null ? cap : Math.max(0, cap - least));
+            }
+        }
         // A time that has already passed today is not a slot. Only whole past dates were
         // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
         // impossible. The lead time keeps a customer from booking a slot starting in two
@@ -255,7 +286,8 @@ public class AvailabilityCalculationService {
 
         List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
         log.debug("Slots service={} {} staff={}: {}", serviceId, date, staffId, formatted.size());
-        return new DailySlots(serviceId, date.toString(), duration, formatted);
+        if (seatsLeft != null) seatsLeft.keySet().retainAll(new java.util.HashSet<>(formatted));
+        return new DailySlots(serviceId, date.toString(), duration, formatted, seatsLeft);
     }
 
     private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
@@ -482,6 +514,21 @@ public class AvailabilityCalculationService {
             }
         }
         return out;
+    }
+
+    /** FG-W1-12: {capacity} when the service is a group class, else null. */
+    private int[] classCapacity(int serviceId) {
+        if (jdbcTemplate == null) return null;
+        try {
+            List<Map<String, Object>> r = jdbcTemplate.queryForList(
+                    "SELECT is_class, max_participants FROM services WHERE id = ?", serviceId);
+            if (r.isEmpty() || !Boolean.TRUE.equals(r.get(0).get("is_class"))) return null;
+            Object m = r.get(0).get("max_participants");
+            int cap = m instanceof Number n && n.intValue() > 0 ? n.intValue() : 1;
+            return new int[] {cap};
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Other holders' live slot holds, shaped like appointments so they block the same way. */

@@ -173,7 +173,22 @@ public class ServiceCatalogService {
         if (req.resourceTypeId() != null) entity.setResourceTypeId(req.resourceTypeId());   // #282
         applyClientSettings(entity, req);
         if (req.isClass() != null) entity.setIsClass(req.isClass());   // #280
-        if (req.maxParticipants() != null) entity.setMaxParticipants(req.maxParticipants());
+        if (req.maxParticipants() != null) {
+            // FG-W1-12: a class cannot shrink below the participants already booked into one of
+            // its upcoming sessions — someone would lose a seat they hold.
+            Integer booked = jdbc.queryForObject(
+                    "SELECT COALESCE(MAX(c), 0) FROM (SELECT COUNT(*) AS c FROM appointments"
+                            + " WHERE service_id = ? AND appointment_date >= CURRENT_DATE"
+                            + " AND status NOT IN ('CANCELLED', 'NO_SHOW')"
+                            + " GROUP BY staff_id, appointment_date, start_time) s",
+                    Integer.class, entity.getId());
+            if (Boolean.TRUE.equals(entity.getIsClass()) && booked != null && req.maxParticipants() < booked) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT,
+                        "An upcoming session already has " + booked + " participants — capacity can't be lower");
+            }
+            entity.setMaxParticipants(req.maxParticipants());
+        }
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
         return toDto(saved);

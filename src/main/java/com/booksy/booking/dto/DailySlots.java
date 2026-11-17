@@ -20,6 +20,15 @@ public class DailySlots {
     private String date;            // yyyy-MM-dd
     private int durationMinutes;
     private List<String> availableSlots; // e.g. ["09:00","09:15",...]
+    /**
+     * FG-W1-12: for a group class, the free seats per slot ("N yer qalıb"); null for a normal
+     * service (omitted from JSON).
+     */
+    private java.util.Map<String, Integer> seatsLeft;
+
+    public DailySlots(int serviceId, String date, int durationMinutes, List<String> availableSlots) {
+        this(serviceId, date, durationMinutes, availableSlots, null);
+    }
 
     public static DailySlots empty(int serviceId, String date, int durationMinutes) {
         return new DailySlots(serviceId, date, durationMinutes, List.of());

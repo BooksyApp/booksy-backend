@@ -343,6 +343,7 @@ public class Appointment {
     public java.util.UUID getVisitId() { return visitId; }
     public String getPromoCode() { return promoCode; }
     public Long getResourceTypeId() { return resourceTypeId; }
+    @com.fasterxml.jackson.annotation.JsonProperty("isClass")
     public boolean isClass() { return isClass; }
 
     // #31: entities compare by identity (id), never by mutable fields. hashCode is
