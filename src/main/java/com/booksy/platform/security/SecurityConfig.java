@@ -127,6 +127,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/public/geo").permitAll()
                 // v1 pricing cards for /for-business; visible plans only. Lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/pricing").permitAll()
+                // Search panel lookups (suggest while typing, city list). Lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/search/suggest", "/api/public/cities").permitAll()
 
                 // #299: reviews + rating summaries are public salon info; submitting a
                 // review needs a (client) JWT and is authorised in ReviewService.

@@ -145,8 +145,16 @@ public class PublicStudioService {
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
             boolean openNow, String q, java.time.LocalDate date, java.time.LocalTime from,
             java.time.LocalTime to, String country) {
+        return listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, date, from, to, country, null);
+    }
+
+    /** @param city optional city (search panel "HARADA"): businesses.city, case-insensitive */
+    public List<PublicStudioDto> listStudios(
+            String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
+            boolean openNow, String q, java.time.LocalDate date, java.time.LocalTime from,
+            java.time.LocalTime to, String country, String city) {
         List<PublicStudioDto> all = listStudiosUnfiltered(
-                query, minLat, maxLat, minLng, maxLng, limit, openNow, q, country);
+                query, minLat, maxLat, minLng, maxLng, limit, openNow, q, country, city);
         if (date == null || slots == null || all.isEmpty()) return all;
         return filterByFreeSlot(all, date, from, to);
     }
@@ -166,9 +174,27 @@ public class PublicStudioService {
         return out;
     }
 
+    /**
+     * The one definition of "a salon a customer may see" (alias {@code b}): active, not suspended,
+     * not a test salon, in a switched-on country, with at least one visible service and one active
+     * staff member. The directory, the search panel's suggestions and its city list all use it,
+     * so nothing can be suggested that the directory would then hide.
+     */
+    public static final String LISTED_SALON = "b.status = 'ACTIVE'"
+            + " AND b.suspended_at IS NULL"
+            // Test salons (QA, seed) are for the team, not for customers.
+            + " AND NOT b.is_test"
+            + " AND (b.country_code IS NULL OR EXISTS ("
+            + "   SELECT 1 FROM supported_countries c"
+            + "   WHERE c.code = b.country_code AND c.active = true))"
+            + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
+            + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
+            + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
+            + "             AND COALESCE(st.is_active, TRUE))";
+
     private List<PublicStudioDto> listStudiosUnfiltered(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
-            boolean openNow, String q, String country) {
+            boolean openNow, String q, String country, String city) {
 
         // #495: the only gate used to be "a business row exists", so a business appeared
         // in the customer app the instant it registered — before it had a single service
@@ -183,17 +209,7 @@ public class PublicStudioService {
                 // switched off, is not listed and cannot be booked. Both are decisions the
                 // back office makes and the apps have to honour, or a customer books into
                 // a salon nobody is watching.
-                + " WHERE b.status = 'ACTIVE'"
-                + " AND b.suspended_at IS NULL"
-                // Test salons (QA, seed) are for the team, not for customers.
-                + " AND NOT b.is_test"
-                + " AND (b.country_code IS NULL OR EXISTS ("
-                + "   SELECT 1 FROM supported_countries c"
-                + "   WHERE c.code = b.country_code AND c.active = true))"
-                + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
-                + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
-                + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
-                + "             AND COALESCE(st.is_active, TRUE))");
+                + " WHERE " + LISTED_SALON);
         List<Object> args = new ArrayList<>();
 
         // The visitor's market. A salon with no country set yet has no market to belong to,
@@ -201,6 +217,10 @@ public class PublicStudioService {
         if (country != null && country.trim().matches("(?i)[a-z]{2}")) {
             sql.append(" AND b.country_code = ?");
             args.add(country.trim().toUpperCase());
+        }
+        if (city != null && !city.isBlank()) {
+            sql.append(" AND lower(b.city) = lower(?)");
+            args.add(city.trim());
         }
 
         if (query != null && !query.isBlank()) {

@@ -67,6 +67,9 @@ public final class PublicRoutes {
                      || path.equals("/api/public/geo")
                      // v1 pricing cards on /for-business.
                      || path.equals("/api/public/pricing")
+                     // Search panel (2026-11-17): suggestions while typing and the city list.
+                     || path.equals("/api/public/search/suggest")
+                     || path.equals("/api/public/cities")
                      // The salon categories the signup wizard and the customer app both
                      // offer — needed before anyone has an account.
                      || path.startsWith("/api/public/business-categories")

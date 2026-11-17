@@ -45,7 +45,9 @@ public class PublicStudioController {
             @RequestParam(required = false) String date,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
-            @RequestParam(required = false) String country) {
+            @RequestParam(required = false) String country,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String tod) {
         java.time.LocalDate day = null;
         java.time.LocalTime fromTime = null;
         java.time.LocalTime toTime = null;
@@ -57,7 +59,20 @@ public class PublicStudioController {
             throw new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "date must be YYYY-MM-DD and from/to HH:mm");
         }
-        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime, country);
+        // Search panel "NƏ VAXT": a time of day is a window; explicit from/to still win.
+        if (tod != null && !tod.isBlank()) {
+            java.time.LocalTime[] w = TimeOfDay.window(tod);
+            if (w == null) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "tod must be morning, afternoon or evening");
+            }
+            if (fromTime == null) fromTime = w[0];
+            if (toTime == null) toTime = w[1];
+            // A time of day needs a day; none given means today in the salon market.
+            if (day == null) day = java.time.LocalDate.now(TimeOfDay.MARKET_ZONE);
+        }
+        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime,
+                country, city);
     }
 
     @GetMapping("/{studioId}")
