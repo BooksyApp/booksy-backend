@@ -51,6 +51,16 @@ class TeamPermissionsTest {
     }
 
     @Test
+    void staffPortfolioChangesNeedTeam() {
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/staff/7/portfolio")).isTrue();
+        assertThat(allowed(STAFF, "POST", "/api/businesses/1/staff/7/portfolio")).isFalse();
+        assertThat(allowed(STAFF, "DELETE", "/api/businesses/1/staff/7/portfolio/0")).isFalse();
+        assertThat(allowed(Set.of("TEAM"), "POST", "/api/businesses/1/staff/7/portfolio")).isTrue();
+        assertThat(allowed(Set.of("TEAM"), "PUT", "/api/businesses/1/staff/0/portfolio/order")).isTrue();
+        assertThat(allowed(Set.of("TEAM"), "DELETE", "/api/businesses/1/staff/0/portfolio/0")).isTrue();
+    }
+
+    @Test
     void anUnlistedChangeIsRefusedByDefault() {
         assertThat(allowed(ALL, "POST", "/api/some-new-endpoint/1")).isFalse();
         assertThat(allowed(Set.of(), "GET", "/api/some-new-endpoint/1")).isTrue();

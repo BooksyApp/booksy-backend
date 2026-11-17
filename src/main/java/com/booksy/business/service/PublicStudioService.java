@@ -78,6 +78,35 @@ public class PublicStudioService {
         return salonSlugs == null ? Map.of() : salonSlugs.slugsFor(ids);
     }
 
+    // FG-W2-29: the specialists' "Works" galleries, owned by the staff module.
+    private com.booksy.staff.api.StaffPortfolioApi portfolios;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPortfolios(com.booksy.staff.api.StaffPortfolioApi portfolios) {
+        this.portfolios = portfolios;
+    }
+
+    /** A salon whose public page opens: it exists and is not suspended (same rule as findStudio). */
+    private boolean isOpenStudio(long studioId) {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM businesses WHERE id = ? AND suspended_at IS NULL", Integer.class, studioId);
+        return n != null && n > 0;
+    }
+
+    /** FG-W2-29: every active specialist's portfolio photos; empty when the salon page does not open. */
+    public Optional<List<com.booksy.staff.api.PortfolioPhoto>> portfolio(long studioId) {
+        if (!isOpenStudio(studioId)) return Optional.empty();
+        return Optional.of(portfolios == null ? List.of() : portfolios.publicPortfolio(studioId));
+    }
+
+    /** One specialist's portfolio; empty when the salon is gone or the person is not its active staff. */
+    public Optional<List<com.booksy.staff.api.PortfolioPhoto>> staffPortfolio(long studioId, long staffId) {
+        if (portfolios == null || !isOpenStudio(studioId) || !portfolios.isActiveStaffOf(studioId, staffId)) {
+            return Optional.empty();
+        }
+        return Optional.of(portfolios.publicPortfolio(studioId, staffId));
+    }
+
     // Optional so the unit tests that build this by hand need not; always present in the app.
     private com.booksy.platform.payments.StripeGate stripeGate;
 

@@ -49,6 +49,8 @@ public class ImageStorage {
         BUSINESS_LOGO(512, 256, 256, 0.8, 1.25, "The logo must be at least 256 × 256 px and roughly square."),
         BUSINESS_COVER(2000, 1200, 500, 1.6, 3.2, "The cover photo must be at least 1200 × 500 px and landscape."),
         BUSINESS_PHOTO(2000, 800, 600, 0, 0, "A gallery photo must be at least 800 × 600 px."),
+        /** FG-W2-29: a specialist's work, on their public "Works" gallery. */
+        STAFF_PORTFOLIO(1600, 400, 400, 0, 0, "A portfolio photo must be at least 400 × 400 px."),
         CLIENT_PHOTO(1600, 0, 0, 0, 0, "");
 
         final int maxSide;

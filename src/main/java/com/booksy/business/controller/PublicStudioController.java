@@ -81,6 +81,22 @@ public class PublicStudioController {
         return studios.findStudio(studioId, nextFree).orElseThrow(StudioNotFoundException::new);
     }
 
+    /** FG-W2-29: the salon's specialists' "Works" photos, flat (each carries its staffId). */
+    @GetMapping("/{studioId}/portfolio")
+    @IdsOut(PublicIdKind.STAFF_PORTFOLIO_PHOTO)
+    public List<com.booksy.staff.api.PortfolioPhoto> getPortfolio(@PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId) {
+        return studios.portfolio(studioId).orElseThrow(StudioNotFoundException::new);
+    }
+
+    /** FG-W2-29: one specialist's "Works" photos (404 unless an active member of this salon). */
+    @GetMapping("/{studioId}/staff/{staffId}/portfolio")
+    @IdsOut(PublicIdKind.STAFF_PORTFOLIO_PHOTO)
+    public List<com.booksy.staff.api.PortfolioPhoto> getStaffPortfolio(
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
+            @PathVariable @IdOf(PublicIdKind.STAFF) long staffId) {
+        return studios.staffPortfolio(studioId, staffId).orElseThrow(StudioNotFoundException::new);
+    }
+
     @ResponseStatus(HttpStatus.NOT_FOUND)
     private static class StudioNotFoundException extends RuntimeException {}
 }

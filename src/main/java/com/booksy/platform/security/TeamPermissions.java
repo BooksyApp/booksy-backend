@@ -74,6 +74,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/businesses/\\d+/memberships(/.*)?$", TeamPermission.CATALOG),
 
             r(On.WRITE, "^/api/(staff|shifts|time-off)(/.*)?$", TeamPermission.TEAM),
+            // FG-W2-29: a specialist's portfolio is part of the team's profiles.
+            r(On.WRITE, "^/api/businesses/\\d+/staff/\\d+/portfolio(/.*)?$", TeamPermission.TEAM),
             r(On.READ, "^/api/businesses/\\d+/roles(/.*)?$", TeamPermission.TEAM),
 
             r(On.READ, "^/api/businesses/\\d+/notification-settings$", TeamPermission.SETTINGS),

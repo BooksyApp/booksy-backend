@@ -54,6 +54,7 @@ public enum PublicIdKind {
     SHIFT("shifts", "business_id"),
     STAFF("staff", "business_id"),
     STAFF_INVITE("staff_invites", "business_id"),
+    STAFF_PORTFOLIO_PHOTO("staff_portfolio_photos", "business_id"),
     STOCK_MOVEMENT("stock_movements", "business_id"),
     SUPPLIER("suppliers", "business_id"),
     SUPPORT_TICKET("support_tickets", "business_id"),
