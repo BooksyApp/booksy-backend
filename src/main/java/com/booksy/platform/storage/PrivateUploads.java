@@ -28,6 +28,7 @@ public class PrivateUploads {
     private final byte[] key;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public PrivateUploads(@Value("${app.uploads.signing-key:}") String configured) {
         this(configured, Clock.systemUTC());
     }
