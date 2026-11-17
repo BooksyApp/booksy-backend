@@ -184,6 +184,23 @@ public class ImageStorage {
         return new Stored(id, urlOf(id), out.getWidth(), out.getHeight());
     }
 
+    /** W1-09: an upload that is personal data and is never served by its bare URL. */
+    public boolean isPrivate(String name) {
+        UUID id = idFromName(name);
+        if (id == null) return false;
+        List<String> p = jdbc.queryForList("SELECT purpose FROM uploads WHERE id = ?", String.class, id);
+        return !p.isEmpty() && Purpose.CLIENT_PHOTO.name().equals(p.get(0));
+    }
+
+    /** The upload behind one of our URLs (signed or not), or null for anything else. */
+    public static UUID uploadIdOf(String url) {
+        if (url == null || !url.startsWith(URL_PREFIX)) return null;
+        String u = url;
+        int q = u.indexOf('?');
+        if (q >= 0) u = u.substring(0, q);
+        return idFromRef(u);
+    }
+
     /** The file behind a public name ("<uuid>.jpg"), if it exists. */
     public Optional<Path> fileFor(String name) {
         UUID id = idFromName(name);

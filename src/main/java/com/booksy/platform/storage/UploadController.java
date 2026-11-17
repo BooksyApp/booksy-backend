@@ -33,10 +33,12 @@ public class UploadController {
 
     private final ImageStorage storage;
     private final JdbcTemplate jdbc;
+    private final PrivateUploads privateUploads;
 
-    public UploadController(ImageStorage storage, JdbcTemplate jdbc) {
+    public UploadController(ImageStorage storage, JdbcTemplate jdbc, PrivateUploads privateUploads) {
         this.storage = storage;
         this.jdbc = jdbc;
+        this.privateUploads = privateUploads;
     }
 
     @PostMapping(value = "/api/uploads", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -59,7 +61,21 @@ public class UploadController {
     }
 
     @GetMapping("/api/public/uploads/{name}")
-    public ResponseEntity<Resource> serve(@PathVariable String name) throws IOException {
+    public ResponseEntity<Resource> serve(@PathVariable String name,
+            @RequestParam(value = "exp", required = false) Long exp,
+            @RequestParam(value = "sig", required = false) String sig) throws IOException {
+        // W1-09: a client photo needs the short-lived signature only the salon's own API hands out.
+        if (storage.isPrivate(name)) {
+            if (!privateUploads.valid(name, exp, sig)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            Path file = storage.fileFor(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            return ResponseEntity.ok()
+                    .contentType(MediaType.IMAGE_JPEG)
+                    .contentLength(Files.size(file))
+                    .cacheControl(CacheControl.maxAge(Duration.ofMinutes(10)).cachePrivate())
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Referrer-Policy", "no-referrer")
+                    .body(new FileSystemResource(file));
+        }
         Path file = storage.fileFor(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_JPEG)

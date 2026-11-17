@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.storage.ImageStorage;
+import com.booksy.platform.storage.PrivateUploads;
+
 /**
  * What the salon knows about a client, kept between visits.
  *
@@ -23,8 +26,13 @@ public class ClientRecordService {
 
     private final JdbcTemplate jdbc;
 
-    public ClientRecordService(JdbcTemplate jdbc) {
+    private final ImageStorage storage;
+    private final PrivateUploads privateUploads;
+
+    public ClientRecordService(JdbcTemplate jdbc, ImageStorage storage, PrivateUploads privateUploads) {
         this.jdbc = jdbc;
+        this.storage = storage;
+        this.privateUploads = privateUploads;
     }
 
     /** Everything a stylist should see before this client sits down. */
@@ -39,9 +47,9 @@ public class ClientRecordService {
                 // before anybody touches anything.
                 + "ORDER BY (kind = 'ALLERGY') DESC, pinned DESC, created_at DESC LIMIT 200", clientId));
 
-        out.put("photos", jdbc.queryForList(
+        out.put("photos", signed(jdbc.queryForList(
                 "SELECT id, url, kind, caption, taken_on, (SELECT ap.public_id FROM appointments ap WHERE ap.id = client_photos.appointment_id) AS appointment_id FROM client_photos "
-                + "WHERE client_id = ? ORDER BY taken_on DESC, id DESC LIMIT 100", clientId));
+                + "WHERE client_id = ? ORDER BY taken_on DESC, id DESC LIMIT 100", clientId)));
 
         out.put("visits", jdbc.queryForList(
                 "SELECT a.public_id AS id, a.appointment_date, a.start_time, a.service_name, a.price, a.status, "
@@ -123,20 +131,54 @@ public class ClientRecordService {
         if (url == null || url.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A photo needs a link");
         }
+        java.util.UUID upload = ImageStorage.uploadIdOf(url.trim());
+        if (upload != null) {
+            // W1-09: a photo another salon already holds cannot be claimed here to get a signed link to it.
+            Integer foreign = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM client_photos WHERE url LIKE ? AND business_id <> ?", Integer.class,
+                    ImageStorage.URL_PREFIX + upload + "%", businessId);
+            if (foreign != null && foreign > 0) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "That photo belongs to another salon");
+            }
+        }
         String type = "BEFORE".equalsIgnoreCase(kind) ? "BEFORE" : "AFTER";
         Long id = jdbc.queryForObject(
                 "INSERT INTO client_photos (business_id, client_id, appointment_id, url, kind, caption) "
                 + "VALUES (?,?,?,?,?,?) RETURNING id",
                 Long.class, businessId, clientId, appointmentId, url.trim(), type, caption);
-        return withPublicAppointment(jdbc.queryForMap("SELECT * FROM client_photos WHERE id = ?", id));
+        return signed(withPublicAppointment(jdbc.queryForMap("SELECT * FROM client_photos WHERE id = ?", id)));
     }
 
+    /**
+     * W1-09: the row goes and so does the file — a deleted before/after photo must not stay on
+     * disk behind a URL. The file is removed only when no other photo row still points at it.
+     */
     @Transactional
     public void deletePhoto(long businessId, long photoId) {
+        List<String> urls = jdbc.queryForList(
+                "SELECT url FROM client_photos WHERE id = ? AND business_id = ?", String.class, photoId, businessId);
         int rows = jdbc.update("DELETE FROM client_photos WHERE id = ? AND business_id = ?", photoId, businessId);
         if (rows == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such photo");
         }
+        java.util.UUID upload = urls.isEmpty() ? null : ImageStorage.uploadIdOf(urls.get(0));
+        if (upload != null) {
+            Integer still = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM client_photos WHERE url LIKE ?", Integer.class,
+                    ImageStorage.URL_PREFIX + upload + "%");
+            if (still == null || still == 0) storage.delete(upload);
+        }
+    }
+
+    /** W1-09: client photos leave with a short-lived signed URL, never the bare upload URL. */
+    private List<Map<String, Object>> signed(List<Map<String, Object>> rows) {
+        return rows.stream().map(this::signed).toList();
+    }
+
+    private Map<String, Object> signed(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>(row);
+        if (out.get("url") instanceof String u) out.put("url", privateUploads.sign(u));
+        return out;
     }
 
     private void assertOwned(long businessId, long clientId) {
