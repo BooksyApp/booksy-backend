@@ -141,8 +141,10 @@ public class ReferralService {
 
     // ── usages ───────────────────────────────────────────────────────────────
 
+    /** The salon's client-programme usages; salon invites (BUSINESS_REFERRAL) have their own card. */
     public List<Map<String, Object>> listUsages(long businessId) {
-        return jdbc.queryForList(USAGE_SELECT + "WHERE business_id = ? ORDER BY used_at DESC", businessId)
+        return jdbc.queryForList(USAGE_SELECT + "WHERE business_id = ? AND referred_business_id IS NULL "
+                + "ORDER BY used_at DESC", businessId)
                 .stream().map(ReferralService::toUsageDto).toList();
     }
 
@@ -209,6 +211,10 @@ public class ReferralService {
         }
         Map<String, Object> code = findById(asLong(usage.get("referralCodeId"), "referralCodeId"));
 
+        if ("BUSINESS_REFERRAL".equals(String.valueOf(code.get("type")))) {
+            return processSalonInvite(usageId, usage, code);
+        }
+
         long businessId = asLong(usage.get("businessId"), "businessId");
         Object referredClientRaw = usage.get("referredClientId");
         if (referredClientRaw == null) {
@@ -248,6 +254,46 @@ public class ReferralService {
                 + "rewarded_at = NOW(), notes = NULL WHERE id = ?",
                 code.get("rewardAmount"), code.get("rewardPoints"), usageId);
         return usageById(usageId);
+    }
+
+    /**
+     * Salon → salon: the referred salon qualifies once it has completed a real appointment (a
+     * signup is not a customer). The reward is then a credit — REWARDED with
+     * {@code reward_applied_at} NULL — that {@link #applySalonCredits} turns into the tier from
+     * T0 (paid plans start); before T0 every salon is free, so applying it would be wasted.
+     */
+    private Map<String, Object> processSalonInvite(long usageId, Map<String, Object> usage, Map<String, Object> code) {
+        Object referred = usage.get("referredBusinessId");
+        if (referred == null) return fail(usageId, "No referred salon recorded");
+        Integer completed = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM appointments WHERE business_id = ? AND status = 'COMPLETED'",
+                Integer.class, ((Number) referred).longValue());
+        if (completed == null || completed == 0) {
+            return usage;   // still PENDING: re-checked by the daily settlement
+        }
+        jdbc.update("UPDATE referral_usages SET status = 'REWARDED', rewarded_at = NOW(), notes = NULL "
+                + "WHERE id = ? AND status = 'PENDING'", usageId);
+        return usageById(usageId);
+    }
+
+    /**
+     * Applies every unapplied salon-invite credit (one tier each) once paid plans have started.
+     * Idempotent: each usage is stamped with {@code reward_applied_at} in the same transaction.
+     *
+     * @return how many credits were applied
+     */
+    @Transactional
+    public int applySalonCredits() {
+        List<Map<String, Object>> due = jdbc.queryForList(
+                "SELECT u.id, c.business_id AS referrer, c.reward_tier FROM referral_usages u "
+                + "JOIN referral_codes c ON c.id = u.referral_code_id "
+                + "WHERE c.type = 'BUSINESS_REFERRAL' AND u.status = 'REWARDED' AND u.reward_applied_at IS NULL "
+                + "ORDER BY u.id FOR UPDATE OF u SKIP LOCKED");
+        for (Map<String, Object> row : due) {
+            grantTier(((Number) row.get("referrer")).longValue(), String.valueOf(row.get("reward_tier")));
+            jdbc.update("UPDATE referral_usages SET reward_applied_at = NOW() WHERE id = ?", row.get("id"));
+        }
+        return due.size();
     }
 
     /**
