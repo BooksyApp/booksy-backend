@@ -26,10 +26,10 @@ public class PublicSlotHoldController {
     private final SlotHoldService holds;
 
     public record HoldRequest(
-            Long serviceId,
-            List<Long> serviceIds,
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) List<Long> serviceIds,
             Integer extraMinutes,
-            Integer staffId,
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Integer staffId,
             @NotBlank String date,
             @NotBlank String startTime,
             @NotBlank @Size(max = 64) String holderKey) {}

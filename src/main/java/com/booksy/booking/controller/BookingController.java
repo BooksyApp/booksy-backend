@@ -613,10 +613,10 @@ public class BookingController {
     }
 
     public record BookingRequest(
-            @jakarta.validation.constraints.Positive(message = "businessId must be positive") int businessId,
-            @jakarta.validation.constraints.PositiveOrZero int staffId, // 0 = unassigned (#156)
-            Integer clientId,
-            @jakarta.validation.constraints.Positive(message = "serviceId must be positive") int serviceId,
+            @jakarta.validation.constraints.Positive(message = "businessId must be positive") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) int businessId,
+            @jakarta.validation.constraints.PositiveOrZero @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) int staffId, // 0 = unassigned (#156)
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.CLIENT) Integer clientId,
+            @jakarta.validation.constraints.Positive(message = "serviceId must be positive") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) int serviceId,
             @jakarta.validation.constraints.NotNull(message = "appointmentDate is required") LocalDate appointmentDate,
             @jakarta.validation.constraints.NotNull(message = "startTime is required") LocalTime startTime,
             LocalTime endTime,

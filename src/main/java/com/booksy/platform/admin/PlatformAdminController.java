@@ -34,6 +34,11 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @PreAuthorize("hasRole('ADMIN')")
 public class PlatformAdminController {
 
+    /** UUID phase 2: ids inside Map bodies arrive as public UUIDs. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.booksy.platform.ids.api.PublicIds publicIds;
+
+
     private final PlatformAdminService admin;
     private final PlatformInsightsService insights;
     private final PlatformSupportService support;
@@ -100,14 +105,14 @@ public class PlatformAdminController {
     @PostMapping("/cases/{id}/clawback-referral")
     public Map<String, Object> clawBackReferral(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                                 @RequestBody Map<String, Object> body) {
-        return cases.clawBackReferral(actor(auth), id, Long.parseLong(String.valueOf(body.get("referralId"))));
+        return cases.clawBackReferral(actor(auth), id, com.booksy.platform.ids.api.IdRefs.toId(publicIds, com.booksy.platform.ids.api.PublicIdKind.PLATFORM_REFERRAL, body.get("referralId")));
     }
 
     @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE)
     @PostMapping("/cases/{id}/block-account")
     public ResponseEntity<Void> blockAccount(Authentication auth, @PathVariable @IdOf(PublicIdKind.ABUSE_CASE) long id,
                                              @RequestBody Map<String, Object> body) {
-        cases.blockAccount(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))),
+        cases.blockAccount(actor(auth), id, com.booksy.platform.ids.api.IdRefs.toId(publicIds, com.booksy.platform.ids.api.PublicIdKind.USER, body.get("userId")),
                 str(body.get("reason")));
         return ResponseEntity.noContent().build();
     }
@@ -124,7 +129,7 @@ public class PlatformAdminController {
     @PostMapping("/blocklist")
     public ResponseEntity<Void> block(Authentication auth, @RequestBody Map<String, Object> body) {
         trust.block(actor(auth), str(body.get("kind")), str(body.get("value")), str(body.get("reason")),
-                body.get("caseId") == null ? null : Long.valueOf(String.valueOf(body.get("caseId"))));
+                com.booksy.platform.ids.api.IdRefs.toId(publicIds, com.booksy.platform.ids.api.PublicIdKind.ABUSE_CASE, body.get("caseId")));
         return ResponseEntity.noContent().build();
     }
 
@@ -617,7 +622,7 @@ public class PlatformAdminController {
     public ResponseEntity<Void> recordRefund(Authentication auth, @RequestBody Map<String, Object> body) {
         support.recordRefund(actor(auth),
                 bookingRefs.resolveOrNull(body.get("bookingId") == null ? null : String.valueOf(body.get("bookingId"))),
-                body.get("saleId") == null ? null : Long.valueOf(String.valueOf(body.get("saleId"))),
+                com.booksy.platform.ids.api.IdRefs.toId(publicIds, com.booksy.platform.ids.api.PublicIdKind.SALE, body.get("saleId")),
                 body.get("amount") == null ? 0 : Double.parseDouble(String.valueOf(body.get("amount"))),
                 str(body.get("reason")));
         return ResponseEntity.noContent().build();
@@ -636,7 +641,7 @@ public class PlatformAdminController {
     @PutMapping("/businesses/{id}/owner")
     public ResponseEntity<Void> setBusinessOwner(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                  @RequestBody Map<String, Object> body) {
-        support.setBusinessOwner(actor(auth), id, Long.parseLong(String.valueOf(body.get("userId"))));
+        support.setBusinessOwner(actor(auth), id, com.booksy.platform.ids.api.IdRefs.toId(publicIds, com.booksy.platform.ids.api.PublicIdKind.USER, body.get("userId")));
         return ResponseEntity.noContent().build();
     }
 

@@ -22,16 +22,29 @@ import com.booksy.booking.service.PaymentConfirmationService;
 public class PaymentConfirmationController {
 
     private final PaymentConfirmationService payments;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
+    /** Unit tests: numeric ids only. */
     public PaymentConfirmationController(PaymentConfirmationService payments) {
-        this.payments = payments;
+        this(payments, null);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentConfirmationController(PaymentConfirmationService payments,
+            com.booksy.platform.ids.api.PublicIds publicIds) {
+        this.payments = payments;
+        this.publicIds = publicIds;
+    }
+
+    /** UUID phase 2: the till sends public ids (staff, client, appointment, lines, tips); the service keeps numbers. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.SALE)
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> confirmPayment(
             @RequestBody Map<String, Object> body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader) {
-        return payments.confirmPayment(body, idempotencyKeyHeader);
+        return payments.confirmPayment(
+                publicIds == null ? body : com.booksy.platform.ids.api.InboundIds.normalize(publicIds, body, Map.of()),
+                idempotencyKeyHeader);
     }
 }
