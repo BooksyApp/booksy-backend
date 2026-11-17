@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class AuditLogInterceptorTest {
 
     private final AuditLogService audit = mock(AuditLogService.class);
-    private final AuditLogInterceptor interceptor = new AuditLogInterceptor(audit);
+    private final AuditLogInterceptor interceptor = new AuditLogInterceptor(audit, mock(com.booksy.platform.ids.api.PublicIds.class));
 
     private void call(String method, String uri, int status, String userId) {
         MockHttpServletRequest req = new MockHttpServletRequest(method, uri);

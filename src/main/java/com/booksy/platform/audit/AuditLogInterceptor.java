@@ -11,6 +11,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
+
 /**
  * #297: after a successful (&lt; 400) write to a tenant-scoped {@code /api/**} endpoint,
  * append one {@code audit_log} row. Entity type + id are lifted from the path; the
@@ -33,6 +36,7 @@ public class AuditLogInterceptor implements HandlerInterceptor {
             "time-off", "shifts", "invitations", "onboarding", "reviews");
 
     private final AuditLogService audit;
+    private final PublicIds publicIds;
 
     @Override
     public void afterCompletion(HttpServletRequest req, HttpServletResponse res, Object handler, Exception ex) {
@@ -47,12 +51,26 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         String entityType = m.group(1);
         String entityId = m.group(2);
         Long businessId = ("businesses".equals(entityType) || "onboarding".equals(entityType)) && entityId != null
-                ? Long.valueOf(entityId)
+                ? businessIdOf(entityId)
                 : null;
         Long actor = parseLong(req.getHeader("X-User-Id"));
 
         audit.record(businessId, actor, req.getMethod(), entityType, entityId, path, res.getStatus(),
                 req.getMethod() + " " + entityType + (entityId != null ? " #" + entityId : ""));
+    }
+
+    /**
+     * UUID phase 2: the hub addresses salons by public id. Long.valueOf(uuid) threw here, so no
+     * write under /api/businesses/{uuid}/… was audited (FG-W1-07: timesheet corrections).
+     */
+    private Long businessIdOf(String ref) {
+        Long n = parseLong(ref);
+        if (n != null) return n;
+        try {
+            return publicIds.find(PublicIdKind.BUSINESS, java.util.UUID.fromString(ref)).orElse(null);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static Long parseLong(String s) {

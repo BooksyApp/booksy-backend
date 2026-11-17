@@ -55,4 +55,20 @@ class TeamPermissionsTest {
         assertThat(allowed(ALL, "POST", "/api/some-new-endpoint/1")).isFalse();
         assertThat(allowed(Set.of(), "GET", "/api/some-new-endpoint/1")).isTrue();
     }
+
+    @Test
+    void expensesProfitAndTimesheetCorrectionsAreNotForTheFloor() {
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/expenses")).isFalse();
+        assertThat(allowed(STAFF, "POST", "/api/businesses/1/expenses")).isFalse();
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/profit-and-loss")).isFalse();
+        assertThat(allowed(Set.of("MONEY"), "GET", "/api/businesses/1/profit-and-loss")).isTrue();
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/payroll")).isFalse();
+        // Clocking in/out and "who is in" stay open to the team; the full sheet and edits do not.
+        assertThat(allowed(STAFF, "POST", "/api/businesses/1/timesheets/clock-in")).isTrue();
+        assertThat(allowed(STAFF, "POST", "/api/businesses/1/timesheets/clock-out")).isTrue();
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/timesheets/open")).isTrue();
+        assertThat(allowed(STAFF, "GET", "/api/businesses/1/timesheets")).isFalse();
+        assertThat(allowed(STAFF, "PUT", "/api/businesses/1/timesheets/9")).isFalse();
+        assertThat(allowed(Set.of("TEAM"), "PUT", "/api/businesses/1/timesheets/9")).isTrue();
+    }
 }

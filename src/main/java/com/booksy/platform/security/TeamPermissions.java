@@ -48,6 +48,13 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/gift-cards(/.*)?$", TeamPermission.TILL),
             r(On.ANY, "^/api/(commissions|commission-rules)(/.*)?$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices)(/.*)?$", TeamPermission.MONEY),
+            // FG-W1-08: the salon's costs and profit are the owner's / bookkeeper's, not the floor's.
+            r(On.ANY, "^/api/businesses/\\d+/(expenses|profit-and-loss)(/.*)?$", TeamPermission.MONEY),
+            // FG-W1-07: anyone clocks in/out; the timesheet itself (all staff) and corrections are
+            // for whoever manages the team.
+            r(On.WRITE, "^/api/businesses/\\d+/timesheets/(clock-in|clock-out)$", null),
+            r(On.READ, "^/api/businesses/\\d+/timesheets$", TeamPermission.TEAM),
+            r(On.WRITE, "^/api/businesses/\\d+/timesheets/\\d+$", TeamPermission.TEAM),
 
             // R02 G3: the whole client list leaving booqi — owner, or a role that runs marketing (Manager).
             r(On.READ, "^/api/clients/business/\\d+/export$", TeamPermission.MARKETING),
