@@ -13,7 +13,7 @@ import jakarta.validation.constraints.NotNull;
  */
 public record BusinessHoursExceptionDto(
         Long id,
-        @NotNull Long businessId,
+        @NotNull @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
         @NotNull LocalDate startDate,
         @NotNull LocalDate endDate,
         boolean closed,

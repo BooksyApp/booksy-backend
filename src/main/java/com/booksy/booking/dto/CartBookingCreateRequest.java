@@ -16,7 +16,7 @@ import jakarta.validation.constraints.Size;
  * visit, no whole-visit cancel/reschedule yet.
  */
 public record CartBookingCreateRequest(
-        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
+        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
         @Size(max = 255) String clientName,
         String appointmentDate,
         String startTime,   // the FIRST item's start; later items chain from each other's endTime

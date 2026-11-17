@@ -13,6 +13,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
 import com.booksy.timeoff.dto.*;
 import com.booksy.timeoff.service.TimeOffService;
 
+@com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.TIME_OFF)
 @RestController
 @RequestMapping("/api/time-off")
 @RequiredArgsConstructor

@@ -6,9 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record WaitlistRequest(
-        @NotNull Long businessId,
-        Long staffId,
-        @NotNull Long serviceId,
+        @NotNull @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId,
+        @NotNull @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
         @Size(max = 255) String clientName,
         String clientPhone,
         @NotNull LocalDate preferredDate,

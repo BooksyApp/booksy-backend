@@ -29,14 +29,14 @@ import jakarta.validation.constraints.Size;
  * when it doesn't. Sanitised the same way as the existing payment checkout (#39).
  */
 public record CustomerBookingCreateRequest(
-        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
-        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") Long serviceId,
-        Integer staffId,
+        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Integer staffId,
         @Size(max = 255) String clientName,
         String appointmentDate,
         String startTime,
         String endTime,
-        List<Long> addonIds,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.ADDON) List<Long> addonIds,
         String locale,
         String depositSuccessUrl,
         String depositCancelUrl,

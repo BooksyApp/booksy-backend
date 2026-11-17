@@ -13,8 +13,8 @@ import jakarta.validation.constraints.Size;
  * omit them and leave the stored value unchanged; create() defaults them to true / false.
  */
 public record CreateTimeOffRequest(
-    @Positive(message = "businessId must be positive") Long businessId,
-    @NotNull(message = "staffId is required") @Positive Long staffId,
+    @Positive(message = "businessId must be positive") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+    @NotNull(message = "staffId is required") @Positive @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId,
     @NotNull(message = "startDate is required") LocalDate startDate,
     @NotNull(message = "endDate is required") LocalDate endDate,
     LocalTime startTime,

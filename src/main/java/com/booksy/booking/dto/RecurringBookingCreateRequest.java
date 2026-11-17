@@ -16,14 +16,14 @@ import jakarta.validation.constraints.Size;
  * series — no client-chosen end date/count, no MONTHLY, no whole-series reschedule.
  */
 public record RecurringBookingCreateRequest(
-        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") Long businessId,
-        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") Long serviceId,
-        Integer staffId,
+        @NotNull(message = "businessId is required") @Positive(message = "businessId must be a positive integer") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+        @NotNull(message = "serviceId is required") @Positive(message = "serviceId must be a positive integer") @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Integer staffId,
         @Size(max = 255) String clientName,
         String appointmentDate,   // the FIRST occurrence's date; later ones step from it
         String startTime,
         String endTime,
-        List<Long> addonIds,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.ADDON) List<Long> addonIds,
         String locale,
         @NotNull(message = "recurrence is required") @Pattern(regexp = "WEEKLY|BIWEEKLY", message = "recurrence must be WEEKLY or BIWEEKLY") String recurrence,
         /** Carried onto every occurrence: one decision, taken once, for the whole series. */

@@ -16,9 +16,9 @@ import jakarta.validation.constraints.Size;
  * silent 0.
  */
 public record SaleRequest(
-        Integer businessId,
-        Integer staffId,
-        Integer clientId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Integer businessId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Integer staffId,
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.CLIENT) Integer clientId,
         String appointmentId,
         @Size(max = 255) String clientName,
         @Size(max = 50) String clientPhone,
@@ -78,7 +78,7 @@ public record SaleRequest(
 
     /** A tip, and the person it belongs to. */
     public record SaleTipRequest(
-            Long staffId,
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) Long staffId,
             BigDecimal amount,
             @Size(max = 20) String method
     ) {}
