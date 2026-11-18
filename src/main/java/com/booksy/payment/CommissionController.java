@@ -1,11 +1,14 @@
 package com.booksy.payment;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 import jakarta.validation.Valid;
 
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.payment.dto.CommissionRuleRequest;
@@ -106,6 +109,14 @@ public class CommissionController {
     public List<Map<String, Object>> getPendingCommissions(@PathVariable Long businessId,
                                                            @PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         return commissions.pendingCommissions(businessId, staffId);
+    }
+
+    /** FG-W2-10: the caller's own commissions for one day. Any team member may read it: it is their own staff record only. */
+    @GetMapping("/api/businesses/{businessId}/my-day/earnings")
+    public Map<String, Object> myEarnings(@PathVariable Long businessId,
+                                          @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                          Authentication auth) {
+        return commissions.myEarnings(businessId, auth == null ? "" : auth.getName(), date);
     }
 
     @GetMapping("/api/commissions/business/{businessId}/staff/{staffId}/total-pending")

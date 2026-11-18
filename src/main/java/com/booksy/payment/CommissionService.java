@@ -1,6 +1,7 @@
 package com.booksy.payment;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -179,6 +180,20 @@ public class CommissionService {
             "SELECT " + COMMISSION_COLUMNS + " FROM commissions "
             + "WHERE business_id = ? AND staff_id = ? AND status = 'PENDING' ORDER BY commission_date DESC",
             businessId, staffId);
+    }
+
+    /** FG-W2-10: one day's commissions for the team member whose login is {@code email} (none if they have no staff record here). */
+    public Map<String, Object> myEarnings(Long businessId, String email, LocalDate date) {
+        List<Long> staff = jdbc.queryForList(
+            "SELECT s.id FROM staff s JOIN users u ON u.id = s.user_id "
+            + "WHERE s.business_id = ? AND s.is_active = TRUE AND LOWER(u.email) = LOWER(?)",
+            Long.class, businessId, email);
+        if (staff.isEmpty()) return Map.of("date", date, "total", BigDecimal.ZERO, "count", 0);
+        Map<String, Object> row = jdbc.queryForMap(
+            "SELECT COALESCE(SUM(commission_amount), 0) AS total, COUNT(*) AS count FROM commissions "
+            + "WHERE business_id = ? AND staff_id = ? AND commission_date = ? AND status <> 'CANCELLED'",
+            businessId, staff.get(0), date);
+        return Map.of("date", date, "total", row.get("total"), "count", row.get("count"));
     }
 
     public Map<String, Object> totalPending(Long businessId, Long staffId) {
