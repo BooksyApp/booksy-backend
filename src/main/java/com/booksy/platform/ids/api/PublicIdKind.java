@@ -24,6 +24,7 @@ public enum PublicIdKind {
     CLIENT_FAVORITE("client_favorites", "business_id"),
     CLIENT_NOTE("client_notes", "business_id"),
     CLIENT_PHOTO("client_photos", "business_id"),
+    CLIENT_TAG("client_tags", "business_id"),
     COMMISSION("commissions", "business_id"),
     COMMISSION_PAYMENT("commission_payments", "business_id"),
     COMMISSION_RULE("commission_rules", "business_id"),

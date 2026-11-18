@@ -96,6 +96,7 @@ public class MarketingCampaignService {
     /** The values the table's CHECK constraints accept (V73). */
     static final java.util.Set<String> CHANNELS = java.util.Set.of("EMAIL", "SMS");
     static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_60D", "LAPSED_90D", "TOP_SPENDERS");
+    static final String TAG_SEGMENT_PREFIX = "TAG:";
 
     @Transactional
     public Map<String, Object> create(long businessId, Map<String, Object> body) {
@@ -107,7 +108,7 @@ public class MarketingCampaignService {
         if (!CHANNELS.contains(channel)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown channel: " + channel);
         }
-        if (!SEGMENTS.contains(segment)) {
+        if (!SEGMENTS.contains(segment) && !segment.startsWith(TAG_SEGMENT_PREFIX)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + segment);
         }
 
@@ -171,13 +172,35 @@ public class MarketingCampaignService {
 
     // ── internals ────────────────────────────────────────────────────────────
 
+    /** FG-W2-05: {@code TAG:<tag public id>} — the clients this salon has put that tag on. */
     private List<Map<String, Object>> resolveSegment(long businessId, String segment) {
+        if (segment.startsWith(TAG_SEGMENT_PREFIX)) {
+            return tagMembers(businessId, segment.substring(TAG_SEGMENT_PREFIX.length()));
+        }
         return switch (segment) {
             case "LAPSED_60D" -> jdbc.queryForList(LAPSED_60D, businessId);
             case "LAPSED_90D" -> jdbc.queryForList(LAPSED_90D, businessId);
             case "TOP_SPENDERS" -> jdbc.queryForList(TOP_SPENDERS, businessId);
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + segment);
         };
+    }
+
+    private List<Map<String, Object>> tagMembers(long businessId, String tagPublicId) {
+        java.util.UUID publicId;
+        try {
+            publicId = java.util.UUID.fromString(tagPublicId);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + tagPublicId);
+        }
+        List<Long> tagIds = jdbc.queryForList(
+                "SELECT id FROM client_tags WHERE business_id = ? AND public_id = ?", Long.class, businessId, publicId);
+        if (tagIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown tag segment");
+        }
+        return jdbc.queryForList(
+                "SELECT c.id, c.email, c.phone FROM clients c JOIN client_tag_links l ON l.client_id = c.id "
+                + "WHERE c.business_id = ? AND l.tag_id = ? AND c.status NOT IN ('DELETED','ERASED')",
+                businessId, tagIds.get(0));
     }
 
     /**

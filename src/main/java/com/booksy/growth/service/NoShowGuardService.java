@@ -40,6 +40,16 @@ public class NoShowGuardService {
         return recentNoShowCount(businessId, clientEmail) >= THRESHOLD;
     }
 
+    /** FG-W2-06: the salon itself blocked this client (clients.blocked_at, set with a reason). */
+    public boolean salonBlocked(long businessId, String clientEmail) {
+        if (clientEmail == null || clientEmail.isBlank()) return false;
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM clients WHERE business_id = ? AND blocked_at IS NOT NULL "
+                + "AND LOWER(email) = LOWER(?) AND status NOT IN ('DELETED','ERASED')",
+                Integer.class, businessId, clientEmail);
+        return n != null && n > 0;
+    }
+
     public Map<String, Object> eligibility(long businessId, String clientEmail) {
         int count = recentNoShowCount(businessId, clientEmail);
         return Map.of(
@@ -47,6 +57,7 @@ public class NoShowGuardService {
                 "noShowCount", count,
                 "threshold", THRESHOLD,
                 "windowDays", WINDOW_DAYS,
-                "blocked", count >= THRESHOLD);
+                "blocked", count >= THRESHOLD,
+                "salonBlocked", salonBlocked(businessId, clientEmail));
     }
 }

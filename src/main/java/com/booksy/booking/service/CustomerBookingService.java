@@ -68,6 +68,7 @@ public class CustomerBookingService {
     private final AvailabilityCalculationService availability;   // the same slots the apps are shown
     private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // UX-26: points spent at booking
     private final SlotHoldService slotHolds;   // UX-2: five-minute holds taken while a customer confirms
+    private final com.booksy.growth.api.BookingEligibilityApi bookingEligibility;   // FG-W2-06: salon block
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -588,6 +589,10 @@ public class CustomerBookingService {
         // deleting its services — and a booking it never agreed to is worse than no
         // booking at all.
         requireOnlineBookingOpen(req.businessId());
+        // FG-W2-06: the salon blocked this client. Neutral wording: the client is not told why.
+        if (req.businessId() != null && bookingEligibility.clientBlocked(req.businessId(), email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu salonda onlayn rezerv hazırda mümkün deyil");
+        }
 
         // A language the customer chose in App settings beats the one the device happened
         // to be set to: the setting is worthless if the confirmation ignores it.

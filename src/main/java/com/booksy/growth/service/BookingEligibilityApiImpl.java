@@ -17,4 +17,9 @@ public class BookingEligibilityApiImpl implements BookingEligibilityApi {
     public boolean onlineBookingBlocked(long businessId, String clientEmail) {
         return noShow.blocked(businessId, clientEmail);
     }
+
+    @Override
+    public boolean clientBlocked(long businessId, String clientEmail) {
+        return noShow.salonBlocked(businessId, clientEmail);
+    }
 }
