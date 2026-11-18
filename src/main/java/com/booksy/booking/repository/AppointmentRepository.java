@@ -34,7 +34,8 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
      * each run's result set small.
      */
     @Query("SELECT a FROM Appointment a WHERE a.appointmentDate = :date AND a.startTime >= :fromTime "
-            + "AND a.startTime < :toTime AND a.reminderSent = false AND a.status <> 'CANCELLED'")
+            + "AND a.startTime < :toTime AND a.reminderSent = false AND a.status <> 'CANCELLED' "
+            + "AND (a.bookingSource IS NULL OR a.bookingSource <> 'import')")
     List<Appointment> findNeedingReminderOn(
             @Param("date") LocalDate date, @Param("fromTime") LocalTime fromTime, @Param("toTime") LocalTime toTime);
 
