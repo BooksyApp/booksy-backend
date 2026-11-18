@@ -70,5 +70,9 @@ public record BusinessUpdateRequest(
         @PositiveOrZero Integer minBookingNoticeMinutes,
         @PositiveOrZero Integer maxBookingDaysAhead,
         /** What the till offers: any of CASH, CARD, ONLINE. */
-        @Size(max = 200) String acceptedPaymentMethods
+        @Size(max = 200) String acceptedPaymentMethods,
+        /** FG-W3-08: ticked health and safety practices (comma-separated codes), null leaves them. */
+        @Size(max = 255) String healthSafety,
+        /** FG-W3-08: free-text health and safety note, '' clears it. */
+        @Size(max = 2000) String healthSafetyNote
 ) {}

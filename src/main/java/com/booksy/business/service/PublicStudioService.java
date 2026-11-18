@@ -59,6 +59,17 @@ public class PublicStudioService {
         this.salonSlugs = salonSlugs;
     }
 
+    /** FG-W3-08: the salon's ticked health and safety practices (known codes only). */
+    private List<String> healthSafetyOf(long studioId) {
+        return HealthSafety.parse(jdbcTemplate.queryForList("SELECT health_safety FROM businesses WHERE id = ?", String.class, studioId)
+                .stream().filter(c -> c != null).findFirst().orElse(null));
+    }
+
+    private String healthSafetyNoteOf(long studioId) {
+        return jdbcTemplate.queryForList("SELECT health_safety_note FROM businesses WHERE id = ?", String.class, studioId)
+                .stream().filter(c -> c != null && !c.isBlank()).findFirst().orElse(null);
+    }
+
     private Map<Long, String> logosOf(java.util.Collection<Long> ids) {
         Map<Long, String> out = new java.util.HashMap<>();
         if (ids == null || ids.isEmpty()) return out;
@@ -571,7 +582,8 @@ public class PublicStudioService {
                 zonesOf(List.of(row.id())).get(row.id()),
                 jdbcTemplate.queryForList("SELECT brand_color FROM businesses WHERE id = ?", String.class, studioId)
                         .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null),
-                ilk100LiveOf(List.of(row.id())).contains(row.id()) ? "live" : null));
+                ilk100LiveOf(List.of(row.id())).contains(row.id()) ? "live" : null,
+                healthSafetyOf(studioId), healthSafetyNoteOf(studioId)));
     }
 
     /**

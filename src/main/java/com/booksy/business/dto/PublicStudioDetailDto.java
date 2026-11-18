@@ -63,5 +63,9 @@ public record PublicStudioDetailDto(
         /** The salon's own accent colour (#RRGGBB) from Branding, or null. */
         String brandColor,
         /** LR-14: "live" for a live İlk 100 member, else null (other states stay internal). */
-        String ilk100Status
+        String ilk100Status,
+        /** FG-W3-08: ticked health and safety practices (HealthSafety codes). */
+        List<String> healthSafety,
+        /** FG-W3-08: the salon's own note on health and safety, or null. */
+        String healthSafetyNote
 ) {}
