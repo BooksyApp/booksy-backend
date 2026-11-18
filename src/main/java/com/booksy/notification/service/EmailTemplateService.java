@@ -46,6 +46,14 @@ public class EmailTemplateService {
         this.salonSlugs = salonSlugs;
     }
 
+    // FG-W3-11: the salon's own paragraph per booking email kind and language; optional, like salonSlugs.
+    private com.booksy.business.api.BusinessNotificationTextsApi notificationTexts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setNotificationTexts(com.booksy.business.api.BusinessNotificationTextsApi notificationTexts) {
+        this.notificationTexts = notificationTexts;
+    }
+
     // #246: no hardcoded "$". Amounts render as "12.00 USD"; the salon's own currency wins.
     @org.springframework.beans.factory.annotation.Value("${notification.currency-code:USD}")
     private String currencyCode = "USD";
@@ -274,6 +282,24 @@ public class EmailTemplateService {
                 : EmailLocale.resolve(f.userLocale(), e.locale() != null ? e.locale() : f.bookingLocale(), f.countryLocale());
     }
 
+    /** FG-W3-11: the salon's paragraph for this booking email kind, or null when none is set. */
+    private String customParagraph(BookingNotificationEvent e, String kind) {
+        if (notificationTexts == null || kind == null) return null;
+        Facts f = facts(e.bookingId());
+        if (f == null || f.businessId() == null) return null;
+        String text = notificationTexts.customText(f.businessId(), kind, locale(e).getLanguage());
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    private static String customKind(String type) {
+        return switch (type) {
+            case "BOOKING_CONFIRMED" -> "CONFIRMATION";
+            case "BOOKING_REMINDER" -> "REMINDER";
+            case "BOOKING_CANCELLED" -> "CANCELLATION";
+            default -> null;
+        };
+    }
+
     private Locale locale(BookingNotificationEvent e) {
         return Locale.forLanguageTag(lang(e));
     }
@@ -314,6 +340,8 @@ public class EmailTemplateService {
                 e.endTime(),
                 money(e),
                 salonNameOf(e, l));
+        String custom = customParagraph(e, "CONFIRMATION");
+        if (custom != null) body += "\n\n" + custom;
         // What the salon wants said about this service (prepare for it, what to bring...).
         if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
             body += "\n\n" + msg(l, "booking.salon.message", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
@@ -359,14 +387,17 @@ public class EmailTemplateService {
 
     public String bookingReminderBody(BookingNotificationEvent e) {
         Locale l = locale(e);
-        return withBookingLink(msg(l, "booking.reminder.body",
+        String body = msg(l, "booking.reminder.body",
                 e.clientName(),
                 e.serviceName(),
                 staffOf(e, l),
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime(),
-                salonNameOf(e, l)), e);
+                salonNameOf(e, l));
+        String custom = customParagraph(e, "REMINDER");
+        if (custom != null) body += "\n\n" + custom;
+        return withBookingLink(body, e);
     }
 
     public String bookingCancelledSubject(BookingNotificationEvent e) {
@@ -382,6 +413,8 @@ public class EmailTemplateService {
                 e.appointmentDate(),
                 e.startTime(),
                 e.endTime());
+        String custom = customParagraph(e, "CANCELLATION");
+        if (custom != null) body += "\n\n" + custom;
         // When the salon cancelled and said why, the customer reads it here.
         if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
             body += "\n\n" + msg(l, "booking.cancelled.salonNote", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
@@ -705,6 +738,8 @@ public class EmailTemplateService {
                 .kicker(m(lang, "email." + key + ".eyebrow") + " · " + salon)
                 .hero(headline, lead);
         if ("PAYMENT_FAILED".equals(type)) doc.paragraph(m(lang, "email.paymentFailed.release"));
+        String custom = customParagraph(e, customKind(type));
+        if (custom != null) doc.paragraph(custom);   // escaped by EmailHtml, like every other paragraph
         doc.summary(summary(e, f, lang, struck, salonPays));
         doc.note(noteHeading, e.serviceMessage());
         if (withAnswers) doc.answers(m(lang, "email.answers.title"), answers(f));

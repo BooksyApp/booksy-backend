@@ -1,5 +1,7 @@
 package com.booksy.business.service;
 
+import java.util.Map;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -10,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.business.api.BusinessBookingRulesApi;
+import com.booksy.business.api.BusinessNotificationTextsApi;
 import com.booksy.business.dto.BusinessSettingsDto;
 import com.booksy.business.dto.BusinessSettingsUpdateRequest;
 
@@ -19,7 +22,7 @@ import com.booksy.business.dto.BusinessSettingsUpdateRequest;
  */
 @Service
 @RequiredArgsConstructor
-public class BusinessSettingsService implements BusinessBookingRulesApi {
+public class BusinessSettingsService implements BusinessBookingRulesApi, BusinessNotificationTextsApi {
 
     private static final String COLS =
             "logo_url, primary_color, booking_page_slug, min_lead_time_minutes, "
@@ -68,6 +71,63 @@ public class BusinessSettingsService implements BusinessBookingRulesApi {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That booking-page slug is already taken");
         }
         return get(businessId);
+    }
+
+    // ── FG-W3-11: editable booking-email paragraphs ─────────────────────────
+
+    private static final java.util.List<String> NOTIFICATION_KINDS = java.util.List.of("CONFIRMATION", "REMINDER", "CANCELLATION");
+    private static final java.util.List<String> NOTIFICATION_LOCALES = java.util.List.of("az", "en", "ru");
+    private static final int NOTIFICATION_TEXT_MAX = 500;
+
+    /** Every kind and locale is present; "" means none set. */
+    @Transactional(readOnly = true)
+    public Map<String, Map<String, String>> notificationTexts(long businessId) {
+        get(businessId); // 404 if unknown
+        Map<String, Map<String, String>> out = new java.util.LinkedHashMap<>();
+        for (String kind : NOTIFICATION_KINDS) {
+            Map<String, String> byLocale = new java.util.LinkedHashMap<>();
+            for (String locale : NOTIFICATION_LOCALES) byLocale.put(locale, "");
+            out.put(kind, byLocale);
+        }
+        jdbc.query("SELECT kind, locale, body FROM business_notification_texts WHERE business_id = ?",
+                rs -> { out.get(rs.getString("kind")).put(rs.getString("locale"), rs.getString("body")); },
+                businessId);
+        return out;
+    }
+
+    /** Replaces the whole set; a blank text removes that paragraph. */
+    @Transactional
+    public Map<String, Map<String, String>> updateNotificationTexts(long businessId, Map<String, Map<String, String>> req) {
+        get(businessId); // 404 if unknown
+        jdbc.update("DELETE FROM business_notification_texts WHERE business_id = ?", businessId);
+        if (req == null) return notificationTexts(businessId);
+        for (Map.Entry<String, Map<String, String>> kind : req.entrySet()) {
+            if (!NOTIFICATION_KINDS.contains(kind.getKey())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown notification kind");
+            }
+            if (kind.getValue() == null) continue;
+            for (Map.Entry<String, String> entry : kind.getValue().entrySet()) {
+                if (!NOTIFICATION_LOCALES.contains(entry.getKey())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown notification language");
+                }
+                String text = entry.getValue() == null ? "" : entry.getValue().trim();
+                if (text.length() > NOTIFICATION_TEXT_MAX) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Notification text is longer than 500 characters");
+                }
+                if (text.isEmpty()) continue;
+                jdbc.update("INSERT INTO business_notification_texts (business_id, kind, locale, body) VALUES (?, ?, ?, ?)",
+                        businessId, kind.getKey(), entry.getKey(), text);
+            }
+        }
+        return notificationTexts(businessId);
+    }
+
+    @Override
+    public String customText(long businessId, String kind, String locale) {
+        java.util.List<String> rows = jdbc.queryForList(
+                "SELECT body FROM business_notification_texts WHERE business_id = ? AND kind = ? AND locale = ?",
+                String.class, businessId, kind, locale);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     // ── BusinessBookingRulesApi ─────────────────────────────────────────────

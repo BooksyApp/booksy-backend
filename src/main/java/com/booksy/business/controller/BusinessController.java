@@ -71,6 +71,19 @@ public class BusinessController {
         return settingsService.update(id, body);
     }
 
+    /** GET /api/businesses/{id}/settings/notification-texts — the salon's booking-email paragraphs (FG-W3-11). */
+    @GetMapping("/{id}/settings/notification-texts")
+    public Map<String, Map<String, String>> getNotificationTexts(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
+        return settingsService.notificationTexts(id);
+    }
+
+    /** PUT /api/businesses/{id}/settings/notification-texts — replaces all paragraphs (FG-W3-11). */
+    @PutMapping("/{id}/settings/notification-texts")
+    public Map<String, Map<String, String>> updateNotificationTexts(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+            @RequestBody Map<String, Map<String, String>> body) {
+        return settingsService.updateNotificationTexts(id, body);
+    }
+
     /** POST /api/businesses — create a new business */
     @PostMapping
     public ResponseEntity<Map<String, Object>> createBusiness(
