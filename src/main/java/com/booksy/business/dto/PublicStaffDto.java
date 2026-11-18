@@ -17,5 +17,12 @@ public record PublicStaffDto(
          * null. Only filled by the single-salon endpoint — computing it per salon for the
          * directory would be a scan.
          */
-        java.time.LocalDateTime nextFree
-) {}
+        java.time.LocalDateTime nextFree,
+        /**
+         * FG-W2-02: only the services where this person has their own price and/or duration
+         * (null = the service's own). Empty when they charge the service price everywhere.
+         */
+        java.util.List<ServiceTerm> serviceTerms
+) {
+    public record ServiceTerm(Long serviceId, Double price, Integer durationMinutes) {}
+}

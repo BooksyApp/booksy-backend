@@ -803,7 +803,7 @@ public class PublicStudioService {
                     return Optional.empty();
                 }
             }).orElse(null);
-            return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next);
+            return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next, m.serviceTerms());
         }).toList();
     }
 
@@ -823,6 +823,18 @@ public class PublicStudioService {
                         .computeIfAbsent(rs.getLong("staff_id"), k -> new java.util.ArrayList<>())
                         .add(rs.getLong("service_id")),
                 studioId);
+        Map<Long, List<PublicStaffDto.ServiceTerm>> termsByStaff = new java.util.HashMap<>();
+        jdbcTemplate.query(
+                "SELECT a.staff_id, a.service_id, a.price, a.duration_minutes FROM service_staff_assignments a "
+                        + "JOIN services v ON v.id = a.service_id WHERE v.business_id = ? "
+                        + "AND (a.price IS NOT NULL OR a.duration_minutes IS NOT NULL) ORDER BY a.service_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> termsByStaff
+                        .computeIfAbsent(rs.getLong("staff_id"), k -> new java.util.ArrayList<>())
+                        .add(new PublicStaffDto.ServiceTerm(
+                                rs.getLong("service_id"),
+                                rs.getObject("price") == null ? null : rs.getBigDecimal("price").doubleValue(),
+                                rs.getObject("duration_minutes") == null ? null : rs.getInt("duration_minutes"))),
+                studioId);
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new PublicStaffDto(
@@ -831,7 +843,8 @@ public class PublicStudioService {
                         rs.getString("position"),
                         rs.getString("avatar_url"),
                         servicesByStaff.getOrDefault(rs.getLong("id"), List.of()),
-                        null),
+                        null,
+                        termsByStaff.getOrDefault(rs.getLong("id"), List.of())),
                 studioId);
     }
 
