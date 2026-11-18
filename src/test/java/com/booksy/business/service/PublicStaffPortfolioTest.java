@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
@@ -27,7 +28,6 @@ import com.booksy.platform.ids.web.IdsOutAdvice;
 import com.booksy.platform.ids.web.PublicIdFlipper;
 import com.booksy.staff.api.PortfolioPhoto;
 import com.booksy.staff.api.StaffPortfolioApi;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * FG-W2-29: the public "Works" endpoints — anonymous, ids leave as public UUIDs only, and a
