@@ -106,7 +106,7 @@ public class SlotHoldService {
         }
         int first = serviceIds.get(0).intValue();
         int extra = extraMinutes != null ? Math.max(0, Math.min(extraMinutes, 720))
-                : extraMinutesOf(serviceIds);
+                : extraMinutesOf(serviceIds, staffId);
 
         // One writer per salon at a time, so two customers cannot both pass the check below.
         jdbc.query("SELECT pg_advisory_xact_lock(?)",
@@ -199,12 +199,25 @@ public class SlotHoldService {
         }
     }
 
-    private int extraMinutesOf(List<Long> serviceIds) {
+    /** FG-W2-02: with a chosen staff member, later services take that member's own duration. */
+    private int extraMinutesOf(List<Long> serviceIds, Integer staffId) {
+        java.util.Map<Long, Integer> own = new java.util.HashMap<>();
+        if (staffId != null && staffId > 0) {
+            for (Long sid : serviceIds.subList(1, serviceIds.size())) {
+                if (sid == null) continue;
+                for (var o : catalog.staffOverrides(sid)) {
+                    if (o.staffId() == staffId && o.durationMinutes() != null && o.durationMinutes() > 0) {
+                        own.put(sid, o.durationMinutes());
+                    }
+                }
+            }
+        }
         int extra = 0;
         List<Long> rest = new ArrayList<>(serviceIds.subList(1, serviceIds.size()));
         for (Long sid : rest) {
             if (sid == null) continue;
-            extra += catalog.findService(sid).map(ServiceInfo::durationMinutes).orElse(0);
+            extra += own.containsKey(sid) ? own.get(sid)
+                    : catalog.findService(sid).map(ServiceInfo::durationMinutes).orElse(0);
         }
         return extra;
     }

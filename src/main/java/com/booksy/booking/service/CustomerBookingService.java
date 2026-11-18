@@ -48,6 +48,19 @@ import com.booksy.util.TimeParsing;
 @Slf4j
 public class CustomerBookingService {
 
+    /** FG-W2-02: the staff price, then the running offer (if any) on top of it. */
+    private static void applyStaffPrice(Appointment appt, BigDecimal staffPrice, BigDecimal discountPercent) {
+        if (discountPercent == null) {
+            appt.setPrice(staffPrice);
+            appt.setListPrice(null);
+            return;
+        }
+        BigDecimal payable = staffPrice.multiply(new BigDecimal(100).subtract(discountPercent))
+                .divide(new BigDecimal(100), 0, java.math.RoundingMode.HALF_UP);
+        appt.setPrice(payable);
+        appt.setListPrice(staffPrice.compareTo(payable) > 0 ? staffPrice : null);
+    }
+
     /** FG-W2-02: the staff member's own price / duration for a service, or null if neither is set. */
     private Map<String, Object> staffOverrideRow(long serviceId, long staffId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -662,6 +675,7 @@ public class CustomerBookingService {
                     HttpStatus.BAD_REQUEST, "appointmentDate and startTime are required");
         }
         Integer serviceDuration = null;
+        BigDecimal activeDiscount = null;   // FG-W2-02: the running offer's percent, applied on a staff price too
         final boolean endDerived = appt.getEndTime() == null;   // FG-W2-02: per-staff duration applies to a derived end only
         String serviceMessage = null;
         int parallelClients = 1;   // 1 = one client at a time, 0 = no limit
@@ -673,6 +687,10 @@ public class CustomerBookingService {
                             + " AS price, price AS list_price, "
                             + "duration, resource_type_id, is_class, max_participants, "
                             + "COALESCE(is_visible, true) AS is_visible, COALESCE(is_active, true) AS is_active, "
+                            + "CASE WHEN discount_percent IS NOT NULL "
+                            + "AND (discount_starts_on IS NULL OR discount_starts_on <= CURRENT_DATE) "
+                            + "AND (discount_ends_on IS NULL OR discount_ends_on >= CURRENT_DATE) "
+                            + "THEN discount_percent END AS active_discount, "
                             + "client_questions, message_to_client, COALESCE(parallel_clients, 1) AS parallel_clients "
                             + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
@@ -684,6 +702,7 @@ public class CustomerBookingService {
                         "This service cannot be booked online. Please contact the salon.");
             }
             serviceMessage = (String) svc.get("message_to_client");
+            activeDiscount = svc.get("active_discount") instanceof BigDecimal ad && ad.signum() > 0 ? ad : null;
             parallelClients = svc.get("parallel_clients") instanceof Number pc ? pc.intValue() : 1;
             appt.setAllowsParallel(parallelClients != 1);
             appt.setClientAnswers(checkedAnswers((String) svc.get("client_questions"), req.answers()));
@@ -725,8 +744,7 @@ public class CustomerBookingService {
             Map<String, Object> own = staffOverrideRow(appt.getServiceId(), appt.getStaffId());
             if (own != null) {
                 if (own.get("price") instanceof BigDecimal p) {
-                    appt.setPrice(p);
-                    appt.setListPrice(null);
+                    applyStaffPrice(appt, p, activeDiscount);
                 }
                 if (own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
                     serviceDuration = n.intValue();
@@ -882,8 +900,7 @@ public class CustomerBookingService {
             Map<String, Object> own = staffOverrideRow(appt.getServiceId(), chosen);   // FG-W2-02
             if (own != null) {
                 if (own.get("price") instanceof BigDecimal p) {
-                    appt.setPrice(p);
-                    appt.setListPrice(null);
+                    applyStaffPrice(appt, p, activeDiscount);
                 }
                 if (endDerived && own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
                     appt.setEndTime(appt.getStartTime().plusMinutes(n.intValue() + addonDurationMinutes));
