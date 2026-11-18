@@ -31,9 +31,10 @@ public class AuditLogController {
             @PathVariable long businessId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String entityId,
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-        return audit.forBusiness(businessId, from, to, limit, offset).stream()
+        return audit.forBusiness(businessId, from, to, entityId, limit, offset).stream()
                 .map(r -> {
                     Map<String, Object> out = new java.util.LinkedHashMap<>(r);
                     out.remove("id");

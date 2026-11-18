@@ -30,20 +30,25 @@ public class AuditLogService {
     }
 
     public List<Map<String, Object>> forBusiness(long businessId, java.time.LocalDate from,
-            java.time.LocalDate to, int limit, int offset) {
+            java.time.LocalDate to, String entityId, int limit, int offset) {
         StringBuilder sql = new StringBuilder(
-                "SELECT id, business_id, actor_user_id, method, entity_type, entity_id, path, status, summary, created_at "
-                + "FROM audit_log WHERE business_id = ?");
+                "SELECT a.id, a.business_id, a.actor_user_id, a.method, a.entity_type, a.entity_id, a.path, a.status, "
+                + "a.summary, a.created_at, TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS actor_name "
+                + "FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.business_id = ?");
         List<Object> args = new java.util.ArrayList<>(List.of(businessId));
+        if (entityId != null && !entityId.isBlank()) {
+            sql.append(" AND a.entity_id = ?");
+            args.add(entityId.trim());
+        }
         if (from != null) {
-            sql.append(" AND created_at >= ?");
+            sql.append(" AND a.created_at >= ?");
             args.add(java.sql.Date.valueOf(from));
         }
         if (to != null) {
-            sql.append(" AND created_at < ?");
+            sql.append(" AND a.created_at < ?");
             args.add(java.sql.Date.valueOf(to.plusDays(1)));
         }
-        sql.append(" ORDER BY created_at DESC LIMIT ? OFFSET ?");
+        sql.append(" ORDER BY a.created_at DESC LIMIT ? OFFSET ?");
         args.add(Math.min(Math.max(limit, 1), 500));
         args.add(Math.max(offset, 0));
         return jdbc.queryForList(sql.toString(), args.toArray());
