@@ -18,4 +18,9 @@ public interface ServiceCatalogApi {
 
     /** Ids of the staff assigned to perform a service (empty if none / unknown service). */
     List<Long> assignedStaffIds(long serviceId);
+
+    /** FG-W2-02: staff-specific price/duration for a service (only rows that set at least one). */
+    default List<StaffServiceOverride> staffOverrides(long serviceId) {
+        return List.of();
+    }
 }

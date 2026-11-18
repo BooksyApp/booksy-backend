@@ -221,9 +221,14 @@ public class AvailabilityCalculationService {
 
         TreeSet<LocalTime> slots = new TreeSet<>();
         java.time.LocalDateTime salonNow = SalonClock.now(zoneOf(studioId), clock); // LR-09
+        // FG-W2-02: each staff member is evaluated with their own duration when they set one.
+        Map<Integer, Integer> staffDurations = staffDurations(serviceId);
         for (AvailableMaster staff : staffList) {
+            Integer own = staffDurations.get(staff.getId());
+            int staffDuration = own != null ? own + extra : duration;
+            int staffVisitTotal = own != null ? visitTotal - (duration - extra) + own : visitTotal;
             addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
-                    duration, visitTotal, interval, padBefore, padAfter, padByService, info.parallelClients(),
+                    staffDuration, staffVisitTotal, interval, padBefore, padAfter, padByService, info.parallelClients(),
                     salonNow);
         }
         // FG-W1-12: a group class takes several clients in the same session. Its sessions block
@@ -392,8 +397,10 @@ public class AvailabilityCalculationService {
         int duration = serviceDurationMinutes > 0 ? serviceDurationMinutes : 60;
 
         List<Integer> availableStaffIds = new ArrayList<>();
+        Map<Integer, Integer> staffDurations = staffDurations(serviceId);   // FG-W2-02
         for (AvailableMaster staff : staffList) {
-            if (isStaffAvailable(staff, date, businessHours, timeOffs, appointments, duration)) {
+            if (isStaffAvailable(staff, date, businessHours, timeOffs, appointments,
+                    staffDurations.getOrDefault(staff.getId(), duration))) {
                 availableStaffIds.add(staff.getId());
             }
         }
@@ -490,6 +497,15 @@ public class AvailabilityCalculationService {
         m.setInitials(name.substring(0, Math.min(2, name.length())).toUpperCase());
         m.setIsAvailable(true);
         return m;
+    }
+
+    /** FG-W2-02: staff id → their own duration for this service (only staff who set one). */
+    private Map<Integer, Integer> staffDurations(int serviceId) {
+        Map<Integer, Integer> out = new HashMap<>();
+        for (com.booksy.catalog.api.StaffServiceOverride o : serviceCatalogApi.staffOverrides(serviceId)) {
+            if (o.durationMinutes() != null && o.durationMinutes() > 0) out.put((int) o.staffId(), o.durationMinutes());
+        }
+        return out;
     }
 
     private ServiceInfo resolveServiceInfo(int serviceId) {

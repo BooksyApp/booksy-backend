@@ -48,6 +48,16 @@ import com.booksy.util.TimeParsing;
 @Slf4j
 public class CustomerBookingService {
 
+    /** FG-W2-02: the staff member's own price / duration for a service, or null if neither is set. */
+    private Map<String, Object> staffOverrideRow(long serviceId, long staffId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT price, duration_minutes FROM service_staff_assignments "
+                        + "WHERE service_id = ? AND staff_id = ? AND (price IS NOT NULL OR duration_minutes IS NOT NULL) "
+                        + "LIMIT 1",
+                serviceId, staffId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     private final AppointmentRepository appointmentRepository;
     private final JdbcTemplate jdbcTemplate;
     private final SimpMessagingTemplate messagingTemplate;
@@ -652,6 +662,7 @@ public class CustomerBookingService {
                     HttpStatus.BAD_REQUEST, "appointmentDate and startTime are required");
         }
         Integer serviceDuration = null;
+        final boolean endDerived = appt.getEndTime() == null;   // FG-W2-02: per-staff duration applies to a derived end only
         String serviceMessage = null;
         int parallelClients = 1;   // 1 = one client at a time, 0 = no limit
         boolean isClassService = false;   // #280
@@ -708,6 +719,19 @@ public class CustomerBookingService {
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Unknown service " + appt.getServiceId() + " for this business");
+        }
+        // FG-W2-02: a chosen specialist's own price / duration replace the service's.
+        if (appt.getStaffId() > 0) {
+            Map<String, Object> own = staffOverrideRow(appt.getServiceId(), appt.getStaffId());
+            if (own != null) {
+                if (own.get("price") instanceof BigDecimal p) {
+                    appt.setPrice(p);
+                    appt.setListPrice(null);
+                }
+                if (own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
+                    serviceDuration = n.intValue();
+                }
+            }
         }
         appt.setIsClass(isClassService);   // #280: snapshot for the no_overlap_booking exemption (V68)
         // #280: a class is a specific advertised staff+date+time session a client joins,
@@ -805,37 +829,48 @@ public class CustomerBookingService {
                 && appt.getEndTime() != null) {
             String weekday = appt.getAppointmentDate().getDayOfWeek().name(); // MONDAY..SUNDAY
             Integer chosen;
+            // FG-W2-02: "any specialist" — each candidate is judged on their OWN duration
+            // when the end was derived from the service's (an explicit end stays as given).
+            int baseMins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
+            String endExpr = endDerived
+                    ? "(CAST(? AS time) + (COALESCE(ssa.duration_minutes, ?) + ?) * interval '1 minute')"
+                    : "?";
+            Object[] endPart = endDerived
+                    ? new Object[] {appt.getStartTime(), baseMins, addonDurationMinutes}
+                    : new Object[] {appt.getEndTime()};
+            List<Object> autoArgs = new ArrayList<>();
+            autoArgs.add(appt.getServiceId());
+            autoArgs.add(weekday);
+            autoArgs.add(appt.getBusinessId());
+            autoArgs.add(appt.getStartTime());
+            autoArgs.addAll(java.util.Arrays.asList(endPart));
+            autoArgs.add(appt.getAppointmentDate());
+            autoArgs.addAll(java.util.Arrays.asList(endPart));
+            autoArgs.add(appt.getStartTime());
+            autoArgs.add(appt.getAppointmentDate());
+            autoArgs.add(req.holderKey() != null ? req.holderKey() : "");
+            autoArgs.addAll(java.util.Arrays.asList(endPart));
+            autoArgs.add(appt.getStartTime());
+            autoArgs.add(appt.getAppointmentDate());
             try {
                 chosen = jdbcTemplate.queryForObject(
                         "SELECT s.id FROM staff s "
                                 + "JOIN service_staff_assignments ssa ON ssa.staff_id = s.id AND ssa.service_id = ? "
                                 + "JOIN staff_working_hours wh ON wh.staff_id = s.id AND wh.day_of_week = ? AND wh.is_working = true "
                                 + "WHERE s.business_id = ? AND s.is_active = true "
-                                + "AND wh.start_time <= ? AND wh.end_time >= ? "
+                                + "AND wh.start_time <= ? AND wh.end_time >= " + endExpr + " "
                                 + "AND NOT EXISTS (SELECT 1 FROM appointments c WHERE c.staff_id = s.id "
                                 + "  AND c.appointment_date = ? AND c.status <> 'CANCELLED' "
-                                + "  AND c.start_time < ? AND c.end_time > ?) "
+                                + "  AND c.start_time < " + endExpr + " AND c.end_time > ?) "
                                 // UX-2: not somebody another customer is holding right now.
                                 + "AND NOT EXISTS (SELECT 1 FROM slot_holds h WHERE h.staff_id = s.id "
                                 + "  AND h.appointment_date = ? AND h.expires_at > now() AND h.holder_key <> ? "
-                                + "  AND h.start_time < ? AND h.end_time > ?) "
+                                + "  AND h.start_time < " + endExpr + " AND h.end_time > ?) "
                                 + "ORDER BY (SELECT COUNT(*) FROM appointments a WHERE a.staff_id = s.id "
                                 + "  AND a.appointment_date = ? AND a.status <> 'CANCELLED') ASC, s.id ASC "
                                 + "LIMIT 1",
                         Integer.class,
-                        appt.getServiceId(),
-                        weekday,
-                        appt.getBusinessId(),
-                        appt.getStartTime(),
-                        appt.getEndTime(),
-                        appt.getAppointmentDate(),
-                        appt.getEndTime(),
-                        appt.getStartTime(),
-                        appt.getAppointmentDate(),
-                        req.holderKey() != null ? req.holderKey() : "",
-                        appt.getEndTime(),
-                        appt.getStartTime(),
-                        appt.getAppointmentDate());
+                        autoArgs.toArray());
             } catch (EmptyResultDataAccessException e) {
                 chosen = null;
             }
@@ -844,6 +879,21 @@ public class CustomerBookingService {
                         HttpStatus.CONFLICT, "No staff is available for this time. Please pick another slot.");
             }
             appt.setStaffId(chosen);
+            Map<String, Object> own = staffOverrideRow(appt.getServiceId(), chosen);   // FG-W2-02
+            if (own != null) {
+                if (own.get("price") instanceof BigDecimal p) {
+                    appt.setPrice(p);
+                    appt.setListPrice(null);
+                }
+                if (endDerived && own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
+                    appt.setEndTime(appt.getStartTime().plusMinutes(n.intValue() + addonDurationMinutes));
+                    if (!appt.getStartTime().isBefore(appt.getEndTime())) {
+                        throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                                "Overnight bookings that cross midnight are not supported yet — "
+                                        + "this service must start early enough to end before midnight");
+                    }
+                }
+            }
             log.info(
                     "Auto-assigned staff {} for no-preference booking (service {}, {} {})",
                     chosen,

@@ -42,6 +42,16 @@ public class ServiceCatalogApiImpl implements ServiceCatalogApi {
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<com.booksy.catalog.api.StaffServiceOverride> staffOverrides(long serviceId) {
+        return assignmentRepository.findByServiceId(serviceId).stream()
+                .filter(a -> a.getPrice() != null || a.getDurationMinutes() != null)
+                .map(a -> new com.booksy.catalog.api.StaffServiceOverride(
+                        a.getStaffId(), a.getPrice(), a.getDurationMinutes()))
+                .toList();
+    }
+
     private static ServiceInfo toInfo(ServiceEntity s) {
         int duration = s.getDuration() != null ? s.getDuration() : 60;
         return new ServiceInfo(

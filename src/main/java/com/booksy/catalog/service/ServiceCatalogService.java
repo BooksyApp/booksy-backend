@@ -114,6 +114,7 @@ public class ServiceCatalogService {
         // #93: createdAt/updatedAt are set by @CreatedDate/@LastModifiedDate (AuditingEntityListener).
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
+        applyStaffOverrides(saved.getId(), req.staffOverrides());
         return toDto(saved);
     }
 
@@ -191,6 +192,7 @@ public class ServiceCatalogService {
         }
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
+        applyStaffOverrides(saved.getId(), req.staffOverrides());
         return toDto(saved);
     }
 
@@ -489,13 +491,43 @@ public class ServiceCatalogService {
         );
     }
 
+    /**
+     * FG-W2-02: set each assigned staff member's own price / duration. A null list leaves
+     * them untouched; otherwise a staff member absent from the list (or with both fields
+     * empty) goes back to the service's own price and duration.
+     */
+    private void applyStaffOverrides(Long serviceId, List<StaffServiceOverrideDto> overrides) {
+        if (overrides == null) return;
+        Map<Long, StaffServiceOverrideDto> byStaff = new HashMap<>();
+        for (StaffServiceOverrideDto o : overrides) {
+            if (o != null && o.staffId() != null) byStaff.put(o.staffId(), o);
+        }
+        for (ServiceStaffAssignment a : assignmentRepository.findByServiceId(serviceId)) {
+            StaffServiceOverrideDto o = byStaff.get(a.getStaffId());
+            java.math.BigDecimal price = o == null ? null : o.price();
+            Integer minutes = o == null ? null : o.durationMinutes();
+            if (!java.util.Objects.equals(price, a.getPrice()) || !java.util.Objects.equals(minutes, a.getDurationMinutes())) {
+                a.setPrice(price);
+                a.setDurationMinutes(minutes);
+                assignmentRepository.save(a);
+            }
+        }
+    }
+
+    private static List<StaffServiceOverrideDto> overridesOf(List<ServiceStaffAssignment> assignments) {
+        return assignments.stream()
+            .filter(a -> a.getPrice() != null || a.getDurationMinutes() != null)
+            .map(a -> new StaffServiceOverrideDto(a.getStaffId(), a.getPrice(), a.getDurationMinutes()))
+            .toList();
+    }
+
     private ServiceDto toDto(ServiceEntity s) {
         String categoryName = s.getCategoryId() != null
             ? categoryRepository.findById(s.getCategoryId()).map(Category::getName).orElse(null)
             : null;
-        List<Long> staffIds = assignmentRepository.findByServiceId(s.getId())
-            .stream().map(ServiceStaffAssignment::getStaffId).toList();
-        return toDto(s, categoryName, staffIds);
+        List<ServiceStaffAssignment> assignments = assignmentRepository.findByServiceId(s.getId());
+        List<Long> staffIds = assignments.stream().map(ServiceStaffAssignment::getStaffId).toList();
+        return toDto(s, categoryName, staffIds, overridesOf(assignments));
     }
 
     /**
@@ -515,18 +547,22 @@ public class ServiceCatalogService {
 
         List<Long> serviceIds = services.stream().map(ServiceEntity::getId).toList();
         Map<Long, List<Long>> staffByService = new HashMap<>();
+        Map<Long, List<ServiceStaffAssignment>> assignmentsByService = new HashMap<>();
         for (ServiceStaffAssignment a : assignmentRepository.findByServiceIdIn(serviceIds)) {
             staffByService.computeIfAbsent(a.getServiceId(), k -> new ArrayList<>()).add(a.getStaffId());
+            assignmentsByService.computeIfAbsent(a.getServiceId(), k -> new ArrayList<>()).add(a);
         }
 
         return services.stream()
             .map(s -> toDto(s,
                     s.getCategoryId() != null ? categoryNames.get(s.getCategoryId()) : null,
-                    staffByService.getOrDefault(s.getId(), List.of())))
+                    staffByService.getOrDefault(s.getId(), List.of()),
+                    overridesOf(assignmentsByService.getOrDefault(s.getId(), List.of()))))
             .toList();
     }
 
-    private ServiceDto toDto(ServiceEntity s, String categoryName, List<Long> staffIds) {
+    private ServiceDto toDto(ServiceEntity s, String categoryName, List<Long> staffIds,
+                             List<StaffServiceOverrideDto> staffOverrides) {
         return new ServiceDto(
             s.getId(), s.getBusinessId(), s.getCategoryId(), categoryName,
             s.getName(), s.getDescription(), s.getDuration(), s.getPrice(), // maps entity.duration → dto.durationMinutes
@@ -542,7 +578,7 @@ public class ServiceCatalogService {
             null, null, null, null,
             questionsOf(s.getClientQuestions()), s.getMessageToClient(),
             s.getParallelClients() != null ? s.getParallelClients() : 1,
-            s.getTaxRate()
+            s.getTaxRate(), staffOverrides
         );
     }
 
@@ -633,7 +669,8 @@ public class ServiceCatalogService {
                 dto.isClass(), dto.maxParticipants(),
                 dto.price(), off, (String) offer.get("discount_label"),
                 ends == null ? null : ends.toLocalDate(),
-                dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate()
+                dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate(),
+                dto.staffOverrides()
             );
         }).toList();
     }

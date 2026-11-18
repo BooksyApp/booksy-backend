@@ -50,5 +50,7 @@ public record ServiceDto(
     List<ServiceQuestion> questions,
     String messageToClient,
     Integer parallelClients,
-    BigDecimal taxRate
+    BigDecimal taxRate,
+    // FG-W2-02: per-staff price/duration (only staff who set at least one); empty = none.
+    List<StaffServiceOverrideDto> staffOverrides
 ) {}

@@ -214,6 +214,18 @@ public class BookingAppointmentService {
         }
     }
 
+    /**
+     * FG-W2-02: the price to charge when {@code staffId} performs the service — their own if
+     * they set one, else {@code fallback} (the service's price).
+     */
+    public BigDecimal staffPrice(long serviceId, long staffId, BigDecimal fallback) {
+        if (staffId <= 0) return fallback;
+        List<BigDecimal> rows = jdbc.queryForList(
+                "SELECT price FROM service_staff_assignments WHERE service_id = ? AND staff_id = ? AND price IS NOT NULL",
+                BigDecimal.class, serviceId, staffId);
+        return rows.isEmpty() ? fallback : rows.get(0);
+    }
+
     // ── buffer / padding (#150) ──────────────────────────────────────────────
 
     /**

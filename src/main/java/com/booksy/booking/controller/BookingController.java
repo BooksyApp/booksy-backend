@@ -205,7 +205,7 @@ public class BookingController {
                     "Unknown or inactive service " + request.serviceId() + " for this business");
         }
         created.setServiceName(snapshot.name());
-        created.setPrice(snapshot.price());
+        created.setPrice(appointments.staffPrice(created.getServiceId(), created.getStaffId(), snapshot.price()));   // FG-W2-02
         if (request.clientName() != null && !request.clientName().isBlank()) {
             created.setClientName(request.clientName().trim());
         }
@@ -299,7 +299,7 @@ public class BookingController {
                         "Unknown or inactive service " + request.serviceId() + " for this business");
             }
             updated.setServiceName(snapshot.name());
-            updated.setPrice(snapshot.price());
+            updated.setPrice(appointments.staffPrice(updated.getServiceId(), updated.getStaffId(), snapshot.price()));   // FG-W2-02
         } else {
             updated.setServiceName(existing.getServiceName());
             updated.setPrice(existing.getPrice());
