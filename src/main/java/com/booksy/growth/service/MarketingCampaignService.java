@@ -61,6 +61,11 @@ public class MarketingCampaignService {
             "SELECT c.id, c.email, c.phone FROM clients c "
             + "WHERE c.business_id = ? AND c.status NOT IN ('DELETED','ERASED')";
 
+    /** FG-W2-08: the lapsed audience at any number of days (win-back automation). */
+    public List<Map<String, Object>> lapsedClients(long businessId, int days) {
+        return jdbc.queryForList(LAPSED_90D.replace("'90 days'", "'" + days + " days'"), businessId);
+    }
+
     /** Ranked by money actually collected — completed sales only, never booked-but-unpaid. */
     private static final String TOP_SPENDERS =
             "SELECT c.id, c.email, c.phone, COALESCE(SUM(s.total), 0) AS spent FROM clients c "
