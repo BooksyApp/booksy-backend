@@ -16,9 +16,11 @@ public final class BookingSources {
     public static final String WEB_LINK = "web_link";
     /** A scan of the salon's QR code. */
     public static final String QR = "qr";
+    /** The booking button the salon put on its own website (the embed widget). */
+    public static final String WIDGET = "widget";
     public static final String WEB = "web";
 
-    private static final Set<String> CUSTOMER = Set.of(WEB_MARKETPLACE, WEB_LINK, QR);
+    private static final Set<String> CUSTOMER = Set.of(WEB_MARKETPLACE, WEB_LINK, QR, WIDGET);
 
     private BookingSources() {}
 
