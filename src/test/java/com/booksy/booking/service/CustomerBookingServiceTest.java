@@ -74,7 +74,8 @@ class CustomerBookingServiceTest {
                 org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, clientService,
                 mock(com.booksy.growth.api.PromoApi.class), mock(com.booksy.growth.api.StoredValueApi.class),
                 mock(AvailabilityCalculationService.class), loyaltyApi, slotHolds,
-                mock(com.booksy.growth.api.BookingEligibilityApi.class));
+                mock(com.booksy.growth.api.BookingEligibilityApi.class),
+                new com.booksy.platform.audit.AuditLogService(jdbc));
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {

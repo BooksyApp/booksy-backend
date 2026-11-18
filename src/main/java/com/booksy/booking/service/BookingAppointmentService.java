@@ -66,9 +66,11 @@ public class BookingAppointmentService {
         + " WHERE s.appointment_id = appointments.id AND s.status = 'COMPLETED') AS paid_amount";
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.audit.AuditLogService audit;
 
-    public BookingAppointmentService(JdbcTemplate jdbc) {
+    public BookingAppointmentService(JdbcTemplate jdbc, com.booksy.platform.audit.AuditLogService audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     public record ServiceSnapshot(String name, BigDecimal price) {}
@@ -380,6 +382,8 @@ public class BookingAppointmentService {
                     "SELECT public_id FROM appointments WHERE id = ?", java.util.UUID.class, id.longValue());
             if (!pub.isEmpty()) a.setPublicId(pub.get(0));
         } catch (RuntimeException ignored) { /* the booking is saved; the id is looked up on read */ }
+        audit.record(a.getBusinessId(), null, "POST", "bookings", String.valueOf(a.getPublicId()), "/api/bookings",
+                201, "POST bookings (hub)");
         return id.longValue();
     }
 

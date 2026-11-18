@@ -22,7 +22,7 @@ class VisitOwnershipTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(true);
         UUID v = UUID.randomUUID();
-        assertThat(new BookingAppointmentService(jdbc).visitBelongsElsewhere(v, 1L, 7, " A@x.test ", "Ann", "555")).isTrue();
+        assertThat(new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc)).visitBelongsElsewhere(v, 1L, 7, " A@x.test ", "Ann", "555")).isTrue();
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), args.capture());
@@ -36,7 +36,7 @@ class VisitOwnershipTest {
     void anonymousWalkInsAreComparedByNameAndPhone() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(Object[].class))).thenReturn(false);
-        new BookingAppointmentService(jdbc).visitBelongsElsewhere(UUID.randomUUID(), 1L, null, null, "Ann", null);
+        new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc)).visitBelongsElsewhere(UUID.randomUUID(), 1L, null, null, "Ann", null);
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).queryForObject(sql.capture(), eq(Boolean.class), any(Object[].class));
         assertThat(sql.getValue()).contains("client_id IS NULL AND COALESCE(client_email, '') = ''")

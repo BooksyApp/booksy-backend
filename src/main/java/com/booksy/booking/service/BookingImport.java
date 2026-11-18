@@ -52,9 +52,11 @@ public class BookingImport {
             String note) {}
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.audit.AuditLogService audit;
 
-    public BookingImport(JdbcTemplate jdbc) {
+    public BookingImport(JdbcTemplate jdbc, com.booksy.platform.audit.AuditLogService audit) {
         this.jdbc = jdbc;
+        this.audit = audit;
     }
 
     public Plan plan(long businessId, List<Row> rows) {
@@ -167,13 +169,17 @@ public class BookingImport {
     public Plan run(long businessId, List<Row> rows) {
         Classified cl = classify(businessId, rows);
         for (Clean c : cl.clean()) {
-            jdbc.update(
+            java.util.UUID publicId = jdbc.queryForObject(
                     "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, start_time, "
                     + "end_time, status, payment_status, created_at, updated_at, service_name, client_name, client_phone, "
                     + "client_email, price, notes, booking_source) "
-                    + "VALUES (?, ?, NULL, ?, ?, ?, ?, 'CONFIRMED', NULL, NOW(), NOW(), ?, ?, ?, ?, ?, ?, 'import')",
+                    + "VALUES (?, ?, NULL, ?, ?, ?, ?, 'CONFIRMED', NULL, NOW(), NOW(), ?, ?, ?, ?, ?, ?, 'import') "
+                    + "RETURNING public_id",
+                    java.util.UUID.class,
                     businessId, c.staffId(), c.serviceId(), c.date(), c.start(), c.end(), c.serviceName(),
                     c.clientName(), c.clientPhone(), c.clientEmail(), c.price(), c.note());
+            audit.record(businessId, null, "POST", "bookings", String.valueOf(publicId), "/api/bookings/import",
+                    201, "POST bookings (import)");
         }
         return cl.plan();
     }

@@ -177,7 +177,7 @@ class AvailabilityCacheIntegrationTest {
 
     @Test
     void sameSlotBookedConcurrentlyGivesOneSuccessAndOne409() throws Exception {
-        BookingAppointmentService bookings = new BookingAppointmentService(jdbc);
+        BookingAppointmentService bookings = new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc));
         LocalDate day = DAY.plusDays(1);
         int threads = 2;
         CountDownLatch start = new CountDownLatch(1);

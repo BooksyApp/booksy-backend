@@ -92,6 +92,7 @@ public class CustomerBookingService {
     private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // UX-26: points spent at booking
     private final SlotHoldService slotHolds;   // UX-2: five-minute holds taken while a customer confirms
     private final com.booksy.growth.api.BookingEligibilityApi bookingEligibility;   // FG-W2-06: salon block
+    private final com.booksy.platform.audit.AuditLogService audit;   // booking history: record each new booking
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -1067,6 +1068,8 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
         }
         log.info("Customer booking created id={} for {}", saved.getId(), com.booksy.platform.LogMask.email(email));
+        audit.record(saved.getBusinessId(), null, "POST", "bookings", String.valueOf(saved.getPublicId()),
+                "/api/bookings", 201, "POST bookings (customer)");
 
         // The code's use is taken now, with the booking. Counting it only at the till let
         // any number of customers book with a 5-use code, and the sixth payment was then
