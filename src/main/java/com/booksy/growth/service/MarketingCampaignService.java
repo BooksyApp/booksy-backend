@@ -50,6 +50,17 @@ public class MarketingCampaignService {
     /** R02 L-10: the same audience at 60 days, for an earlier win-back than LAPSED_90D. */
     private static final String LAPSED_60D = LAPSED_90D.replace("'90 days'", "'60 days'");
 
+    /** W2-51: clients whose birthday falls in the current calendar month (birthday template). */
+    private static final String BIRTHDAY_THIS_MONTH =
+            "SELECT c.id, c.email, c.phone FROM clients c "
+            + "WHERE c.business_id = ? AND c.status NOT IN ('DELETED','ERASED') "
+            + "AND c.birthday IS NOT NULL AND EXTRACT(MONTH FROM c.birthday) = EXTRACT(MONTH FROM CURRENT_DATE)";
+
+    /** W2-51: every live client (holiday templates). Consent is applied by preview and queue, as for any segment. */
+    private static final String ALL_CLIENTS =
+            "SELECT c.id, c.email, c.phone FROM clients c "
+            + "WHERE c.business_id = ? AND c.status NOT IN ('DELETED','ERASED')";
+
     /** Ranked by money actually collected — completed sales only, never booked-but-unpaid. */
     private static final String TOP_SPENDERS =
             "SELECT c.id, c.email, c.phone, COALESCE(SUM(s.total), 0) AS spent FROM clients c "
@@ -95,7 +106,7 @@ public class MarketingCampaignService {
 
     /** The values the table's CHECK constraints accept (V73). */
     static final java.util.Set<String> CHANNELS = java.util.Set.of("EMAIL", "SMS");
-    static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_60D", "LAPSED_90D", "TOP_SPENDERS");
+    static final java.util.Set<String> SEGMENTS = java.util.Set.of("LAPSED_60D", "LAPSED_90D", "TOP_SPENDERS", "BIRTHDAY_THIS_MONTH", "ALL_CLIENTS");
     static final String TAG_SEGMENT_PREFIX = "TAG:";
 
     @Transactional
@@ -181,6 +192,8 @@ public class MarketingCampaignService {
             case "LAPSED_60D" -> jdbc.queryForList(LAPSED_60D, businessId);
             case "LAPSED_90D" -> jdbc.queryForList(LAPSED_90D, businessId);
             case "TOP_SPENDERS" -> jdbc.queryForList(TOP_SPENDERS, businessId);
+            case "BIRTHDAY_THIS_MONTH" -> jdbc.queryForList(BIRTHDAY_THIS_MONTH, businessId);
+            case "ALL_CLIENTS" -> jdbc.queryForList(ALL_CLIENTS, businessId);
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown segment: " + segment);
         };
     }
