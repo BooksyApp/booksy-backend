@@ -722,6 +722,21 @@ public class CustomerBookingService {
                     && listed.compareTo(charged) > 0) {
                 appt.setListPrice(listed);
             }
+            // FG-W2-09: the salon's quiet-hour or last-minute offer for this slot. It replaces the
+            // service price only when it is the lower price, so the two never stack.
+            BigDecimal listed = (BigDecimal) svc.get("list_price");
+            BigDecimal slotPercent = listed == null ? null : SlotDiscounts.bestPercent(jdbcTemplate,
+                    appt.getBusinessId(), appt.getAppointmentDate().atTime(appt.getStartTime()),
+                    LocalDateTime.now(SalonClock.zoneOf(jdbcTemplate, appt.getBusinessId())));
+            if (slotPercent != null) {
+                BigDecimal slotPrice = listed.multiply(BigDecimal.valueOf(100).subtract(slotPercent))
+                        .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
+                BigDecimal charged = price instanceof BigDecimal p ? p : listed;
+                if (slotPrice.compareTo(charged) < 0) {
+                    appt.setPrice(slotPrice);
+                    appt.setListPrice(listed);
+                }
+            }
             Object d = svc.get("duration");
             if (d instanceof Number) {
                 serviceDuration = ((Number) d).intValue();

@@ -36,6 +36,8 @@ final class TeamPermissions {
             // Allowed to every team member: their own time off, their own sign-in bits.
             r(On.WRITE, "^/api/time-off$", null),
             // Bookings: own ones always; others' need BOOKINGS_ALL (checked by the filter).
+            // FG-W2-09: the salon's quiet-hour and last-minute offers.
+            r(On.WRITE, "^/api/bookings/business/\\d+/slot-discounts$", TeamPermission.BOOKINGS_ALL),
             // FG-W2-03: importing another calendar's future bookings.
             r(On.WRITE, "^/api/bookings/business/\\d+/import(/preview)?$", TeamPermission.BOOKINGS_ALL),
             r(On.WRITE, "^/api/bookings(/(\\d+|[0-9a-fA-F-]{36})(/(cancel|confirm|no-show))?)?$", null),
