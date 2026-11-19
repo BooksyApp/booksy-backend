@@ -97,7 +97,7 @@ public class PublicSearchService {
         jdbc.query("SELECT b.id, b.public_id, b.name, b.city, b.cover_image_url FROM businesses b"
                         + " WHERE " + PublicStudioService.LISTED_SALON
                         + " AND lower(b.name) LIKE ? ESCAPE '\\'" + countrySql
-                        + " ORDER BY (lower(b.name) LIKE ? ESCAPE '\\') DESC, b.name LIMIT ?",
+                        + " ORDER BY (lower(b.name) LIKE ? ESCAPE '\\') DESC, b.is_promoted DESC, b.name LIMIT ?",
                 rs -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", String.valueOf(rs.getObject("public_id")));

@@ -364,6 +364,21 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    /** FG-W4-11: the salons opted in to marketplace promotion. */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
+    @GetMapping("/marketplace")
+    public List<Map<String, Object>> marketplace() {
+        return admin.promotedSalons();
+    }
+
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
+    @PutMapping("/businesses/{id}/marketplace")
+    public ResponseEntity<Void> setMarketplace(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                               @RequestBody Map<String, Object> body) {
+        admin.setMarketplacePromoted(actor(auth), id, Boolean.TRUE.equals(body.get("promoted")));
+        return ResponseEntity.noContent().build();
+    }
+
     @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.BUSINESS)
     @PutMapping("/businesses/{id}/country")
     public ResponseEntity<Void> setCountry(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,

@@ -172,6 +172,22 @@ public class PlatformAdminService {
         log.info("Business {} {} by platform admin", id, suspended ? "suspended" : "restored");
     }
 
+    /** FG-W4-11: salons that opted in to marketplace promotion, with their marketplace bookings in the last 7 days. */
+    public List<Map<String, Object>> promotedSalons() {
+        return jdbc.queryForList(
+                "SELECT b.id, b.name, b.city, b.country_code, COUNT(a.id) AS marketplace_bookings_7d "
+                + "FROM businesses b LEFT JOIN appointments a ON a.business_id = b.id "
+                + "AND a.booking_source = 'web_marketplace' AND a.status != 'CANCELLED' "
+                + "AND a.appointment_date >= CURRENT_DATE - 6 "
+                + "WHERE b.is_promoted GROUP BY b.id ORDER BY b.name LIMIT 500");
+    }
+
+    public void setMarketplacePromoted(String actor, long id, boolean promoted) {
+        int rows = jdbc.update("UPDATE businesses SET is_promoted = ? WHERE id = ?", promoted, id);
+        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
+        audit(actor, promoted ? "business.promote" : "business.unpromote", "business", String.valueOf(id), null);
+    }
+
     static final java.util.Set<String> ILK100_STATUSES =
             java.util.Set.of("applied", "accepted", "live", "waitlist", "declined");
 
