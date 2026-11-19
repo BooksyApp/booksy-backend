@@ -131,8 +131,9 @@ public class ClientService {
         int n = jdbc.update(
                 "UPDATE clients SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), "
                 + "email = COALESCE(?, email), phone = COALESCE(?, phone), notes = COALESCE(?, notes), "
+                + "patch_test_date = COALESCE(?, patch_test_date), "
                 + "updated_at = NOW() WHERE id = ? AND status <> 'DELETED'",
-                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), id);
+                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), req.patchTestDate(), id);
         if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
         return getById(id);
     }
@@ -248,6 +249,7 @@ public class ClientService {
         dto.put("zipCode", row.get("zip_code"));
         dto.put("country", row.get("country"));
         dto.put("notes", row.get("notes"));
+        dto.put("patchTestDate", row.get("patch_test_date") == null ? null : row.get("patch_test_date").toString());
         dto.put("avatarUrl", row.get("avatar_url"));
         dto.put("preferredLanguage", row.get("preferred_language"));
         dto.put("preferredContactMethod", row.get("preferred_contact_method"));

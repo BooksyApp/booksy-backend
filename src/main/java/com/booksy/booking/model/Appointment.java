@@ -107,6 +107,10 @@ public class Appointment {
     @Column(name = "travel_fee")
     private BigDecimal travelFee;
 
+    /** FG-W4-01: read-only, set from the query (allergy note or patch-test date); not a column. */
+    @jakarta.persistence.Transient
+    private boolean clientAlert;
+
     // customer-app: what they said they would pay with when booking (SALON / GIFT_CARD /
     // WALLET), and the card they named if it was a gift card.
     @Column(name = "payment_preference")

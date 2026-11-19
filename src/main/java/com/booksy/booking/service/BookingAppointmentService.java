@@ -43,6 +43,9 @@ public class BookingAppointmentService {
         + "appointment_date, start_time, end_time, status, payment_status, "
         + "service_name, client_name, client_email, client_phone, price, color, notes, "
         + "client_address, travel_fee, "
+        // FG-W4-01: the client has an allergy note or a patch-test date (calendar warning icon).
+        + "(EXISTS (SELECT 1 FROM client_notes cn WHERE cn.client_id = appointments.client_id AND cn.kind = 'ALLERGY') "
+        + "OR EXISTS (SELECT 1 FROM clients cl WHERE cl.id = appointments.client_id AND cl.patch_test_date IS NOT NULL)) AS client_alert, "
         // #35: the deposit columns have existed since V41/V71 — without them every
         // read path returned depositAmount=0 / depositPaid=false, so the manager app
         // could never see a requested deposit and admin/customer views disagreed.
@@ -102,6 +105,7 @@ public class BookingAppointmentService {
             a.setNotes(rs.getString("notes"));
             a.setClientAddress(rs.getString("client_address"));
             a.setTravelFee(rs.getBigDecimal("travel_fee"));
+            a.setClientAlert(rs.getBoolean("client_alert"));
             // #35: deposit columns (NOT NULL DEFAULT 0/false since V41; requested-at nullable since V71)
             a.setDepositAmount(rs.getBigDecimal("deposit_amount"));
             a.setDepositPaid(rs.getBoolean("deposit_paid"));
