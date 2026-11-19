@@ -65,6 +65,13 @@ public class BusinessController {
     }
 
     /** PUT /api/businesses/{id}/settings — partial update (#292). */
+    /** FG-W4-13: the salon's Google review link, offered to customers who rate 4 or 5 stars. */
+    @PutMapping("/{id}/google-review-link")
+    public Map<String, Object> updateGoogleReviewLink(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+            @RequestBody Map<String, String> body) {
+        return businessService.updateGoogleReviewUrl(id, body.get("url"));
+    }
+
     @PutMapping("/{id}/settings")
     public BusinessSettingsDto updateSettings(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
             @Valid @RequestBody BusinessSettingsUpdateRequest body) {

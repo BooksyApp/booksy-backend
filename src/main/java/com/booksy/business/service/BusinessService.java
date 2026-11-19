@@ -141,7 +141,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -155,7 +155,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         List<Map<String, Object>> out = new java.util.ArrayList<>();
         for (Map<String, Object> r : rows) {
@@ -168,7 +168,7 @@ public class BusinessService {
         // Salons this account works at as an invited team member, with the role the salon
         // gave them — the manager app opens these the same way, and limits by myRole.
         List<Map<String, Object>> team = jdbc.queryForList(
-                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, "
+                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, b.google_review_url, "
                         + "s.id AS my_staff_id, r.name AS my_role, r.is_owner AS my_is_owner, r.permissions AS my_permissions "
                         + "FROM staff s JOIN businesses b ON b.id = s.business_id "
                         + "LEFT JOIN business_roles r ON r.id = s.role_id "
@@ -374,8 +374,25 @@ public class BusinessService {
         dto.put("healthSafetyNote", row.get("health_safety_note"));
         dto.put("onlineBookingEnabled", row.get("online_booking_enabled"));
         dto.put("minBookingNoticeMinutes", row.get("min_booking_notice_minutes"));
+        dto.put("googleReviewUrl", row.get("google_review_url"));
         dto.put("maxBookingDaysAhead", row.get("max_booking_days_ahead"));
         dto.put("acceptedPaymentMethods", row.get("accepted_payment_methods"));
         return dto;
+    }
+
+    /**
+     * FG-W4-13: the salon's Google review link, offered to a customer who rates 4 or 5 stars. It is
+     * optional and nothing is given for posting a review. A blank value clears it.
+     */
+    public Map<String, Object> updateGoogleReviewUrl(long id, String url) {
+        String value = url == null ? "" : url.trim();
+        if (value.length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The review link is too long");
+        }
+        if (!value.isEmpty() && !value.matches("(?i)^https://[^\\s<>\"']+$")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The review link must start with https://");
+        }
+        jdbc.update("UPDATE businesses SET google_review_url = NULLIF(?, '') WHERE id = ?", value, id);
+        return Map.of("googleReviewUrl", value);
     }
 }

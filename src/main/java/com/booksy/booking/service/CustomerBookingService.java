@@ -178,7 +178,7 @@ public class CustomerBookingService {
         // in hand, rather than a join per row.
         Map<Long, Map<String, Object>> businesses = lookupById(appts.stream()
                 .map(Appointment::getBusinessId).filter(id -> id > 0).distinct().toList(),
-                "SELECT id, name, address, cover_image_url, phone, latitude, longitude, currency "
+                "SELECT id, name, address, cover_image_url, phone, latitude, longitude, currency, google_review_url "
                 + "FROM businesses WHERE id IN (%s)");
         // staffId is 0 for "no preference", which is a real answer and not a staff row.
         Map<Long, Map<String, Object>> staff = lookupById(appts.stream()
@@ -238,6 +238,8 @@ public class CustomerBookingService {
             row.put("businessPhone", biz == null ? null : biz.get("phone"));
             // The salon's currency: a customer's bookings can span salons in different countries.
             row.put("currency", biz == null ? null : biz.get("currency"));
+            // FG-W4-13: the salon's Google review link, shown after a 4 or 5 star review.
+            row.put("googleReviewUrl", biz == null ? null : biz.get("google_review_url"));
             row.put("coverImageUrl", biz == null ? null : biz.get("cover_image_url"));
             // Where the salon actually is. Without these the app pinned every booking to a
             // fixed point in Krakow and sent directions there — to a place the customer
