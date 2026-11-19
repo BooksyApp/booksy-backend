@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.booking.dto.SaleRequest;
 import com.booksy.booking.service.InvoiceService;
 import com.booksy.booking.service.SaleRefundService;
+import com.booksy.booking.service.SalesLedgerService;
 import com.booksy.booking.service.SalesService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
@@ -38,11 +39,35 @@ public class SalesController {
     private final SalesService sales;
     private final InvoiceService invoices;
     private final SaleRefundService saleRefunds;
+    private final SalesLedgerService ledger;
 
-    public SalesController(SalesService sales, InvoiceService invoices, SaleRefundService saleRefunds) {
+    public SalesController(SalesService sales, InvoiceService invoices, SaleRefundService saleRefunds,
+            SalesLedgerService ledger) {
         this.sales = sales;
         this.invoices = invoices;
         this.saleRefunds = saleRefunds;
+        this.ledger = ledger;
+    }
+
+    /**
+     * HUB-V3: the payments ledger — every payment in a period (till sales with their tenders,
+     * refunds and what is owed, online gift cards and wallet top-ups), with daily and per-method
+     * totals. Filters: method (CASH, CARD_TERMINAL, GIFT_CARD, WALLET, ONLINE, DEBT…), staffId,
+     * status (PAID, PARTIAL, OWED, REFUNDED, PART_REFUNDED, VOID) and q (client or bill number).
+     */
+    @GetMapping("/business/{businessId}/ledger")
+    @com.booksy.platform.ids.api.IdsOut(
+            value = PublicIdKind.BUSINESS,
+            nested = @com.booksy.platform.ids.api.IdsOut.Nest(key = "rows", kind = PublicIdKind.SALE))
+    public Map<String, Object> ledger(
+            @PathVariable long businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String method,
+            @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Long staffId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q) {
+        return ledger.ledger(businessId, from, to, method, staffId, status, q);
     }
 
     @GetMapping("/business/{businessId}")

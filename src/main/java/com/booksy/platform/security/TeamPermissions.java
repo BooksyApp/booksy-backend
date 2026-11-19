@@ -58,6 +58,8 @@ final class TeamPermissions {
             // FG-W5-06: the monthly revenue plan sits in the analytics revenue report.
             r(On.ANY, "^/api/businesses/\\d+/revenue-plan(/.*)?$", TeamPermission.ANALYTICS),
             r(On.ANY, "^/api/sales/business/\\d+/invoices$", TeamPermission.MONEY),
+            // HUB-V3: the payments ledger is the money view (refunds, debts, online payments).
+            r(On.ANY, "^/api/sales/business/\\d+/ledger$", TeamPermission.MONEY),
             r(On.READ, "^/api/sales(/.*)?$", TeamPermission.SALES_VIEW),
             r(On.WRITE, "^/api/payments/refund(/.*)?$", TeamPermission.REFUNDS),
             // FG-W6-08: a till refund. The service still requires the owner or a manager role.
@@ -79,7 +81,7 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/businesses/\\d+/shop/products/[^/]+$", TeamPermission.CATALOG),
             r(On.WRITE, "^/api/clients/[^/]+/wallet/top-ups/[^/]+/refund$", TeamPermission.MONEY),
             r(On.ANY, "^/api/(commissions|commission-rules)(/.*)?$", TeamPermission.MONEY),
-            r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices)(/.*)?$", TeamPermission.MONEY),
+            r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices|tax-summary)(/.*)?$", TeamPermission.MONEY),
             // FG-W1-08: the salon's costs and profit are the owner's / bookkeeper's, not the floor's.
             r(On.ANY, "^/api/businesses/\\d+/(expenses|profit-and-loss)(/.*)?$", TeamPermission.MONEY),
             // FG-W1-07: anyone clocks in/out; the timesheet itself (all staff) and corrections are

@@ -57,6 +57,27 @@ public class ExpenseService {
         return jdbc.queryForMap("SELECT * FROM expenses WHERE id = ?", id);
     }
 
+    /** HUB-V3: change an expense of this salon; fields left out keep their value. */
+    @Transactional
+    public Map<String, Object> update(long businessId, long expenseId, Map<String, Object> body) {
+        BigDecimal amount = body.containsKey("amount") ? decimal(body.get("amount")) : null;
+        if (amount != null && amount.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An expense needs an amount");
+        }
+        int rows = jdbc.update(
+                "UPDATE expenses SET category = COALESCE(?, category), description = CASE WHEN ? THEN ? ELSE description END, "
+                + "amount = COALESCE(?, amount), spent_on = COALESCE(?::date, spent_on), "
+                + "recurs_monthly = COALESCE(?, recurs_monthly), note = CASE WHEN ? THEN ? ELSE note END "
+                + "WHERE id = ? AND business_id = ?",
+                body.get("category"), body.containsKey("description"), body.get("description"),
+                amount, body.get("spentOn"), body.get("recursMonthly"), body.containsKey("note"), body.get("note"),
+                expenseId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such expense");
+        }
+        return jdbc.queryForMap("SELECT * FROM expenses WHERE id = ? AND business_id = ?", expenseId, businessId);
+    }
+
     @Transactional
     public void delete(long businessId, long expenseId) {
         int rows = jdbc.update("DELETE FROM expenses WHERE id = ? AND business_id = ?", expenseId, businessId);
@@ -119,6 +140,65 @@ public class ExpenseService {
                 + "FROM expenses WHERE business_id = ? AND spent_on BETWEEN ? AND ? "
                 + "GROUP BY category ORDER BY amount DESC", businessId, from, to));
 
+        return out;
+    }
+
+    /**
+     * HUB-V3 profit page: {@link #profitAndLoss} month by month for the last {@code months}
+     * months up to {@code end}, with the marketplace commission booqi charges for each month
+     * (from salon billing's commission statements, when that table exists) taken off too.
+     * Each month is its own date-bounded set of the same queries, so revenue counts once.
+     */
+    public Map<String, Object> monthly(long businessId, LocalDate end, int months) {
+        int n = Math.max(1, Math.min(months, 24));
+        LocalDate last = end.withDayOfMonth(1);
+        boolean hasCommission = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT to_regclass('public.commission_statements') IS NOT NULL", Boolean.class));
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        BigDecimal[] sum = {BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
+        for (int i = n - 1; i >= 0; i--) {
+            LocalDate from = last.minusMonths(i);
+            LocalDate to = from.plusMonths(1).minusDays(1);
+            if (to.isAfter(end)) to = end;
+            Map<String, Object> pl = profitAndLoss(businessId, from, to);
+            BigDecimal commission = hasCommission
+                    ? nz(jdbc.queryForObject("SELECT COALESCE(SUM(commission_amount), 0) FROM commission_statements "
+                            + "WHERE business_id = ? AND period = ?", BigDecimal.class, businessId, from))
+                    : BigDecimal.ZERO;
+            BigDecimal revenue = (BigDecimal) pl.get("revenue");
+            BigDecimal costs = (BigDecimal) pl.get("costs");
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("month", from.toString().substring(0, 7));
+            r.put("takings", pl.get("takings"));
+            r.put("refunds", pl.get("refunds"));
+            r.put("revenue", revenue);
+            r.put("wages", pl.get("wages"));
+            r.put("expenses", pl.get("otherCosts"));
+            r.put("commission", commission);
+            r.put("profit", revenue.subtract(costs).subtract(commission));
+            rows.add(r);
+            sum[0] = sum[0].add(revenue);
+            sum[1] = sum[1].add((BigDecimal) pl.get("otherCosts"));
+            sum[2] = sum[2].add((BigDecimal) pl.get("wages"));
+            sum[3] = sum[3].add(commission);
+            sum[4] = sum[4].add((BigDecimal) pl.get("refunds"));
+        }
+        LocalDate first = last.minusMonths(n - 1);
+        Map<String, Object> totals = new LinkedHashMap<>();
+        totals.put("revenue", sum[0]);
+        totals.put("refunds", sum[4]);
+        totals.put("expenses", sum[1]);
+        totals.put("wages", sum[2]);
+        totals.put("commission", sum[3]);
+        totals.put("profit", sum[0].subtract(sum[1]).subtract(sum[2]).subtract(sum[3]));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("months", rows);
+        out.put("totals", totals);
+        out.put("byCategory", jdbc.queryForList(
+                "SELECT category, COALESCE(SUM(amount), 0) AS amount, COUNT(*) AS entries "
+                + "FROM expenses WHERE business_id = ? AND spent_on BETWEEN ? AND ? "
+                + "GROUP BY category ORDER BY amount DESC", businessId, first, end));
+        out.put("commissionTracked", hasCommission);
         return out;
     }
 

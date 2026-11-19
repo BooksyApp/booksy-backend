@@ -106,6 +106,13 @@ public class SalonDayController {
         return expenses.add(businessId, IdRefs.withId(publicIds, body, "supplierId", PublicIdKind.SUPPLIER));
     }
 
+    @PutMapping("/expenses/{expenseId}")
+    @IdsOut(PublicIdKind.EXPENSE)
+    public Map<String, Object> updateExpense(@PathVariable long businessId,
+            @PathVariable @IdOf(PublicIdKind.EXPENSE) long expenseId, @RequestBody Map<String, Object> body) {
+        return expenses.update(businessId, expenseId, body);
+    }
+
     @DeleteMapping("/expenses/{expenseId}")
     public void deleteExpense(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.EXPENSE) long expenseId) {
         expenses.delete(businessId, expenseId);
@@ -118,6 +125,16 @@ public class SalonDayController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return expenses.profitAndLoss(businessId, from, to);
+    }
+
+    /** HUB-V3: profit month by month (revenue − refunds − expenses − wages − booqi commission). */
+    @GetMapping("/profit-and-loss/monthly")
+    @IdsOut(PublicIdKind.EXPENSE)
+    public Map<String, Object> profitByMonth(
+            @PathVariable long businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
+            @RequestParam(defaultValue = "12") int months) {
+        return expenses.monthly(businessId, end != null ? end : LocalDate.now(), months);
     }
 
     // ----- the printed sheet -----

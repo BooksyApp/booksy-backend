@@ -240,4 +240,28 @@ public class IssuedInvoiceService {
 
     /** What the customer wants on the document. All optional — a private customer gives none of it. */
     public record BuyerDetails(String name, String address, String taxNumber, String email) {}
+
+    /**
+     * HUB-V3 tax page: the tax on the invoices this salon issued in a period, by rate and by month
+     * (void invoices left out). Only what the invoices record — no tax rules are applied here.
+     */
+    public Map<String, Object> taxSummary(long businessId, LocalDate from, LocalDate to) {
+        LocalDate end = to != null ? to : LocalDate.now();
+        LocalDate start = from != null ? from : end.withDayOfYear(1);
+        if (start.isAfter(end)) start = end;
+        String where = "FROM invoices WHERE business_id = ? AND issued_on BETWEEN ? AND ? AND status = 'ISSUED' ";
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("period", Map.of("start", start.toString(), "end", end.toString()));
+        out.put("totals", jdbc.queryForMap("SELECT COUNT(*) AS count, COALESCE(SUM(net_amount), 0) AS net, "
+                + "COALESCE(SUM(tax_amount), 0) AS tax, COALESCE(SUM(gross_amount), 0) AS gross " + where, businessId, start, end));
+        out.put("byRate", jdbc.queryForList("SELECT tax_rate AS rate, COUNT(*) AS count, COALESCE(SUM(net_amount), 0) AS net, "
+                + "COALESCE(SUM(tax_amount), 0) AS tax, COALESCE(SUM(gross_amount), 0) AS gross " + where
+                + "GROUP BY tax_rate ORDER BY tax_rate DESC", businessId, start, end));
+        out.put("byMonth", jdbc.queryForList("SELECT to_char(issued_on, 'YYYY-MM') AS month, COUNT(*) AS count, "
+                + "COALESCE(SUM(net_amount), 0) AS net, COALESCE(SUM(tax_amount), 0) AS tax, COALESCE(SUM(gross_amount), 0) AS gross "
+                + where + "GROUP BY 1 ORDER BY 1", businessId, start, end));
+        out.put("voided", jdbc.queryForObject("SELECT COUNT(*) FROM invoices WHERE business_id = ? AND issued_on BETWEEN ? AND ? "
+                + "AND status = 'VOID'", Long.class, businessId, start, end));
+        return out;
+    }
 }

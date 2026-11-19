@@ -162,6 +162,15 @@ public class MoneyController {
 
     // ----- invoices -----
 
+    /** HUB-V3: tax on issued invoices by rate and month, for the tax page and its export. */
+    @GetMapping("/tax-summary")
+    @com.booksy.platform.ids.api.IdsOut(PublicIdKind.BUSINESS)
+    public Map<String, Object> taxSummary(@PathVariable long businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return invoices.taxSummary(businessId, from, to);
+    }
+
     @com.booksy.payment.PaymentIdsOut.Out(PublicIdKind.INVOICE)
     @GetMapping("/invoices")
     public List<Map<String, Object>> invoices(@PathVariable long businessId,
