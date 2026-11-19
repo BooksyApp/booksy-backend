@@ -385,8 +385,9 @@ public class BookingAppointmentService {
             // WHERE NOT EXISTS matched → 0 rows inserted → RETURNING produced nothing.
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
         } catch (DataIntegrityViolationException e) {
-            // The EXCLUDE constraint fired (two requests raced the WHERE NOT EXISTS).
-            throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
+            // The EXCLUDE constraint fired (two requests raced the WHERE NOT EXISTS) — or some
+            // other integrity error, which must not be reported as a taken slot.
+            throw integrityError(e);
         }
         if (id == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
@@ -446,7 +447,7 @@ public class BookingAppointmentService {
                 + "WHERE id = ?" + guard,
                 args.toArray());
         } catch (DataIntegrityViolationException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
+            throw integrityError(e);
         }
         if (rows == 0) {
             boolean stillExists = Boolean.TRUE.equals(jdbc.queryForObject(
@@ -455,6 +456,21 @@ public class BookingAppointmentService {
                     ? new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN)
                     : new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId);
         }
+    }
+
+    /** 23P01 = exclusion_violation (the staff overlap constraint); anything else is a data problem. */
+    static ResponseStatusException integrityError(DataIntegrityViolationException e) {
+        Throwable c = e;
+        while (c != null) {
+            if (c instanceof java.sql.SQLException sql && "23P01".equals(sql.getSQLState())) {
+                return new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
+            }
+            c = c.getCause();
+        }
+        org.slf4j.LoggerFactory.getLogger(BookingAppointmentService.class)
+                .warn("Booking not saved, integrity error: {}", e.getMostSpecificCause().getMessage());
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "The booking could not be saved: one of the fields is invalid or too long");
     }
 
     public void markStatus(long bookingId, String status) {
