@@ -67,6 +67,10 @@ public class WaitlistEntry {
     @Column(name = "preferred_end_time")
     private java.time.LocalTime preferredEndTime;
 
+    /** The exact start time the client wanted when they joined; null = not stored (old rows). */
+    @Column(name = "preferred_time")
+    private java.time.LocalTime preferredTime;
+
     /** Salon switch: tell this client automatically when a matching slot frees up. */
     @Column(name = "auto_notify", nullable = false)
     private boolean autoNotify = true;

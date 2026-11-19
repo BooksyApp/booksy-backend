@@ -51,6 +51,21 @@ class WaitlistServiceTest {
     }
 
     @Test
+    void joinStoresTheTimeTheCustomerTriedToBook() {
+        when(repo.save(any(WaitlistEntry.class))).thenAnswer(i -> i.getArgument(0));
+        when(jdbc.query(org.mockito.ArgumentMatchers.contains("SELECT business_id FROM"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), any())).thenReturn(1L);
+
+        WaitlistEntry saved = svc.join("cust@x.test", new WaitlistRequest(1L, null, 5L, "Cust", null,
+                LocalDate.of(2026, 9, 21), null, java.time.LocalTime.of(10, 0), java.time.LocalTime.of(12, 0),
+                java.time.LocalTime.of(10, 30)));
+
+        assertThat(saved.getPreferredTime()).isEqualTo(java.time.LocalTime.of(10, 30));
+        assertThat(saved.getPreferredStartTime()).isEqualTo(java.time.LocalTime.of(10, 0));
+        assertThat(saved.getStaffId()).isNull(); // any master
+    }
+
+    @Test
     void cancelSomeoneElsesEntryIs403() {
         WaitlistEntry entry = new WaitlistEntry();
         entry.setId(1L);

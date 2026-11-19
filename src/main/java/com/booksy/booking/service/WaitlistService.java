@@ -67,6 +67,7 @@ public class WaitlistService {
             entry.setPreferredStartTime(req.preferredStartTime());
             entry.setPreferredEndTime(req.preferredEndTime());
         }
+        entry.setPreferredTime(req.preferredTime());
         entry.setStatus("WAITING");
         entry.setPreferredLocale(req.locale() == null || req.locale().isBlank() ? "" // unknown: salon country decides
                 : com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
@@ -138,6 +139,7 @@ public class WaitlistService {
             row.put("staffName", nameOf("staff", e.getStaffId()));
             row.put("preferredStartTime", e.getPreferredStartTime() == null ? null : e.getPreferredStartTime().toString());
             row.put("preferredEndTime", e.getPreferredEndTime() == null ? null : e.getPreferredEndTime().toString());
+            row.put("preferredTime", e.getPreferredTime() == null ? null : e.getPreferredTime().toString());
             row.put("autoNotify", e.isAutoNotify());
             row.put("slotFreedAt", e.getSlotFreedAt() == null ? null : e.getSlotFreedAt().toString());
             row.put("freedStaffId", e.getFreedStaffId());
