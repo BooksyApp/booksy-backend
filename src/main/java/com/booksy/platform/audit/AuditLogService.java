@@ -30,7 +30,7 @@ public class AuditLogService {
     }
 
     public List<Map<String, Object>> forBusiness(long businessId, java.time.LocalDate from,
-            java.time.LocalDate to, String entityId, int limit, int offset) {
+            java.time.LocalDate to, String entityId, String actor, int limit, int offset) {
         StringBuilder sql = new StringBuilder(
                 "SELECT a.id, a.business_id, a.actor_user_id, a.method, a.entity_type, a.entity_id, a.path, a.status, "
                 + "a.summary, a.created_at, TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS actor_name "
@@ -39,6 +39,12 @@ public class AuditLogService {
         if (entityId != null && !entityId.isBlank()) {
             sql.append(" AND a.entity_id = ?");
             args.add(entityId.trim());
+        }
+        if (actor != null && !actor.isBlank()) {
+            // FG-W5-12: search by the actor's name; LIKE wildcards in the input are escaped.
+            String pattern = actor.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            sql.append(" AND TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) ILIKE ?");
+            args.add("%" + pattern + "%");
         }
         if (from != null) {
             sql.append(" AND a.created_at >= ?");
