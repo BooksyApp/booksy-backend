@@ -35,6 +35,8 @@ final class TeamPermissions {
             r(On.ANY, "^/api/analytics/owner(/.*)?$", null),
             // FG-W5-08: the owner's switch for sharing clients across their salons.
             r(On.ANY, "^/api/clients/sharing$", null),
+            // The owner's cross-salon client list, history and adopt: other salons' clients are not a team member's to browse.
+            r(On.ANY, "^/api/clients/shared(/.*)?$", null),
             // FG-W5-11: API keys and webhooks give a program the salon's data; only the owner hands that out.
             r(On.ANY, "^/api/businesses/\\d+/(api-keys|webhooks)(/.*)?$", null),
             // FG-W5-10: the central service and price list is the owner's.

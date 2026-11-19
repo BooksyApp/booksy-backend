@@ -43,8 +43,17 @@ public class SharedClientController {
     @GetMapping("/shared")
     @IdsOut(value = PublicIdKind.CLIENT, keys = {@IdsOut.Key(name = "salonId", kind = PublicIdKind.BUSINESS)})
     public List<Map<String, Object>> search(@RequestParam @IdOf(PublicIdKind.BUSINESS) long businessId,
-                                            @RequestParam(required = false) String q) {
-        return shared.search(businessId, q);
+                                            @RequestParam(required = false) String q,
+                                            @RequestParam(defaultValue = "false") boolean includeOwn) {
+        return shared.search(businessId, q, includeOwn);
+    }
+
+    /** One client's visits across the owner's salons (owner-only; the client must belong to ?businessId=). */
+    @GetMapping("/shared/{clientId}/visits")
+    @IdsOut(value = PublicIdKind.APPOINTMENT, keys = {@IdsOut.Key(name = "salonId", kind = PublicIdKind.BUSINESS)})
+    public List<Map<String, Object>> visits(@PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
+                                            @RequestParam @IdOf(PublicIdKind.BUSINESS) long businessId) {
+        return shared.ownerVisits(businessId, clientId);
     }
 
     /** Adds a shared client to this salon so it can be booked here. */

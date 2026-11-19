@@ -66,6 +66,9 @@ class SharedClientIsolationTest {
         jdbc.update("INSERT INTO businesses (id, name, status, owner_id) VALUES (?, 'B1', 'ACTIVE', ?) ON CONFLICT (id) DO NOTHING", SALON_B1, OWNER_B);
         jdbc.update("INSERT INTO clients (id, business_id, first_name, last_name, phone, notes) VALUES (?, ?, 'Leyla', 'Hasanova', '+994500000001', 'allergic to latex') ON CONFLICT (id) DO NOTHING",
                 CLIENT_A2, SALON_A2);
+        // Rows other tests of this class leave behind (visits, extra clients, adopted copies).
+        jdbc.update("DELETE FROM appointments WHERE client_id IN (SELECT id FROM clients WHERE id IN (9401, 9402, 9403) OR shared_from_client_id IN (9401, 9402, 9403))");
+        jdbc.update("DELETE FROM clients WHERE id IN (9402, 9403) OR shared_from_client_id IN (9401, 9402, 9403)");
         jdbc.update("DELETE FROM owner_client_sharing WHERE owner_id IN (?, ?)", OWNER_A, OWNER_B);
     }
 
@@ -111,5 +114,38 @@ class SharedClientIsolationTest {
         assertThat(shared.adopt(SALON_A1, CLIENT_A2)).isEqualTo(local);
         assertThat(shared.search(SALON_A1, "leyla")).singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("alreadyAdded", true));
+    }
+
+    @Test
+    void oneListAcrossTheOwnersSalons_includesTheWorkingSalonOnlyOnRequest() {
+        shared.setSharing(OWNER_A, true);
+        jdbc.update("INSERT INTO clients (id, business_id, first_name, phone) VALUES (9402, ?, 'Own', '+994500000002') ON CONFLICT (id) DO NOTHING", SALON_A1);
+
+        assertThat(shared.search(SALON_A1, "", false)).extracting(r -> r.get("firstName")).doesNotContain("Own");
+        assertThat(shared.search(SALON_A1, "", true)).extracting(r -> r.get("firstName")).contains("Own", "Leyla");
+        // Never another owner's clients, even with the flag.
+        assertThat(shared.search(SALON_B1, "", true)).extracting(r -> r.get("firstName")).doesNotContain("Own", "Leyla");
+    }
+
+    @Test
+    void aClientsHistoryShowsVisitsFromAllTheOwnersSalonsOnlyWhenSharing() {
+        jdbc.update("INSERT INTO staff (id, business_id, name) VALUES (9501, ?, 'S1') ON CONFLICT (id) DO NOTHING", SALON_A1);
+        jdbc.update("INSERT INTO staff (id, business_id, name) VALUES (9502, ?, 'S2') ON CONFLICT (id) DO NOTHING", SALON_A2);
+        jdbc.update("INSERT INTO services (id, business_id, name, price) VALUES (9601, ?, 'Cut', 10) ON CONFLICT (id) DO NOTHING", SALON_A1);
+        jdbc.update("INSERT INTO services (id, business_id, name, price) VALUES (9602, ?, 'Color', 20) ON CONFLICT (id) DO NOTHING", SALON_A2);
+        jdbc.update("DELETE FROM appointments WHERE client_id IN (9401, 9403)");
+        jdbc.update("INSERT INTO clients (id, business_id, first_name, phone) VALUES (9403, ?, 'Leyla', '+994 50 000 00 01') ON CONFLICT (id) DO NOTHING", SALON_A1);
+        jdbc.update("INSERT INTO appointments (business_id, staff_id, service_id, client_id, appointment_date, start_time, end_time, status, price) "
+                + "VALUES (?, 9501, 9601, 9403, '2026-01-10', '10:00', '11:00', 'COMPLETED', 10)", SALON_A1);
+        jdbc.update("INSERT INTO appointments (business_id, staff_id, service_id, client_id, appointment_date, start_time, end_time, status, price) "
+                + "VALUES (?, 9502, 9602, 9401, '2026-02-10', '10:00', '11:00', 'COMPLETED', 20)", SALON_A2);
+
+        // Sharing off: only this salon's own visit.
+        assertThat(shared.ownerVisits(SALON_A1, 9403)).extracting(r -> r.get("salon_name")).containsExactly("A1");
+
+        shared.setSharing(OWNER_A, true);
+        assertThat(shared.ownerVisits(SALON_A1, 9403)).extracting(r -> r.get("salon_name")).containsExactly("A2", "A1");
+        // The client must belong to the salon named: another salon's id returns nothing.
+        assertThat(shared.ownerVisits(SALON_B1, 9403)).isEmpty();
     }
 }

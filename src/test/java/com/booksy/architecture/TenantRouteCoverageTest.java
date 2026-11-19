@@ -39,6 +39,7 @@ class TenantRouteCoverageTest {
 
     /** Reviewed 2026-11-16 (security audit). Key: "METHOD /path/template". */
     static final Map<String, String> SELF_SCOPED = Map.ofEntries(
+            Map.entry("GET /api/notifications/device-tokens/web-push-key", "the public VAPID key, the same for everyone; no tenant data"),
             Map.entry("POST /api/payment-confirmation", "body businessId required by the service, checked by the filter"),
             Map.entry("POST /api/referrals/codes", "body businessId required by the service, checked by the filter"),
             Map.entry("POST /api/referrals/use", "body businessId required; service matches it to the code (SEC-21)"),

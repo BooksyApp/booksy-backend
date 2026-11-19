@@ -40,6 +40,14 @@ public class SharedClientService {
 
     /** Clients of the other salons of this salon's owner, when that owner shares. Name, contact, notes, visit summary. */
     public List<Map<String, Object>> search(long businessId, String query) {
+        return search(businessId, query, false);
+    }
+
+    /**
+     * The one client list across the owner's salons: with {@code includeOwn} this salon's own
+     * clients are listed too (marked {@code ownSalon}), so the owner searches everything in one place.
+     */
+    public List<Map<String, Object>> search(long businessId, String query, boolean includeOwn) {
         String q = query == null ? "" : query.trim().toLowerCase();
         String pattern = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         List<Map<String, Object>> rows = jdbc.queryForList(
@@ -49,7 +57,7 @@ public class SharedClientService {
                         + "(SELECT MAX(a.appointment_date) FROM appointments a WHERE a.business_id = c.business_id AND a.client_id = c.id AND a.status = 'COMPLETED') AS last_visit, "
                         + "EXISTS (SELECT 1 FROM clients l WHERE l.business_id = dst.id AND l.shared_from_client_id = c.id) AS already_added "
                         + "FROM businesses dst "
-                        + "JOIN businesses src ON src.owner_id = dst.owner_id AND src.id <> dst.id "
+                        + "JOIN businesses src ON src.owner_id = dst.owner_id AND (src.id <> dst.id OR ?) "
                         + "JOIN clients c ON c.business_id = src.id "
                         + "WHERE dst.id = ? "
                         + "AND EXISTS (SELECT 1 FROM owner_client_sharing s WHERE s.owner_id = dst.owner_id AND s.share_clients) "
@@ -58,7 +66,7 @@ public class SharedClientService {
                         + "  OR LOWER(COALESCE(c.phone, '')) LIKE ? ESCAPE '\\' "
                         + "  OR LOWER(COALESCE(c.email, '')) LIKE ? ESCAPE '\\') "
                         + "ORDER BY c.first_name, c.id LIMIT 30",
-                businessId, pattern, pattern, pattern);
+                includeOwn, businessId, pattern, pattern, pattern);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> r : rows) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -73,9 +81,40 @@ public class SharedClientService {
             m.put("visits", r.get("visits"));
             m.put("lastVisit", r.get("last_visit"));
             m.put("alreadyAdded", Boolean.TRUE.equals(r.get("already_added")));
+            m.put("ownSalon", r.get("salon_id") instanceof Number n && n.longValue() == businessId);
             out.add(m);
         }
         return out;
+    }
+
+    /**
+     * One client's visits across the owner's salons, newest first, each with its salon's name.
+     * The client is named in {@code businessId} (a row of that salon); the same person in the
+     * owner's other salons is found by the adoption link or an equal e-mail / phone. Only when
+     * the owner shares; otherwise just this salon's own visits come back.
+     */
+    public List<Map<String, Object>> ownerVisits(long businessId, long clientId) {
+        return jdbc.queryForList(
+                "WITH me AS (SELECT c.id, c.shared_from_client_id AS src, LOWER(COALESCE(c.email, '')) AS email, "
+                        + "  regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') AS ph, b.owner_id "
+                        + "  FROM clients c JOIN businesses b ON b.id = c.business_id "
+                        + "  WHERE c.id = ? AND c.business_id = ?), "
+                        + "sharing AS (SELECT EXISTS (SELECT 1 FROM owner_client_sharing s, me WHERE s.owner_id = me.owner_id AND s.share_clients) AS on_), "
+                        + "same AS (SELECT c2.id FROM clients c2 JOIN businesses b2 ON b2.id = c2.business_id, me, sharing "
+                        + "  WHERE c2.id = me.id OR (sharing.on_ AND b2.owner_id = me.owner_id AND COALESCE(c2.status, 'ACTIVE') <> 'DELETED' AND ("
+                        + "    c2.shared_from_client_id = me.id OR c2.id = me.src "
+                        + "    OR (me.src IS NOT NULL AND c2.shared_from_client_id = me.src) "
+                        + "    OR (me.email <> '' AND LOWER(COALESCE(c2.email, '')) = me.email) "
+                        + "    OR (length(me.ph) >= 7 AND regexp_replace(COALESCE(c2.phone, ''), '[^0-9]', '', 'g') = me.ph)))) "
+                        + "SELECT a.appointment_date, a.start_time, a.end_time, a.status, a.price, "
+                        + "  s.name AS service_name, st.name AS staff_name, bz.id AS salon_id, bz.name AS salon_name "
+                        + "FROM appointments a "
+                        + "JOIN same ON same.id = a.client_id "
+                        + "JOIN businesses bz ON bz.id = a.business_id "
+                        + "LEFT JOIN services s ON s.id = a.service_id "
+                        + "LEFT JOIN staff st ON st.id = a.staff_id "
+                        + "ORDER BY a.appointment_date DESC, a.start_time DESC LIMIT 200",
+                clientId, businessId);
     }
 
     /**
