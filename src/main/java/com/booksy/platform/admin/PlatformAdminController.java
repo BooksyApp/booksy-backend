@@ -233,6 +233,12 @@ public class PlatformAdminController {
         return admin.overview();
     }
 
+    /** Daily bookings, new customers and new salons for the dashboard chart (admin app only). */
+    @GetMapping("/trends")
+    public Map<String, Object> trends(@RequestParam(required = false) Integer days) {
+        return admin.trends(days);
+    }
+
     // ----- countries and currency -----
 
     @GetMapping("/countries")
@@ -426,7 +432,7 @@ public class PlatformAdminController {
 
     /** Recent uploads, newest first, with where each one is shown. ?purpose=REVIEW etc. */
     @GetMapping("/uploads")
-    public List<Map<String, Object>> uploads(@org.springframework.web.bind.annotation.RequestParam(required = false) String purpose,
+    public List<Map<String, Object>> uploads(@RequestParam(required = false) String purpose,
                                              @org.springframework.web.bind.annotation.RequestParam(defaultValue = "60") int limit) {
         return media.recent(purpose, limit);
     }
@@ -434,7 +440,7 @@ public class PlatformAdminController {
     /** Take a photo down everywhere it is used. */
     @DeleteMapping("/uploads/{id}")
     public ResponseEntity<Void> removeUpload(Authentication auth, @PathVariable java.util.UUID id,
-                                             @org.springframework.web.bind.annotation.RequestParam(required = false) String reason) {
+                                             @RequestParam(required = false) String reason) {
         media.remove(actor(auth), id, reason);
         return ResponseEntity.noContent().build();
     }

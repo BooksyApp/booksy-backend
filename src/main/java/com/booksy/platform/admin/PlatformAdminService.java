@@ -694,6 +694,33 @@ public class PlatformAdminService {
         return out;
     }
 
+    /** Days the trend chart may ask for: a week to a year, so the query stays cheap. */
+    static int clampTrendDays(Integer days) {
+        if (days == null) return 30;
+        return Math.max(7, Math.min(365, days));
+    }
+
+    /**
+     * One row per day for the dashboard chart: bookings by their appointment day, and new
+     * customers and salons by sign-up day. Days with nothing are zero, not missing, so the
+     * chart has no gaps to interpolate.
+     */
+    public Map<String, Object> trends(Integer requestedDays) {
+        int days = clampTrendDays(requestedDays);
+        List<Map<String, Object>> series = jdbc.queryForList(
+                "SELECT to_char(d.day, 'YYYY-MM-DD') AS day, "
+                + "(SELECT COUNT(*) FROM appointments a WHERE a.appointment_date = d.day) AS bookings, "
+                + "(SELECT COUNT(*) FROM users u WHERE u.role = 'CUSTOMER' AND u.created_at::date = d.day) AS customers, "
+                + "(SELECT COUNT(*) FROM businesses b WHERE b.created_at::date = d.day) AS businesses "
+                + "FROM generate_series(CURRENT_DATE - (?::int - 1), CURRENT_DATE, interval '1 day') AS d(day) "
+                + "ORDER BY d.day",
+                days);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("days", days);
+        out.put("series", series);
+        return out;
+    }
+
     private long count(String sql) {
         try {
             Long n = jdbc.queryForObject(sql, Long.class);
