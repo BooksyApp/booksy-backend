@@ -39,13 +39,15 @@ public class PaymentWebhookService {
     private final CommissionApi commissionApi;   // #240
     private final StripeConnectApi stripeConnect;   // #106
     private final PromotionApi promotionApi;   // #128
+    private final OnlinePurchaseWebhook onlinePurchases;   // FG-W6-05/06/09
 
     // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi,
             PaymentRecoveryService paymentRecovery, StripeConnectApi stripeConnect,
-            PromotionApi promotionApi) {
+            PromotionApi promotionApi, OnlinePurchaseWebhook onlinePurchases) {
+        this.onlinePurchases = onlinePurchases;
         this.paymentRecovery = paymentRecovery;
         this.jdbc = jdbc;
         this.paymentService = paymentService;
@@ -121,6 +123,13 @@ public class PaymentWebhookService {
                     log.info("Duplicate Stripe event {} ({}) — already processed", eventId, eventType);
                     return "duplicate";
                 }
+            }
+
+            // FG-W6-05/06/09: a gift card, wallet top-up or shop order (including a shop session that
+            // expired unpaid). Handled and returned on: none of it concerns an appointment.
+            if (eventType.startsWith("checkout.session.")
+                    && onlinePurchases.handle(eventType, root.path("data").path("object"))) {
+                return "received";
             }
 
             if ("checkout.session.completed".equals(eventType)) {

@@ -48,6 +48,16 @@ public interface StoredValueApi {
      */
     String issueGiftCard(long businessId, Long clientId, BigDecimal amount);
 
+    /**
+     * FG-W6-05: issues a gift card paid for online and sent to someone else.
+     *
+     * @return the new card's id; read its code with {@link #giftCardCode(long)}
+     */
+    long issueOnlineGiftCard(long businessId, BigDecimal amount, String recipientEmail, long orderId);
+
+    /** The code of a card by its id. */
+    String giftCardCode(long giftCardId);
+
     /** Paying a booking from a gift card when it is made, not at the till. */
     BigDecimal requireUsableGiftCard(long businessId, String code);
 

@@ -108,6 +108,30 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendGiftCardReceived(String recipientEmail, Long businessId, String salonName, String recipientName,
+                                        String buyerName, String message, java.math.BigDecimal amount, String currency,
+                                        String code, String locale) {
+        if (!deliverable(recipientEmail)) return false;
+        return queue(recipientEmail, "GIFT_CARD_RECEIVED", () -> templates.renderGiftCardReceived(recipientEmail.trim(),
+                businessId, salonName, recipientName, buyerName, message, amount, currency, code, locale));
+    }
+
+    @Override
+    public boolean sendShopOrderPaid(String email, Long businessId, String salonName, String orderRef,
+                                     List<String> lines, java.math.BigDecimal total, String currency, String locale) {
+        if (!deliverable(email)) return false;
+        return queue(email, "SHOP_ORDER_PAID", () -> templates.renderShopOrderPaid(email.trim(), businessId, salonName,
+                orderRef, lines, total, currency, locale));
+    }
+
+    @Override
+    public boolean sendShopOrderReady(String email, Long businessId, String salonName, String orderRef, String locale) {
+        if (!deliverable(email)) return false;
+        return queue(email, "SHOP_ORDER_READY",
+                () -> templates.renderShopOrderReady(email.trim(), businessId, salonName, orderRef, locale));
+    }
+
+    @Override
     public boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
         if (!deliverable(email)) return false;
         return queue(email, "NEW_MESSAGE",

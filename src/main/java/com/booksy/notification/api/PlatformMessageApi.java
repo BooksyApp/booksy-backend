@@ -89,4 +89,22 @@ public interface PlatformMessageApi {
      * @return how many devices were pushed to
      */
     int broadcastPush(List<String> ownerEmails, String title, String body);
+
+    /**
+     * FG-W6-05: a gift card bought online, to the recipient the buyer named, in {@code locale}
+     * (az, en or ru; the salon country's language when blank). Carries the code and, when the buyer
+     * wrote one, their message.
+     *
+     * @return true when it was queued
+     */
+    boolean sendGiftCardReceived(String recipientEmail, Long businessId, String salonName, String recipientName,
+                                 String buyerName, String message, java.math.BigDecimal amount, String currency,
+                                 String code, String locale);
+
+    /** FG-W6-09: "we got your order", with the items and the total, once the payment has landed. */
+    boolean sendShopOrderPaid(String email, Long businessId, String salonName, String orderRef, List<String> lines,
+                              java.math.BigDecimal total, String currency, String locale);
+
+    /** FG-W6-09: "your order is ready for pick-up". */
+    boolean sendShopOrderReady(String email, Long businessId, String salonName, String orderRef, String locale);
 }

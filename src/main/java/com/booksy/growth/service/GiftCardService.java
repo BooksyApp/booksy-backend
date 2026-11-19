@@ -40,6 +40,24 @@ public class GiftCardService {
         return get(code, businessId);
     }
 
+    /**
+     * FG-W6-05: a card bought online. Issued to the recipient's email, so it shows in their wallet
+     * without typing a code, and tied to the order that paid for it.
+     *
+     * @return the new card's id
+     */
+    @Transactional
+    public long issueOnline(long businessId, BigDecimal amount, String recipientEmail, long orderId) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be positive");
+        }
+        Long id = jdbc.queryForObject(
+                "INSERT INTO gift_cards (business_id, code, initial_amount, balance, issued_to_email, source, order_id) "
+                + "VALUES (?, ?, ?, ?, ?, 'ONLINE', ?) RETURNING id",
+                Long.class, businessId, newCode(), amount, amount, recipientEmail, orderId);
+        return id == null ? 0L : id;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> lookup(String code) {
         try {

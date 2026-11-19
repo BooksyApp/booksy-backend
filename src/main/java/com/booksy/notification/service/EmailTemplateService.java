@@ -974,6 +974,90 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /** The language of a purchase email: the buyer's pick (az/en/ru), else the salon country's, else English. */
+    private String purchaseLang(String locale, Long businessId) {
+        String country = null;
+        try {
+            if (jdbc != null && businessId != null) {
+                List<String> c = jdbc.queryForList("SELECT sc.default_locale FROM businesses b JOIN supported_countries sc "
+                        + "ON sc.code = b.country_code WHERE b.id = ?", String.class, businessId);
+                country = c.isEmpty() ? null : c.get(0);
+            }
+        } catch (Exception ex) {
+            // English, as elsewhere
+        }
+        return EmailLocale.resolve(null, locale, country);
+    }
+
+    private static String money(java.math.BigDecimal amount, String currency) {
+        return "%.2f %s".formatted(amount, currency == null ? "" : currency).trim();
+    }
+
+    /** FG-W6-05: the gift card, to whoever it was bought for. The code is in the body, in a language they read. */
+    public Rendered renderGiftCardReceived(String email, Long businessId, String salonName, String recipientName,
+                                           String buyerName, String message, java.math.BigDecimal amount,
+                                           String currency, String code, String locale) {
+        String lang = purchaseLang(locale, businessId);
+        String salon = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String from = buyerName == null || buyerName.isBlank() ? m(lang, "email.giftcard.someone") : buyerName.strip();
+        String value = money(amount, currency);
+        String subject = m(lang, "email.giftcard.subject", from, salon);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.giftcard.preheader", value, salon), logoUrl())
+                .kicker(m(lang, "email.giftcard.eyebrow") + " · " + salon)
+                .hero(m(lang, "email.giftcard.headline", recipientName == null ? "" : recipientName.strip(), value),
+                        m(lang, "email.giftcard.lead", from, salon));
+        if (message != null && !message.isBlank()) doc.paragraph("\u201c" + message.strip() + "\u201d");
+        doc.paragraph(m(lang, "email.giftcard.code") + ": " + code);
+        doc.paragraph(m(lang, "email.giftcard.how", salon));
+        String link = salonUrl(businessId);
+        if (link != null) {
+            doc.button(m(lang, "email.giftcard.button", salon), link)
+                    .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        }
+        doc.footer(footer(lang, "email.footer.support", null, false, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /** FG-W6-09: the order is paid. */
+    public Rendered renderShopOrderPaid(String email, Long businessId, String salonName, String orderRef,
+                                        List<String> lines, java.math.BigDecimal total, String currency, String locale) {
+        String lang = purchaseLang(locale, businessId);
+        String salon = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String subject = m(lang, "email.shoporder.paid.subject", salon);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.shoporder.paid.preheader", salon), logoUrl())
+                .kicker(m(lang, "email.shoporder.eyebrow") + " · " + salon)
+                .hero(m(lang, "email.shoporder.paid.headline"), m(lang, "email.shoporder.paid.lead", salon));
+        for (String line : lines) doc.paragraph("\u2022 " + line);
+        doc.paragraph(m(lang, "email.shoporder.total", money(total, currency)));
+        doc.paragraph(m(lang, "email.shoporder.ref", orderRef));
+        String link = salonUrl(businessId);
+        if (link != null) {
+            doc.button(m(lang, "email.shoporder.button"), link)
+                    .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        }
+        doc.footer(footer(lang, "email.footer.account", null, false, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /** FG-W6-09: the order is ready for pick-up. */
+    public Rendered renderShopOrderReady(String email, Long businessId, String salonName, String orderRef,
+                                         String locale) {
+        String lang = purchaseLang(locale, businessId);
+        String salon = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String subject = m(lang, "email.shoporder.ready.subject", salon);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.shoporder.ready.preheader", salon), logoUrl())
+                .kicker(m(lang, "email.shoporder.eyebrow") + " · " + salon)
+                .hero(m(lang, "email.shoporder.ready.headline"), m(lang, "email.shoporder.ready.lead", salon));
+        doc.paragraph(m(lang, "email.shoporder.ref", orderRef));
+        String link = salonUrl(businessId);
+        if (link != null) {
+            doc.button(m(lang, "email.shoporder.button"), link)
+                    .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        }
+        doc.footer(footer(lang, "email.footer.account", null, false, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     /** FG-W4-04: a new message from the other side. The text itself is never in the email. */
     public Rendered renderNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
         String lang = accountLang(email, toSalon ? businessId : null);

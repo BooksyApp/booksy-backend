@@ -154,6 +154,52 @@ public class PaymentService {
     }
 
     /**
+     * A Checkout Session for something that is not a booking (a gift card, a wallet top-up, a shop
+     * order). {@code metadata} carries what the verified webhook needs to find the order again; the
+     * amount is always the server's. With Stripe off this returns a mock url and nothing is charged.
+     */
+    public String createPurchaseSession(String label, BigDecimal amount, String currency, String successUrl,
+            String cancelUrl, String customerEmail, Map<String, String> metadata) {
+        return createPurchaseSession(label, amount, currency, successUrl, cancelUrl, customerEmail, metadata, 0);
+    }
+
+    /** {@code expiresInMinutes} above 0 closes the session after that long (Stripe allows 30 minutes to 24 hours). */
+    public String createPurchaseSession(String label, BigDecimal amount, String currency, String successUrl,
+            String cancelUrl, String customerEmail, Map<String, String> metadata, int expiresInMinutes) {
+        if (!stripe.isStripeEnabled()) {
+            return "mock-session-" + metadata.getOrDefault("paymentType", "purchase");
+        }
+        try {
+            SessionCreateParams.Builder builder = SessionCreateParams.builder()
+                .setMode(SessionCreateParams.Mode.PAYMENT)
+                .setCustomerEmail(customerEmail)
+                .setSuccessUrl(successUrl + (successUrl.contains("?") ? "&" : "?") + "session_id={CHECKOUT_SESSION_ID}")
+                .setCancelUrl(cancelUrl)
+                .putAllMetadata(metadata)
+                .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder()
+                        .setDescription(label).putAllMetadata(metadata).build())
+                .addLineItem(SessionCreateParams.LineItem.builder()
+                    .setQuantity(1L)
+                    .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
+                        .setCurrency(currency == null ? "usd" : currency.toLowerCase())
+                        .setUnitAmount(toCents(amount))
+                        .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                            .setName(label).build())
+                        .build())
+                    .build());
+            if (expiresInMinutes > 0) {
+                builder.setExpiresAt(java.time.Instant.now().plusSeconds(Math.max(30, expiresInMinutes) * 60L).getEpochSecond());
+            }
+            Session session = Session.create(builder.build());
+            log.info("Created Stripe purchase session {} ({})", session.getId(), metadata.get("paymentType"));
+            return session.getUrl();
+        } catch (StripeException ex) {
+            log.error("Failed to create Stripe purchase session: {}", ex.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + ex.getMessage());
+        }
+    }
+
+    /**
      * #238: issue a Stripe refund against a PaymentIntent. When Stripe is disabled (or
      * there is no intent to target) this is a no-op that returns a synthetic id so the
      * caller can still record the refund and flip {@code payment_status}. A Stripe

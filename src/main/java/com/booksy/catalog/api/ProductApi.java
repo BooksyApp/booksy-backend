@@ -30,4 +30,11 @@ public interface ProductApi {
      * little stale is a nuisance; refusing a customer's money is a lost sale.
      */
     void consumeForSale(long businessId, long saleId);
+
+    /**
+     * FG-W6-09: takes a picked-up online order's product out of stock at the salon's default
+     * location, with a stock movement that says why. Clamped at 0 like every sale; a product
+     * that is not this business's throws, so the order is not marked picked up on a bad row.
+     */
+    void deductForPickup(long businessId, long productId, int quantity, String note);
 }

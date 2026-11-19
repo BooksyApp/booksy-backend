@@ -66,6 +66,12 @@ final class TeamPermissions {
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer/history$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer(/.*)?$", TeamPermission.TILL),
             r(On.WRITE, "^/api/gift-cards(/.*)?$", TeamPermission.TILL),
+            // FG-W6-05/06/09: online sales switches are settings; shop orders are handled at the till;
+            // a wallet top-up refund moves money, so it needs the money permission.
+            r(On.WRITE, "^/api/businesses/\\d+/online-sales(/.*)?$", TeamPermission.SETTINGS),
+            r(On.ANY, "^/api/businesses/\\d+/shop/orders(/.*)?$", TeamPermission.TILL),
+            r(On.WRITE, "^/api/businesses/\\d+/shop/products/[^/]+$", TeamPermission.CATALOG),
+            r(On.WRITE, "^/api/clients/[^/]+/wallet/top-ups/[^/]+/refund$", TeamPermission.MONEY),
             r(On.ANY, "^/api/(commissions|commission-rules)(/.*)?$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/(money-settings|tips|payroll|invoices)(/.*)?$", TeamPermission.MONEY),
             // FG-W1-08: the salon's costs and profit are the owner's / bookkeeper's, not the floor's.

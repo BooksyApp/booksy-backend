@@ -499,6 +499,17 @@ public class PaymentConfirmationService {
                     toSettle = toSettle.subtract(take).max(BigDecimal.ZERO);
                 }
                 reference = "Paid online by gift card";
+            } else if ("WALLET".equals(tMethod)) {
+                // FG-W6-06: the client's prepaid wallet. Never below zero: spendCredit locks the client
+                // and refuses more than the credit; only "leave a shortfall" (recordDebt) goes negative.
+                if (clientIdForBenefits == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Pick the client before paying from their wallet");
+                }
+                if (amount.signum() > 0) {
+                    clientBalances.spendCredit(businessId, clientIdForBenefits, amount, saleId, null);
+                }
+                reference = "Wallet";
             } else if ("POINTS".equals(tMethod)) {
                 if (clientIdForBenefits == null) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

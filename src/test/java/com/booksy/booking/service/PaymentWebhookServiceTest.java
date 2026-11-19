@@ -37,7 +37,8 @@ class PaymentWebhookServiceTest {
         svc = new PaymentWebhookService(jdbc, payments, mock(CommissionApi.class),
                 mock(com.booksy.booking.service.PaymentRecoveryService.class),
                 mock(com.booksy.payment.api.StripeConnectApi.class),
-                mock(com.booksy.growth.api.PromotionApi.class));
+                mock(com.booksy.growth.api.PromotionApi.class),
+                mock(OnlinePurchaseWebhook.class));
     }
 
     @Test
@@ -84,7 +85,8 @@ class PaymentWebhookServiceTest {
         svc = new PaymentWebhookService(jdbc, payments, commissions,
                 mock(com.booksy.booking.service.PaymentRecoveryService.class),
                 mock(com.booksy.payment.api.StripeConnectApi.class),
-                mock(com.booksy.growth.api.PromotionApi.class));
+                mock(com.booksy.growth.api.PromotionApi.class),
+                mock(OnlinePurchaseWebhook.class));
 
         svc.recordSaleForStripePayment(55L);
 

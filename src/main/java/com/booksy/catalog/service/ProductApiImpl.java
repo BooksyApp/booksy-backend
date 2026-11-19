@@ -29,6 +29,12 @@ public class ProductApiImpl implements ProductApi {
     }
 
     @Override
+    public void deductForPickup(long businessId, long productId, int quantity, String note) {
+        stockService.move(businessId, productId, java.math.BigDecimal.valueOf(-Math.max(1, quantity)), "SALE",
+                null, null, null, note);
+    }
+
+    @Override
     public void consumeForSale(long businessId, long saleId) {
         try {
             stockService.consumeForSale(businessId, saleId);

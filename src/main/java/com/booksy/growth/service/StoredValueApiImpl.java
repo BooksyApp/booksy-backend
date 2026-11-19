@@ -44,6 +44,16 @@ public class StoredValueApiImpl implements StoredValueApi {
     }
 
     @Override
+    public long issueOnlineGiftCard(long businessId, BigDecimal amount, String recipientEmail, long orderId) {
+        return giftCards.issueOnline(businessId, amount, recipientEmail, orderId);
+    }
+
+    @Override
+    public String giftCardCode(long giftCardId) {
+        return jdbc.queryForObject("SELECT code FROM gift_cards WHERE id = ?", String.class, giftCardId);
+    }
+
+    @Override
     public String issueGiftCard(long businessId, Long clientId, BigDecimal amount) {
         // Issued to the buyer's own email so it lands in their app wallet without anyone
         // having to type a code. A walk-in with no client record still gets a card, it

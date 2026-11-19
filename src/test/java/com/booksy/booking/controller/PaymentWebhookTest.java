@@ -57,7 +57,8 @@ class PaymentWebhookTest {
                         mock(com.booksy.payment.api.CommissionApi.class),
                         mock(com.booksy.booking.service.PaymentRecoveryService.class),
                         mock(com.booksy.payment.api.StripeConnectApi.class),
-                        mock(com.booksy.growth.api.PromotionApi.class)),
+                        mock(com.booksy.growth.api.PromotionApi.class),
+                        mock(com.booksy.booking.service.OnlinePurchaseWebhook.class)),
                 mock(com.booksy.booking.service.RefundService.class),
                 mock(RedirectUrlValidator.class), mock(com.booksy.booking.api.BookingRefs.class));
         when(payments.verifyWebhookEvent(any(), any())).thenReturn(true);

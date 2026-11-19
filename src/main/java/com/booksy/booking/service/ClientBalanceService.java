@@ -32,11 +32,81 @@ public class ClientBalanceService {
                 + "VALUES (?, ?, 'DEBT', ?, ?)", businessId, clientId, amount, saleId);
     }
 
+    /** Debt-side kinds add to what the client owes, credit-side kinds take away from it. */
+    private static final String NET_SQL =
+            "SELECT COALESCE(SUM(CASE WHEN kind IN ('DEBT', 'SPEND', 'TOPUP_REFUND') THEN amount ELSE -amount END), 0) "
+            + "FROM client_balance_entries WHERE client_id = ?";
+
+    private BigDecimal net(long clientId) {
+        BigDecimal v = jdbc.queryForObject(NET_SQL, BigDecimal.class, clientId);
+        return v == null ? BigDecimal.ZERO.setScale(2) : v.setScale(2);
+    }
+
+    /** What the client owes the salon: debt net of any wallet credit, never negative. */
     public BigDecimal outstanding(long clientId) {
-        BigDecimal v = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(CASE WHEN kind = 'DEBT' THEN amount ELSE -amount END), 0) "
-                + "FROM client_balance_entries WHERE client_id = ?", BigDecimal.class, clientId);
-        return v == null ? BigDecimal.ZERO : v.setScale(2);
+        return net(clientId).max(BigDecimal.ZERO).setScale(2);
+    }
+
+    /** FG-W6-06: wallet credit the client can spend, never negative. */
+    public BigDecimal credit(long clientId) {
+        return net(clientId).negate().max(BigDecimal.ZERO).setScale(2);
+    }
+
+    /** Credit minus debt: positive is credit, negative is debt. */
+    public BigDecimal balance(long clientId) {
+        return net(clientId).negate();
+    }
+
+    /** A paid top-up lands as credit. The caller (the verified webhook) makes sure it runs once. */
+    public void creditTopUp(long businessId, long clientId, long topUpId, BigDecimal amount) {
+        jdbc.update("INSERT INTO client_balance_entries (business_id, client_id, kind, amount, method, topup_id) "
+                + "VALUES (?, ?, 'TOPUP', ?, 'ONLINE', ?)", businessId, clientId, amount, topUpId);
+    }
+
+    /**
+     * Spend wallet credit at the till or at online checkout. The wallet never goes below zero this
+     * way: the client row is locked, and spending more than the credit is refused. Going negative is
+     * only possible through {@link #recordDebt}, the till's "leave a shortfall on the account".
+     */
+    @Transactional
+    public void spendCredit(long businessId, long clientId, BigDecimal amount, Long saleId, Long shopOrderId) {
+        if (amount == null || amount.compareTo(CENT) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Amount must be positive");
+        }
+        lockClient(businessId, clientId);
+        BigDecimal credit = credit(clientId);
+        if (amount.compareTo(credit) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The wallet holds " + credit + ", which is less than " + amount);
+        }
+        jdbc.update("INSERT INTO client_balance_entries (business_id, client_id, kind, amount, method, sale_id, "
+                + "shop_order_id) VALUES (?, ?, 'SPEND', ?, 'WALLET', ?, ?)",
+                businessId, clientId, amount, saleId, shopOrderId);
+    }
+
+    /** Puts spent credit back (a cancelled or expired shop order that had been paid from the wallet). */
+    @Transactional
+    public void returnCredit(long businessId, long clientId, BigDecimal amount, Long shopOrderId) {
+        if (amount == null || amount.signum() <= 0) return;
+        jdbc.update("INSERT INTO client_balance_entries (business_id, client_id, kind, amount, method, shop_order_id) "
+                + "VALUES (?, ?, 'SPEND_RETURN', ?, 'WALLET', ?)", businessId, clientId, amount, shopOrderId);
+    }
+
+    /**
+     * Takes the unused part of a top-up back out of the wallet, after the provider refund went
+     * through. Capped by the credit still there: money already spent cannot be refunded.
+     */
+    @Transactional
+    public void debitTopUpRefund(long businessId, long clientId, long topUpId, BigDecimal amount) {
+        jdbc.update("INSERT INTO client_balance_entries (business_id, client_id, kind, amount, method, topup_id) "
+                + "VALUES (?, ?, 'TOPUP_REFUND', ?, 'ONLINE', ?)", businessId, clientId, amount, topUpId);
+    }
+
+    /** Serialises everything that moves one client's money; the row is the lock. */
+    public void lockClient(long businessId, long clientId) {
+        Long id = jdbc.query("SELECT id FROM clients WHERE id = ? AND business_id = ? FOR UPDATE",
+                rs -> rs.next() ? rs.getLong(1) : null, clientId, businessId);
+        if (id == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
     }
 
     @Transactional
@@ -75,6 +145,8 @@ public class ClientBalanceService {
         List<Map<String, Object>> entries = jdbc.queryForList(
                 "SELECT kind, amount, sale_id, method, note, created_at FROM client_balance_entries "
                 + "WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT 50", clientId);
-        return Map.of("outstanding", outstanding(clientId), "entries", entries);
+        BigDecimal balance = balance(clientId);
+        return Map.of("outstanding", outstanding(clientId), "credit", credit(clientId), "balance", balance,
+                "entries", entries);
     }
 }
