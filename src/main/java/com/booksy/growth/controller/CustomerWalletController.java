@@ -46,12 +46,26 @@ public class CustomerWalletController {
 
         List<Map<String, Object>> points = new ArrayList<>();
         List<Map<String, Object>> packages = new ArrayList<>();
+        // FG-W6-06: wallet credit per salon (the W6-07 ledger: debt side adds, credit side takes away).
+        List<Map<String, Object>> wallets = new ArrayList<>();
         int totalPoints = 0;
 
         for (Map<String, Object> client : clientRows(email)) {
             long clientId = ((Number) client.get("id")).longValue();
             long businessId = ((Number) client.get("business_id")).longValue();
             String businessName = (String) client.get("business_name");
+
+            BigDecimal net = safeList("SELECT COALESCE(SUM(CASE WHEN kind IN ('DEBT','SPEND','TOPUP_REFUND') "
+                    + "THEN amount ELSE -amount END), 0) AS net FROM client_balance_entries WHERE client_id = ?", clientId)
+                    .stream().findFirst().map(r -> (BigDecimal) r.get("net")).orElse(BigDecimal.ZERO);
+            if (net.signum() < 0) {
+                Map<String, Object> w = new LinkedHashMap<>();
+                w.put("businessId", businessId);
+                w.put("businessName", businessName);
+                w.put("credit", net.negate());
+                w.put("currency", client.get("currency"));
+                wallets.add(w);
+            }
 
             Integer balance = queryInt(
                     "SELECT points_balance FROM loyalty_accounts WHERE business_id = ? AND client_id = ?",
@@ -94,6 +108,7 @@ public class CustomerWalletController {
         out.put("pointsPerCurrencyUnit", com.booksy.growth.service.LoyaltyService.POINTS_PER_CURRENCY_UNIT);
         out.put("points", points);
         out.put("packages", packages);
+        out.put("wallets", wallets);
         // gift_cards.issued_to_email exists, so a card handed to this customer can be
         // listed rather than only looked up by code. The lookup below still stands for a
         // card someone gave them that was issued to a different address.
