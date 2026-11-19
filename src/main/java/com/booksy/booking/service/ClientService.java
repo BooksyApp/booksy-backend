@@ -178,6 +178,7 @@ public class ClientService {
      * records (sales) for accounting. status -&gt; ERASED.
      */
     public void erasePersonalData(long id) {
+        jdbc.update("DELETE FROM client_field_values WHERE client_id = ?", id);   // FG-W2-05: custom field answers are personal data
         int n = jdbc.update(
                 "UPDATE clients SET first_name = 'Erased', last_name = NULL, email = NULL, phone = NULL, "
                 + "birthday = NULL, gender = NULL, address = NULL, city = NULL, state = NULL, zip_code = NULL, "

@@ -56,6 +56,30 @@ public class ClientTagService {
         }
     }
 
+    /** Rename and/or recolour a tag (the clients that carry it keep it). */
+    @Transactional
+    public Map<String, Object> updateTag(long businessId, long tagId, String name, String colour) {
+        String tagName = name == null ? "" : name.trim();
+        if (tagName.isEmpty() || tagName.length() > 40) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A tag needs a name of 1 to 40 characters");
+        }
+        String tagColour = colour == null ? "" : colour.trim();
+        if (!COLOUR.matcher(tagColour).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Colour must look like #RRGGBB");
+        }
+        try {
+            List<UUID> id = jdbc.queryForList(
+                    "UPDATE client_tags SET name = ?, colour = ? WHERE id = ? AND business_id = ? RETURNING public_id",
+                    UUID.class, tagName, tagColour, tagId, businessId);
+            if (id.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such tag");
+            }
+            return Map.of("id", id.get(0), "name", tagName, "colour", tagColour);
+        } catch (DuplicateKeyException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A tag with this name already exists");
+        }
+    }
+
     @Transactional
     public void deleteTag(long businessId, long tagId) {
         int rows = jdbc.update("DELETE FROM client_tags WHERE id = ? AND business_id = ?", tagId, businessId);

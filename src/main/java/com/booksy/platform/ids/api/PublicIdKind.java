@@ -21,6 +21,7 @@ public enum PublicIdKind {
     CASH_DRAWER_SESSION("cash_drawer_sessions", "business_id"),
     CATEGORY("categories", "business_id"),
     CLIENT("clients", "business_id"),
+    CLIENT_FIELD("client_field_defs", "business_id"),
     CLIENT_FAVORITE("client_favorites", "business_id"),
     CLIENT_NOTE("client_notes", "business_id"),
     CLIENT_PHOTO("client_photos", "business_id"),
