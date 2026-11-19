@@ -96,13 +96,24 @@ public class SalesController {
     /**
      * FG-W6-08: refund a completed sale, fully or partly. Body: {@code lines} (sale item id +
      * quantity) or {@code amount}; {@code method} (CASH, CARD_TERMINAL, CHECK); {@code reason}
-     * (required); {@code staffId} of the owner or manager making the refund.
+     * (required). The caller is the verified {@code X-User-Id}; the owner or a manager of the sale's
+     * salon may refund. Any staff id in the body is ignored.
      */
     @PostMapping("/{id}/refunds")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> refund(@PathVariable @IdOf(PublicIdKind.SALE) long id,
+                                      @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
                                       @RequestBody SaleRefundService.RefundRequest body) {
-        return saleRefunds.refund(id, body);
+        return saleRefunds.refund(id, parseUserId(userIdHeader), body);
+    }
+
+    private static Long parseUserId(String header) {
+        if (header == null || header.isBlank()) return null;
+        try {
+            return Long.parseLong(header.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @DeleteMapping("/{id}")

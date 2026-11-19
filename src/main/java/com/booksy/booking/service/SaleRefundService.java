@@ -55,8 +55,11 @@ public class SaleRefundService {
                 "refunds", refunds);
     }
 
+    /**
+     * @param callerUserId the verified caller (X-User-Id set by the edge filter), never a body field
+     */
     @Transactional
-    public Map<String, Object> refund(long saleId, RefundRequest req) {
+    public Map<String, Object> refund(long saleId, Long callerUserId, RefundRequest req) {
         if (req == null) throw bad("Request body is required");
         String reason = req.reason() == null ? "" : req.reason().trim();
         if (reason.isEmpty()) throw bad("A reason is required");
@@ -70,7 +73,7 @@ public class SaleRefundService {
                 saleId).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found"));
         long businessId = ((Number) sale.get("business_id")).longValue();
-        requireOwnerOrManager(businessId, req.staffId());
+        Long actorStaffId = requireOwnerOrManager(businessId, callerUserId);
 
         if (!"COMPLETED".equals(String.valueOf(sale.get("status")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a completed sale can be refunded");
@@ -131,7 +134,7 @@ public class SaleRefundService {
         Long refundId = jdbc.queryForObject(
                 "INSERT INTO sale_refunds (business_id, sale_id, amount, method, reason, staff_id) "
                 + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-                Long.class, businessId, saleId, amount, method, reason, req.staffId());
+                Long.class, businessId, saleId, amount, method, reason, actorStaffId);
         for (LineRefund l : lines) {
             jdbc.update("INSERT INTO sale_refund_lines (refund_id, sale_item_id, quantity, amount) VALUES (?, ?, ?, ?)",
                     refundId, l.saleItemId(), l.quantity(), l.amount());
@@ -147,7 +150,7 @@ public class SaleRefundService {
             jdbc.update("UPDATE sales SET status = 'REFUNDED' WHERE id = ?", saleId);
         }
         audit.record(businessId, null, "POST", "sale", String.valueOf(saleId), "/api/sales/" + saleId + "/refunds",
-                200, "Refund " + amount + " " + method + " by staff " + req.staffId() + ": " + reason);
+                200, "Refund " + amount + " " + method + " by user " + callerUserId + ": " + reason);
 
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("amount", amount);
@@ -158,20 +161,31 @@ public class SaleRefundService {
         return out;
     }
 
-    /** Owner or manager of the sale's own salon. The staff id comes from the till (see the controller notes). */
-    private void requireOwnerOrManager(long businessId, Long staffId) {
-        if (staffId == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+    /**
+     * Owner or manager of this salon, judged from the verified caller id only. The caller's active
+     * staff row in this salon must carry the owner or manager role; the salon's owner account
+     * passes without a staff row. Returns the caller's staff id (null for an owner without one).
+     * Another salon's staff never match, because the lookup is bound to {@code businessId}.
+     */
+    private Long requireOwnerOrManager(long businessId, Long callerUserId) {
+        if (callerUserId == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+        List<Map<String, Object>> owners = jdbc.queryForList(
+                "SELECT owner_id FROM businesses WHERE id = ?", businessId);
+        boolean salonOwner = !owners.isEmpty() && owners.get(0).get("owner_id") != null
+                && ((Number) owners.get(0).get("owner_id")).longValue() == callerUserId;
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT s.business_id, s.role, r.is_owner, r.name FROM staff s "
-                + "LEFT JOIN business_roles r ON r.id = s.role_id WHERE s.id = ?", staffId);
-        if (rows.isEmpty() || ((Number) rows.get(0).get("business_id")).longValue() != businessId) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+                "SELECT s.id, s.role, r.is_owner, r.name FROM staff s "
+                + "LEFT JOIN business_roles r ON r.id = s.role_id "
+                + "WHERE s.business_id = ? AND s.user_id = ? AND s.is_active = TRUE", businessId, callerUserId);
+        if (!rows.isEmpty()) {
+            Map<String, Object> r = rows.get(0);
+            boolean owner = "OWNER".equalsIgnoreCase(String.valueOf(r.get("role"))) || Boolean.TRUE.equals(r.get("is_owner"));
+            boolean manager = "MANAGER".equalsIgnoreCase(String.valueOf(r.get("role")))
+                    || "manager".equalsIgnoreCase(String.valueOf(r.get("name")));
+            if (owner || manager) return ((Number) r.get("id")).longValue();
         }
-        Map<String, Object> r = rows.get(0);
-        boolean owner = "OWNER".equalsIgnoreCase(String.valueOf(r.get("role"))) || Boolean.TRUE.equals(r.get("is_owner"));
-        boolean manager = "MANAGER".equalsIgnoreCase(String.valueOf(r.get("role")))
-                || "manager".equalsIgnoreCase(String.valueOf(r.get("name")));
-        if (!owner && !manager) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+        if (salonOwner) return null;
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
     }
 
     private Map<String, Object> loadSale(long saleId) {
@@ -208,7 +222,8 @@ public class SaleRefundService {
     /** One refunded line: a sale item and how many of it. */
     public record LineRequest(Long saleItemId, Integer quantity) {}
 
-    public record RefundRequest(List<LineRequest> lines, BigDecimal amount, String method, String reason, Long staffId) {}
+    /** The caller is taken from the authenticated request, so no staff id is accepted here. */
+    public record RefundRequest(List<LineRequest> lines, BigDecimal amount, String method, String reason) {}
 
     private record LineRefund(long saleItemId, int quantity, BigDecimal amount, String serviceType, Long productId) {}
 }
