@@ -1,4 +1,4 @@
-package com.booksy.subscription;
+package com.booksy.platform.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,7 +59,7 @@ class CommissionStatementTest extends BillingTestBase {
         long d = client(biz, "D");
         appt(biz, st, sv, a, "2026-09-05", "web_marketplace", "COMPLETED", 100);   // new via marketplace: counted
         appt(biz, st, sv, a, "2026-09-20", "web_marketplace", "COMPLETED", 100);   // repeat visit: not counted
-        appt(biz, st, sv, b, "2026-09-02", "walk_in", "COMPLETED", 80);            // came on their own
+        appt(biz, st, sv, b, "2026-09-02", "hub", "COMPLETED", 80);            // came on their own
         appt(biz, st, sv, b, "2026-09-10", "web_marketplace", "COMPLETED", 80);    // not new any more: not counted
         appt(biz, st, sv, c, "2026-09-12", "web_marketplace", "CANCELLED", 70);    // cancelled first: ignored
         appt(biz, st, sv, c, "2026-09-15", "web_marketplace", "COMPLETED", 50);    // first real visit: counted

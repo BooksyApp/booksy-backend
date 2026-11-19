@@ -1,4 +1,4 @@
-package com.booksy.growth;
+package com.booksy.platform.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,7 +12,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.growth.api.PromotionApi;
 import com.booksy.growth.service.PromotionService;
-import com.booksy.subscription.BillingTestBase;
 import com.booksy.subscription.service.BillingCatalogService;
 
 /** is_promoted is derived: it follows an active paid promotion or an admin grant, nothing else. */

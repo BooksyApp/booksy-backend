@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.booksy.platform.payments.billing.BillingEvent;
 import com.booksy.platform.payments.billing.BillingCustomers;
+import com.booksy.platform.payments.billing.BillingEvent;
 import com.booksy.platform.payments.billing.BillingProvider;
 import com.booksy.platform.payments.billing.BillingProviderException;
 import com.booksy.subscription.dto.SubscriptionStatusDto;

@@ -1,4 +1,4 @@
-package com.booksy.subscription.service;
+package com.booksy.platform.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.booksy.subscription.BillingTestBase;
+import com.booksy.subscription.service.BillingPlanService;
+import com.booksy.subscription.service.SubscriptionService;
+
 
 /** Choosing, changing and cancelling a plan from the hub. */
 class SubscriptionServiceTest extends BillingTestBase {

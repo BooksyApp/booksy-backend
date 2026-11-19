@@ -257,23 +257,14 @@ public class ReferralService {
     }
 
     /**
-     * Salon → salon: the referred salon qualifies once it has completed a real appointment (a
-     * signup is not a customer). The reward is then a credit — REWARDED with
-     * {@code reward_applied_at} NULL — that {@link #applySalonCredits} turns into the tier from
-     * T0 (paid plans start); before T0 every salon is free, so applying it would be wasted.
+     * Salon → salon: the referred salon qualifies when its FIRST PAID subscription invoice succeeds.
+     * That is signalled by the billing webhook ({@code PlatformReferralApi.markSalonBecamePaying}),
+     * which also credits the referrer's billing balance, so nothing happens here: the usage stays
+     * PENDING until then.
      */
     private Map<String, Object> processSalonInvite(long usageId, Map<String, Object> usage, Map<String, Object> code) {
-        Object referred = usage.get("referredBusinessId");
-        if (referred == null) return fail(usageId, "No referred salon recorded");
-        Integer completed = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE business_id = ? AND status = 'COMPLETED'",
-                Integer.class, ((Number) referred).longValue());
-        if (completed == null || completed == 0) {
-            return usage;   // still PENDING: re-checked by the daily settlement
-        }
-        jdbc.update("UPDATE referral_usages SET status = 'REWARDED', rewarded_at = NOW(), notes = NULL "
-                + "WHERE id = ? AND status = 'PENDING'", usageId);
-        return usageById(usageId);
+        if (usage.get("referredBusinessId") == null) return fail(usageId, "No referred salon recorded");
+        return usage;
     }
 
     /**
@@ -288,6 +279,8 @@ public class ReferralService {
                 "SELECT u.id, c.business_id AS referrer, c.reward_tier FROM referral_usages u "
                 + "JOIN referral_codes c ON c.id = u.referral_code_id "
                 + "WHERE c.type = 'BUSINESS_REFERRAL' AND u.status = 'REWARDED' AND u.reward_applied_at IS NULL "
+                // FREE_MONTH is credited to the billing balance by the subscription module.
+                + "AND c.reward_tier <> 'FREE_MONTH' "
                 + "ORDER BY u.id FOR UPDATE OF u SKIP LOCKED");
         for (Map<String, Object> row : due) {
             grantTier(((Number) row.get("referrer")).longValue(), String.valueOf(row.get("reward_tier")));

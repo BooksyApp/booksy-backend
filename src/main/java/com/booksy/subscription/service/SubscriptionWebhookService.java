@@ -27,6 +27,8 @@ public class SubscriptionWebhookService {
     private final BillingInvoiceService invoices;
     private final MessagePackService messagePacks;
     private final PromotionApi promotions;
+    private final ReferralCreditService referralCredits;
+    private final com.booksy.subscription.repository.BusinessSubscriptionRepository subscriptionRepo;
 
     /** Verifies and parses; throws {@link BillingProviderException} (signature problem) when it must be refused. */
     public BillingEvent verify(String payload, String sigHeader) {
@@ -52,6 +54,12 @@ public class SubscriptionWebhookService {
             case INVOICE_PAID -> {
                 invoices.upsert(event.invoice());
                 subscriptions.onInvoicePaid(event.invoice().subscriptionId());
+                BillingEvent.InvoiceData inv = event.invoice();
+                // First real payment of a subscription: the referrer of this salon earns its free month.
+                if (inv.subscriptionId() != null && inv.amountPaid() != null && inv.amountPaid().signum() > 0) {
+                    subscriptionRepo.findByStripeSubscriptionId(inv.subscriptionId())
+                            .ifPresent(sub -> referralCredits.onSubscriptionPaid(sub.getBusinessId()));
+                }
             }
             case INVOICE_PAYMENT_FAILED -> {
                 invoices.upsert(event.invoice());

@@ -1,4 +1,4 @@
-package com.booksy.subscription;
+package com.booksy.platform.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

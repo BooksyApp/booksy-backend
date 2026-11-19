@@ -1,4 +1,4 @@
-package com.booksy.subscription;
+package com.booksy.platform.billing;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +14,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.booksy.platform.payments.billing.BillingProvider;
 
 /**
  * Real Postgres (Flyway migrations, so V193 itself is under test) and a fake billing provider.

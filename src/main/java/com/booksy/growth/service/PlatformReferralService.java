@@ -280,4 +280,29 @@ public class PlatformReferralService implements PlatformReferralApi {
         if (ids.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account not found");
         return ids.get(0);
     }
+
+    @Override
+    @Transactional
+    public SalonReward markSalonBecamePaying(long referredBusinessId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "UPDATE referral_usages u SET status = 'REWARDED', rewarded_at = NOW(), notes = NULL "
+                    + "FROM referral_codes c WHERE c.id = u.referral_code_id AND c.type = 'BUSINESS_REFERRAL' "
+                    + "AND c.reward_tier = 'FREE_MONTH' AND u.referred_business_id = ? AND u.status = 'PENDING' "
+                    + "RETURNING u.id, u.business_id AS referrer", referredBusinessId);
+            if (rows.isEmpty()) return null;
+            jdbc.update("UPDATE platform_referrals SET status = 'QUALIFIED', qualified_at = NOW() "
+                    + "WHERE type = 'SALON' AND referred_business_id = ? AND status = 'PENDING'", referredBusinessId);
+            return new SalonReward(((Number) rows.get(0).get("id")).longValue(),
+                    ((Number) rows.get(0).get("referrer")).longValue());
+        } catch (Exception e) {
+            log.warn("Could not mark salon referral paying for business {}: {}", referredBusinessId, e.toString());
+            return null;
+        }
+    }
+
+    @Override
+    public void markSalonRewardApplied(long usageId) {
+        jdbc.update("UPDATE referral_usages SET reward_applied_at = NOW() WHERE id = ? AND reward_applied_at IS NULL", usageId);
+    }
 }

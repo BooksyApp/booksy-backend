@@ -1,4 +1,4 @@
-package com.booksy.subscription;
+package com.booksy.platform.billing;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
