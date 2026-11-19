@@ -58,4 +58,14 @@ public class PromotionApiImpl implements PromotionApi {
     public void recordClick(long businessId, String surface) {
         promotions.record(java.util.List.of(businessId), surface, true);
     }
+
+    @Override
+    public void grantFreePromotion(long businessId, int days, String actor, String note) {
+        promotions.grantFree(businessId, days, actor, note);
+    }
+
+    @Override
+    public void revokeFreePromotion(long businessId) {
+        promotions.revokeFree(businessId);
+    }
 }

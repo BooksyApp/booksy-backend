@@ -40,14 +40,17 @@ public class PaymentWebhookService {
     private final StripeConnectApi stripeConnect;   // #106
     private final PromotionApi promotionApi;   // #128
     private final OnlinePurchaseWebhook onlinePurchases;   // FG-W6-05/06/09
+    private final com.booksy.subscription.api.BillingPurchaseApi billingPurchases;   // salon message packs
 
     // #174: one shared, thread-safe mapper instead of `new ObjectMapper()` per webhook call.
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public PaymentWebhookService(JdbcTemplate jdbc, PaymentService paymentService, CommissionApi commissionApi,
             PaymentRecoveryService paymentRecovery, StripeConnectApi stripeConnect,
-            PromotionApi promotionApi, OnlinePurchaseWebhook onlinePurchases) {
+            PromotionApi promotionApi, OnlinePurchaseWebhook onlinePurchases,
+            com.booksy.subscription.api.BillingPurchaseApi billingPurchases) {
         this.onlinePurchases = onlinePurchases;
+        this.billingPurchases = billingPurchases;
         this.paymentRecovery = paymentRecovery;
         this.jdbc = jdbc;
         this.paymentService = paymentService;
@@ -134,6 +137,24 @@ public class PaymentWebhookService {
             if (eventType.startsWith("checkout.session.")
                     && onlinePurchases.handle(eventType, root.path("data").path("object"))) {
                 return "received";
+            }
+
+            // A salon buying a message pack from booqi (salon billing, not a booking). Idempotent
+            // on the subscription side: a redelivery credits nothing twice.
+            if (eventType.startsWith("checkout.session.")) {
+                JsonNode packObject = root.path("data").path("object");
+                String packType = packObject.path("metadata").path("paymentType").asText(null);
+                if ("message_pack".equals(packType)) {
+                    java.util.Map<String, String> meta = new java.util.HashMap<>();
+                    packObject.path("metadata").fields().forEachRemaining(e -> meta.put(e.getKey(), e.getValue().asText()));
+                    if ("checkout.session.completed".equals(eventType)) {
+                        billingPurchases.onCheckoutCompleted(packType, meta, packObject.path("id").asText(null),
+                                packObject.path("payment_intent").asText(null));
+                    } else {
+                        billingPurchases.onCheckoutExpired(packType, meta, packObject.path("id").asText(null));
+                    }
+                    return "received";
+                }
             }
 
             if ("checkout.session.completed".equals(eventType)) {

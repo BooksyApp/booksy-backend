@@ -157,13 +157,10 @@ stripe:
   # account it was compiled against.
   publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
   billing:
-    # #295: platform subscription/billing scaffold — off by default, honest-disabled
-    # like every other unconfigured integration in this file. `plans` maps a plan key
-    # to a Stripe Price ID; empty until a real price point is decided (business
-    # decision, not a code change) — e.g. via env: STRIPE_BILLING_PLANS_STARTER=price_xxx.
-    enabled: ${STRIPE_BILLING_ENABLED:false}
+    # Salon billing (plans, packs, promotion, commission). Plans live in billing_plans and are
+    # managed in the ops admin; this only holds the switch and a webhook-secret fallback.
+    enabled: ${STRIPE_BILLING_ENABLED:true}
     webhook-secret: ${STRIPE_BILLING_WEBHOOK_SECRET:}
-    plans: {}
 
 booking:
   # An appointment nobody turned up for stays CONFIRMED for ever unless something closes

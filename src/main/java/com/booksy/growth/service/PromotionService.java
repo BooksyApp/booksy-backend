@@ -52,7 +52,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class PromotionService {
 
     private final JdbcTemplate jdbc;
-    private final com.booksy.platform.payments.StripeGate stripe;
+    private final com.booksy.platform.payments.billing.BillingProvider billing;
+    private final com.booksy.platform.payments.billing.BillingCustomers billingCustomers;
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
 
     /** Surfaces a promotion can be shown on. Anything else is rejected rather than counted. */
@@ -151,7 +152,34 @@ public class PromotionService {
 
         Map<String, Object> forecast = forecast(country, rate);
         out.putAll(forecast);
+        out.put("packages", packagesFor(country));
         return out;
+    }
+
+    /** The fixed-price packages the back office sells in this country, each with its own forecast. */
+    public List<Map<String, Object>> packagesFor(String country) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (country == null) return out;
+        for (Map<String, Object> r : jdbc.queryForList(
+                "SELECT public_id, name_az, name_en, name_ru, days, price, currency FROM promotion_packages "
+                + "WHERE country_code = ? AND active ORDER BY sort_order, days", country)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", String.valueOf(r.get("public_id")));
+            m.put("nameAz", r.get("name_az"));
+            m.put("nameEn", r.get("name_en"));
+            m.put("nameRu", r.get("name_ru"));
+            m.put("days", r.get("days"));
+            m.put("price", r.get("price"));
+            m.put("currency", r.get("currency"));
+            m.putAll(forecast(country, dailyRate((BigDecimal) r.get("price"), ((Number) r.get("days")).intValue())));
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static BigDecimal dailyRate(BigDecimal price, int days) {
+        return price.divide(BigDecimal.valueOf(Math.max(1, days)), 2, java.math.RoundingMode.HALF_UP)
+                .max(new BigDecimal("0.01"));
     }
 
     /**
@@ -188,65 +216,48 @@ public class PromotionService {
     }
 
     /**
-     * Reserve a run at a daily rate.
+     * Reserve a fixed package (duration + price, set per country by the back office).
      *
      * <p>Created PENDING: placement starts when the money is confirmed, so a declined card
-     * cannot buy a week at the top of the list. The caller sends the salon to Checkout,
-     * and the webhook calls {@link #activate}.
-     *
-     * <p>Nothing is refused for being oversubscribed — there is no slot count. What the
-     * rate actually buys is the forecast's job to say, before this is called.
+     * cannot buy placement. The caller sends the salon to Checkout and the webhook calls
+     * {@link #activate}. The price is copied onto the row, so a later price edit never re-prices it.
      */
     @Transactional
-    public Map<String, Object> buy(long businessId, BigDecimal dailyBudget, int days, String actor) {
-        Map<String, Object> settings = settings();
+    public Map<String, Object> buyPackage(long businessId, java.util.UUID packageId, String actor) {
         if (!enabledFor(businessId)) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Promoted placement is not on sale right now");
         }
         Map<String, Object> current = currentFor(businessId);
         if (current != null) {
-            // #144: which of the two it is matters. A salon told "you are already
-            // advertising" when what it actually has is an unpaid reservation has no idea
-            // it is one button away from being able to continue.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "PENDING".equals(String.valueOf(current.get("status")))
                             ? "You have a campaign waiting to be paid for. Finish or cancel it first."
                             : "This salon is already advertising. Pause it, or wait for the run to end.");
         }
-
-        BigDecimal minDaily = (BigDecimal) settings.get("minDaily");
-        if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
-            // The floor exists so the marketplace cannot fill with rates too small to
-            // serve — a hundred salons at a penny a day is a hundred salons that each get
-            // nothing and all feel cheated.
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "The smallest daily budget is " + minDaily);
-        }
-        int maxDays = (int) settings.get("maxDays");
-        if (days <= 0 || days > maxDays) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Choose between 1 and " + maxDays + " days");
-        }
-
         String country = countryOf(businessId);
+        List<Map<String, Object>> pkgs = packageId == null || country == null ? List.of() : jdbc.queryForList(
+                "SELECT id, days, price, currency FROM promotion_packages "
+                + "WHERE public_id = ? AND active AND country_code = ?", packageId, country);
+        if (pkgs.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That package is not available");
+        }
+        Map<String, Object> pkg = pkgs.get(0);
+        int days = ((Number) pkg.get("days")).intValue();
+        BigDecimal price = (BigDecimal) pkg.get("price");
         LocalDateTime from = LocalDateTime.now();
         LocalDateTime to = from.plusDays(days);
-        BigDecimal total = dailyBudget.multiply(BigDecimal.valueOf(days));
-
         Long id = jdbc.queryForObject(
                 "INSERT INTO salon_promotions (business_id, country_code, starts_at, ends_at, "
-                + "daily_budget, days, amount, currency, status, created_by) "
-                + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?) RETURNING id",
-                Long.class, businessId, country, from, to,
-                dailyBudget, days, total, currencyOf(country), actor);
-
+                + "daily_budget, days, amount, currency, status, created_by, package_id, source) "
+                + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?, ?, 'PAID') RETURNING id",
+                Long.class, businessId, country, from, to, dailyRate(price, days), days, price,
+                pkg.get("currency"), actor, pkg.get("id"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
-        out.put("dailyBudget", dailyBudget);
         out.put("days", days);
-        out.put("amount", total);
-        out.put("currency", currencyOf(country));
+        out.put("amount", price);
+        out.put("currency", pkg.get("currency"));
         out.put("startsAt", from);
         out.put("endsAt", to);
         out.put("status", "PENDING");
@@ -265,18 +276,78 @@ public class PromotionService {
         Map<String, Object> row;
         try {
             row = jdbc.queryForMap(
-                    "SELECT business_id, ends_at FROM salon_promotions WHERE id = ?", promotionId);
+                    "SELECT business_id, days, package_id, status FROM salon_promotions WHERE id = ?", promotionId);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Promotion not found");
         }
-        jdbc.update("UPDATE salon_promotions SET status = 'ACTIVE', "
-                + "stripe_payment_intent = COALESCE(?, stripe_payment_intent) WHERE id = ?",
+        // Idempotent: only a reservation waiting for its money can be started, so a redelivered
+        // webhook never extends the run a second time.
+        // The window starts now, not when the salon clicked buy: the days are paid for from the payment.
+        int started = jdbc.update("UPDATE salon_promotions SET status = 'ACTIVE', starts_at = now(), "
+                + "ends_at = now() + make_interval(days => days), "
+                + "stripe_payment_intent = COALESCE(?, stripe_payment_intent) WHERE id = ? AND status = 'PENDING'",
                 paymentIntentId, promotionId);
-        // GREATEST so a salon buying a second period while one runs extends rather than
-        // shortens its placement.
-        jdbc.update("UPDATE businesses SET featured_until = GREATEST(COALESCE(featured_until, ?), ?) "
-                + "WHERE id = ?", row.get("ends_at"), row.get("ends_at"), row.get("business_id"));
-        log.info("Promotion {} activated for business {}", promotionId, row.get("business_id"));
+        if (started == 0) return;
+        long businessId = ((Number) row.get("business_id")).longValue();
+        refreshFeaturedUntil(businessId);
+        syncPromotedFlag(businessId);
+        log.info("Promotion {} activated for business {}", promotionId, businessId);
+    }
+
+    /**
+     * Admin grants free placement. Recorded as {@code FREE_GRANT} with who and why, so it is never
+     * mistaken for something the salon paid for.
+     */
+    @Transactional
+    public Map<String, Object> grantFree(long businessId, int days, String actor, String note) {
+        if (days < 1 || days > 365) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days must be 1..365");
+        }
+        String country = countryOf(businessId);
+        Long id = jdbc.queryForObject(
+                "INSERT INTO salon_promotions (business_id, country_code, starts_at, ends_at, daily_budget, days, "
+                + "amount, currency, status, created_by, source, granted_by, grant_note) "
+                + "VALUES (?,?, now(), now() + make_interval(days => ?), 1, ?, 0, ?, 'ACTIVE', ?, 'FREE_GRANT', ?, ?) RETURNING id",
+                Long.class, businessId, country, days, days, currencyOf(country), actor, actor,
+                note == null ? null : note.substring(0, Math.min(255, note.length())));
+        refreshFeaturedUntil(businessId);
+        syncPromotedFlag(businessId);
+        log.info("Free promotion {} granted to business {} by {}", id, businessId, actor);
+        return Map.of("id", id, "days", days, "source", "FREE_GRANT");
+    }
+
+    /** Admin removes free placement. Paid promotion is untouched. */
+    @Transactional
+    public int revokeFree(long businessId) {
+        int rows = jdbc.update("UPDATE salon_promotions SET status = 'CANCELLED' WHERE business_id = ? "
+                + "AND source = 'FREE_GRANT' AND status IN ('ACTIVE', 'PAUSED')", businessId);
+        refreshFeaturedUntil(businessId);
+        syncPromotedFlag(businessId);
+        return rows;
+    }
+
+    /** {@code featured_until} follows the latest end among running promotions (null when none runs). */
+    private void refreshFeaturedUntil(long businessId) {
+        jdbc.update("UPDATE businesses SET featured_until = (SELECT MAX(ends_at) FROM salon_promotions "
+                + "WHERE business_id = ? AND status = 'ACTIVE' AND ends_at > now()) WHERE id = ?", businessId, businessId);
+    }
+
+    /**
+     * {@code businesses.is_promoted} is derived, never set by hand: true exactly while the salon has
+     * an ACTIVE promotion (paid or admin-granted) whose window is running.
+     */
+    public void syncPromotedFlag(long businessId) {
+        jdbc.update("UPDATE businesses SET is_promoted = EXISTS (SELECT 1 FROM salon_promotions p "
+                + "WHERE p.business_id = businesses.id AND p.status = 'ACTIVE' "
+                + "AND p.starts_at <= now() AND p.ends_at > now()) WHERE id = ?", businessId);
+    }
+
+    /** Re-derives the flag for every salon whose stored value is wrong (used after expiry). */
+    @Transactional
+    public int syncAllPromotedFlags() {
+        return jdbc.update("UPDATE businesses b SET is_promoted = NOT b.is_promoted WHERE b.is_promoted <> EXISTS ("
+                + "SELECT 1 FROM salon_promotions p WHERE p.business_id = b.id AND p.status = 'ACTIVE' "
+                + "AND p.starts_at <= now() AND p.ends_at > now())");
     }
 
     /**
@@ -296,53 +367,35 @@ public class PromotionService {
         Map<String, Object> row;
         try {
             row = jdbc.queryForMap(
-                    "SELECT amount, currency, ends_at FROM salon_promotions "
-                    + "WHERE id = ? AND business_id = ? AND status = 'PENDING'",
+                    "SELECT amount, currency, days FROM salon_promotions "
+                    + "WHERE id = ? AND business_id = ? AND status = 'PENDING' AND source = 'PAID'",
                     promotionId, businessId);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No promotion waiting to be paid for");
         }
-        if (!stripe.isStripeEnabled()) {
+        if (!billing.enabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
         }
-
         BigDecimal amount = (BigDecimal) row.get("amount");
-        String currency = row.get("currency") == null ? "pln" : String.valueOf(row.get("currency")).toLowerCase();
+        String currency = row.get("currency") == null ? "PLN" : String.valueOf(row.get("currency")).toUpperCase();
         try {
-            com.stripe.param.checkout.SessionCreateParams params =
-                    com.stripe.param.checkout.SessionCreateParams.builder()
-                    .setMode(com.stripe.param.checkout.SessionCreateParams.Mode.PAYMENT)
-                    .setCustomerEmail(email)
-                    .setSuccessUrl(com.booksy.platform.web.RedirectUrlValidator.withParam(
-                            redirectUrls.sanitizeForHub(successUrl), "session_id={CHECKOUT_SESSION_ID}"))
-                    .setCancelUrl(redirectUrls.sanitizeForHub(cancelUrl))
-                    // What the webhook keys on. "paymentType" separates this from a booking
-                    // deposit, which arrives through the same endpoint.
-                    .putMetadata("paymentType", "promotion")
-                    .putMetadata("promotionId", String.valueOf(promotionId))
-                    .putMetadata("businessId", String.valueOf(businessId))
-                    .addLineItem(com.stripe.param.checkout.SessionCreateParams.LineItem.builder()
-                            .setQuantity(1L)
-                            .setPriceData(com.stripe.param.checkout.SessionCreateParams.LineItem.PriceData.builder()
-                                    .setCurrency(currency)
-                                    .setUnitAmount(amount.movePointRight(2)
-                                            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact())
-                                    .setProductData(com.stripe.param.checkout.SessionCreateParams
-                                            .LineItem.PriceData.ProductData.builder()
-                                            .setName("Promoted placement on booqi, until "
-                                                    + String.valueOf(row.get("ends_at")).substring(0, 10))
-                                            .build())
-                                    .build())
-                            .build())
-                    .build();
-            com.stripe.model.checkout.Session session = com.stripe.model.checkout.Session.create(params);
+            com.booksy.platform.payments.billing.BillingProvider.CheckoutLink link = billing.createOneOffCheckout(
+                    new com.booksy.platform.payments.billing.BillingProvider.OneOffCheckout(
+                            billingCustomers.ensureCustomer(businessId), email,
+                            "booqi promoted placement, " + row.get("days") + " days", amount, currency,
+                            com.booksy.platform.web.RedirectUrlValidator.withParam(
+                                    redirectUrls.sanitizeForHub(successUrl), "session_id={CHECKOUT_SESSION_ID}"),
+                            redirectUrls.sanitizeForHub(cancelUrl),
+                            // "paymentType" separates this from a booking deposit, which arrives
+                            // through the same endpoint.
+                            Map.of("paymentType", "promotion", "promotionId", String.valueOf(promotionId),
+                                    "businessId", String.valueOf(businessId))));
             log.info("Promotion {} checkout session {} created for business {}",
-                    promotionId, session.getId(), businessId);
-            return session.getUrl();
-        } catch (com.stripe.exception.StripeException e) {
+                    promotionId, link.sessionId(), businessId);
+            return link.url();
+        } catch (com.booksy.platform.payments.billing.BillingProviderException e) {
             log.error("Could not create promotion checkout for {}: {}", promotionId, e.getMessage());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Payment provider error: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error");
         }
     }
 
@@ -500,7 +553,8 @@ public class PromotionService {
         if (rows == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign is not running");
         }
-        jdbc.update("UPDATE businesses SET featured_until = NULL WHERE id = ?", businessId);
+        refreshFeaturedUntil(businessId);
+        syncPromotedFlag(businessId);
         log.info("Promotion {} paused by business {}", promotionId, businessId);
         return currentFor(businessId) == null ? Map.of("status", "PAUSED") : currentFor(businessId);
     }
@@ -518,35 +572,9 @@ public class PromotionService {
         if (rows == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign is not paused");
         }
-        jdbc.update(
-                "UPDATE businesses b SET featured_until = p.ends_at "
-                + "FROM salon_promotions p WHERE p.id = ? AND b.id = ?", promotionId, businessId);
+        refreshFeaturedUntil(businessId);
+        syncPromotedFlag(businessId);
         log.info("Promotion {} resumed by business {}", promotionId, businessId);
-        return currentFor(businessId);
-    }
-
-    /**
-     * Change what a running campaign spends a day.
-     *
-     * <p>Only the rate, and only forward: what has already been delivered was delivered at
-     * the old rate and re-pricing it would rewrite what the salon was charged. The
-     * remaining days are re-totalled, which is what the salon is actually agreeing to.
-     */
-    @Transactional
-    public Map<String, Object> changeBudget(long businessId, long promotionId, BigDecimal dailyBudget) {
-        BigDecimal minDaily = (BigDecimal) settings().get("minDaily");
-        if (dailyBudget == null || dailyBudget.compareTo(minDaily) < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "The smallest daily budget is " + minDaily);
-        }
-        int rows = jdbc.update(
-                "UPDATE salon_promotions SET daily_budget = ? "
-                + "WHERE id = ? AND business_id = ? AND status IN ('ACTIVE', 'PAUSED')",
-                dailyBudget, promotionId, businessId);
-        if (rows == 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "That campaign cannot be changed");
-        }
-        log.info("Promotion {} rate changed to {} by business {}", promotionId, dailyBudget, businessId);
         return currentFor(businessId);
     }
 
@@ -555,7 +583,7 @@ public class PromotionService {
         return jdbc.queryForList(
                 "SELECT p.id, p.starts_at AS \"startsAt\", p.ends_at AS \"endsAt\", p.amount, "
                 + "p.daily_budget AS \"dailyBudget\", p.days, "
-                + "p.currency, p.status, p.country_code AS \"countryCode\", "
+                + "p.currency, p.status, p.country_code AS \"countryCode\", p.source, "
                 + "COALESCE(SUM(s.impressions), 0) AS impressions, "
                 + "COALESCE(SUM(s.clicks), 0) AS clicks "
                 + "FROM salon_promotions p LEFT JOIN promotion_stats s ON s.promotion_id = p.id "
@@ -586,6 +614,8 @@ public class PromotionService {
                 // not delivering while it waits.
                 + "WHERE status IN ('ACTIVE', 'PAUSED') AND ends_at <= now()");
         if (rows > 0) log.info("Promotions ended: {}", rows);
+        // Window ends flip the derived flag too, even when nothing was left to mark ENDED.
+        syncAllPromotedFlags();
         return rows;
     }
 

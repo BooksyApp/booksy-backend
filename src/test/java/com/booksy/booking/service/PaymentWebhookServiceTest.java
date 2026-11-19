@@ -38,7 +38,8 @@ class PaymentWebhookServiceTest {
                 mock(com.booksy.booking.service.PaymentRecoveryService.class),
                 mock(com.booksy.payment.api.StripeConnectApi.class),
                 mock(com.booksy.growth.api.PromotionApi.class),
-                mock(OnlinePurchaseWebhook.class));
+                mock(OnlinePurchaseWebhook.class),
+                mock(com.booksy.subscription.api.BillingPurchaseApi.class));
     }
 
     @Test
@@ -86,7 +87,8 @@ class PaymentWebhookServiceTest {
                 mock(com.booksy.booking.service.PaymentRecoveryService.class),
                 mock(com.booksy.payment.api.StripeConnectApi.class),
                 mock(com.booksy.growth.api.PromotionApi.class),
-                mock(OnlinePurchaseWebhook.class));
+                mock(OnlinePurchaseWebhook.class),
+                mock(com.booksy.subscription.api.BillingPurchaseApi.class));
 
         svc.recordSaleForStripePayment(55L);
 

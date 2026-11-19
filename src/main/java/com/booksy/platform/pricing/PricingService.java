@@ -72,6 +72,45 @@ public class PricingService {
         }
     }
 
+    /** The marketplace new-client commission % for a country, 0 when not configured. */
+    public java.math.BigDecimal commissionPct(String country) {
+        if (country == null || country.isBlank()) return java.math.BigDecimal.ZERO;
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT config FROM pricing_config WHERE id = 1");
+        if (rows.isEmpty()) return java.math.BigDecimal.ZERO;
+        JsonNode pct = parse(String.valueOf(rows.get(0).get("config")))
+                .path("commission").path(country.toUpperCase()).path("marketplaceNewClientPct");
+        return pct.isNumber() ? pct.decimalValue() : java.math.BigDecimal.ZERO;
+    }
+
+    /** Every country's configured commission %, for the admin Billing area. */
+    public Map<String, java.math.BigDecimal> commissionByCountry() {
+        Map<String, java.math.BigDecimal> out = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT config FROM pricing_config WHERE id = 1");
+        if (rows.isEmpty()) return out;
+        JsonNode commission = parse(String.valueOf(rows.get(0).get("config"))).path("commission");
+        for (Iterator<Map.Entry<String, JsonNode>> it = commission.fields(); it.hasNext();) {
+            Map.Entry<String, JsonNode> e = it.next();
+            JsonNode pct = e.getValue().path("marketplaceNewClientPct");
+            if (pct.isNumber()) out.put(e.getKey(), pct.decimalValue());
+        }
+        return out;
+    }
+
+    /** Sets one country's commission %, leaving the rest of the pricing config as it is. */
+    public void saveCommission(String actor, String country, java.math.BigDecimal pct) {
+        if (country == null || !country.matches("[A-Za-z]{2}")) throw bad("country must be a 2-letter code");
+        if (pct == null || pct.signum() < 0 || pct.compareTo(new java.math.BigDecimal("100")) > 0)
+            throw bad("marketplaceNewClientPct must be a number 0..100");
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT config FROM pricing_config WHERE id = 1");
+        ObjectNode cfg = rows.isEmpty() ? mapper.createObjectNode()
+                : (ObjectNode) parse(String.valueOf(rows.get(0).get("config")));
+        if (!cfg.has("isFreeDuringLaunch")) cfg.put("isFreeDuringLaunch", true);
+        if (!cfg.has("plans")) cfg.putArray("plans");
+        ObjectNode commission = cfg.path("commission").isObject() ? (ObjectNode) cfg.get("commission") : cfg.putObject("commission");
+        commission.putObject(country.toUpperCase()).put("marketplaceNewClientPct", pct);
+        save(actor, cfg);
+    }
+
     /** What /api/public/pricing returns: visible plans only, resolved for country+locale. */
     public Map<String, Object> publicView(String country, String locale) {
         List<Map<String, Object>> rows = jdbc.queryForList(

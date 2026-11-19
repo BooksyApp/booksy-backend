@@ -2,107 +2,128 @@ package com.booksy.subscription.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
+import java.util.UUID;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.booksy.subscription.config.StripeBillingProperties;
-import com.booksy.subscription.dto.SubscriptionStatusDto;
-import com.booksy.subscription.model.BusinessSubscription;
-import com.booksy.subscription.repository.BusinessSubscriptionRepository;
+import com.booksy.subscription.BillingTestBase;
 
-/** #295: platform subscription/billing scaffold. */
-class SubscriptionServiceTest {
+/** Choosing, changing and cancelling a plan from the hub. */
+class SubscriptionServiceTest extends BillingTestBase {
 
-    private BusinessSubscriptionRepository repository;
-    private StripeBillingProperties properties;
-    private SubscriptionService svc;
+    @Autowired SubscriptionService subscriptions;
+    @Autowired BillingPlanService plans;
 
-    @BeforeEach
-    void setUp() {
-        repository = mock(BusinessSubscriptionRepository.class);
-        properties = new StripeBillingProperties();
-        svc = new SubscriptionService(repository, properties);
-        ReflectionTestUtils.setField(svc, "stripeSecretKey", "");
-        when(repository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> i.getArgument(0));
+    private UUID plan(String country, String price, int trialDays) {
+        Map<String, Object> b = new HashMap<>();
+        b.put("country", country);
+        b.put("planKey", "p" + UUID.randomUUID().toString().substring(0, 8));
+        b.put("nameAz", "Plan");
+        b.put("monthlyPrice", price);
+        b.put("currency", "EUR");
+        b.put("trialDays", trialDays);
+        return UUID.fromString((String) plans.create(b).get("id"));
     }
 
     @Test
-    void getStatusIsNoneWhenNeverSubscribed() {
-        when(repository.findByBusinessId(5L)).thenReturn(Optional.empty());
+    void aFreePlanActivatesWithoutTheProvider() {
+        long biz = salon("Ss One", "AZ", "AZN");
+        provider.calls.clear();
 
-        SubscriptionStatusDto status = svc.getStatus(5L);
+        Map<String, Object> r = subscriptions.choosePlan(biz, plan("AZ", "0", 0), null, null);
 
-        assertThat(status.status()).isEqualTo("NONE");
-        assertThat(status.planKey()).isNull();
+        assertThat(r.get("action")).isEqualTo("FREE_ACTIVATED");
+        assertThat(provider.calls).isEmpty();
+        assertThat(subscriptions.getStatus(biz).status()).isEqualTo("ACTIVE");
     }
 
     @Test
-    void checkoutRejectsAnUnconfiguredPlan() {
-        // #295: no price point decided for this plan yet — a config gap, not a caller error.
-        assertThatThrownBy(() -> svc.createCheckoutSession(1L, "ENTERPRISE", "a@x.test", null, null))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("400")
-                .hasMessageContaining("Unknown or unconfigured plan");
+    void aPaidPlanOpensCheckoutAndNothingIsActiveYet() {
+        long biz = salon("Ss Two", "AZ", "AZN");
+
+        Map<String, Object> r = subscriptions.choosePlan(biz, plan("AZ", "29", 14), "https://getbooqi.tech/ok", "https://getbooqi.tech/no");
+
+        assertThat(r.get("action")).isEqualTo("CHECKOUT");
+        assertThat(r.get("checkoutUrl")).isEqualTo("https://pay.test/sub");
+        assertThat(subscriptions.getStatus(biz).status()).isEqualTo("NONE");   // only the webhook activates it
+        assertThat(provider.count("cus")).isEqualTo(1);
     }
 
     @Test
-    void checkoutReturnsAMockSessionWhenBillingIsDisabled() {
-        properties.setPlans(Map.of("STARTER", "price_123"));
-        // stripe.billing.enabled defaults to false
+    void anotherCountrysPlanIsNotAvailable() {
+        long biz = salon("Ss Three", "AZ", "AZN");
+        UUID polish = plan("PL", "29", 0);
 
-        String url = svc.createCheckoutSession(1L, "STARTER", "a@x.test", null, null);
-
-        assertThat(url).contains("mock-billing-session").contains("STARTER");
+        assertThatThrownBy(() -> subscriptions.choosePlan(biz, polish, null, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not available");
     }
 
     @Test
-    void upsertFromStripeCreatesANewSubscriptionMappingTrialingStatus() {
-        when(repository.findByStripeSubscriptionId("sub_1")).thenReturn(Optional.empty());
-        when(repository.findByBusinessId(5L)).thenReturn(Optional.empty());
+    void aPlanThatIsNotSyncedYetCannotBeBought() {
+        provider.enabled = false;
+        UUID unsynced = plan("AZ", "29", 0);
+        provider.enabled = true;
+        long biz = salon("Ss Four", "AZ", "AZN");
 
-        svc.upsertFromStripe(5L, "STARTER", "cus_1", "sub_1", "trialing", 1893456000L);
+        assertThatThrownBy(() -> subscriptions.choosePlan(biz, unsynced, null, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not available for purchase");
+    }
 
-        org.mockito.ArgumentCaptor<BusinessSubscription> saved =
-                org.mockito.ArgumentCaptor.forClass(BusinessSubscription.class);
-        verify(repository).save(saved.capture());
-        assertThat(saved.getValue().getStatus()).isEqualTo("TRIALING");
-        assertThat(saved.getValue().getBusinessId()).isEqualTo(5L);
-        assertThat(saved.getValue().getStripeSubscriptionId()).isEqualTo("sub_1");
+    private long subscribed(String name, UUID planId) {
+        long biz = salon(name, "AZ", "AZN");
+        Long id = jdbc.queryForObject("SELECT id FROM billing_plans WHERE public_id = ?", Long.class, planId);
+        jdbc.update("INSERT INTO business_subscriptions (business_id, plan_key, plan_id, status, stripe_subscription_id) "
+                + "VALUES (?, 'x', ?, 'ACTIVE', ?)", biz, id, "sub_" + UUID.randomUUID());
+        return biz;
     }
 
     @Test
-    void markCancelledFlipsAnExistingSubscriptionToCancelled() {
-        BusinessSubscription existing = new BusinessSubscription();
-        existing.setBusinessId(5L);
-        existing.setStatus("ACTIVE");
-        existing.setStripeSubscriptionId("sub_1");
-        when(repository.findByStripeSubscriptionId("sub_1")).thenReturn(Optional.of(existing));
+    void anUpgradeChangesThePriceInPlaceAndProrates() {
+        long biz = subscribed("Ss Five", plan("AZ", "29", 0));
+        provider.calls.clear();
 
-        svc.markCancelled("sub_1");
+        Map<String, Object> r = subscriptions.choosePlan(biz, plan("AZ", "59", 0), null, null);
 
-        assertThat(existing.getStatus()).isEqualTo("CANCELLED");
-        verify(repository).save(existing);
+        assertThat(r.get("action")).isEqualTo("CHANGED");
+        assertThat(r.get("upgrade")).isEqualTo(true);
+        assertThat(provider.count("change")).isEqualTo(1);
+        assertThat(provider.count("cus")).isZero();
     }
 
     @Test
-    void markPastDueFlipsAnExistingSubscription() {
-        BusinessSubscription existing = new BusinessSubscription();
-        existing.setBusinessId(5L);
-        existing.setStatus("ACTIVE");
-        existing.setStripeSubscriptionId("sub_1");
-        when(repository.findByStripeSubscriptionId("sub_1")).thenReturn(Optional.of(existing));
+    void aDowngradeIsNotProrated() {
+        long biz = subscribed("Ss Six", plan("AZ", "59", 0));
 
-        svc.markPastDue("sub_1");
+        Map<String, Object> r = subscriptions.choosePlan(biz, plan("AZ", "29", 0), null, null);
 
-        assertThat(existing.getStatus()).isEqualTo("PAST_DUE");
+        assertThat(r.get("upgrade")).isEqualTo(false);
+    }
+
+    @Test
+    void movingToTheFreePlanCancelsAtPeriodEnd() {
+        long biz = subscribed("Ss Seven", plan("AZ", "29", 0));
+
+        Map<String, Object> r = subscriptions.choosePlan(biz, plan("AZ", "0", 0), null, null);
+
+        assertThat(r.get("action")).isEqualTo("CANCEL_SCHEDULED");
+        assertThat(provider.count("cancel")).isEqualTo(1);
+    }
+
+    @Test
+    void cancelAndResumeOnlyWorkForASalonThatHasASubscription() {
+        long with = subscribed("Ss Eight", plan("AZ", "29", 0));
+        long without = salon("Ss Nine", "AZ", "AZN");
+
+        subscriptions.cancel(with);
+        assertThat(subscriptions.subscriptionView(with).get("cancelAtPeriodEnd")).isEqualTo(true);
+        subscriptions.resume(with);
+        assertThat(subscriptions.subscriptionView(with).get("cancelAtPeriodEnd")).isEqualTo(false);
+
+        assertThatThrownBy(() -> subscriptions.cancel(without)).isInstanceOf(ResponseStatusException.class);
     }
 }

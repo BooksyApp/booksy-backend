@@ -375,7 +375,14 @@ public class PlatformAdminController {
     @PutMapping("/businesses/{id}/marketplace")
     public ResponseEntity<Void> setMarketplace(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
                                                @RequestBody Map<String, Object> body) {
-        admin.setMarketplacePromoted(actor(auth), id, Boolean.TRUE.equals(body.get("promoted")));
+        int days = 30;
+        try {
+            if (body.get("days") != null) days = Integer.parseInt(String.valueOf(body.get("days")));
+        } catch (NumberFormatException ignored) {
+            // keep the default
+        }
+        admin.setMarketplacePromoted(actor(auth), id, Boolean.TRUE.equals(body.get("promoted")), days,
+                body.get("note") == null ? null : String.valueOf(body.get("note")));
         return ResponseEntity.noContent().build();
     }
 

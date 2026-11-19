@@ -40,6 +40,7 @@ public class PlatformAdminService {
 
     private final JdbcTemplate jdbc;
     private final StripeGate stripeGate;   // #107
+    private final com.booksy.growth.api.PromotionApi promotions;
 
     // ----- countries and currency -----
 
@@ -182,10 +183,17 @@ public class PlatformAdminService {
                 + "WHERE b.is_promoted GROUP BY b.id ORDER BY b.name LIMIT 500");
     }
 
-    public void setMarketplacePromoted(String actor, long id, boolean promoted) {
-        int rows = jdbc.update("UPDATE businesses SET is_promoted = ? WHERE id = ?", promoted, id);
-        if (rows == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
-        audit(actor, promoted ? "business.promote" : "business.unpromote", "business", String.valueOf(id), null);
+    /**
+     * is_promoted is derived from an active promotion, so the admin does not flip it: turning it on
+     * grants free placement (recorded as FREE_GRANT with who and why); turning it off removes the grant.
+     * A paid promotion keeps the flag on until it ends.
+     */
+    public void setMarketplacePromoted(String actor, long id, boolean promoted, int days, String note) {
+        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM businesses WHERE id = ?", Integer.class, id);
+        if (exists == null || exists == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
+        if (promoted) promotions.grantFreePromotion(id, days, actor, note);
+        else promotions.revokeFreePromotion(id);
+        audit(actor, promoted ? "business.promote" : "business.unpromote", "business", String.valueOf(id), note);
     }
 
     static final java.util.Set<String> ILK100_STATUSES =

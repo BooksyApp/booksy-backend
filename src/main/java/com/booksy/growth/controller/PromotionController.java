@@ -46,32 +46,19 @@ public class PromotionController {
     }
 
     /**
-     * Reserve a run at a daily rate.
+     * Reserve a fixed package (chosen from {@code packages} in the quote).
      *
      * <p>Returns it PENDING with the total to charge. Placement does not begin until the
-     * money is confirmed — a declined card must not buy a week at the top of the list.
+     * money is confirmed by the payment webhook: a declined card must not buy placement,
+     * and the salon cannot switch its own placement on (there is no client-callable activate).
      */
     @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping
     public Map<String, Object> buy(@PathVariable long businessId,
                                    @RequestBody BuyRequest body,
                                    java.security.Principal principal) {
-        return promotions.buy(businessId, body.dailyBudget(), body.days(),
+        return promotions.buyPackage(businessId, body.packageId(),
                 principal == null ? null : principal.getName());
-    }
-
-    /**
-     * Confirm payment and start the placement.
-     *
-     * <p>Separate from {@code buy} because the charge happens between the two, and because
-     * a payment that is retried must not reserve a second slot.
-     */
-    @PostMapping("/{promotionId}/activate")
-    public Map<String, Object> activate(@PathVariable long businessId,
-                                        @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
-                                        @RequestBody(required = false) ActivateRequest body) {
-        promotions.activate(promotionId, body == null ? null : body.paymentIntentId());
-        return promotions.quote(businessId, null, 7);
     }
 
     /**
@@ -112,15 +99,6 @@ public class PromotionController {
         return promotions.resume(businessId, promotionId);
     }
 
-    /** Change the daily rate of a campaign that is already running. */
-    @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
-    @PostMapping("/{promotionId}/budget")
-    public Map<String, Object> budget(@PathVariable long businessId,
-                                      @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
-                                      @RequestBody BuyRequest body) {
-        return promotions.changeBudget(businessId, promotionId, body.dailyBudget());
-    }
-
     /** What this salon has bought, and what each one returned. */
     @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @GetMapping("/history")
@@ -136,10 +114,8 @@ public class PromotionController {
         return promotions.daily(businessId, promotionId);
     }
 
-    /** The rate and the window, both chosen by the salon. */
-    public record BuyRequest(java.math.BigDecimal dailyBudget, int days) {}
-
-    public record ActivateRequest(String paymentIntentId) {}
+    /** The package chosen from the quote (its public UUID). */
+    public record BuyRequest(java.util.UUID packageId) {}
 
     /** Both URLs are allow-list checked before Stripe is given them. */
     public record CheckoutRequest(String successUrl, String cancelUrl) {}

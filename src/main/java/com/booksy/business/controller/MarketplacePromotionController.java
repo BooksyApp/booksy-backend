@@ -10,14 +10,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * FG-W4-11: the salon's own switch for marketplace promotion. A free flag, not a purchase: a
- * promoted salon carries the "Reklam" mark and wins ties in the name search. The daily count
- * is the bookings that came in through the marketplace, the last 14 days, zeros included.
+ * Marketplace promotion status. {@code is_promoted} is no longer a free switch: it is derived from an
+ * active paid promotion (or an admin grant, recorded as such) by the growth module, so this only reads it.
+ * A promoted salon carries the "Reklam" mark and wins ties in the name search. The daily count is the
+ * bookings that came in through the marketplace, the last 14 days, zeros included.
  */
 @RestController
 @RequiredArgsConstructor
@@ -49,11 +48,5 @@ public class MarketplacePromotionController {
         out.put("promoted", Boolean.TRUE.equals(promoted));
         out.put("daily", daily);
         return out;
-    }
-
-    @PutMapping("/api/businesses/{businessId}/marketplace-promotion")
-    public Map<String, Object> update(@PathVariable long businessId, @RequestBody Map<String, Object> body) {
-        jdbc.update("UPDATE businesses SET is_promoted = ? WHERE id = ?", Boolean.TRUE.equals(body.get("promoted")), businessId);
-        return status(businessId);
     }
 }

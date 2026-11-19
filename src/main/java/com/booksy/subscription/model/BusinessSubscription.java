@@ -25,8 +25,7 @@ public class BusinessSubscription {
     @Column(name = "business_id", nullable = false, unique = true)
     private Long businessId;
 
-    // A string key, not an enum — new plans are a config change (stripe.billing.plans),
-    // never a code change; the actual price point is a business decision deferred there.
+    // A string key, not an enum: plans are rows in billing_plans, managed in the admin.
     @Column(name = "plan_key", nullable = false)
     private String planKey;
 
@@ -41,6 +40,28 @@ public class BusinessSubscription {
 
     @Column(name = "current_period_end")
     private LocalDateTime currentPeriodEnd;
+
+    @Column(name = "plan_id")
+    private Long planId;
+
+    @Column(name = "trial_end")
+    private LocalDateTime trialEnd;
+
+    @Column(name = "cancel_at_period_end", nullable = false)
+    private boolean cancelAtPeriodEnd;
+
+    /** Set on the first failed payment of a dunning run and kept until it is paid; grace counts from it. */
+    @Column(name = "past_due_since")
+    private LocalDateTime pastDueSince;
+
+    @Column(name = "grace_until")
+    private LocalDateTime graceUntil;
+
+    @Column(name = "action_required", nullable = false)
+    private boolean actionRequired;
+
+    @Column(name = "provider", nullable = false)
+    private String provider = "stripe";
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;

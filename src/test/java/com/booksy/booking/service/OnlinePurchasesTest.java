@@ -279,7 +279,8 @@ class OnlinePurchasesTest {
         OnlinePurchaseWebhook hook = mock(OnlinePurchaseWebhook.class);
         PaymentWebhookService svc = new PaymentWebhookService(jdbc, payments,
                 mock(com.booksy.payment.api.CommissionApi.class), mock(PaymentRecoveryService.class),
-                mock(com.booksy.payment.api.StripeConnectApi.class), mock(com.booksy.growth.api.PromotionApi.class), hook);
+                mock(com.booksy.payment.api.StripeConnectApi.class), mock(com.booksy.growth.api.PromotionApi.class), hook,
+                mock(com.booksy.subscription.api.BillingPurchaseApi.class));
         when(jdbc.update(contains("INSERT INTO stripe_events"), any(Object[].class))).thenReturn(0);
 
         String result = svc.process("{\"id\":\"evt_1\",\"type\":\"checkout.session.completed\",\"data\":{\"object\":"

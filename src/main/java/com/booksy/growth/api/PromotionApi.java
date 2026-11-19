@@ -52,4 +52,13 @@ public interface PromotionApi {
 
     /** Count that a promoted salon was opened. */
     void recordClick(long businessId, String surface);
+
+    /**
+     * Admin-granted free placement for a salon, recorded as such (never as a purchase).
+     * {@code businesses.is_promoted} follows from it.
+     */
+    void grantFreePromotion(long businessId, int days, String actor, String note);
+
+    /** Removes admin-granted free placement; paid promotion is untouched. */
+    void revokeFreePromotion(long businessId);
 }
