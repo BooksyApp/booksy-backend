@@ -346,6 +346,14 @@ public class PlatformAdminService {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "Support email is not a valid address");
             }
+            // Referral rewards are paid in loyalty points: a whole number from 0 to 10000, or blank for the default.
+            if (key.equals("referral.referrer_points") || key.equals("referral.new_user_points")) {
+                value = value.trim();
+                if (!value.isEmpty() && !value.matches("^\\d{1,5}$")) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST, "Reward points: a whole number, 0 to 99999");
+                }
+            }
             // Store links are opened by the apps' "update" button: https only, never javascript:.
             if (key.equals("app.ios_url") || key.equals("app.android_url")) {
                 value = value.trim();

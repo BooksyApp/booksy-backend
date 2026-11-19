@@ -42,10 +42,30 @@ public class PlatformReferralService implements PlatformReferralApi {
     private String linkBase;
 
     @Value("${referral.platform.referrer-points:100}")
-    private int referrerPoints;
+    private int defaultReferrerPoints;
 
     @Value("${referral.platform.new-user-points:50}")
-    private int newUserPoints;
+    private int defaultNewUserPoints;
+
+    /** Reward amounts are set in the admin (platform_settings); blank or unreadable means the configured default. */
+    private int referrerPoints() {
+        return setting("referral.referrer_points", defaultReferrerPoints);
+    }
+
+    private int newUserPoints() {
+        return setting("referral.new_user_points", defaultNewUserPoints);
+    }
+
+    private int setting(String key, int fallback) {
+        try {
+            List<String> v = jdbc.queryForList("SELECT value FROM platform_settings WHERE key = ?", String.class, key);
+            if (v.isEmpty() || v.get(0) == null || v.get(0).isBlank()) return fallback;
+            int n = Integer.parseInt(v.get(0).trim());
+            return n < 0 ? fallback : n;
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
 
     /**
      * This account's code, minted on first ask.
@@ -81,8 +101,8 @@ public class PlatformReferralService implements PlatformReferralApi {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("code", code);
         out.put("link", linkBase + code);
-        out.put("referrerPoints", referrerPoints);
-        out.put("newUserPoints", newUserPoints);
+        out.put("referrerPoints", referrerPoints());
+        out.put("newUserPoints", newUserPoints());
         // Customer figures keep their original names: older clients read them.
         out.put("pending", count(userId, "PENDING"));
         out.put("qualified", count(userId, "QUALIFIED"));
@@ -179,7 +199,7 @@ public class PlatformReferralService implements PlatformReferralApi {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("accepted", true);
         out.put("type", type);
-        out.put("newUserPoints", "CUSTOMER".equals(type) ? newUserPoints : 0);
+        out.put("newUserPoints", "CUSTOMER".equals(type) ? newUserPoints() : 0);
         return out;
     }
 
@@ -233,12 +253,12 @@ public class PlatformReferralService implements PlatformReferralApi {
 
             jdbc.update("UPDATE platform_referrals SET status = 'QUALIFIED', qualified_at = now(), "
                     + "business_id = ?, reward_points = ? WHERE id = ?",
-                    businessId, referrerPoints, referralId);
+                    businessId, referrerPoints(), referralId);
 
             // Points live on a client record, so the referrer needs one at this salon. They
             // earned the salon a customer; a balance they cannot spend is not a reward.
-            creditIfPossible(referrerUserId, businessId, referrerPoints, "Referral reward");
-            creditIfPossible(userIds.get(0), businessId, newUserPoints, "Welcome referral bonus");
+            creditIfPossible(referrerUserId, businessId, referrerPoints(), "Referral reward");
+            creditIfPossible(userIds.get(0), businessId, newUserPoints(), "Welcome referral bonus");
         } catch (Exception e) {
             log.warn("Could not settle platform referral for {}: {}", com.booksy.platform.LogMask.email(customerEmail), e.toString());
         }
