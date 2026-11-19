@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import com.booksy.booking.service.AnalyticsDashboardService;
 import com.booksy.booking.service.AnalyticsService;
 import com.booksy.booking.service.OwnerBranchReportService;
 import com.booksy.platform.ids.api.IdsOut;
@@ -29,10 +30,26 @@ public class AnalyticsController {
 
     private final AnalyticsService analytics;
     private final OwnerBranchReportService branchReport;
+    private final AnalyticsDashboardService dashboard;
 
-    public AnalyticsController(AnalyticsService analytics, OwnerBranchReportService branchReport) {
+    public AnalyticsController(AnalyticsService analytics, OwnerBranchReportService branchReport,
+            AnalyticsDashboardService dashboard) {
         this.analytics = analytics;
         this.branchReport = branchReport;
+        this.dashboard = dashboard;
+    }
+
+    /**
+     * HUB-V3: the Reports dashboard — KPIs for the period and the one before it, revenue
+     * trend, channels, team occupancy, busiest hours and monthly cohorts, in one call.
+     */
+    @GetMapping("/business/{businessId}/dashboard")
+    public Map<String, Object> getDashboard(
+            @PathVariable int businessId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "UTC") String timezone) {
+        return dashboard.getDashboard(businessId, startDate, endDate, timezone);
     }
 
     /**
