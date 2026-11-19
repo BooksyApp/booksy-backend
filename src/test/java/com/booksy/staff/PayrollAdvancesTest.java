@@ -2,10 +2,6 @@ package com.booksy.staff;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +17,6 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import com.booksy.booking.service.SalesLedgerService;
 
 /** FG-W1-06: the pay run takes advances off, settles them on approval, and writes the paid amount as one expense. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK,
