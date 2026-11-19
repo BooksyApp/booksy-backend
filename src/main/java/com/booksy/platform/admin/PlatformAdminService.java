@@ -299,7 +299,7 @@ public class PlatformAdminService {
      * test mode from live, and useless to anyone who intercepts it.
      */
     private static final Set<String> WRITE_ONLY_SETTINGS =
-            Set.of("stripe.secret_key", "stripe.webhook_secret");
+            Set.of("stripe.secret_key", "stripe.webhook_secret", "stripe.billing_webhook_secret");
 
     public Map<String, Object> settings() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -369,7 +369,7 @@ public class PlatformAdminService {
      */
     private static boolean looksLikeCredential(String key, String value) {
         if (value == null || value.isBlank()) return false;
-        return "stripe.webhook_secret".equals(key) ? value.startsWith("whsec_") : value.startsWith("sk_");
+        return ("stripe.webhook_secret".equals(key) || "stripe.billing_webhook_secret".equals(key)) ? value.startsWith("whsec_") : value.startsWith("sk_");
     }
 
     public List<Map<String, Object>> categories() {

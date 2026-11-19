@@ -31,8 +31,8 @@ public class PaymentController {
     @PostMapping("/checkout/{bookingId}")
     public Map<String, String> createCheckout(
             @PathVariable("bookingId") String bookingRef,
-            @RequestParam(defaultValue = "http://localhost:5173/calendar") String successUrl,
-            @RequestParam(defaultValue = "http://localhost:5173/calendar") String cancelUrl) {
+            @RequestParam(required = false) String successUrl,
+            @RequestParam(required = false) String cancelUrl) {
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
         return paymentWebhook.createCheckout(bookingRefs.resolve(bookingRef),
                 redirectUrls.sanitize(successUrl), redirectUrls.sanitize(cancelUrl));

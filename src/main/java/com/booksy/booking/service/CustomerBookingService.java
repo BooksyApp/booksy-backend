@@ -1784,8 +1784,8 @@ public class CustomerBookingService {
                     "SELECT currency FROM businesses WHERE id = ?", String.class, first.getBusinessId());
             if (c != null && !c.isBlank()) currency = c.toLowerCase();
         } catch (Exception ignored) { /* unknown business - fall back to usd */ }
-        String safeSuccess = redirectUrlValidator.sanitize(successUrl, "http://localhost:5173/calendar");
-        String safeCancel = redirectUrlValidator.sanitize(cancelUrl, "http://localhost:5173/calendar");
+        String safeSuccess = redirectUrlValidator.sanitize(successUrl);
+        String safeCancel = redirectUrlValidator.sanitize(cancelUrl);
         List<Long> ids = group.stream().map(Appointment::getId).toList();
         String url = paymentService.createCheckoutSession(first.getId(), first.getBusinessId(), total, currency,
                 safeSuccess, safeCancel, email, null, ids);
@@ -1989,8 +1989,8 @@ public class CustomerBookingService {
                 if (c != null && !c.isBlank()) currency = c.toLowerCase();
             } catch (Exception ignored) { /* unknown business — fall back to usd */ }
 
-            String safeSuccess = redirectUrlValidator.sanitize(successUrl, "http://localhost:5173/calendar");
-            String safeCancel = redirectUrlValidator.sanitize(cancelUrl, "http://localhost:5173/calendar");
+            String safeSuccess = redirectUrlValidator.sanitize(successUrl);
+            String safeCancel = redirectUrlValidator.sanitize(cancelUrl);
 
             String url = paymentService.createCheckoutSession(saved.getId(), saved.getBusinessId(),
                     saved.getDepositAmount(), currency, safeSuccess, safeCancel, email, "deposit");

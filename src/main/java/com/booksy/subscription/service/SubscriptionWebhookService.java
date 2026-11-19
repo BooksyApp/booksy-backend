@@ -26,6 +26,7 @@ public class SubscriptionWebhookService {
     private final JdbcTemplate jdbc;
     private final SubscriptionService subscriptionService;
     private final StripeBillingProperties properties;
+    private final com.booksy.platform.payments.StripeGate stripeGate;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -40,9 +41,11 @@ public class SubscriptionWebhookService {
             log.warn("Rejecting billing webhook: Stripe Billing is disabled");
             return false;
         }
-        String webhookSecret = properties.getWebhookSecret();
+        // The secret saved in the admin panel wins; the server config is the fallback.
+        String webhookSecret = stripeGate.billingWebhookSecret();
+        if (webhookSecret == null || webhookSecret.isBlank()) webhookSecret = properties.getWebhookSecret();
         if (webhookSecret == null || webhookSecret.isBlank()) {
-            log.warn("Rejecting billing webhook: stripe.billing.webhook-secret is not set");
+            log.warn("Rejecting billing webhook: no billing webhook secret (admin setting or stripe.billing.webhook-secret)");
             return false;
         }
         try {

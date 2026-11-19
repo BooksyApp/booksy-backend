@@ -1,9 +1,9 @@
 package com.booksy.platform.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /** #39: caller-supplied Stripe redirect URLs must be clamped to trusted origins. */
 class RedirectUrlValidatorTest {
@@ -47,5 +47,19 @@ class RedirectUrlValidatorTest {
     void explicitFallback() {
         assertThat(v.sanitize("https://evil.com", "http://localhost:5173/home"))
                 .isEqualTo("http://localhost:5173/home");
+    }
+
+    @Test
+    @DisplayName("hub fallback is the panel, a hub URL is kept, and withParam joins correctly")
+    void hubFallbackAndParams() {
+        RedirectUrlValidator r = new RedirectUrlValidator("https://getbooqi.tech",
+                "https://getbooqi.tech/activity", "https://business.getbooqi.tech/");
+        assertThat(r.sanitizeForHub("https://evil.example.com/")).isEqualTo("https://business.getbooqi.tech/");
+        assertThat(r.sanitizeForHub(null)).isEqualTo("https://business.getbooqi.tech/");
+        assertThat(r.sanitizeForHub("https://business.getbooqi.tech/42_abc/promotion?paid=1"))
+                .isEqualTo("https://business.getbooqi.tech/42_abc/promotion?paid=1");
+        assertThat(r.sanitize(null)).isEqualTo("https://getbooqi.tech/activity");
+        assertThat(RedirectUrlValidator.withParam("https://x/y?paid=1", "session_id=1")).isEqualTo("https://x/y?paid=1&session_id=1");
+        assertThat(RedirectUrlValidator.withParam("https://x/y", "session_id=1")).isEqualTo("https://x/y?session_id=1");
     }
 }

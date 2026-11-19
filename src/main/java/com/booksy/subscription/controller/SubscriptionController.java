@@ -31,6 +31,7 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
     private final SubscriptionWebhookService subscriptionWebhook;
     private final StripeBillingProperties billing;   // salon-hub #42
+    private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
 
     /**
      * salon-hub #42: the plan keys live in configuration (stripe.billing.plans maps a key
@@ -53,7 +54,8 @@ public class SubscriptionController {
             @PathVariable Long businessId, @Valid @RequestBody SubscriptionCheckoutRequest body,
             @RequestParam(required = false) String customerEmail) {
         String url = subscriptionService.createCheckoutSession(
-                businessId, body.planKey(), customerEmail, body.successUrl(), body.cancelUrl());
+                businessId, body.planKey(), customerEmail,
+                redirectUrls.sanitizeForHub(body.successUrl()), redirectUrls.sanitizeForHub(body.cancelUrl()));
         return Map.of("checkoutUrl", url);
     }
 

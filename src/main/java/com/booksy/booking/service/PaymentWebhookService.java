@@ -112,6 +112,10 @@ public class PaymentWebhookService {
             JsonNode root = MAPPER.readTree(payload);
             String eventId = root.path("id").asText("");
             String eventType = root.path("type").asText("");
+            // Delayed methods (bank debits, vouchers) settle later: Stripe then sends the async_*
+            // events instead of a final "completed"/"expired". They mean the same thing to us.
+            if ("checkout.session.async_payment_succeeded".equals(eventType)) eventType = "checkout.session.completed";
+            if ("checkout.session.async_payment_failed".equals(eventType)) eventType = "checkout.session.expired";
 
             // #61: Stripe delivers at-least-once — record the event id first and skip if
             // we have already handled it. ON CONFLICT DO NOTHING → 0 rows means duplicate.

@@ -102,7 +102,7 @@ public class StripeConnectService {
             if (accountId == null) {
                 accountId = createAccount(businessId, business);
             }
-            String safeReturn = redirectUrls.sanitize(returnUrl);
+            String safeReturn = redirectUrls.sanitizeForHub(returnUrl);
             AccountLink link = AccountLink.create(AccountLinkCreateParams.builder()
                     .setAccount(accountId)
                     .setReturnUrl(safeReturn)

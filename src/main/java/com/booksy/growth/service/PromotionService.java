@@ -313,8 +313,9 @@ public class PromotionService {
                     com.stripe.param.checkout.SessionCreateParams.builder()
                     .setMode(com.stripe.param.checkout.SessionCreateParams.Mode.PAYMENT)
                     .setCustomerEmail(email)
-                    .setSuccessUrl(redirectUrls.sanitize(successUrl) + "?session_id={CHECKOUT_SESSION_ID}")
-                    .setCancelUrl(redirectUrls.sanitize(cancelUrl))
+                    .setSuccessUrl(com.booksy.platform.web.RedirectUrlValidator.withParam(
+                            redirectUrls.sanitizeForHub(successUrl), "session_id={CHECKOUT_SESSION_ID}"))
+                    .setCancelUrl(redirectUrls.sanitizeForHub(cancelUrl))
                     // What the webhook keys on. "paymentType" separates this from a booking
                     // deposit, which arrives through the same endpoint.
                     .putMetadata("paymentType", "promotion")

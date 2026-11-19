@@ -1,13 +1,13 @@
 package com.booksy.platform.web;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
 import java.net.URI;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 /**
  * Allow-lists caller-supplied redirect targets (#39).
@@ -23,16 +23,43 @@ public class RedirectUrlValidator {
 
     private final Set<String> allowedOrigins = new LinkedHashSet<>();
     private final String defaultUrl;
+    private final String hubDefaultUrl;
 
+    @Autowired
     public RedirectUrlValidator(
             // Reuse the CORS allow-list — the legitimate front-ends are exactly those.
             @Value("${payment.redirect.allowed-origins:${cors.allowed-origins:}}") String allowed,
-            @Value("${payment.redirect.default-url:http://localhost:5173/calendar}") String defaultUrl) {
+            // Never a localhost default: a Stripe return that lands on someone's own machine is a
+            // dead end for the payer. The fallback is a real page on the public customer site.
+            @Value("${payment.redirect.default-url:${app.customer-web-url:https://getbooqi.tech}/activity}") String defaultUrl,
+            @Value("${app.hub-url:https://business.getbooqi.tech}") String hubUrl) {
         this.defaultUrl = defaultUrl;
+        this.hubDefaultUrl = stripTrailingSlash(hubUrl) + "/";
         for (String o : allowed.split(",")) {
             String t = o.trim();
             if (!t.isEmpty()) allowedOrigins.add(normalizeOrigin(t));
         }
+        // The app's own public hosts are always trusted, whatever the CORS list says.
+        allowedOrigins.add(normalizeOrigin(defaultUrl));
+        allowedOrigins.add(normalizeOrigin(hubUrl));
+    }
+
+    public RedirectUrlValidator(String allowed, String defaultUrl) {
+        this(allowed, defaultUrl, "https://business.getbooqi.tech");
+    }
+
+    private static String stripTrailingSlash(String u) {
+        return u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+    }
+
+    /** Like {@link #sanitize(String)} but a bad value falls back to the salon panel, not the customer site. */
+    public String sanitizeForHub(String candidate) {
+        return sanitize(candidate, hubDefaultUrl);
+    }
+
+    /** Appends a query parameter, using {@code ?} or {@code &} as the URL needs. */
+    public static String withParam(String url, String keyValue) {
+        return url + (url.contains("?") ? "&" : "?") + keyValue;
     }
 
     /** Returns {@code candidate} if its origin is allow-listed, otherwise {@code fallback}. */

@@ -76,7 +76,8 @@ public class SubscriptionService {
             SessionCreateParams params = SessionCreateParams.builder()
                     .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
                     .setCustomerEmail(customerEmail)
-                    .setSuccessUrl((successUrl != null ? successUrl : "") + "?session_id={CHECKOUT_SESSION_ID}")
+                    .setSuccessUrl(com.booksy.platform.web.RedirectUrlValidator.withParam(
+                            successUrl != null ? successUrl : "", "session_id={CHECKOUT_SESSION_ID}"))
                     .setCancelUrl(cancelUrl != null ? cancelUrl : "")
                     .putMetadata("businessId", String.valueOf(businessId))
                     .putMetadata("planKey", planKey)

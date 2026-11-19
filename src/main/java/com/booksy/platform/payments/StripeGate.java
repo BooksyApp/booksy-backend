@@ -66,7 +66,8 @@ public class StripeGate {
     }
 
     /** One resolved view of the credentials. */
-    public record Settings(boolean enabled, String publishableKey, String secretKey, String webhookSecret) {}
+    public record Settings(boolean enabled, String publishableKey, String secretKey, String webhookSecret,
+                           String billingWebhookSecret) {}
 
     /**
      * The current credentials, panel first.
@@ -83,11 +84,15 @@ public class StripeGate {
         String publishable = envPublishableKey;
         String webhook = envWebhookSecret;
         boolean enabled = envEnabled;
+        // Panel-only: the billing (subscriptions) endpoint's own signing secret. The server
+        // config fallback lives with the subscription module's properties, not here.
+        String billingWebhook = "";
 
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(
                     "SELECT key, value FROM platform_settings WHERE key IN "
-                    + "('stripe.enabled','stripe.publishable_key','stripe.secret_key','stripe.webhook_secret')");
+                    + "('stripe.enabled','stripe.publishable_key','stripe.secret_key','stripe.webhook_secret',"
+                    + "'stripe.billing_webhook_secret')");
             for (Map<String, Object> row : rows) {
                 String key = String.valueOf(row.get("key"));
                 String value = blankIfNull(row.get("value") == null ? null : String.valueOf(row.get("value")));
@@ -98,6 +103,7 @@ public class StripeGate {
                     case "stripe.publishable_key" -> { if (!value.isBlank()) publishable = value; }
                     case "stripe.secret_key" -> { if (!value.isBlank()) secret = value; }
                     case "stripe.webhook_secret" -> { if (!value.isBlank()) webhook = value; }
+                    case "stripe.billing_webhook_secret" -> { if (!value.isBlank()) billingWebhook = value; }
                     default -> { }
                 }
             }
@@ -107,7 +113,7 @@ public class StripeGate {
 
         // An enabled flag with no key is off. The alternative is a deployment that claims
         // payments work and fails on the first charge instead of on this line.
-        Settings resolved = new Settings(enabled && !secret.isBlank(), publishable, secret, webhook);
+        Settings resolved = new Settings(enabled && !secret.isBlank(), publishable, secret, webhook, billingWebhook);
         cached = resolved;
         cachedAt = System.currentTimeMillis();
         applyToSdk(resolved);
@@ -136,6 +142,14 @@ public class StripeGate {
     /** Verifying a webhook signature needs this; nothing else should read it. */
     public String webhookSecret() {
         return settings().webhookSecret();
+    }
+
+    /**
+     * Signing secret of the billing (subscriptions) webhook endpoint, as saved in the admin
+     * panel; blank when none was saved, so the caller can fall back to server config.
+     */
+    public String billingWebhookSecret() {
+        return settings().billingWebhookSecret();
     }
 
     /**
