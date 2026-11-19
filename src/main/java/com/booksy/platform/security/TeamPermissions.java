@@ -43,6 +43,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/bookings(/(\\d+|[0-9a-fA-F-]{36})(/(cancel|confirm|no-show))?)?$", null),
 
             r(On.ANY, "^/api/analytics(/.*)?$", TeamPermission.ANALYTICS),
+            // FG-W5-06: the monthly revenue plan sits in the analytics revenue report.
+            r(On.ANY, "^/api/businesses/\\d+/revenue-plan(/.*)?$", TeamPermission.ANALYTICS),
             r(On.ANY, "^/api/sales/business/\\d+/invoices$", TeamPermission.MONEY),
             r(On.READ, "^/api/sales(/.*)?$", TeamPermission.SALES_VIEW),
             r(On.WRITE, "^/api/payments/refund(/.*)?$", TeamPermission.REFUNDS),
