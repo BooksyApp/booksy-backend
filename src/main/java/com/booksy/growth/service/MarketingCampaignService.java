@@ -278,7 +278,8 @@ public class MarketingCampaignService {
     /**
      * FG-W4-10: what a sent campaign brought back. A booking or a completed sale counts when it
      * was made by a client who was sent the campaign, within 14 days after that client's send.
-     * Opens and clicks are not tracked yet, so they are not reported here.
+     * Clicks are counted from the tracked link in each message (people who clicked, and total clicks);
+     * opens are not tracked.
      */
     public Map<String, Object> results(long businessId, long campaignId) {
         Integer owned = jdbc.queryForObject(
@@ -291,13 +292,15 @@ public class MarketingCampaignService {
                 "SELECT "
                 + "(SELECT COUNT(*) FROM marketing_campaign_recipients r WHERE r.campaign_id = ? AND r.status = 'SENT') AS sent, "
                 + "(SELECT COUNT(*) FROM marketing_campaign_recipients r WHERE r.campaign_id = ? AND r.status = 'FAILED') AS failed, "
+                + "(SELECT COUNT(*) FROM marketing_campaign_recipients r WHERE r.campaign_id = ? AND r.status = 'SENT' AND r.click_count > 0) AS clicked, "
+                + "(SELECT COALESCE(SUM(r.click_count), 0) FROM marketing_campaign_recipients r WHERE r.campaign_id = ? AND r.status = 'SENT') AS clicks, "
                 + "(SELECT COUNT(*) FROM marketing_campaign_recipients r JOIN appointments a ON a.client_id = r.client_id AND a.business_id = ? "
                 + "WHERE r.campaign_id = ? AND r.status = 'SENT' AND a.status <> 'CANCELLED' "
                 + "AND a.created_at >= r.sent_at AND a.created_at < r.sent_at + INTERVAL '14 days') AS bookings, "
                 + "(SELECT COALESCE(SUM(s.total), 0) FROM marketing_campaign_recipients r JOIN sales s ON s.client_id = r.client_id AND s.business_id = ? "
                 + "WHERE r.campaign_id = ? AND r.status = 'SENT' AND s.status = 'COMPLETED' "
                 + "AND s.created_at >= r.sent_at AND s.created_at < r.sent_at + INTERVAL '14 days') AS revenue",
-                campaignId, campaignId, businessId, campaignId, businessId, campaignId));
+                campaignId, campaignId, campaignId, campaignId, businessId, campaignId, businessId, campaignId));
         out.put("windowDays", 14);
         return out;
     }

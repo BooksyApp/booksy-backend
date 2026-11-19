@@ -60,6 +60,8 @@ public final class PublicRoutes {
                      || path.startsWith("/api/public/staff-invites/")
                      // The share link /r/<code>: is the code real, and whose is it.
                      || path.startsWith("/api/public/referral/")
+                     // FG-B-07: the tracked link in a campaign message (the signed token is the credential).
+                     || path.startsWith("/api/public/campaign-click/")
                      || path.startsWith("/api/public/studios/")
                      // Uploaded photos shown on public pages (random-id file names).
                      || path.startsWith("/api/public/uploads/")

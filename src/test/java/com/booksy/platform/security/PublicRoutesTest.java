@@ -20,6 +20,12 @@ class PublicRoutesTest {
     }
 
     @Test
+    void theCampaignLinkIsAnAnonymousGetOnly() {
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/campaign-click/abc.def")).isTrue();
+        assertThat(PublicRoutes.isPublic("POST", "/api/public/campaign-click/abc.def")).isFalse();
+    }
+
+    @Test
     void anUnknownRouteUnderApiPublicIsNotPublic() {
         assertThat(PublicRoutes.isPublic("GET", "/api/public/secrets")).isFalse();
         assertThat(PublicRoutes.isPublic("POST", "/api/public/studios")).isFalse();      // writes stay closed

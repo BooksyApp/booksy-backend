@@ -34,6 +34,10 @@ public class MarketingCampaignDispatcher {
     private final TransactionTemplate tx;
     private final com.booksy.notification.api.MailBudgetApi budget;
 
+    /** FG-B-07: adds the tracked link to each message; absent in tests that build the dispatcher by hand. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CampaignLinks campaignLinks;
+
     @Value("${app.site-url:https://srv1946733.hstgr.cloud}")
     private String siteUrl;
 
@@ -102,6 +106,8 @@ public class MarketingCampaignDispatcher {
         for (Map<String, Object> r : rows) {
             long id = ((Number) r.get("id")).longValue();
             boolean email = "EMAIL".equals(r.get("channel"));
+            String link = campaignLinks == null ? "" : campaignLinks.url(id);
+            String text = String.valueOf(r.get("body")) + (link.isEmpty() ? "" : "\n\n" + link);
             String status;
             String error = null;
             if (!Boolean.TRUE.equals(email ? r.get("email_ok") : r.get("sms_ok"))) {
@@ -113,12 +119,12 @@ public class MarketingCampaignDispatcher {
                         r.get("business_id") instanceof Number n ? n.longValue() : null,
                         String.valueOf(r.get("salon")),
                         String.valueOf(r.get("subject") == null ? r.get("salon") : r.get("subject")),
-                        String.valueOf(r.get("body")));
+                        text);
                 status = queued ? "SENT" : "FAILED";
                 if (!queued) error = "Email could not be queued";
             } else {
                 boolean ok = messages.sendSms(String.valueOf(r.get("phone")),
-                        r.get("salon") + ": " + r.get("body") + " Reply STOP to opt out.");
+                        r.get("salon") + ": " + text + " Reply STOP to opt out.");
                 status = ok ? "SENT" : "FAILED";
                 if (!ok) error = "SMS sending is not set up";
             }
