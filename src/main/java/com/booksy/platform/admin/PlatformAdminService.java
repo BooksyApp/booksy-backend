@@ -107,7 +107,7 @@ public class PlatformAdminService {
         StringBuilder sql = new StringBuilder(
                 "SELECT b.id, b.name, b.address, b.country_code, b.currency, b.status, b.created_at, "
                 + "b.suspended_at, b.suspended_reason, b.online_booking_enabled, b.category, b.is_test, "
-                + "b.ilk100_status, b.ilk100_seat, b.ilk100_live_at, "
+                + "b.ilk100_status, b.ilk100_seat, b.ilk100_live_at, b.verification_status, "
                 + "(SELECT COUNT(*) FROM staff s WHERE s.business_id = b.id) AS staff_count, "
                 + "(SELECT COUNT(*) FROM services sv WHERE sv.business_id = b.id) AS service_count, "
                 + "(SELECT COUNT(*) FROM appointments a WHERE a.business_id = b.id) AS booking_count, "
