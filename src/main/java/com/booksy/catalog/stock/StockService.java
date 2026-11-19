@@ -100,51 +100,196 @@ public class StockService {
     @Transactional
     public Map<String, Object> move(long businessId, long productId, BigDecimal change, String reason,
                                     Long saleId, Long appointmentId, Long purchaseOrderId, String note) {
+        return moveAt(businessId, productId, null, change, reason, saleId, appointmentId, purchaseOrderId, note);
+    }
+
+    /**
+     * FG-W5-05: the same change at one location. {@code locationId} null means the default location,
+     * which is what every existing caller means. Writes the default location through products (the
+     * trigger copies it to stock_levels) and any other location through stock_levels.
+     */
+    @Transactional
+    public Map<String, Object> moveAt(long businessId, long productId, Long locationId, BigDecimal change, String reason,
+                                      Long saleId, Long appointmentId, Long purchaseOrderId, String note) {
         if (change == null || change.signum() == 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A movement needs an amount");
         }
+        Location loc = location(businessId, locationId);
+        int whole = change.setScale(0, java.math.RoundingMode.CEILING).intValue();
         jdbc.update(
                 "INSERT INTO stock_movements (business_id, product_id, change, reason, sale_id, appointment_id, "
-                + "purchase_order_id, note) VALUES (?,?,?,?,?,?,?,?)",
-                businessId, productId, change, reason, saleId, appointmentId, purchaseOrderId, note);
+                + "purchase_order_id, note, location_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                businessId, productId, change, reason, saleId, appointmentId, purchaseOrderId, note, loc.id());
 
-        jdbc.update(
-                "UPDATE products SET quantity_on_hand = GREATEST(0, quantity_on_hand + ?), updated_at = NOW() "
-                + "WHERE id = ? AND business_id = ?",
-                change.setScale(0, java.math.RoundingMode.CEILING).intValue(), productId, businessId);
+        if (loc.isDefault()) {
+            jdbc.update(
+                    "UPDATE products SET quantity_on_hand = GREATEST(0, quantity_on_hand + ?), updated_at = NOW() "
+                    + "WHERE id = ? AND business_id = ?", whole, productId, businessId);
+        } else {
+            jdbc.update(
+                    "INSERT INTO stock_levels (product_id, location_id, business_id, quantity_on_hand) "
+                    + "SELECT p.id, ?, p.business_id, GREATEST(0, ?) FROM products p WHERE p.id = ? AND p.business_id = ? "
+                    + "ON CONFLICT (product_id, location_id) DO UPDATE "
+                    + "SET quantity_on_hand = GREATEST(0, stock_levels.quantity_on_hand + ?)",
+                    loc.id(), whole, productId, businessId, whole);
+        }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("productId", productId);
         out.put("change", change);
         out.put("reason", reason);
+        out.put("locationId", loc.publicId());
         return out;
     }
 
+    // ----- locations (FG-W5-05) -----
+
+    /** A location of this salon, resolved from its public id (or the default when none is given). */
+    record Location(long id, boolean isDefault, String publicId) {}
+
+    Location location(long businessId, Long locationId) {
+        List<Map<String, Object>> rows = locationId == null
+                ? jdbc.queryForList("SELECT id, is_default, CAST(public_id AS VARCHAR) AS public_id FROM stock_locations "
+                        + "WHERE business_id = ? AND is_default", businessId)
+                : jdbc.queryForList("SELECT id, is_default, CAST(public_id AS VARCHAR) AS public_id FROM stock_locations "
+                        + "WHERE business_id = ? AND id = ?", businessId, locationId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such stock location");
+        }
+        Map<String, Object> r = rows.get(0);
+        return new Location(((Number) r.get("id")).longValue(), Boolean.TRUE.equals(r.get("is_default")),
+                String.valueOf(r.get("public_id")));
+    }
+
+    public List<Map<String, Object>> locations(long businessId) {
+        return jdbc.queryForList(
+                "SELECT CAST(public_id AS VARCHAR) AS id, name, is_default FROM stock_locations "
+                + "WHERE business_id = ? ORDER BY is_default DESC, name, id", businessId);
+    }
+
+    @Transactional
+    public Map<String, Object> createLocation(long businessId, String name) {
+        String clean = cleanName(name);
+        jdbc.update("INSERT INTO stock_locations (business_id, name, is_default) VALUES (?,?,FALSE)", businessId, clean);
+        return locations(businessId).stream().filter(l -> clean.equals(l.get("name"))).reduce((a, b) -> b).orElse(Map.of());
+    }
+
+    @Transactional
+    public Map<String, Object> renameLocation(long businessId, long locationId, String name) {
+        Location loc = location(businessId, locationId);
+        jdbc.update("UPDATE stock_locations SET name = ? WHERE id = ? AND business_id = ?",
+                cleanName(name), loc.id(), businessId);
+        return locations(businessId).stream().filter(l -> loc.publicId().equals(l.get("id"))).findFirst().orElse(Map.of());
+    }
+
+    private static String cleanName(String name) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty() || n.length() > 120) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A location needs a name of up to 120 characters");
+        }
+        return n;
+    }
+
+    /** What a location holds of each active product, and whether that is at or under the threshold. */
+    public List<Map<String, Object>> levels(long businessId, Long locationId) {
+        Location loc = location(businessId, locationId);
+        return jdbc.queryForList(
+                "SELECT CAST(p.public_id AS VARCHAR) AS id, p.name, p.sku, COALESCE(sl.quantity_on_hand, 0) AS quantity_on_hand, "
+                + "p.low_stock_threshold, (COALESCE(sl.quantity_on_hand, 0) <= p.low_stock_threshold) AS low "
+                + "FROM products p LEFT JOIN stock_levels sl ON sl.product_id = p.id AND sl.location_id = ? "
+                + "WHERE p.business_id = ? AND p.is_active ORDER BY p.name, p.id", loc.id(), businessId);
+    }
+
+    /**
+     * Moves stock from one location to another and keeps the record. Both movements carry reason
+     * TRANSFER; the transfer row is what the hub lists. Refused when the source does not hold enough.
+     */
+    @Transactional
+    public Map<String, Object> transfer(long businessId, long productId, long fromLocationId, long toLocationId,
+                                        int quantity, String note) {
+        if (quantity <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A transfer needs a quantity above zero");
+        }
+        Location from = location(businessId, fromLocationId);
+        Location to = location(businessId, toLocationId);
+        if (from.id() == to.id()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick two different locations");
+        }
+        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE id = ? AND business_id = ?",
+                Integer.class, productId, businessId);
+        if (owned == null || owned == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such product");
+        }
+        Integer held = jdbc.queryForObject(
+                "SELECT COALESCE((SELECT quantity_on_hand FROM stock_levels WHERE product_id = ? AND location_id = ?), 0)",
+                Integer.class, productId, from.id());
+        if (held == null || held < quantity) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough stock at the source location");
+        }
+        String cleanNote = note == null || note.isBlank() ? null : note.trim();
+        moveAt(businessId, productId, from.id(), BigDecimal.valueOf(-quantity), "TRANSFER", null, null, null, cleanNote);
+        moveAt(businessId, productId, to.id(), BigDecimal.valueOf(quantity), "TRANSFER", null, null, null, cleanNote);
+        jdbc.update("INSERT INTO stock_transfers (business_id, product_id, from_location_id, to_location_id, quantity, note) "
+                + "VALUES (?,?,?,?,?,?)", businessId, productId, from.id(), to.id(), quantity, cleanNote);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("productId", productId);
+        out.put("fromLocationId", from.publicId());
+        out.put("toLocationId", to.publicId());
+        out.put("quantity", quantity);
+        return out;
+    }
+
+    public List<Map<String, Object>> transfers(long businessId, int limit) {
+        return jdbc.queryForList(
+                "SELECT CAST(t.public_id AS VARCHAR) AS id, CAST(p.public_id AS VARCHAR) AS product_id, p.name AS product_name, "
+                + "CAST(fl.public_id AS VARCHAR) AS from_location_id, fl.name AS from_name, "
+                + "CAST(tl.public_id AS VARCHAR) AS to_location_id, tl.name AS to_name, t.quantity, t.note, t.created_at "
+                + "FROM stock_transfers t JOIN products p ON p.id = t.product_id "
+                + "JOIN stock_locations fl ON fl.id = t.from_location_id JOIN stock_locations tl ON tl.id = t.to_location_id "
+                + "WHERE t.business_id = ? ORDER BY t.created_at DESC, t.id DESC LIMIT ?",
+                businessId, Math.min(Math.max(limit, 1), 200));
+    }
+
     public List<Map<String, Object>> movements(long businessId, Long productId, int limit) {
+        return movements(businessId, productId, null, limit);
+    }
+
+    /** FG-W5-05: the movements of one location (the default when none is given); movements are per location. */
+    public List<Map<String, Object>> movements(long businessId, Long productId, Long locationId, int limit) {
+        Location loc = location(businessId, locationId);
         return jdbc.queryForList(
                 "SELECT m.id, m.product_id, p.name AS product_name, m.change, m.reason, m.sale_id, "
                 + "m.note, m.created_at FROM stock_movements m JOIN products p ON p.id = m.product_id "
-                + "WHERE m.business_id = ? AND (?::bigint IS NULL OR m.product_id = ?::bigint) "
+                + "WHERE m.business_id = ? AND m.location_id = ? AND (?::bigint IS NULL OR m.product_id = ?::bigint) "
                 + "ORDER BY m.created_at DESC LIMIT ?",
-                businessId, productId, productId, Math.min(Math.max(limit, 1), 500));
+                businessId, loc.id(), productId, productId, Math.min(Math.max(limit, 1), 500));
     }
 
     /** A stocktake: what was counted becomes the truth, and the difference is a movement. */
     @Transactional
     public Map<String, Object> count(long businessId, long productId, int counted, String note) {
-        Integer onHand = jdbc.queryForObject(
-                "SELECT quantity_on_hand FROM products WHERE id = ? AND business_id = ?",
+        return count(businessId, productId, null, counted, note);
+    }
+
+    /** FG-W5-05: a stocktake at one location (the default when none is given). */
+    @Transactional
+    public Map<String, Object> count(long businessId, long productId, Long locationId, int counted, String note) {
+        Location loc = location(businessId, locationId);
+        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE id = ? AND business_id = ?",
                 Integer.class, productId, businessId);
-        if (onHand == null) {
+        if (owned == null || owned == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No such product");
         }
-        BigDecimal difference = BigDecimal.valueOf((long) counted - onHand);
+        Integer onHand = jdbc.queryForObject(
+                "SELECT COALESCE((SELECT quantity_on_hand FROM stock_levels WHERE product_id = ? AND location_id = ?), 0)",
+                Integer.class, productId, loc.id());
+        BigDecimal difference = BigDecimal.valueOf((long) counted - (onHand == null ? 0 : onHand));
         if (difference.signum() != 0) {
-            move(businessId, productId, difference, "COUNT", null, null, null, note);
+            moveAt(businessId, productId, loc.id(), difference, "COUNT", null, null, null, note);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("productId", productId);
-        out.put("was", onHand);
+        out.put("was", onHand == null ? 0 : onHand);
         out.put("counted", counted);
         out.put("difference", difference);
         return out;
@@ -160,25 +305,32 @@ public class StockService {
      * movements, so a product that is used constantly warns sooner than one that sits.
      */
     public Map<String, Object> lowStock(long businessId) {
+        return lowStock(businessId, null);
+    }
+
+    /** FG-W5-05: the same list for one location (the default when none is given). */
+    public Map<String, Object> lowStock(long businessId, Long locationId) {
+        Location loc = location(businessId, locationId);
         Map<String, Object> out = new LinkedHashMap<>();
 
         out.put("items", jdbc.queryForList(
-                "SELECT p.id, p.name, p.sku, p.quantity_on_hand, p.low_stock_threshold, "
+                "SELECT p.id, p.name, p.sku, sl.quantity_on_hand, p.low_stock_threshold, "
                 + "COALESCE(u.weekly_use, 0) AS weekly_use, "
                 + "CASE WHEN COALESCE(u.weekly_use, 0) > 0 "
-                + "     THEN ROUND(p.quantity_on_hand / u.weekly_use * 7) ELSE NULL END AS days_left "
-                + "FROM products p LEFT JOIN ("
+                + "     THEN ROUND(sl.quantity_on_hand / u.weekly_use * 7) ELSE NULL END AS days_left "
+                + "FROM stock_levels sl JOIN products p ON p.id = sl.product_id LEFT JOIN ("
                 + "  SELECT product_id, ABS(SUM(change)) / 4.0 AS weekly_use FROM stock_movements "
-                + "  WHERE business_id = ? AND change < 0 AND created_at > NOW() - INTERVAL '28 days' "
+                + "  WHERE business_id = ? AND location_id = ? AND change < 0 AND created_at > NOW() - INTERVAL '28 days' "
                 + "  GROUP BY product_id"
                 + ") u ON u.product_id = p.id "
-                + "WHERE p.business_id = ? AND p.is_active "
-                + "AND p.quantity_on_hand <= p.low_stock_threshold "
-                + "ORDER BY days_left NULLS LAST, p.quantity_on_hand", businessId, businessId));
+                + "WHERE sl.location_id = ? AND p.business_id = ? AND p.is_active "
+                + "AND sl.quantity_on_hand <= p.low_stock_threshold "
+                + "ORDER BY days_left NULLS LAST, sl.quantity_on_hand", businessId, loc.id(), loc.id(), businessId));
 
         out.put("outOfStock", jdbc.queryForObject(
-                "SELECT COUNT(*) FROM products WHERE business_id = ? AND is_active AND quantity_on_hand = 0",
-                Integer.class, businessId));
+                "SELECT COUNT(*) FROM stock_levels sl JOIN products p ON p.id = sl.product_id "
+                + "WHERE sl.location_id = ? AND p.business_id = ? AND p.is_active AND sl.quantity_on_hand = 0",
+                Integer.class, loc.id(), businessId));
 
         return out;
     }
