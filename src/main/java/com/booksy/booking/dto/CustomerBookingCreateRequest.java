@@ -73,7 +73,9 @@ public record CustomerBookingCreateRequest(
         @jakarta.validation.Valid @Size(max = 10) List<BookingAnswer> answers,
         // R02: where the customer came from (web_marketplace | web_link | qr). Untrusted: only
         // allowlisted values are stored (BookingSources), anything else is recorded as "web".
-        @Size(max = 32) String source) {
+        @Size(max = 32) String source,
+        /** FG-W3-02: where a mobile (at-home) service is delivered; required when the service is mobile. */
+        @Size(max = 500) String clientAddress) {
 
     public CustomerBookingCreateRequest(
             Long businessId, Long serviceId, Integer staffId, String clientName, String appointmentDate,
@@ -82,7 +84,7 @@ public record CustomerBookingCreateRequest(
             String giftCardCode, String holdId, String holderKey, Long pointsToUse, List<BookingAnswer> answers) {
         this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
                 depositSuccessUrl, depositCancelUrl, promoCode, notes, paymentPreference, giftCardCode, holdId,
-                holderKey, pointsToUse, answers, null);
+                holderKey, pointsToUse, answers, null, null);
     }
 
     /** The shape before UX-26 — every call that does not spend points. */
@@ -93,7 +95,7 @@ public record CustomerBookingCreateRequest(
             String giftCardCode, String holdId, String holderKey) {
         this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
                 depositSuccessUrl, depositCancelUrl, promoCode, notes, paymentPreference, giftCardCode, holdId,
-                holderKey, null, null, null);
+                holderKey, null, null, null, null);
     }
 
     /** The shape before questions — every call that carries no answers. */

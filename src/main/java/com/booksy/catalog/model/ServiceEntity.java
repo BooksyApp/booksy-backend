@@ -103,6 +103,13 @@ public class ServiceEntity {
     @Builder.Default
     private Boolean virtualAppointment = false;
 
+    // FG-W3-02: mobile services only — the salon's fixed travel fee and its service area text.
+    @Column(name = "travel_fee")
+    private BigDecimal travelFee;
+
+    @Column(name = "service_area")
+    private String serviceArea;
+
     @Column(name = "booking_interval")
     @Builder.Default
     private Integer bookingInterval = 0;

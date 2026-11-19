@@ -119,7 +119,8 @@ public class ServiceCatalogController {
                         request.processingDuring(), request.processingAfter(),
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
                         request.isClass(), request.maxParticipants(),
-                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides());
+                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
+                        request.travelFee(), request.serviceArea());
         return catalogService.createService(withBiz);
     }
 
@@ -143,7 +144,8 @@ public class ServiceCatalogController {
                 request.processingDuring(), request.processingAfter(),
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
                         request.isClass(), request.maxParticipants(),
-                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides());
+                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
+                        request.travelFee(), request.serviceArea());
         return catalogService.updateService(id, withBiz);
     }
 

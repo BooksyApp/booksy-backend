@@ -304,7 +304,7 @@ public class CustomerBookingService {
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(), null, null, null, null,
-                    req.source());
+                    req.source(), null);
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -395,7 +395,7 @@ public class CustomerBookingService {
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
-                    req.holdId(), req.holderKey(), null, item.answers(), req.source());
+                    req.holdId(), req.holderKey(), null, item.answers(), req.source(), null);
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
@@ -680,6 +680,8 @@ public class CustomerBookingService {
         final boolean endDerived = appt.getEndTime() == null;   // FG-W2-02: per-staff duration applies to a derived end only
         String serviceMessage = null;
         int parallelClients = 1;   // 1 = one client at a time, 0 = no limit
+        boolean mobileService = false;   // FG-W3-02
+        BigDecimal travelFee = null;
         boolean isClassService = false;   // #280
         Integer maxParticipants = null;
         try {
@@ -692,7 +694,8 @@ public class CustomerBookingService {
                             + "AND (discount_starts_on IS NULL OR discount_starts_on <= CURRENT_DATE) "
                             + "AND (discount_ends_on IS NULL OR discount_ends_on >= CURRENT_DATE) "
                             + "THEN discount_percent END AS active_discount, "
-                            + "client_questions, message_to_client, COALESCE(parallel_clients, 1) AS parallel_clients "
+                            + "client_questions, message_to_client, COALESCE(parallel_clients, 1) AS parallel_clients, "
+                            + "COALESCE(mobile_service, false) AS mobile_service, travel_fee "
                             + "FROM services WHERE id = ? AND business_id = ?",
                     appt.getServiceId(), appt.getBusinessId());
             // "Allow self-booking" off (is_visible = false) and deactivated services are hidden
@@ -703,6 +706,8 @@ public class CustomerBookingService {
                         "This service cannot be booked online. Please contact the salon.");
             }
             serviceMessage = (String) svc.get("message_to_client");
+            mobileService = Boolean.TRUE.equals(svc.get("mobile_service"));
+            travelFee = svc.get("travel_fee") instanceof BigDecimal tf ? tf : null;
             activeDiscount = svc.get("active_discount") instanceof BigDecimal ad && ad.signum() > 0 ? ad : null;
             parallelClients = svc.get("parallel_clients") instanceof Number pc ? pc.intValue() : 1;
             appt.setAllowsParallel(parallelClients != 1);
@@ -773,6 +778,21 @@ public class CustomerBookingService {
         // no meaning here, so require the caller to name which session (staff) to join.
         if (isClassService && appt.getStaffId() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "staffId is required to join a class");
+        }
+
+        // FG-W3-02: a mobile (at-home) service needs the address the salon travels to, and its
+        // travel fee is charged on top of the service price and stored on the booking.
+        if (mobileService) {
+            String address = req.clientAddress() == null ? "" : req.clientAddress().trim();
+            if (address.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "clientAddress is required for a mobile service");
+            }
+            appt.setClientAddress(address);
+            if (travelFee != null && travelFee.signum() > 0) {
+                appt.setTravelFee(travelFee);
+                appt.setPrice((appt.getPrice() != null ? appt.getPrice() : BigDecimal.ZERO).add(travelFee));
+            }
         }
 
         // #272: an Addon's price/duration were never consulted anywhere in booking —

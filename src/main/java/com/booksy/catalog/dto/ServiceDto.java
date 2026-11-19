@@ -52,5 +52,8 @@ public record ServiceDto(
     Integer parallelClients,
     BigDecimal taxRate,
     // FG-W2-02: per-staff price/duration (only staff who set at least one); empty = none.
-    List<StaffServiceOverrideDto> staffOverrides
+    List<StaffServiceOverrideDto> staffOverrides,
+    // FG-W3-02: mobile services only; null otherwise.
+    BigDecimal travelFee,
+    String serviceArea
 ) {}

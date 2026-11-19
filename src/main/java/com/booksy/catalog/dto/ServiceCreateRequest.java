@@ -43,5 +43,7 @@ public record ServiceCreateRequest(
     @Size(max = 1000) String messageToClient,
     @PositiveOrZero Integer parallelClients,   // 1 = one at a time, 0 = no limit
     @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("100") BigDecimal taxRate,   // null = the business's own rate
-    @jakarta.validation.Valid @Size(max = 200) List<StaffServiceOverrideDto> staffOverrides   // FG-W2-02: null = leave untouched
+    @jakarta.validation.Valid @Size(max = 200) List<StaffServiceOverrideDto> staffOverrides,   // FG-W2-02: null = leave untouched
+    @PositiveOrZero(message = "travelFee cannot be negative") BigDecimal travelFee,   // FG-W3-02: mobile services only
+    @Size(max = 500) String serviceArea   // FG-W3-02: free text, e.g. "Bakı, Nəsimi, Yasamal"
 ) {}

@@ -99,6 +99,14 @@ public class Appointment {
 
     private String notes;
 
+    // FG-W3-02: a mobile (at-home) service — the address the customer gave, and the salon's
+    // travel fee, which is already part of price.
+    @Column(name = "client_address")
+    private String clientAddress;
+
+    @Column(name = "travel_fee")
+    private BigDecimal travelFee;
+
     // customer-app: what they said they would pay with when booking (SALON / GIFT_CARD /
     // WALLET), and the card they named if it was a gift card.
     @Column(name = "payment_preference")

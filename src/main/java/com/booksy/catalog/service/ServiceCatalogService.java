@@ -100,6 +100,8 @@ public class ServiceCatalogService {
         entity.setIsVisible(req.isVisible() != null ? req.isVisible() : true);
         entity.setMobileService(req.mobileService() != null ? req.mobileService() : false);
         entity.setVirtualAppointment(req.virtualAppointment() != null ? req.virtualAppointment() : false);
+        entity.setTravelFee(req.travelFee());
+        entity.setServiceArea(req.serviceArea());
         entity.setBookingInterval(req.bookingInterval() != null ? req.bookingInterval() : 0);
         entity.setPaddingBefore(req.paddingBefore() != null ? req.paddingBefore() : 0);
         entity.setPaddingAfter(req.paddingAfter() != null ? req.paddingAfter() : 0);
@@ -164,6 +166,8 @@ public class ServiceCatalogService {
         if (req.isVisible() != null) entity.setIsVisible(req.isVisible());
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());
         if (req.virtualAppointment() != null) entity.setVirtualAppointment(req.virtualAppointment());
+        if (req.travelFee() != null) entity.setTravelFee(req.travelFee());
+        if (req.serviceArea() != null) entity.setServiceArea(req.serviceArea());
         if (req.bookingInterval() != null) entity.setBookingInterval(req.bookingInterval());
         if (req.paddingBefore() != null) entity.setPaddingBefore(req.paddingBefore());
         if (req.paddingAfter() != null) entity.setPaddingAfter(req.paddingAfter());
@@ -578,7 +582,8 @@ public class ServiceCatalogService {
             null, null, null, null,
             questionsOf(s.getClientQuestions()), s.getMessageToClient(),
             s.getParallelClients() != null ? s.getParallelClients() : 1,
-            s.getTaxRate(), staffOverrides
+            s.getTaxRate(), staffOverrides,
+            s.getTravelFee(), s.getServiceArea()
         );
     }
 
@@ -670,7 +675,7 @@ public class ServiceCatalogService {
                 dto.price(), off, (String) offer.get("discount_label"),
                 ends == null ? null : ends.toLocalDate(),
                 dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate(),
-                dto.staffOverrides()
+                dto.staffOverrides(), dto.travelFee(), dto.serviceArea()
             );
         }).toList();
     }

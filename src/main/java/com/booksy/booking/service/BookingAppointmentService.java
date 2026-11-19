@@ -42,6 +42,7 @@ public class BookingAppointmentService {
         "SELECT id, public_id, business_id, staff_id, COALESCE(client_id, 0) AS client_id, service_id, "
         + "appointment_date, start_time, end_time, status, payment_status, "
         + "service_name, client_name, client_email, client_phone, price, color, notes, "
+        + "client_address, travel_fee, "
         // #35: the deposit columns have existed since V41/V71 — without them every
         // read path returned depositAmount=0 / depositPaid=false, so the manager app
         // could never see a requested deposit and admin/customer views disagreed.
@@ -99,6 +100,8 @@ public class BookingAppointmentService {
             a.setCancellationFee(rs.getBigDecimal("cancellation_fee"));
             a.setColor(rs.getString("color"));
             a.setNotes(rs.getString("notes"));
+            a.setClientAddress(rs.getString("client_address"));
+            a.setTravelFee(rs.getBigDecimal("travel_fee"));
             // #35: deposit columns (NOT NULL DEFAULT 0/false since V41; requested-at nullable since V71)
             a.setDepositAmount(rs.getBigDecimal("deposit_amount"));
             a.setDepositPaid(rs.getBoolean("deposit_paid"));

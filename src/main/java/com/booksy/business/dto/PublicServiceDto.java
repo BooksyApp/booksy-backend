@@ -31,5 +31,9 @@ public record PublicServiceDto(
         /** What the salon asks at booking: [{text, required}]. Empty when nothing is asked. */
         java.util.List<java.util.Map<String, Object>> questions,
         /** Shown to the customer once booked. */
-        String messageToClient
+        String messageToClient,
+        /** FG-W3-02: travel fee for a mobile service, or null. */
+        java.math.BigDecimal travelFee,
+        /** FG-W3-02: where a mobile service is offered (free text), or null. */
+        String serviceArea
 ) {}

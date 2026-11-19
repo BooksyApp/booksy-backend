@@ -810,7 +810,7 @@ class CustomerBookingServiceTest {
         CustomerBookingCreateRequest base = create(7, futureDate, "10:00");
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(base.businessId(), base.serviceId(),
                 base.staffId(), base.clientName(), base.appointmentDate(), base.startTime(), null, null, null, null,
-                null, null, null, null, null, null, null, null, null, sent);
+                null, null, null, null, null, null, null, null, null, sent, null);
         svc.create(EMAIL, req);
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(repo).save(saved.capture());
