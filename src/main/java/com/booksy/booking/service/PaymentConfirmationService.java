@@ -951,6 +951,14 @@ public class PaymentConfirmationService {
             return out;
         }
 
+        // FG-W6-07: an explicit empty list with leaveBalance means nothing was paid at the till;
+        // the whole bill goes on the client's balance. Without this the fallback below would book
+        // the full total as cash.
+        if (raw instanceof List<?> emptyList && emptyList.isEmpty()
+                && "true".equals(String.valueOf(body.get("leaveBalance")))) {
+            return new ArrayList<>();
+        }
+
         String method = String.valueOf(normaliseMethod(body.getOrDefault("paymentMethod", "CASH")));
         List<Map<String, Object>> out = new ArrayList<>();
         if ("SPLIT".equals(method)) {
