@@ -72,4 +72,11 @@ class AppAudienceHubPagesTest {
         assertThat(AppAudience.allowedFor("POST", "/api/uploads")).contains(AppAudience.WEB, AppAudience.HUB)
                 .doesNotContain(AppAudience.ADMIN);
     }
+
+    @Test
+    @DisplayName("customer messaging accepts a web token only")
+    void customerMessagingIsWebOnly() {
+        assertThat(AppAudience.allowedFor("POST", "/api/messaging/conversations")).containsExactly(AppAudience.WEB);
+        assertThat(AppAudience.allowedFor("GET", "/api/messaging")).containsExactly(AppAudience.WEB);
+    }
 }

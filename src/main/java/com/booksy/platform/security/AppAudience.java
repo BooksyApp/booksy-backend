@@ -77,6 +77,8 @@ public final class AppAudience {
         }
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;
+        // Customer side of salon messaging (the salon side lives under /api/businesses).
+        if (under(path, "/api/messaging")) return ONLY_WEB;
         if (under(path, "/api/reviews")) {
             // Reading reviews is shared (hub shows its own); writing one is a customer's act.
             return "GET".equalsIgnoreCase(method) ? WEB_OR_HUB : ONLY_WEB;
