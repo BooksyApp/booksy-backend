@@ -99,7 +99,7 @@ public class SlotHoldService {
      */
     @Transactional
     public HoldResult hold(int studioId, List<Long> serviceIds, Integer extraMinutes, Integer staffId,
-                           LocalDate date, LocalTime start, String holderKey) {
+                           LocalDate date, LocalTime start, String holderKey, boolean skipNotice) {
         requireHolderKey(holderKey);
         if (serviceIds == null || serviceIds.isEmpty() || serviceIds.get(0) == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "serviceId is required");
@@ -119,14 +119,14 @@ public class SlotHoldService {
         Integer chosenStaff = null;
         DailySlots chosenSlots = null;
         if (staffId != null && staffId > 0) {
-            DailySlots s = availability.calculateDailySlots(studioId, first, date, staffId, extra, holderKey);
+            DailySlots s = availability.calculateDailySlots(studioId, first, date, staffId, extra, holderKey, skipNotice);
             if (s.getAvailableSlots().contains(hhmm)) {
                 chosenStaff = staffId;
                 chosenSlots = s;
             }
         } else {
             for (AvailableMaster m : availability.staffForService(studioId, first)) {
-                DailySlots s = availability.calculateDailySlots(studioId, first, date, m.getId(), extra, holderKey);
+                DailySlots s = availability.calculateDailySlots(studioId, first, date, m.getId(), extra, holderKey, skipNotice);
                 if (s.getAvailableSlots().contains(hhmm)) {
                     chosenStaff = m.getId();
                     chosenSlots = s;

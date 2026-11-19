@@ -9,9 +9,11 @@ import jakarta.validation.constraints.Size;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.booking.service.ClientService;
 import com.booksy.booking.service.SlotHoldService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
@@ -24,6 +26,7 @@ import com.booksy.util.TimeParsing;
 public class PublicSlotHoldController {
 
     private final SlotHoldService holds;
+    private final ClientService clientService;
 
     public record HoldRequest(
             @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) Long serviceId,
@@ -38,13 +41,16 @@ public class PublicSlotHoldController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public HoldResponse create(@PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId, @RequestBody @jakarta.validation.Valid HoldRequest body) {
+    public HoldResponse create(@PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId, @RequestBody @jakarta.validation.Valid HoldRequest body,
+                                                    Authentication auth) {
         List<Long> ids = body.serviceIds() != null && !body.serviceIds().isEmpty()
                 ? body.serviceIds()
                 : (body.serviceId() != null ? List.of(body.serviceId()) : List.of());
         SlotHoldService.HoldResult r = holds.hold(studioId, ids, body.extraMinutes(), body.staffId(),
                 TimeParsing.parseDate(body.date(), "date"), TimeParsing.parseTime(body.startTime(), "startTime"),
-                body.holderKey());
+                body.holderKey(),
+                // FG-W4-03: a VIP client may hold a time inside the minimum notice.
+                auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName()));
         return new HoldResponse(r.holdId().toString(), r.expiresAt());
     }
 
