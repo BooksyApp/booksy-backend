@@ -51,7 +51,7 @@ public class TillBenefitsController {
         // Memberships, with the services each one covers, so the screen can grey out a
         // line the plan does not include instead of failing at confirm.
         List<Map<String, Object>> memberships = jdbc.queryForList(
-                "SELECT cm.id, cm.sessions_remaining, cm.renews_at, m.id AS membership_id, m.name, "
+                "SELECT cm.id, cm.sessions_remaining, cm.renews_at, cm.frozen_until, m.id AS membership_id, m.name, "
                 + "m.discount_percent, m.included_sessions "
                 + "FROM client_memberships cm JOIN memberships m ON m.id = cm.membership_id "
                 + "WHERE cm.client_id = ? AND m.business_id = ? AND cm.status <> 'EXPIRED' "

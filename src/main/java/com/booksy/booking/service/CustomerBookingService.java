@@ -542,6 +542,15 @@ public class CustomerBookingService {
         }
     }
 
+    /** FG-W4-08: one of this customer's memberships at the salon is frozen right now. */
+    private boolean isMembershipFrozen(long businessId, String email) {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM client_memberships cm JOIN memberships m ON m.id = cm.membership_id "
+                + "JOIN clients c ON c.id = cm.client_id WHERE m.business_id = ? AND LOWER(c.email) = LOWER(?) "
+                + "AND cm.frozen_until > now() AND cm.status <> 'EXPIRED'", Integer.class, businessId, email);
+        return n != null && n > 0;
+    }
+
     /**
      * The salon's booking window, checked on the server.
      *
@@ -656,6 +665,11 @@ public class CustomerBookingService {
             appt.setPromoCode(code);
         }
         boolean vip = clientService.isVipClient(appt.getBusinessId(), email);   // FG-W4-03: VIP skips minimum notice
+        // FG-W4-08: a frozen membership at this salon closes online booking until the freeze ends.
+        if (isMembershipFrozen(appt.getBusinessId(), email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Your membership here is frozen, so online booking is closed until it ends.");
+        }
         if (req.appointmentDate() != null) {
             appt.setAppointmentDate(TimeParsing.parseDate(req.appointmentDate(), "appointmentDate"));
         }

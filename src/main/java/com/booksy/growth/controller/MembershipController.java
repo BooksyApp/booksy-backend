@@ -59,6 +59,16 @@ public class MembershipController {
                 GrowthIdsOut.in(publicIds, body, Map.of("serviceId", PublicIdKind.SERVICE), businessId));
     }
 
+    /** FG-W4-08: freeze a member's plan for some days; the renewal moves by the same days. */
+    @PostMapping("/api/businesses/{businessId}/memberships/members/{id}/freeze")
+    public Map<String, Object> freeze(@PathVariable long businessId,
+            @PathVariable @IdOf(PublicIdKind.CLIENT_MEMBERSHIP) long id, @RequestBody Map<String, Object> body) {
+        if (!(body.get("days") instanceof Number days)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days is required");
+        }
+        return memberships.freeze(businessId, id, days.intValue());
+    }
+
     @DeleteMapping("/api/businesses/{businessId}/memberships/{id}")
     public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
         memberships.deactivate(businessId, id);

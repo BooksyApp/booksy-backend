@@ -91,7 +91,7 @@ public class MembershipService {
     public List<Map<String, Object>> membersOf(long businessId) {
         return jdbc.queryForList(
                 "SELECT cm.id, cm.status, cm.started_at, cm.renews_at, cm.sessions_remaining, "
-                + "m.name AS membership_name, m.price, "
+                + "cm.frozen_until, m.name AS membership_name, m.price, "
                 // clients has first_name / last_name; there is no name column, so the
                 // members list answered 500 and the Memberships page showed nobody.
                 + "TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client_name, c.email AS client_email "
@@ -167,6 +167,32 @@ public class MembershipService {
         out.put("joined", true);
         out.put("renewsAt", LocalDateTime.now().plusMonths(months).toString());
         out.put("message", "You are a member. Your first payment is taken at the salon.");
+        return out;
+    }
+
+    /**
+     * FG-W4-08: the salon freezes a member's plan for {@code days}. The renewal moves by the same
+     * days, so the member keeps every paid day, and online booking at this salon is closed until
+     * the freeze ends.
+     */
+    @Transactional
+    public Map<String, Object> freeze(long businessId, long clientMembershipId, int days) {
+        if (days < 1 || days > 90) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A freeze lasts 1 to 90 days");
+        }
+        int rows = jdbc.update(
+                "UPDATE client_memberships SET frozen_until = now() + make_interval(days => ?), "
+                + "renews_at = renews_at + make_interval(days => ?) "
+                + "WHERE id = ? AND status IN ('ACTIVE', 'CANCELLING') AND membership_id IN "
+                + "(SELECT id FROM memberships WHERE business_id = ?) "
+                + "AND (frozen_until IS NULL OR frozen_until <= now())",
+                days, days, clientMembershipId, businessId);
+        if (rows == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No membership to freeze, or it is already frozen");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("frozen", true);
+        out.put("days", days);
         return out;
     }
 
