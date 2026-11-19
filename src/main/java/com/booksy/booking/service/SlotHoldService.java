@@ -91,11 +91,18 @@ public class SlotHoldService {
                 businessId, java.sql.Date.valueOf(date));
     }
 
+    /** As below, for an ordinary client: the salon's minimum notice applies. */
+    public HoldResult hold(int studioId, List<Long> serviceIds, Integer extraMinutes, Integer staffId,
+                           LocalDate date, LocalTime start, String holderKey) {
+        return hold(studioId, serviceIds, extraMinutes, staffId, date, start, holderKey, false);
+    }
+
     /**
      * Hold {@code start} on {@code date}. {@code serviceIds} are the services of the visit
      * (first one drives the slot step); {@code extraMinutes} is the combined length of the
      * rest when only that is known. Without a staff member one who is free then is picked
-     * and stored, so the hold really takes somebody out of the pool.
+     * and stored, so the hold really takes somebody out of the pool. {@code skipNotice} is
+     * the VIP exemption (FG-W4-03) from the salon's minimum notice.
      */
     @Transactional
     public HoldResult hold(int studioId, List<Long> serviceIds, Integer extraMinutes, Integer staffId,
