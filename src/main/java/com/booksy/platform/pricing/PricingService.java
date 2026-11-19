@@ -2,6 +2,8 @@ package com.booksy.platform.pricing;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -30,6 +32,8 @@ public class PricingService {
     static final Set<String> VISIBILITY = Set.of("hidden", "coming_soon");
     static final Set<String> PERIODS = Set.of("month", "year");
     static final String FALLBACK_LOCALE = "az";
+    /** A price with effectiveFrom after today (Baku) is not shown yet. */
+    static final ZoneId MARKET_ZONE = ZoneId.of("Asia/Baku");
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -84,6 +88,10 @@ public class PricingService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("isFreeDuringLaunch", free);
         out.put("launchBanner", cfg == null ? null : text(cfg.path("launchBanner"), loc));
+        // FG-ADM-01: marketplace commission is stored and shown only; nothing is charged from it.
+        JsonNode commission = cfg == null ? null : cfg.path("commission").path(cc);
+        out.put("marketplaceNewClientPct", commission != null && commission.path("marketplaceNewClientPct").isNumber()
+                ? commission.get("marketplaceNewClientPct").numberValue() : 0);
         List<Map<String, Object>> plans = new ArrayList<>();
         if (cfg != null) {
             for (JsonNode p : cfg.path("plans")) {
@@ -94,8 +102,10 @@ public class PricingService {
                 plan.put("name", text(p.path("name"), loc));
                 JsonNode price = p.path("prices").path(cc);
                 if (price.isMissingNode() || price.isNull()) price = p.path("prices").path("*");
-                plan.put("price", price.has("amount") ? price.get("amount").numberValue() : null);
-                plan.put("currency", price.has("currency") ? price.get("currency").asText() : null);
+                String from = price.path("effectiveFrom").asText(null);
+                boolean notYet = from != null && from.compareTo(LocalDate.now(MARKET_ZONE).toString()) > 0;
+                plan.put("price", price.has("amount") && !notYet ? price.get("amount").numberValue() : null);
+                plan.put("currency", price.has("currency") && !notYet ? price.get("currency").asText() : null);
                 plan.put("period", p.path("period").asText("month"));
                 List<String> features = new ArrayList<>();
                 JsonNode fs = p.path("features").path(loc);
@@ -128,6 +138,17 @@ public class PricingService {
         localized(c.path("launchBanner"), "launchBanner", 200);
         JsonNode plans = c.path("plans");
         if (!plans.isArray() || plans.size() > 8) throw bad("plans must be a list of at most 8");
+        JsonNode commission = c.path("commission");
+        if (!commission.isMissingNode() && !commission.isNull()) {
+            if (!commission.isObject()) throw bad("commission must be an object by country");
+            for (Iterator<Map.Entry<String, JsonNode>> it = commission.fields(); it.hasNext();) {
+                Map.Entry<String, JsonNode> e = it.next();
+                if (!e.getKey().matches("[A-Z]{2}")) throw bad("commission: bad country key " + e.getKey());
+                JsonNode pct = e.getValue().path("marketplaceNewClientPct");
+                if (!pct.isNumber() || pct.asDouble() < 0 || pct.asDouble() > 100)
+                    throw bad("commission " + e.getKey() + ": marketplaceNewClientPct must be a number 0..100");
+            }
+        }
         Set<String> ids = new java.util.HashSet<>();
         for (JsonNode p : plans) {
             String id = p.path("id").asText("");
@@ -148,6 +169,9 @@ public class PricingService {
                     if (!v.path("amount").isNumber() || v.path("amount").asDouble() < 0 || v.path("amount").asDouble() > 100000)
                         throw bad("plan " + id + ": amount must be a number 0..100000");
                     if (!v.path("currency").asText("").matches("[A-Z]{3}")) throw bad("plan " + id + ": currency must be ISO code");
+                    JsonNode from = v.path("effectiveFrom");
+                    if (!from.isMissingNode() && !from.isNull() && !from.asText("").matches("\\d{4}-\\d{2}-\\d{2}"))
+                        throw bad("plan " + id + ": effectiveFrom must be YYYY-MM-DD");
                 }
             }
             JsonNode features = p.path("features");
