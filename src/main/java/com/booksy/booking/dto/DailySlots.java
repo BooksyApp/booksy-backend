@@ -1,5 +1,6 @@
 package com.booksy.booking.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import lombok.AllArgsConstructor;
@@ -25,9 +26,18 @@ public class DailySlots {
      * service (omitted from JSON).
      */
     private java.util.Map<String, Integer> seatsLeft;
+    /** FG-W4-06: the service's highest peak percent (e.g. 15), null when it has no peak rules. */
+    private BigDecimal peakPercent;
+    /** FG-W4-06: each slot's final price (HH:mm to price), only when the service has peak rules. */
+    private java.util.Map<String, BigDecimal> slotPrices;
 
     public DailySlots(int serviceId, String date, int durationMinutes, List<String> availableSlots) {
         this(serviceId, date, durationMinutes, availableSlots, null);
+    }
+
+    public DailySlots(int serviceId, String date, int durationMinutes, List<String> availableSlots,
+            java.util.Map<String, Integer> seatsLeft) {
+        this(serviceId, date, durationMinutes, availableSlots, seatsLeft, null, null);
     }
 
     public static DailySlots empty(int serviceId, String date, int durationMinutes) {

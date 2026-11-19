@@ -24,6 +24,7 @@ import com.booksy.booking.dto.CartBookingCreateRequest;
 import com.booksy.booking.dto.CartBookingItemRequest;
 import com.booksy.booking.dto.CustomerBookingCreateRequest;
 import com.booksy.booking.dto.CustomerBookingRescheduleRequest;
+import com.booksy.booking.dto.DailySlots;
 import com.booksy.booking.dto.RecurringBookingCreateRequest;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
@@ -59,6 +60,86 @@ public class CustomerBookingService {
                 .divide(new BigDecimal(100), 0, java.math.RoundingMode.HALF_UP);
         appt.setPrice(payable);
         appt.setListPrice(staffPrice.compareTo(payable) > 0 ? staffPrice : null);
+    }
+
+    /**
+     * FG-W4-06: adds the salon's peak surcharge for the appointment's slot to the service price already
+     * on it. Add-ons and the travel fee are added after this, at their own price.
+     */
+    private void applyPeakSurcharge(Appointment appt) {
+        if (appt.getPrice() == null || appt.getAppointmentDate() == null || appt.getStartTime() == null) return;
+        BigDecimal pct = PeakPricing.percentAt(jdbcTemplate, appt.getBusinessId(), appt.getServiceId(),
+                LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()));
+        if (pct == null) return;
+        appt.setPrice(PeakPricing.surcharge(appt.getPrice(), pct));
+        if (appt.getListPrice() != null && appt.getListPrice().compareTo(appt.getPrice()) <= 0) {
+            appt.setListPrice(null);
+        }
+    }
+
+    /**
+     * FG-W4-06: the price quoted to a customer for a service at a slot, before add-ons and the travel
+     * fee. Same order as createOccurrence: the service price, the slot offer when it is lower, the staff
+     * member's own price (with the running discount) when one is set, then the peak surcharge.
+     * Null when the service does not belong to this business.
+     */
+    public BigDecimal quotedServicePrice(long businessId, long serviceId, long staffId, LocalDateTime slot) {
+        Map<String, Object> svc;
+        try {
+            svc = jdbcTemplate.queryForMap(
+                    "SELECT " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
+                            + " AS price, price AS list_price, "
+                            + "CASE WHEN discount_percent IS NOT NULL "
+                            + "AND (discount_starts_on IS NULL OR discount_starts_on <= CURRENT_DATE) "
+                            + "AND (discount_ends_on IS NULL OR discount_ends_on >= CURRENT_DATE) "
+                            + "THEN discount_percent END AS active_discount "
+                            + "FROM services WHERE id = ? AND business_id = ?",
+                    serviceId, businessId);
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+        if (!(svc.get("price") instanceof BigDecimal servicePrice)) return null;
+        BigDecimal price = servicePrice;
+        BigDecimal listed = svc.get("list_price") instanceof BigDecimal l ? l : null;
+        BigDecimal discount = svc.get("active_discount") instanceof BigDecimal ad && ad.signum() > 0 ? ad : null;
+        if (listed != null) {
+            BigDecimal slotPercent = SlotDiscounts.bestPercent(jdbcTemplate, businessId, slot,
+                    LocalDateTime.now(SalonClock.zoneOf(jdbcTemplate, businessId)));
+            if (slotPercent != null) {
+                BigDecimal offer = listed.multiply(BigDecimal.valueOf(100).subtract(slotPercent))
+                        .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
+                if (offer.compareTo(price) < 0) price = offer;
+            }
+        }
+        if (staffId > 0) {
+            Map<String, Object> own = staffOverrideRow(serviceId, staffId);
+            if (own != null && own.get("price") instanceof BigDecimal p) {
+                price = discount == null ? p : p.multiply(BigDecimal.valueOf(100).subtract(discount))
+                        .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
+            }
+        }
+        BigDecimal pct = PeakPricing.percentAt(jdbcTemplate, businessId, serviceId, slot);
+        return pct == null ? price : PeakPricing.surcharge(price, pct);
+    }
+
+    /**
+     * FG-W4-06: the slots response with the peak information the customer needs before choosing a time:
+     * the service's highest peak percent, and each slot's final price. Built only when the service has
+     * peak rules, so other salons' responses are unchanged.
+     */
+    public DailySlots withPeakPricing(long businessId, long serviceId, LocalDate day, Integer staffId,
+                                      DailySlots slots) {
+        if (slots == null || slots.getAvailableSlots() == null) return slots;
+        BigDecimal max = PeakPricing.maxPercent(jdbcTemplate, businessId, serviceId);
+        if (max == null) return slots;
+        Map<String, BigDecimal> prices = new java.util.LinkedHashMap<>();
+        for (String hhmm : slots.getAvailableSlots()) {
+            BigDecimal p = quotedServicePrice(businessId, serviceId, staffId == null ? 0 : staffId,
+                    LocalDateTime.of(day, LocalTime.parse(hhmm)));
+            if (p != null) prices.put(hhmm, p);
+        }
+        return new DailySlots(slots.getServiceId(), slots.getDate(), slots.getDurationMinutes(),
+                slots.getAvailableSlots(), slots.getSeatsLeft(), max, prices);
     }
 
     /** FG-W2-02: the staff member's own price / duration for a service, or null if neither is set. */
@@ -789,6 +870,7 @@ public class CustomerBookingService {
                 }
             }
         }
+        applyPeakSurcharge(appt);   // FG-W4-06: the salon's peak surcharge for this slot, on the service price
         appt.setIsClass(isClassService);   // #280: snapshot for the no_overlap_booking exemption (V68)
         // #280: a class is a specific advertised staff+date+time session a client joins,
         // not a generic slot the system should auto-assign staff for — "least busy" has
@@ -975,6 +1057,7 @@ public class CustomerBookingService {
             if (own != null) {
                 if (own.get("price") instanceof BigDecimal p) {
                     applyStaffPrice(appt, p, activeDiscount);
+                    applyPeakSurcharge(appt);   // FG-W4-06: the staff price replaced the one peaked above
                 }
                 if (endDerived && own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
                     appt.setEndTime(appt.getStartTime().plusMinutes(n.intValue() + addonDurationMinutes));

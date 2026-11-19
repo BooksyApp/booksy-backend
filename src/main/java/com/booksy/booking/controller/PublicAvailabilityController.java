@@ -13,6 +13,7 @@ import com.booksy.booking.dto.ServiceAvailability;
 import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.AvailabilityCalculationService;
 import com.booksy.booking.service.ClientService;
+import com.booksy.booking.service.CustomerBookingService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
 
@@ -29,6 +30,8 @@ public class PublicAvailabilityController {
     // Read paths only: answers keyed by the salon's availability version (V134). Booking
     // itself re-checks live data (requireOfferedSlot + the guarded insert).
     private final AvailabilityCache availabilityCache;
+    // FG-W4-06: the slot's final price (peak surcharge) is quoted the same way the booking is priced.
+    private final CustomerBookingService customerBookingService;
 
     /** Coarse per-date availability over the next {@code daysAhead} days. */
     @GetMapping("/availability")
@@ -134,9 +137,11 @@ public class PublicAvailabilityController {
             // FG-W4-03: a VIP client (the salon's own flag) may book inside the minimum notice.
             boolean vip = auth != null && auth.isAuthenticated()
                     && clientService.isVipClient(studioId, auth.getName());
-            return ResponseEntity.ok(vip
+            var slots = vip
                     ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, true)
-                    : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey));
+                    : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey);
+            // FG-W4-06: the peak percent and each slot's final price, when the service has peak rules.
+            return ResponseEntity.ok(customerBookingService.withPeakPricing(studioId, serviceId, day, staffId, slots));
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));
