@@ -15,7 +15,9 @@ public final class ApiScopes {
     public static final String READ_CLIENTS = "read:clients";
     public static final String READ_SERVICES = "read:services";
 
-    public static final List<String> ALL = List.of(READ_BOOKINGS, WRITE_BOOKINGS, READ_CLIENTS, READ_SERVICES);
+    public static final String READ_SALES = "read:sales";
+
+    public static final List<String> ALL = List.of(READ_BOOKINGS, WRITE_BOOKINGS, READ_CLIENTS, READ_SERVICES, READ_SALES);
 
     private ApiScopes() {}
 

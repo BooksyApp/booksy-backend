@@ -149,6 +149,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/public/pricing").permitAll()
                 // Operator-edited site content (banners, FAQ, legal, SEO). Lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/content").permitAll()
+                // White-label domains, help center, salon tracking ids. Lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/white-label/ask", "/api/public/white-label/resolve",
+                        "/api/public/help", "/api/public/integrations/*/tracking").permitAll()
                 // Search panel lookups (suggest while typing, city list). Lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/search/suggest", "/api/public/cities").permitAll()
 

@@ -20,6 +20,20 @@ class PublicRoutesTest {
     }
 
     @Test
+    void whiteLabelHelpAndTrackingAreAnonymousGetsOnly() {
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/white-label/ask")).isTrue();
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/white-label/resolve")).isTrue();
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/help")).isTrue();
+        assertThat(PublicRoutes.isPublic("GET", "/api/public/integrations/salon_123456/tracking")).isTrue();
+        assertThat(PublicRoutes.isPublic("POST", "/api/public/help")).isFalse();
+        assertThat(PublicRoutes.isPublic("PUT", "/api/public/white-label/ask")).isFalse();
+        // the owner's own settings are not public
+        assertThat(PublicRoutes.isPublic("GET", "/api/businesses/5/custom-domain")).isFalse();
+        assertThat(PublicRoutes.isPublic("GET", "/api/businesses/5/integrations")).isFalse();
+        assertThat(PublicRoutes.isPublic("GET", "/api/admin/help")).isFalse();
+    }
+
+    @Test
     void theCampaignLinkIsAnAnonymousGetOnly() {
         assertThat(PublicRoutes.isPublic("GET", "/api/public/campaign-click/abc.def")).isTrue();
         assertThat(PublicRoutes.isPublic("POST", "/api/public/campaign-click/abc.def")).isFalse();

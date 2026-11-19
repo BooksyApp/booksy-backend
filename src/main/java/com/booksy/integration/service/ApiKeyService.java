@@ -36,6 +36,7 @@ public class ApiKeyService implements ApiKeyAuthenticator {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.settings.IntegrationSwitches switches;
 
     public static String sha256(String value) {
         try {
@@ -69,6 +70,9 @@ public class ApiKeyService implements ApiKeyAuthenticator {
 
     /** Makes a key. The returned map is the only place the secret ever appears. */
     public Map<String, Object> create(long businessId, String name, List<String> scopes, Long userId) {
+        if (!switches.enabled("api_keys")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "API keys are switched off by booqi for now");
+        }
         String clean = name == null ? "" : name.trim();
         if (clean.isEmpty() || clean.length() > 120) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Give the key a name (max 120 characters)");
@@ -102,7 +106,8 @@ public class ApiKeyService implements ApiKeyAuthenticator {
 
     @Override
     public Optional<ApiKeyPrincipal> authenticate(String rawKey) {
-        if (rawKey == null || !rawKey.startsWith(ApiKeyAuthFilter.KEY_PREFIX) || rawKey.length() > 100) {
+        if (rawKey == null || !rawKey.startsWith(ApiKeyAuthFilter.KEY_PREFIX) || rawKey.length() > 100
+                || !switches.enabled("api_keys")) {
             return Optional.empty();
         }
         List<ApiKeyPrincipal> found = jdbc.query(

@@ -45,8 +45,11 @@ public class WebhookDispatcher {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    public WebhookDispatcher(JdbcTemplate jdbc) {
+    private final com.booksy.platform.settings.IntegrationSwitches switches;
+
+    public WebhookDispatcher(JdbcTemplate jdbc, com.booksy.platform.settings.IntegrationSwitches switches) {
         this.jdbc = jdbc;
+        this.switches = switches;
         this.guard = new OutboundUrlGuard();
     }
 
@@ -66,6 +69,8 @@ public class WebhookDispatcher {
     @Scheduled(fixedDelay = 15_000, initialDelay = 30_000)
     @SchedulerLock(name = "webhookDispatcher", lockAtMostFor = "PT3M", lockAtLeastFor = "PT5S")
     public void dispatchDue() {
+        // Ops switched webhooks off: deliveries wait in the queue and go out when it is back on.
+        if (!switches.enabled("webhooks")) return;
         List<Due> due = jdbc.query(
                 "SELECT d.id, e.url, e.secret, d.event_type, d.payload::text AS payload, d.attempts, d.created_at "
                         + "FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id "

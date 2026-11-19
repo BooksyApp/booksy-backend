@@ -90,4 +90,33 @@ class ApiKeyAuthFilterTest {
         assertThat(limited.getHeader("Retry-After")).isNotNull();
         assertThat(chained.get()).isEqualTo(3);
     }
+
+    /** Data feeds only (IMPORTDATA cannot send headers): ?api_key= is read there and nowhere else. */
+    @Test
+    void theApiKeyQueryParameterWorksOnFeedsOnly() throws Exception {
+        ApiKeyAuthFilter f = new ApiKeyAuthFilter(Optional.of(authenticator));
+        AtomicInteger chained = new AtomicInteger();
+        MockHttpServletRequest feed = new MockHttpServletRequest("GET", "/api/v1/ext/feed/bookings.csv");
+        feed.setRequestURI("/api/v1/ext/feed/bookings.csv");
+        feed.setParameter("api_key", GOOD);
+        MockHttpServletResponse ok = new MockHttpServletResponse();
+        f.doFilter(feed, ok, (r, s2) -> chained.incrementAndGet());
+        assertThat(ok.getStatus()).isEqualTo(200);
+        assertThat(chained.get()).isEqualTo(1);
+
+        MockHttpServletRequest other = new MockHttpServletRequest("GET", "/api/v1/ext/bookings");
+        other.setRequestURI("/api/v1/ext/bookings");
+        other.setParameter("api_key", GOOD);
+        MockHttpServletResponse refused = new MockHttpServletResponse();
+        f.doFilter(other, refused, (r, s2) -> chained.incrementAndGet());
+        assertThat(refused.getStatus()).isEqualTo(401);
+
+        MockHttpServletRequest wrong = new MockHttpServletRequest("GET", "/api/v1/ext/feed/clients.json");
+        wrong.setRequestURI("/api/v1/ext/feed/clients.json");
+        wrong.setParameter("api_key", "bqk_nope");
+        MockHttpServletResponse bad = new MockHttpServletResponse();
+        f.doFilter(wrong, bad, (r, s2) -> chained.incrementAndGet());
+        assertThat(bad.getStatus()).isEqualTo(401);
+        assertThat(chained.get()).isEqualTo(1);
+    }
 }

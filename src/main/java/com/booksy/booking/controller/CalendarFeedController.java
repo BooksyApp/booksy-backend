@@ -21,10 +21,20 @@ public class CalendarFeedController {
 
     private final CalendarFeedService calendarFeedService;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final com.booksy.platform.settings.IntegrationSwitches switches;
 
-    public CalendarFeedController(CalendarFeedService calendarFeedService, com.booksy.booking.api.BookingRefs bookingRefs) {
+    public CalendarFeedController(CalendarFeedService calendarFeedService, com.booksy.booking.api.BookingRefs bookingRefs,
+            com.booksy.platform.settings.IntegrationSwitches switches) {
         this.calendarFeedService = calendarFeedService;
         this.bookingRefs = bookingRefs;
+        this.switches = switches;
+    }
+
+    /** Ops can switch the calendar feeds off in the integrations marketplace (both Google and Apple use the same feed). */
+    private void requireCalendarOn() {
+        if (!switches.enabled("google_calendar") && !switches.enabled("apple_calendar")) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        }
     }
 
     /** GET /api/calendar/staff/{staffId}/token — the subscribable feed URL (auth required to view it). */
@@ -33,6 +43,7 @@ public class CalendarFeedController {
         if (auth == null) {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
+        requireCalendarOn();
         String token = calendarFeedService.getOrCreateToken(staffId);
         return Map.of("token", token, "feedPath", "/api/calendar/feed/" + token + ".ics");
     }
@@ -56,6 +67,7 @@ public class CalendarFeedController {
      */
     @GetMapping(value = "/calendar/feed/{token}.ics", produces = "text/calendar;charset=UTF-8")
     public ResponseEntity<String> feed(@PathVariable String token) {
+        requireCalendarOn();
         String ics = calendarFeedService.feedForToken(token);
         return ResponseEntity.ok().contentType(ICS).body(ics);
     }

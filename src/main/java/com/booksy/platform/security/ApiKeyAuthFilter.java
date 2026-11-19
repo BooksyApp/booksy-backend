@@ -55,6 +55,10 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         this.authenticator = authenticator.orElse(null);
     }
 
+    static boolean isFeed(String path) {
+        return path.startsWith(PREFIX + "/feed/");
+    }
+
     static boolean applies(String path) {
         return path.equals(PREFIX) || path.startsWith(PREFIX + "/");
     }
@@ -70,12 +74,17 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         SecurityContextHolder.clearContext();
 
         String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith("Bearer ") || !header.substring(7).trim().startsWith(KEY_PREFIX)
-                || authenticator == null) {
+        String rawKey = header != null && header.startsWith("Bearer ") ? header.substring(7).trim() : null;
+        if (rawKey == null && "GET".equalsIgnoreCase(request.getMethod()) && isFeed(request.getRequestURI())) {
+            // Google Sheets IMPORTDATA and similar cannot send headers: the data feeds (read-only) accept ?api_key=.
+            rawKey = request.getParameter("api_key");
+            rawKey = rawKey == null ? null : rawKey.trim();
+        }
+        if (rawKey == null || !rawKey.startsWith(KEY_PREFIX) || authenticator == null) {
             reject(response, 401, "A valid API key is required: Authorization: Bearer <key>");
             return;
         }
-        Optional<ApiKeyPrincipal> principal = authenticator.authenticate(header.substring(7).trim());
+        Optional<ApiKeyPrincipal> principal = authenticator.authenticate(rawKey);
         if (principal.isEmpty()) {
             reject(response, 401, "A valid API key is required: Authorization: Bearer <key>");
             return;

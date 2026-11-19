@@ -39,6 +39,8 @@ final class TeamPermissions {
             r(On.ANY, "^/api/clients/shared(/.*)?$", null),
             // FG-W5-11: API keys and webhooks give a program the salon's data; only the owner hands that out.
             r(On.ANY, "^/api/businesses/\\d+/(api-keys|webhooks)(/.*)?$", null),
+            // Own domain and the integrations marketplace: the owner's settings.
+            r(On.ANY, "^/api/businesses/\\d+/(custom-domain|integrations)(/.*)?$", null),
             // FG-W5-10: the central service and price list is the owner's.
             r(On.ANY, "^/api/catalog/central(/.*)?$", null));
 

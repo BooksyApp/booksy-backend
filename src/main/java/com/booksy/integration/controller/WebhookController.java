@@ -26,9 +26,11 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class WebhookController {
 
     private final WebhookService webhooks;
+    private final com.booksy.platform.settings.IntegrationSwitches switches;
 
-    public WebhookController(WebhookService webhooks) {
+    public WebhookController(WebhookService webhooks, com.booksy.platform.settings.IntegrationSwitches switches) {
         this.webhooks = webhooks;
+        this.switches = switches;
     }
 
     public record CreateWebhookRequest(String url, List<String> events) {}
@@ -44,6 +46,10 @@ public class WebhookController {
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@PathVariable @IdOf(PublicIdKind.BUSINESS) long businessId,
             @RequestBody CreateWebhookRequest body) {
+        if (!switches.enabled("webhooks")) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Webhooks are switched off by booqi for now");
+        }
         return webhooks.create(businessId, body.url(), body.events());
     }
 

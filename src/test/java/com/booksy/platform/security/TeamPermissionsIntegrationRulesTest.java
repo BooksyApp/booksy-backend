@@ -13,7 +13,9 @@ class TeamPermissionsIntegrationRulesTest {
     void apiKeysAndWebhooksAreTheOwnersAlone() {
         Set<String> everything = Set.of("SETTINGS", "ANALYTICS", "TEAM", "MARKETING", "MONEY");
         for (String path : new String[] {"/api/businesses/0/api-keys", "/api/businesses/0/api-keys/0",
-                "/api/businesses/0/webhooks", "/api/businesses/0/webhooks/0/deliveries"}) {
+                "/api/businesses/0/webhooks", "/api/businesses/0/webhooks/0/deliveries",
+                "/api/businesses/0/custom-domain", "/api/businesses/0/custom-domain/verify",
+                "/api/businesses/0/integrations", "/api/businesses/0/integrations/tracking"}) {
             assertThat(TeamPermissions.denial(everything, "GET", path)).as(path).isNotNull();
             assertThat(TeamPermissions.denial(everything, "POST", path)).as(path).isNotNull();
         }

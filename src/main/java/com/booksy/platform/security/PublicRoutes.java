@@ -81,6 +81,13 @@ public final class PublicRoutes {
                      // v1 pricing cards on /for-business.
                      || path.equals("/api/public/pricing")
                      || path.equals("/api/public/content")
+                     // White-label: Caddy's certificate question and the web's host -> salon lookup.
+                     || path.equals("/api/public/white-label/ask")
+                     || path.equals("/api/public/white-label/resolve")
+                     // Help center articles (customers and salons read them signed out too).
+                     || path.equals("/api/public/help")
+                     // A salon's own tracking ids for its public page (consent-gated in the web).
+                     || path.startsWith("/api/public/integrations/")
                      // Search panel (2026-11-17): suggestions while typing and the city list.
                      || path.equals("/api/public/search/suggest")
                      || path.equals("/api/public/cities")

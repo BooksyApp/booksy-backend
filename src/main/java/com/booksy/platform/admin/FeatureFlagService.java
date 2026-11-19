@@ -73,6 +73,17 @@ public class FeatureFlagService {
         return out;
     }
 
+    /** One flag for one salon, after the overrides (for paid-plan gates such as white_label). */
+    public boolean isEnabled(String key, long businessId) {
+        String countryCode = null;
+        try {
+            countryCode = jdbc.queryForObject("SELECT country_code FROM businesses WHERE id = ?", String.class, businessId);
+        } catch (Exception ignored) {
+            // no country: the global default still applies
+        }
+        return Boolean.TRUE.equals(resolveOne(key, businessId, countryCode).get("enabled"));
+    }
+
     private Map<String, Object> resolveOne(String key, Long businessId, String countryCode) {
         Map<String, Object> answer = new LinkedHashMap<>();
         // Most specific first. The first row that exists wins, which is what makes a
