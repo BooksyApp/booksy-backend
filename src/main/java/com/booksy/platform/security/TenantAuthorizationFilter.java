@@ -518,9 +518,19 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             // SEC-16: the calendar-feed token is the same column, readable by anyone holding the URL.
             Matcher col = Pattern.compile("^/api/(?:bookings/staff/([^/]+)|calendar/staff/([^/]+)/token)$").matcher(path);
             if (col.matches() && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
+                // FG-STAFF-ICS: a manager (TEAM) may open any team member's calendar link.
+                if (col.group(2) != null && access.permissions().contains(TeamPermission.TEAM.name())) return null;
                 long target = refId(col.group(1) != null ? col.group(1) : col.group(2), "staff", res);
                 if (!Long.valueOf(target).equals(staffId)) return "You can see your own calendar only";
             }
+            return null;
+        }
+        // FG-STAFF-ICS: resetting a calendar link is for its own team member, or a manager (TEAM).
+        Matcher regen = Pattern.compile("^/api/calendar/staff/([^/]+)/token/regenerate$").matcher(path);
+        if (regen.matches()) {
+            if (access.permissions().contains(TeamPermission.TEAM.name())) return null;
+            long target = refId(regen.group(1), "staff", res);
+            if (!Long.valueOf(target).equals(staffId)) return "You can reset your own calendar link only";
             return null;
         }
         if (!access.permissions().contains(TeamPermission.BOOKINGS_ALL.name())) {

@@ -77,6 +77,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/(services|categories|addons|products|packages)(/.*)?$", TeamPermission.CATALOG),
             r(On.WRITE, "^/api/businesses/\\d+/memberships(/.*)?$", TeamPermission.CATALOG),
 
+            // FG-STAFF-ICS: own calendar link, or any team member's for a manager (checked by the filter).
+            r(On.WRITE, "^/api/calendar/staff/[^/]+/token/regenerate$", null),
             r(On.WRITE, "^/api/(staff|shifts|time-off)(/.*)?$", TeamPermission.TEAM),
             // FG-W2-29: a specialist's portfolio is part of the team's profiles.
             r(On.WRITE, "^/api/businesses/\\d+/staff/\\d+/portfolio(/.*)?$", TeamPermission.TEAM),

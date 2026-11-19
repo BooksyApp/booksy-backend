@@ -184,6 +184,25 @@ class TenantAuthorizationFilterTest {
         assertThat(run("GET", "/api/calendar/staff/8/token", teamUser)).isEqualTo(403);
     }
 
+    @Test
+    @DisplayName("FG-STAFF-ICS: resetting a calendar link is own-only for a team member; a manager (TEAM) may reset any")
+    void calendarTokenRegenerateOwnOrManager() throws Exception {
+        ReflectionTestUtils.setField(filter, "mappingsRaw", MAPPINGS + ",/api/calendar/staff:staff");
+        long teamUser = 300L;
+        long managerUser = 400L;
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of()))
+                .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 9L,
+                java.util.Set.of(TeamPermission.TEAM.name())))
+                .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(managerUser));
+        assertThat(run("POST", "/api/calendar/staff/7/token/regenerate", teamUser)).isEqualTo(200);
+        assertThat(run("POST", "/api/calendar/staff/8/token/regenerate", teamUser)).isEqualTo(403);
+        assertThat(run("POST", "/api/calendar/staff/8/token/regenerate", managerUser)).isEqualTo(200);
+        assertThat(run("GET", "/api/calendar/staff/8/token", managerUser)).isEqualTo(200);
+        assertThat(run("POST", "/api/calendar/staff/8/token/regenerate", OWNER)).isEqualTo(200);
+        assertThat(run("POST", "/api/calendar/staff/8/token/regenerate", OTHER_USER)).isEqualTo(403);
+    }
+
     // ---- UUID migration plan risk #1/#2: unrecognised ids are DENIED, never skipped ----
 
     private static final java.util.UUID SALON_UUID = java.util.UUID.fromString("0b6f3c1e-2a4d-4e5f-9a8b-7c6d5e4f3a2b");
