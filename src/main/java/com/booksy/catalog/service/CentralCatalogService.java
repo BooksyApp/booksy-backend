@@ -77,18 +77,34 @@ public class CentralCatalogService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No services chosen");
         }
         List<Map<String, Object>> targets = req.targetBusinessIds() == null || req.targetBusinessIds().isEmpty() ? List.of()
-                : jdbc.queryForList("SELECT id FROM businesses WHERE owner_id = ? AND id <> ? AND public_id IN ("
+                : jdbc.queryForList("SELECT id, public_id FROM businesses WHERE owner_id = ? AND id <> ? AND public_id IN ("
                         + marks(req.targetBusinessIds().size()) + ") ORDER BY id",
                         args(List.of(ownerUserId, sourceId), req.targetBusinessIds()));
         List<Map<String, Object>> sources = jdbc.queryForList(
-                "SELECT s.id, s.name, s.duration, s.price, s.central_link_id, c.name AS category_name "
+                "SELECT s.id, s.public_id, s.name, s.duration, s.price, s.central_link_id, c.name AS category_name "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id AND c.business_id = s.business_id "
                         + "WHERE s.business_id = ? AND s.public_id IN (" + marks(req.serviceIds().size()) + ") ORDER BY s.id",
                 args(List.of(sourceId), req.serviceIds()));
 
+        // A price chosen per salon and service. A locked push has one price everywhere, so it takes none.
+        Map<String, BigDecimal> overrides = new HashMap<>();
+        if (req.overrides() != null && !req.overrides().isEmpty()) {
+            if (req.lockPrice()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A locked price cannot be overridden per salon");
+            }
+            for (CentralPushRequest.PriceOverride o : req.overrides()) {
+                if (o == null || o.serviceId() == null || o.targetBusinessId() == null || o.price() == null
+                        || o.price().signum() < 0 || o.price().compareTo(new BigDecimal("1000000")) > 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid price override");
+                }
+                overrides.put(o.serviceId() + "|" + o.targetBusinessId(), o.price());
+            }
+        }
+
         Plan plan = new Plan();
         for (Map<String, Object> s : sources) {
             Plan.Svc svc = new Plan.Svc();
+            svc.publicId = String.valueOf(s.get("public_id"));
             svc.id = ((Number) s.get("id")).longValue();
             svc.name = (String) s.get("name");
             svc.duration = ((Number) s.get("duration")).intValue();
@@ -101,7 +117,8 @@ public class CentralCatalogService {
         for (Plan.Svc svc : plan.services) {
             for (Map<String, Object> t : targets) {
                 long targetId = ((Number) t.get("id")).longValue();
-                Plan.Row row = planOne(svc, targetId, req.lockPrice());
+                BigDecimal override = overrides.get(svc.publicId + "|" + t.get("public_id"));
+                Plan.Row row = planOne(svc, targetId, req.lockPrice(), override == null ? null : override.setScale(2, java.math.RoundingMode.HALF_UP));
                 plan.rows.add(row.toMap());
                 if (!"UNCHANGED".equals(row.action) && !"BLOCKED".equals(row.action)) plan.writes.add(row);
             }
@@ -109,7 +126,7 @@ public class CentralCatalogService {
         return plan;
     }
 
-    private Plan.Row planOne(Plan.Svc svc, long targetId, boolean lockPrice) {
+    private Plan.Row planOne(Plan.Svc svc, long targetId, boolean lockPrice, BigDecimal override) {
         Map<String, Object> tgt = svc.linkId == null ? null : firstOrNull(jdbc.queryForList(
                 "SELECT id, name, duration, price, category_id, central_pushed_price, central_price_locked FROM services "
                         + "WHERE business_id = ? AND central_link_id = ?", targetId, svc.linkId));
@@ -133,7 +150,8 @@ public class CentralCatalogService {
         }
 
         if (tgt == null) {
-            r.priceAction = "SET";
+            r.priceAction = override != null ? "OVERRIDE" : "SET";
+            if (override != null) r.newPrice = override;
             r.currentPrice = null;
             if (nameTaken(targetId, svc.name, null)) {
                 r.action = "BLOCKED";
@@ -152,6 +170,10 @@ public class CentralCatalogService {
         r.overridden = overridden;
         r.priceAction = (lockPrice || !overridden) ? "SET" : "KEEP_LOCAL";
         r.newPrice = "SET".equals(r.priceAction) ? svc.price : current;
+        if (override != null) {
+            r.priceAction = "OVERRIDE";
+            r.newPrice = override;
+        }
 
         Long targetCategory = tgt.get("category_id") == null ? null : ((Number) tgt.get("category_id")).longValue();
         boolean categoryChanged = r.categoryToCreate != null || (r.categoryId != null && !Objects.equals(r.categoryId, targetCategory));
@@ -206,6 +228,7 @@ public class CentralCatalogService {
         final List<Row> writes = new ArrayList<>();
 
         static final class Svc {
+            String publicId;
             long id;
             String name;
             int duration;

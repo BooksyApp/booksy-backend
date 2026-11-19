@@ -113,6 +113,33 @@ class CentralCatalogServiceTest {
         assertThat(locked).isTrue();
     }
 
+    private CentralPushRequest pushWithOverride(boolean lock, String price) {
+        return new CentralPushRequest(List.of(publicId("services", SVC)),
+                List.of(publicId("businesses", DST), publicId("businesses", OTHER)), lock,
+                List.of(new CentralPushRequest.PriceOverride(publicId("services", SVC), publicId("businesses", DST), new BigDecimal(price))));
+    }
+
+    @Test
+    void thePushCanSetAnotherPriceForOneSalonAndLaterPushesKeepIt() {
+        central.apply(OWNER_A, SRC, pushWithOverride(false, "65"));
+        assertThat(priceIn(DST)).isEqualByComparingTo(new BigDecimal("65"));
+        assertThat(jdbc.queryForObject("SELECT price FROM services WHERE id = ?", BigDecimal.class, SVC)).isEqualByComparingTo(new BigDecimal("50"));
+
+        jdbc.update("UPDATE services SET price = 55 WHERE id = ?", SVC);   // owner changes the central price
+        central.apply(OWNER_A, SRC, push(false));
+        assertThat(priceIn(DST)).isEqualByComparingTo(new BigDecimal("65"));   // the salon's own price stays
+    }
+
+    @Test
+    void aLockedPushTakesNoPerSalonPriceAndTheOtherOwnersSalonStaysOut() {
+        assertThatThrownBy(() -> central.preview(OWNER_A, SRC, pushWithOverride(true, "65")))
+                .hasMessageContaining("locked");
+        assertThatThrownBy(() -> central.preview(OWNER_A, SRC, pushWithOverride(false, "-1")))
+                .hasMessageContaining("Invalid");
+        central.apply(OWNER_A, SRC, pushWithOverride(false, "65"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM services WHERE business_id = ?", Integer.class, OTHER)).isZero();
+    }
+
     private BigDecimal priceIn(long businessId) {
         return jdbc.queryForObject("SELECT price FROM services WHERE business_id = ?", BigDecimal.class, businessId);
     }
