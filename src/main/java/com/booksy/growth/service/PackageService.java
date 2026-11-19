@@ -83,6 +83,7 @@ public class PackageService {
         Long cpId = jdbc.query(
                 "SELECT cp.id FROM client_packages cp JOIN service_packages sp ON sp.id = cp.package_id "
                 + "WHERE cp.client_id = ? AND cp.sessions_remaining > 0 "
+                + "  AND (cp.expires_at IS NULL OR cp.expires_at > now()) "
                 + "  AND (? IS NULL OR sp.service_id IS NULL OR sp.service_id = ?) "
                 + "ORDER BY cp.purchased_at ASC LIMIT 1",
                 rs -> rs.next() ? rs.getLong(1) : null, clientId, serviceId, serviceId);

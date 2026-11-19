@@ -67,7 +67,8 @@ public class TillBenefitsController {
         out.put("packages", jdbc.queryForList(
                 "SELECT cp.id, cp.sessions_remaining, sp.name, sp.service_id "
                 + "FROM client_packages cp JOIN service_packages sp ON sp.id = cp.package_id "
-                + "WHERE cp.client_id = ? AND sp.business_id = ? AND cp.sessions_remaining > 0",
+                + "WHERE cp.client_id = ? AND sp.business_id = ? AND cp.sessions_remaining > 0 "
+                + "AND (cp.expires_at IS NULL OR cp.expires_at > now())",
                 clientId, businessId));
 
         out.put("giftCards", jdbc.queryForList(

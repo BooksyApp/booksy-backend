@@ -618,6 +618,16 @@ public class PaymentConfirmationService {
 
         BigDecimal due = total.subtract(coveredByBenefits).subtract(depositPaid)
                 .subtract(reservedPointsCovered).max(BigDecimal.ZERO);
+        // The checkout quote's bill (CheckoutQuoteService.billDue): the sale re-prices it and
+        // refuses one that changed in between (a package used elsewhere, a price edit), so
+        // the cashier never takes an amount the screen did not show.
+        if (body.get("quoteBillDue") != null) {
+            BigDecimal quoted = MoneyUtils.toBigDecimal(body.get("quoteBillDue"));
+            if (quoted != null && quoted.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "The bill changed since it was priced (" + quoted + " → " + due + "). Refresh the checkout.");
+            }
+        }
         // FG-W6-07: the rest of a bill may stay unpaid, but only on a client's account. The
         // rest becomes a balance on the client card and is settled on a later visit.
         BigDecimal balanceOwed = due.subtract(tendered);
@@ -785,6 +795,11 @@ public class PaymentConfirmationService {
         } catch (ResponseStatusException e) {
             return null;
         }
+    }
+
+    /** The same authoritative unit price, for the checkout quote (CheckoutQuoteService). */
+    public BigDecimal unitPriceFor(int businessId, Map<String, Object> item) {
+        return resolveUnitPrice(businessId, item);
     }
 
     /** Authoritative unit price for a line item: the catalog price when it names a service. */
