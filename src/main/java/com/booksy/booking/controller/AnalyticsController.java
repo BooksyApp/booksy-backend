@@ -1,12 +1,16 @@
 package com.booksy.booking.controller;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.service.AnalyticsService;
+import com.booksy.booking.service.OwnerBranchReportService;
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * Analytics endpoints derived from the appointments table.
@@ -24,9 +28,26 @@ import com.booksy.booking.service.AnalyticsService;
 public class AnalyticsController {
 
     private final AnalyticsService analytics;
+    private final OwnerBranchReportService branchReport;
 
-    public AnalyticsController(AnalyticsService analytics) {
+    public AnalyticsController(AnalyticsService analytics, OwnerBranchReportService branchReport) {
         this.analytics = analytics;
+        this.branchReport = branchReport;
+    }
+
+    /**
+     * FG-W5-09: the owner's salons side by side. Owner-only (TeamPermissions); the salons are
+     * those of the verified X-User-Id, so anyone else gets an empty list.
+     */
+    @GetMapping("/owner/branch-comparison")
+    @IdsOut(PublicIdKind.BUSINESS)
+    public List<Map<String, Object>> getBranchComparison(
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(defaultValue = "UTC") String timezone) {
+        if (userId == null || !userId.matches("\\d+")) return List.of();
+        return branchReport.compare(Long.parseLong(userId), startDate, endDate, timezone);
     }
 
     @GetMapping("/business/{businessId}/overview")

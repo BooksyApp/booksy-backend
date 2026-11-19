@@ -51,6 +51,8 @@ class TenantRouteCoverageTest {
             Map.entry("DELETE /api/notifications/device-tokens", "scoped to the caller's own user id"),
             Map.entry("POST /api/uploads", "stored under the caller's own user id; attach checks ownership"),
             Map.entry("POST /api/businesses", "creates the caller's own salon; body ownerId must be the caller"),
+            Map.entry("GET /api/analytics/owner/branch-comparison",
+                    "FG-W5-09: salons come from businesses.owner_id = verified X-User-Id; owner-only in TeamPermissions"),
             Map.entry("GET /api/businesses/owner/{ownerId}", "filter: /owner/{id} must be the caller"),
             Map.entry("GET /api/referrals/codes/owner/{ownerId}", "filter: /owner/{id} must be the caller"),
             Map.entry("GET /api/referral/me", "caller's own platform referral"),
