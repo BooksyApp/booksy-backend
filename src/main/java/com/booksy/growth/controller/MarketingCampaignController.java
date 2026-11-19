@@ -55,6 +55,13 @@ public class MarketingCampaignController {
         return campaigns.queue(businessId, campaignId);
     }
 
+    /** FG-W4-10: what a sent campaign brought back in the 14 days after each client's send. */
+    @GetMapping("/business/{businessId}/{campaignId}/results")
+    public Map<String, Object> results(@PathVariable long businessId,
+            @PathVariable @IdOf(PublicIdKind.MARKETING_CAMPAIGN) long campaignId) {
+        return campaigns.results(businessId, campaignId);
+    }
+
     @GetMapping("/{campaignId}/recipients")
     public List<Map<String, Object>> recipients(@PathVariable @IdOf(PublicIdKind.MARKETING_CAMPAIGN) long campaignId) {
         return campaigns.recipients(campaignId);
