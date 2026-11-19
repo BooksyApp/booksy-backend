@@ -57,6 +57,14 @@ public class GlobalExceptionHandler {
         return pd;
     }
 
+    @ExceptionHandler(com.booksy.platform.settings.SignupsClosedException.class)
+    public ProblemDetail handleSignupsClosed(com.booksy.platform.settings.SignupsClosedException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        pd.setProperty("code", com.booksy.platform.settings.SignupsClosedException.CODE);
+        pd.setProperty("messages", ex.messages());
+        return pd;
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         String message = ex.getBindingResult().getFieldErrors().stream()

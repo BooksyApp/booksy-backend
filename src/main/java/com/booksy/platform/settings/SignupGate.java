@@ -29,4 +29,11 @@ public class SignupGate {
             return true;   // a missing table must not stop sign-ups
         }
     }
+
+    /** Throws {@link SignupsClosedException} (403, code SIGNUPS_CLOSED) when the switch is off. */
+    public void requireOpen(String role) {
+        if (!isOpen(role)) {
+            throw new SignupsClosedException("BUSINESS_OWNER".equals(role));
+        }
+    }
 }

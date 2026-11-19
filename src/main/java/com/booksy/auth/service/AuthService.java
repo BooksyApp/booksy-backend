@@ -130,11 +130,8 @@ public class AuthService {
             }
         }
         // The admin's "sign-ups closed" switch, enforced here and not only shown in the apps.
-        if (signupGate != null && !signupGate.isOpen(role)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "BUSINESS_OWNER".equals(role)
-                            ? "New salon sign-ups are paused right now. Please try again later."
-                            : "New sign-ups are paused right now. Please try again later.");
+        if (signupGate != null) {
+            signupGate.requireOpen(role);
         }
 
         User user = User.builder()
@@ -294,9 +291,8 @@ public class AuthService {
             if (blocklist.isBlocked(email, null)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
             }
-            if (signupGate != null && !signupGate.isOpen("CUSTOMER")) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "New sign-ups are paused right now. Please try again later.");
+            if (signupGate != null) {
+                signupGate.requireOpen("CUSTOMER");
             }
             String first = firstName != null && !firstName.isBlank() ? firstName.trim() : id.givenName();
             String last = lastName != null && !lastName.isBlank() ? lastName.trim() : id.familyName();
