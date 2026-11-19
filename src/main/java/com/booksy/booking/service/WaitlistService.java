@@ -227,7 +227,7 @@ public class WaitlistService {
             row.put("preferredEndDate", e.getPreferredEndDate() == null ? null : e.getPreferredEndDate().toString());
             row.put("timeOfDay", e.getTimeOfDay());
             row.put("preferredTime", e.getPreferredTime() == null ? null : e.getPreferredTime().toString());
-            row.put("holdUntil", e.getHoldUntil() == null ? null : e.getHoldUntil().toString());
+            row.put("holdUntil", e.getHoldUntil() == null ? null : instant(e.getHoldUntil()));
             boolean offer = isClaimable(e, java.time.LocalDateTime.now());
             row.put("claimable", offer);
             if (offer) {
@@ -560,6 +560,11 @@ public class WaitlistService {
 
     // ---------------------------------------------------------------- claim, rollover, expiry
 
+    /** A server wall-clock time as an absolute instant (ends in Z), so the browser shows its own local time. */
+    private static String instant(java.time.LocalDateTime t) {
+        return t.atZone(java.time.ZoneId.systemDefault()).toInstant().toString();
+    }
+
     /** The entry if it is this customer's; 404 otherwise (not 403: do not confirm that an id exists). */
     public WaitlistEntry ownedByCustomer(Long id, String clientEmail) {
         WaitlistEntry e = repository.findById(id)
@@ -584,7 +589,7 @@ public class WaitlistService {
         if (e.getFreedDate() != null) row.put("date", e.getFreedDate().toString());
         if (e.getFreedStartTime() != null) row.put("startTime", e.getFreedStartTime().toString());
         row.put("staffName", nameOf("staff", e.getFreedStaffId()));
-        row.put("holdUntil", e.getHoldUntil() == null || !live ? null : e.getHoldUntil().toString());
+        row.put("holdUntil", e.getHoldUntil() == null || !live ? null : instant(e.getHoldUntil()));
         return row;
     }
 
