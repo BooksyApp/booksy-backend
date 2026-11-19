@@ -59,9 +59,17 @@ class AppAudienceHubPagesTest {
             String path = mp[1];
             boolean shared = path.startsWith("/api/auth") || path.startsWith("/api/support")
                     || path.startsWith("/api/referral/") || (mp[0].equals("GET") && path.startsWith("/api/reviews"))
-                    || (mp[0].equals("GET") && path.startsWith("/api/business-hours/business"));
+                    || (mp[0].equals("GET") && path.startsWith("/api/business-hours/business"))
+                    || (mp[0].equals("POST") && path.equals("/api/uploads"));
             if (shared) continue;
             assertThat(AppAudience.allowedFor(mp[0], path)).as(call).doesNotContain(AppAudience.WEB, AppAudience.ADMIN);
         }
+    }
+
+    @Test
+    @DisplayName("a customer can upload a review photo; admin cannot")
+    void customerCanUploadReviewPhoto() {
+        assertThat(AppAudience.allowedFor("POST", "/api/uploads")).contains(AppAudience.WEB, AppAudience.HUB)
+                .doesNotContain(AppAudience.ADMIN);
     }
 }

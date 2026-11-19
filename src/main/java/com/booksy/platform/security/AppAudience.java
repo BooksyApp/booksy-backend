@@ -83,6 +83,8 @@ public final class AppAudience {
         }
         // Used by both apps, authorised in their services by the caller's own identity.
         if (under(path, "/api/support") || under(path, "/api/referral")) return WEB_OR_HUB;
+        // Photo upload: salons upload portfolio/brand photos, customers attach photos to reviews.
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/uploads")) return WEB_OR_HUB;
         if ("GET".equalsIgnoreCase(method) && under(path, "/api/business-hours/business")) return WEB_OR_HUB;
         // Everything else is the salon panel.
         return ONLY_HUB;
