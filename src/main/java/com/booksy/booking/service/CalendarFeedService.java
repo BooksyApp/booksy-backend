@@ -62,7 +62,7 @@ public class CalendarFeedService {
         List<IcsWriter.Event> events = rows.stream().map(r -> new IcsWriter.Event(
                 "appointment-" + r.get("id") + "@booksy",
                 String.valueOf(r.getOrDefault("service_name", "Appointment")),
-                "Client: " + r.getOrDefault("client_name", "Walk-in"),
+                "Client: " + firstName(r.get("client_name")),
                 toLocalDate(r.get("appointment_date")),
                 toLocalTime(r.get("start_time")),
                 toLocalTime(r.get("end_time"))
@@ -98,6 +98,24 @@ public class CalendarFeedService {
                 toLocalTime(row.get("start_time")),
                 toLocalTime(row.get("end_time")));
         return IcsWriter.write(List.of(event));
+    }
+
+    /** Replaces the staff member's feed token: the old subscription URL stops working. */
+    @Transactional
+    public String regenerateToken(long staffId) {
+        String token = generateToken();
+        int updated = jdbc.update("UPDATE calendar_feed_tokens SET token = ? WHERE staff_id = ?", token, staffId);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO calendar_feed_tokens (staff_id, token) VALUES (?, ?)", staffId, token);
+        }
+        return token;
+    }
+
+    /** Only the first name goes into the shared feed; the salon's calendar keeps the full name. */
+    private static String firstName(Object clientName) {
+        String name = clientName == null ? "" : clientName.toString().trim();
+        if (name.isEmpty()) return "Walk-in";
+        return name.split("\\s+")[0];
     }
 
     private static String generateToken() {

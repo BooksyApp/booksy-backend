@@ -37,6 +37,16 @@ public class CalendarFeedController {
         return Map.of("token", token, "feedPath", "/api/calendar/feed/" + token + ".ics");
     }
 
+    /** POST /api/calendar/staff/{staffId}/token/regenerate — a new feed URL; the old one stops working. */
+    @PostMapping("/calendar/staff/{staffId}/token/regenerate")
+    public Map<String, String> regenerateFeedUrl(Authentication auth, @PathVariable @IdOf(PublicIdKind.STAFF) long staffId) {
+        if (auth == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        String token = calendarFeedService.regenerateToken(staffId);
+        return Map.of("token", token, "feedPath", "/api/calendar/feed/" + token + ".ics");
+    }
+
     /**
      * GET /api/calendar/feed/{token}.ics — the actual subscription URL a calendar app
      * (Google/Apple/Outlook "subscribe by URL") polls. Deliberately unauthenticated —
