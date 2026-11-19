@@ -55,6 +55,13 @@ class TenantRouteCoverageTest {
             Map.entry("PUT /api/clients/sharing", "FG-W5-08: the verified owner's own switch; owner-only in TeamPermissions"),
             Map.entry("GET /api/analytics/owner/branch-comparison",
                     "FG-W5-09: salons come from businesses.owner_id = verified X-User-Id; owner-only in TeamPermissions"),
+            // FG-W4-04: the customer's own conversations. Each query is keyed by the verified X-User-Id
+            // (customer_user_id) and the thread's public id, so another person's thread is not found.
+            Map.entry("POST /api/messaging/salons/{salonId}/conversation", "FG-W4-04: opens the caller's own thread with a salon"),
+            Map.entry("GET /api/messaging/conversations", "FG-W4-04: the caller's own threads"),
+            Map.entry("GET /api/messaging/conversations/{conversationId}", "FG-W4-04: thread by public id AND customer_user_id"),
+            Map.entry("POST /api/messaging/conversations/{conversationId}/messages", "FG-W4-04: thread by public id AND customer_user_id"),
+            Map.entry("POST /api/messaging/conversations/{conversationId}/reports", "FG-W4-04: thread by public id AND customer_user_id"),
             Map.entry("GET /api/businesses/owner/{ownerId}", "filter: /owner/{id} must be the caller"),
             Map.entry("GET /api/referrals/codes/owner/{ownerId}", "filter: /owner/{id} must be the caller"),
             Map.entry("GET /api/referral/me", "caller's own platform referral"),

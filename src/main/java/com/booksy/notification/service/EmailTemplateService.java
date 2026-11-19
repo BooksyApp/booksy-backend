@@ -974,6 +974,23 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /** FG-W4-04: a new message from the other side. The text itself is never in the email. */
+    public Rendered renderNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
+        String lang = accountLang(email, toSalon ? businessId : null);
+        String who = senderName == null || senderName.isBlank() ? m(lang, "email.message.someone") : senderName.strip();
+        String link = toSalon
+                ? panelUrl(businessId, "/inbox")
+                : base() + "/messages/" + conversationId;
+        String subject = m(lang, "email.message.subject", who);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.message.preheader", who), logoUrl())
+                .kicker(m(lang, "email.message.eyebrow"))
+                .hero(m(lang, "email.message.headline", who), m(lang, "email.message.lead"));
+        doc.button(m(lang, "email.message.button"), link)
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link)
+                .footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     /**
      * A plain-text email someone else wrote (support replies, platform broadcasts) in booqi's
      * layout, with the footer in the recipient's own language.

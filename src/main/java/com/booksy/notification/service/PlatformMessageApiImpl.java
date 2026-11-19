@@ -108,6 +108,13 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
+        if (!deliverable(email)) return false;
+        return queue(email, "NEW_MESSAGE",
+                () -> templates.renderNewMessage(email.trim(), businessId, senderName, toSalon, conversationId));
+    }
+
+    @Override
     public boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
         if (!deliverable(email)) return false;
         return queue(email, "MARKETING_CAMPAIGN",

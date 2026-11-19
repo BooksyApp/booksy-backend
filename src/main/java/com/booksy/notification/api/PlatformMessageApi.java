@@ -61,6 +61,15 @@ public interface PlatformMessageApi {
     boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products);
 
     /**
+     * FG-W4-04: "you have a new message". Names the sender and links to the conversation; never quotes
+     * the text. {@code toSalon} picks the salon's inbox link, otherwise the customer's message page.
+     * The caller limits this to once per 15 minutes per conversation side.
+     *
+     * @return true when it was queued
+     */
+    boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId);
+
+    /**
      * One recipient of a salon's marketing campaign: the salon's own subject and words in
      * booqi's layout, with the reason and the opt-out link in the footer.
      */

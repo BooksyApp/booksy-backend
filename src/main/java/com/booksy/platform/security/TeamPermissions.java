@@ -74,6 +74,8 @@ final class TeamPermissions {
 
             // R02 G3: the whole client list leaving booqi — owner, or a role that runs marketing (Manager).
             r(On.READ, "^/api/clients/business/\\d+/export$", TeamPermission.MARKETING),
+            // FG-W4-04: the salon's inbox with its clients. Reading and replying both need CLIENTS_VIEW.
+            r(On.ANY, "^/api/businesses/[^/]+/messages(/.*)?$", TeamPermission.CLIENTS_VIEW),
             r(On.READ, "^/api/clients(/.*)?$", TeamPermission.CLIENTS_VIEW),
             r(On.READ, "^/api/bookings/business/\\d+/clients$", TeamPermission.CLIENTS_VIEW),
             // FG-W1-01: tomorrow's WhatsApp reminders — whoever may work everyone's bookings.
