@@ -38,8 +38,20 @@ class PlatformKpiServiceTest {
             queries.add(inv.getArgument(0));
             return Map.of();
         });
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+            queries.add(inv.getArgument(0));
+            return java.util.List.of();
+        });
         service.all();
-        assertThat(queries).hasSize(5).allSatisfy(q -> assertThat(q.trim().toUpperCase()).startsWith("SELECT"));
+        assertThat(queries).hasSize(6).allSatisfy(q -> assertThat(q.trim().toUpperCase()).startsWith("SELECT"));
+    }
+
+    @Test
+    void billingIsGroupedByCurrencySoAznAndPlnAreNeverAdded() {
+        when(jdbc.queryForList(contains("FROM billing_invoices"))).thenReturn(java.util.List.of(
+                Map.of("currency", "AZN", "paid_30d", 10), Map.of("currency", "PLN", "paid_30d", 5)));
+        assertThat(service.billing()).hasSize(2);
+        org.mockito.Mockito.verify(jdbc).queryForList(contains("GROUP BY currency"));
     }
 
     @Test

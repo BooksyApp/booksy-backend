@@ -33,8 +33,9 @@ public class SupportAdminController {
                                 @RequestParam(required = false) String requesterType,
                                 @RequestParam(required = false) String priority,
                                 @RequestParam(required = false) String assignee,
-                                @RequestParam(required = false) String q) {
-        return service.list(status, category, requesterType, priority, assignee, q);
+                                @RequestParam(required = false) String q,
+                                @RequestParam(required = false) @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId) {
+        return service.list(status, category, requesterType, priority, assignee, q, businessId);
     }
 
     @GetMapping("/tickets/{ref}")

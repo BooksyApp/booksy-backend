@@ -33,7 +33,12 @@ public class SupportAdminService implements SupportTicketApi {
 
     public AdminTicketList list(String status, String category, String requesterType, String priority,
                                 String assignee, String q) {
-        List<AdminTicketView> rows = repo.search(status, category, requesterType, priority, assignee, q).stream()
+        return list(status, category, requesterType, priority, assignee, q, null);
+    }
+
+    public AdminTicketList list(String status, String category, String requesterType, String priority,
+                                String assignee, String q, Long businessId) {
+        List<AdminTicketView> rows = repo.search(status, category, requesterType, priority, assignee, q, businessId).stream()
                 .map(this::view).toList();
         return new AdminTicketList(rows, repo.counts());
     }

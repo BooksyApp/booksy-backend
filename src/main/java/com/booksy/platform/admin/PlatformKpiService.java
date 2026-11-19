@@ -1,6 +1,7 @@
 package com.booksy.platform.admin;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ public class PlatformKpiService {
         out.put("bookings", bookings());
         out.put("reviews", reviews());
         out.put("support", support());
+        out.put("billing", billing());
         return out;
     }
 
@@ -79,6 +81,24 @@ public class PlatformKpiService {
                 + "COUNT(*) FILTER (WHERE status IN ('NEW','OPEN') AND last_author_type = 'USER' "
                 + "                  AND last_message_at < now() - interval '" + SLA_HOURS + " hours') AS sla_breached "
                 + "FROM support_tickets");
+    }
+
+    /**
+     * What booqi itself earns, one row per currency (AZN and PLN are never added together):
+     * subscription and commission invoices paid in the last 30 days, what is still owed on
+     * open or uncollectible invoices, and commission statements not yet invoiced.
+     */
+    List<Map<String, Object>> billing() {
+        try {
+            return jdbc.queryForList("SELECT currency, "
+                    + "COALESCE(SUM(amount_paid) FILTER (WHERE status = 'PAID' AND paid_at >= now() - interval '30 days'), 0) AS paid_30d, "
+                    + "COALESCE(SUM(amount_due - amount_paid) FILTER (WHERE status IN ('OPEN','UNCOLLECTIBLE')), 0) AS outstanding, "
+                    + "COALESCE(SUM(amount_paid) FILTER (WHERE status = 'PAID'), 0) AS paid_total "
+                    + "FROM billing_invoices GROUP BY currency ORDER BY currency");
+        } catch (Exception e) {
+            log.warn("Billing KPI query failed: {}", e.toString());
+            return List.of();
+        }
     }
 
     private Map<String, Object> one(String sql) {

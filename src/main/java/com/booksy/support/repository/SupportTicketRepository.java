@@ -181,6 +181,12 @@ public class SupportTicketRepository {
 
     public List<SupportTicket> search(String status, String category, String requesterType, String priority,
                                       String assignee, String q) {
+        return search(status, category, requesterType, priority, assignee, q, null);
+    }
+
+    /** As above, optionally only the tickets raised about one salon (the salon drawer in the admin). */
+    public List<SupportTicket> search(String status, String category, String requesterType, String priority,
+                                      String assignee, String q, Long businessId) {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder("SELECT " + COLS + " FROM support_tickets t WHERE 1 = 1");
         if (status != null && !status.isBlank()) {
@@ -191,6 +197,7 @@ public class SupportTicketRepository {
                 args.add(status.toUpperCase());
             }
         }
+        if (businessId != null) { sql.append(" AND t.business_id = ?"); args.add(businessId); }
         if (category != null && !category.isBlank()) { sql.append(" AND t.category = ?"); args.add(category.toUpperCase()); }
         if (requesterType != null && !requesterType.isBlank()) { sql.append(" AND t.requester_type = ?"); args.add(requesterType.toUpperCase()); }
         if (priority != null && !priority.isBlank()) { sql.append(" AND t.priority = ?"); args.add(priority.toUpperCase()); }
