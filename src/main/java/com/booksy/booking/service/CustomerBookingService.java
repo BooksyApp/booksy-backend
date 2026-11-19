@@ -945,6 +945,27 @@ public class CustomerBookingService {
             } catch (EmptyResultDataAccessException e) {
                 chosen = null;
             }
+            if (chosen == null && endDerived) {
+                // The slot list is the rule: a time it offers must be bookable. The SQL above knows
+                // nothing of group-class sessions, parallel clients, padding or part-day time off,
+                // so a "no preference" booking of a time the app showed free was refused here.
+                // Ask the same calculator, staff member by staff member (as a hold does).
+                String hhmm = String.format("%02d:%02d", appt.getStartTime().getHour(), appt.getStartTime().getMinute());
+                for (com.booksy.booking.dto.AvailableMaster m
+                        : availability.staffForService((int) appt.getBusinessId(), (int) appt.getServiceId())) {
+                    try {
+                        com.booksy.booking.dto.DailySlots ds = availability.calculateDailySlots(
+                                (int) appt.getBusinessId(), (int) appt.getServiceId(), appt.getAppointmentDate(),
+                                m.getId(), addonDurationMinutes, req.holderKey(), vip);
+                        if (ds != null && ds.getAvailableSlots() != null && ds.getAvailableSlots().contains(hhmm)) {
+                            chosen = m.getId();
+                            break;
+                        }
+                    } catch (Exception e) {
+                        log.warn("Slot check failed for staff {}: {}", m.getId(), e.toString());
+                    }
+                }
+            }
             if (chosen == null) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT, "No staff is available for this time. Please pick another slot.");
