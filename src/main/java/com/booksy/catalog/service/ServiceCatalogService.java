@@ -158,6 +158,11 @@ public class ServiceCatalogService {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "Price cannot be negative");
         }
+        // FG-W5-10: a price the owner locked on the central price list cannot be changed here.
+        if (req.price() != null && Boolean.TRUE.equals(entity.getCentralPriceLocked())
+                && (entity.getPrice() == null || req.price().compareTo(entity.getPrice()) != 0)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This price is locked by the central price list");
+        }
         if (req.price() != null) entity.setPrice(req.price());
         if (req.categoryId() != null) entity.setCategoryId(req.categoryId());
         if (req.color() != null) entity.setColor(req.color());

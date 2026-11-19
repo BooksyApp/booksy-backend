@@ -134,6 +134,15 @@ public class ServiceEntity {
     @Column(name = "client_questions")
     private String clientQuestions;
 
+    /** FG-W5-10: the central price list link (same id in every salon the service was pushed to). */
+    private java.util.UUID centralLinkId;
+
+    /** FG-W5-10: the owner locked this price; a salon cannot override it. */
+    private Boolean centralPriceLocked = false;
+
+    /** FG-W5-10: the price last pushed from the central list; a different price means a local override. */
+    private BigDecimal centralPushedPrice;
+
     @Column(name = "message_to_client")
     private String messageToClient;
 
