@@ -100,6 +100,24 @@ class PaymentWebhookTest {
     }
 
     @Test
+    @DisplayName("FG-W6-04: a paid payment-link session settles the booking and closes the link, once")
+    void paymentLinkSessionClosesTheLink() {
+        String event = """
+                {"id":"evt_pl","type":"checkout.session.completed",
+                 "data":{"object":{"payment_intent":"pi_9","metadata":{"bookingId":"55","businessId":"9",
+                 "paymentType":"paylink","paymentLinkId":"7f9c5a52-0d7c-4b0e-8f3a-2f6f0c1a9b11"}}}}""";
+        when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_pl"), anyString())).thenReturn(1, 0);
+        when(jdbc.update(contains("payment_status = 'PAID'"), any(), eq(55L), eq(9L))).thenReturn(1);
+
+        assertThat(controller.handleWebhook(event, "sig").getBody()).isEqualTo("received");
+        verify(jdbc).update(contains("UPDATE payment_links SET status = 'PAID'"),
+                eq("7f9c5a52-0d7c-4b0e-8f3a-2f6f0c1a9b11"));
+        // Stripe redelivers the same event: recorded as a duplicate, the link is not touched again.
+        assertThat(controller.handleWebhook(event, "sig").getBody()).isEqualTo("duplicate");
+        verify(jdbc, org.mockito.Mockito.times(1)).update(contains("UPDATE payment_links SET status = 'PAID'"), any(Object[].class));
+    }
+
+    @Test
     @DisplayName("#302: a deposit session marks deposit_paid — never the full booking PAID, never a sale")
     void depositSessionMarksDepositPaidNotFullPayment() {
         when(jdbc.update(contains("INSERT INTO stripe_events"), eq("evt_4"), anyString())).thenReturn(1);

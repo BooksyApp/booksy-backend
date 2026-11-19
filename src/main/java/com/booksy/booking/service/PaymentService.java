@@ -82,6 +82,14 @@ public class PaymentService {
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
             String successUrl, String cancelUrl, String customerEmail, String paymentType,
             java.util.List<Long> bookingIds) {
+        return createCheckoutSession(bookingId, businessId, amount, currency, successUrl, cancelUrl,
+                customerEmail, paymentType, bookingIds, null);
+    }
+
+    /** {@code extraMetadata} rides on the session (FG-W6-04: the payment link it settles). */
+    public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,
+            String successUrl, String cancelUrl, String customerEmail, String paymentType,
+            java.util.List<Long> bookingIds, Map<String, String> extraMetadata) {
         if (!stripe.isStripeEnabled()) {
             log.info("Stripe disabled - returning mock session for booking {}", bookingId);
             return "mock-session-" + bookingId;
@@ -112,6 +120,9 @@ public class PaymentService {
             }
             if (paymentType != null && !paymentType.isBlank()) {
                 builder.putMetadata("paymentType", paymentType);   // #302
+            }
+            if (extraMetadata != null) {
+                builder.putAllMetadata(extraMetadata);
             }
             if (bookingIds != null && bookingIds.size() > 1) {
                 builder.putMetadata("bookingIds",
@@ -152,6 +163,11 @@ public class PaymentService {
      * @param amount null → full refund of the intent; otherwise a partial amount.
      */
     public String refund(String paymentIntentId, BigDecimal amount, String reason) {
+        return refund(paymentIntentId, amount, reason, null);
+    }
+
+    /** As above, with a Stripe idempotency key so a retried request cannot refund twice. */
+    public String refund(String paymentIntentId, BigDecimal amount, String reason, String idempotencyKey) {
         if (!stripe.isStripeEnabled() || paymentIntentId == null || paymentIntentId.isBlank()) {
             log.info("Stripe disabled / no intent — recording refund without a provider call (reason: {})", reason);
             return "mock-refund-" + System.currentTimeMillis();
@@ -164,7 +180,9 @@ public class PaymentService {
             if (reason != null && !reason.isBlank()) {
                 b.putMetadata("reason", reason);
             }
-            Refund refund = Refund.create(b.build());
+            Refund refund = idempotencyKey == null ? Refund.create(b.build())
+                    : Refund.create(b.build(), com.stripe.net.RequestOptions.builder()
+                            .setIdempotencyKey(idempotencyKey).build());
             log.info("Issued Stripe refund {} for intent {}", refund.getId(), paymentIntentId);
             return refund.getId();
         } catch (StripeException ex) {

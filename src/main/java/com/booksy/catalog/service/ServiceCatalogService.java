@@ -101,6 +101,7 @@ public class ServiceCatalogService {
         entity.setMobileService(req.mobileService() != null ? req.mobileService() : false);
         entity.setVirtualAppointment(req.virtualAppointment() != null ? req.virtualAppointment() : false);
         entity.setTravelFee(req.travelFee());
+        entity.setDepositPercent(depositOf(req.depositPercent()));
         entity.setServiceArea(req.serviceArea());
         entity.setBookingInterval(req.bookingInterval() != null ? req.bookingInterval() : 0);
         entity.setPaddingBefore(req.paddingBefore() != null ? req.paddingBefore() : 0);
@@ -172,6 +173,7 @@ public class ServiceCatalogService {
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());
         if (req.virtualAppointment() != null) entity.setVirtualAppointment(req.virtualAppointment());
         if (req.travelFee() != null) entity.setTravelFee(req.travelFee());
+        if (req.depositPercent() != null) entity.setDepositPercent(depositOf(req.depositPercent()));
         if (req.serviceArea() != null) entity.setServiceArea(req.serviceArea());
         if (req.bookingInterval() != null) entity.setBookingInterval(req.bookingInterval());
         if (req.paddingBefore() != null) entity.setPaddingBefore(req.paddingBefore());
@@ -588,8 +590,13 @@ public class ServiceCatalogService {
             questionsOf(s.getClientQuestions()), s.getMessageToClient(),
             s.getParallelClients() != null ? s.getParallelClients() : 1,
             s.getTaxRate(), staffOverrides,
-            s.getTravelFee(), s.getServiceArea()
+            s.getTravelFee(), s.getServiceArea(), s.getDepositPercent()
         );
+    }
+
+    /** W6-01: negative = inherit the business default (stored as null); 0 none, 1-99 deposit, 100 full prepay. */
+    private static BigDecimal depositOf(BigDecimal v) {
+        return v == null || v.signum() < 0 ? null : v;
     }
 
     /** Questions, message and parallel clients: only touched when the request carries them. */
@@ -680,7 +687,7 @@ public class ServiceCatalogService {
                 dto.price(), off, (String) offer.get("discount_label"),
                 ends == null ? null : ends.toLocalDate(),
                 dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate(),
-                dto.staffOverrides(), dto.travelFee(), dto.serviceArea()
+                dto.staffOverrides(), dto.travelFee(), dto.serviceArea(), dto.depositPercent()
             );
         }).toList();
     }

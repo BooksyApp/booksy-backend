@@ -210,6 +210,13 @@ public class PaymentWebhookService {
                                 eventId, bookingId, businessIdStr);
                     } else if (isDeposit) {
                         log.info("Marked booking {} deposit as PAID via Stripe webhook {}", bookingId, eventId);
+                        // FG-W6-02: keep the deposit's PaymentIntent so a late-cancellation fee can be
+                        // kept out of it and the rest refunded. Only when it is not already set.
+                        if (paymentIntent != null && !paymentIntent.isBlank()) {
+                            jdbc.update("UPDATE appointments SET stripe_payment_intent = ? WHERE id = ? "
+                                    + "AND (stripe_payment_intent IS NULL OR stripe_payment_intent = '')",
+                                    paymentIntent, bookingId);
+                        }
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
                         // A booking that had a declined card and has now paid is no longer
@@ -233,6 +240,19 @@ public class PaymentWebhookService {
                                     + "is still correctly PAID) — Sales/Analytics/commissions will miss it "
                                     + "until reconciled", bookingId, e);
                         }
+                    }
+                }
+            }
+            // FG-W6-04: a payment link's checkout finished. The booking itself was settled by the
+            // branch above (it rides on the same bookingId metadata); this only closes the link.
+            if ("checkout.session.completed".equals(eventType)) {
+                String linkId = root.path("data").path("object").path("metadata").path("paymentLinkId").asText("");
+                if (!linkId.isBlank()) {
+                    try {
+                        jdbc.update("UPDATE payment_links SET status = 'PAID', paid_at = NOW() "
+                                + "WHERE public_id = ?::uuid AND status <> 'PAID'", linkId);
+                    } catch (Exception e) {
+                        log.warn("Stripe event {} named a bad payment link id", eventId);
                     }
                 }
             }

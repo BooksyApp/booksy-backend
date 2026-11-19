@@ -59,6 +59,8 @@ final class TeamPermissions {
             // FG-W4-02: the salon's consent forms are set up by whoever runs its settings.
             r(On.WRITE, "^/api/consent-forms(/.*)?$", TeamPermission.SETTINGS),
             r(On.ANY, "^/api/payment-confirmation$", TeamPermission.TILL),
+            // FG-W6-04: a payment link / QR for a booking is made at the till.
+            r(On.WRITE, "^/api/payments/link/[^/]+$", TeamPermission.TILL),
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer/history$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer(/.*)?$", TeamPermission.TILL),
             r(On.WRITE, "^/api/gift-cards(/.*)?$", TeamPermission.TILL),

@@ -45,5 +45,7 @@ public record ServiceCreateRequest(
     @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("100") BigDecimal taxRate,   // null = the business's own rate
     @jakarta.validation.Valid @Size(max = 200) List<StaffServiceOverrideDto> staffOverrides,   // FG-W2-02: null = leave untouched
     @PositiveOrZero(message = "travelFee cannot be negative") BigDecimal travelFee,   // FG-W3-02: mobile services only
-    @Size(max = 500) String serviceArea   // FG-W3-02: free text, e.g. "Bakı, Nəsimi, Yasamal"
+    @Size(max = 500) String serviceArea,   // FG-W3-02: free text, e.g. "Bakı, Nəsimi, Yasamal"
+    // FG-W6-01: -1 = inherit the business default, 0 = none, 1-99 = deposit %, 100 = full prepay; null = untouched.
+    @jakarta.validation.constraints.DecimalMin("-1") @jakarta.validation.constraints.DecimalMax("100") BigDecimal depositPercent
 ) {}

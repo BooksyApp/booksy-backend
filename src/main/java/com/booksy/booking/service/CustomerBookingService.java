@@ -177,6 +177,7 @@ public class CustomerBookingService {
     private final SlotHoldService slotHolds;   // UX-2: five-minute holds taken while a customer confirms
     private final com.booksy.growth.api.BookingEligibilityApi bookingEligibility;   // FG-W2-06: salon block
     private final com.booksy.platform.audit.AuditLogService audit;   // booking history: record each new booking
+    private final CancellationFeeService cancellationFees;   // FG-W6-02: deposit retained / fee charged
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -1427,6 +1428,8 @@ public class CustomerBookingService {
         Appointment saved = appointmentRepository.save(appt);
         log.info("Customer booking id={} cancelled by {}{}", saved.getId(), com.booksy.platform.LogMask.email(email),
                 fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
+        // FG-W6-02: settle the deposit and collect the fee per the salon's policy (never throws).
+        BigDecimal feeCollected = cancellationFees.settle(saved.getId(), email, fee);
         broadcast(saved); // let the dashboard drop it from the live calendar in realtime
         notifyCustomer(saved, "CANCELLED");
         // #279: this cancellation just freed up a slot for this business/service/date —
@@ -1438,6 +1441,7 @@ public class CustomerBookingService {
         resp.put("id", saved.getPublicId());
         resp.put("status", saved.getStatus());
         resp.put("cancellationFee", fee);
+        resp.put("cancellationFeeCollected", feeCollected);
         resp.put("cancellationReason", saved.getCancellationReason());
         return resp;
     }

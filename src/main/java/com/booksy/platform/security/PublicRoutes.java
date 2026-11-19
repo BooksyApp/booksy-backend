@@ -49,7 +49,9 @@ public final class PublicRoutes {
                      // salon paid for. It writes one counter and reads nothing.
                      || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))
                      // FG-W4-02: a signed consent form, opened from the link in the booking (no login).
-                     || (path.startsWith("/api/public/forms/") && path.endsWith("/answers"))))
+                     || (path.startsWith("/api/public/forms/") && path.endsWith("/answers"))
+                     // FG-W6-04: the customer opens Stripe Checkout from a payment link (no login).
+                     || (path.startsWith("/api/public/pay/") && path.endsWith("/checkout"))))
              || ("GET".equalsIgnoreCase(method) && (
                         path.startsWith("/api/public/support/tickets/")
                      || path.equals("/api/public/studios")
@@ -58,6 +60,8 @@ public final class PublicRoutes {
                      // Uploaded photos shown on public pages (random-id file names).
                      || path.startsWith("/api/public/uploads/")
                      || path.startsWith("/api/public/forms/")
+                     // FG-W6-04: what a payment link shows before the customer pays.
+                     || path.startsWith("/api/public/pay/")
                      || path.startsWith("/api/public/salons/")
                      // salon-hub #56: address autocomplete on the signup wizard, which
                      // runs before the user has an account.

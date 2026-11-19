@@ -75,7 +75,7 @@ class CustomerBookingServiceTest {
                 mock(com.booksy.growth.api.PromoApi.class), mock(com.booksy.growth.api.StoredValueApi.class),
                 mock(AvailabilityCalculationService.class), loyaltyApi, slotHolds,
                 mock(com.booksy.growth.api.BookingEligibilityApi.class),
-                new com.booksy.platform.audit.AuditLogService(jdbc));
+                new com.booksy.platform.audit.AuditLogService(jdbc), mock(CancellationFeeService.class));
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {

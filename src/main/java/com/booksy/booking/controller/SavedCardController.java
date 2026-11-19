@@ -25,6 +25,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class SavedCardController {
 
     private final SavedCardService cards;
+    private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
 
     @GetMapping
     public ResponseEntity<List<Map<String, Object>>> list(Authentication auth) {
@@ -51,6 +52,28 @@ public class SavedCardController {
         }
         return ResponseEntity.ok(cards.confirmSetup(auth.getName(), body.paymentMethodId(), body.makeDefault()));
     }
+
+    /** Web: hosted Stripe Checkout in setup mode. Redirects are checked, never trusted. */
+    @PostMapping("/setup-session")
+    public ResponseEntity<Map<String, Object>> beginHostedSetup(Authentication auth, @RequestBody HostedSetupRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(cards.beginHostedSetup(auth.getName(),
+                redirectUrls.sanitize(body.successUrl()), redirectUrls.sanitize(body.cancelUrl())));
+    }
+
+    @PostMapping("/setup-session/finish")
+    public ResponseEntity<Map<String, Object>> finishHostedSetup(Authentication auth, @RequestBody FinishSetupRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(cards.finishHostedSetup(auth.getName(), body.sessionId()));
+    }
+
+    public record HostedSetupRequest(String successUrl, String cancelUrl) {}
+
+    public record FinishSetupRequest(String sessionId) {}
 
     public record SaveCardRequest(String paymentMethodId, boolean makeDefault) {}
 

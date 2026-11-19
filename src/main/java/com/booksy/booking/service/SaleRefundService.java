@@ -30,7 +30,7 @@ import com.booksy.platform.ids.api.PublicIds;
  * their stock back. A cash refund is paid out of the open cash drawer, the way a cash sale is
  * paid into it. A gift card refund puts the value back on the card. The commission for the
  * refunded service lines is reversed. Owner or manager only; a reason is required. Sales paid
- * online are refused: they are refunded through the payment provider by hand.
+ * online are refunded through the Stripe Refund API (method ONLINE).
  */
 @Service
 public class SaleRefundService {
@@ -44,9 +44,12 @@ public class SaleRefundService {
     private final StoredValueApi storedValue;
     private final CommissionApi commissions;
     private final PublicIds publicIds;
+    private final PaymentService payments;
 
     public SaleRefundService(JdbcTemplate jdbc, ProductApi productApi, AuditLogService audit,
-                             StoredValueApi storedValue, CommissionApi commissions, PublicIds publicIds) {
+                             StoredValueApi storedValue, CommissionApi commissions, PublicIds publicIds,
+                             PaymentService payments) {
+        this.payments = payments;
         this.publicIds = publicIds;
         this.jdbc = jdbc;
         this.productApi = productApi;
@@ -92,9 +95,10 @@ public class SaleRefundService {
         if (!"COMPLETED".equals(String.valueOf(sale.get("status")))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a completed sale can be refunded");
         }
-        if (isOnline(sale.get("appointment_id"))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This sale was paid online. Refund via provider manually.");
-        }
+        // FG-W6-08: a sale paid online goes back to the customer's card through the Stripe
+        // Refund API, whatever method the caller picked.
+        String intent = onlineIntent(sale.get("appointment_id"));
+        if (intent != null) method = "ONLINE";
 
         BigDecimal total = money(sale.get("total"));
         BigDecimal refunded = refundedSoFar(saleId);
@@ -146,13 +150,19 @@ public class SaleRefundService {
             throw bad("Refund " + amount + " is more than the " + refundable + " left to refund");
         }
 
+        // Money first: if Stripe refuses, nothing below is recorded (the 502 rolls the transaction back).
+        // The idempotency key makes a retried request after a timeout reuse the same Stripe refund.
+        String stripeRefundId = intent == null ? null
+                : payments.refund(intent, amount, reason, "sale-refund-" + saleId + "-" + refunded.toPlainString()
+                        + "-" + amount.toPlainString());
+
         // A gift card refund needs a card of this salon: the code given, or the one the sale was paid with.
         String giftCardCode = "GIFT_CARD".equals(method) ? resolveGiftCard(saleId, req.giftCardCode()) : null;
 
         Long refundId = jdbc.queryForObject(
-                "INSERT INTO sale_refunds (business_id, sale_id, amount, method, reason, staff_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-                Long.class, businessId, saleId, amount, method, reason, actorStaffId);
+                "INSERT INTO sale_refunds (business_id, sale_id, amount, method, reason, staff_id, stripe_refund_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                Long.class, businessId, saleId, amount, method, reason, actorStaffId, stripeRefundId);
         for (LineRefund l : lines) {
             jdbc.update("INSERT INTO sale_refund_lines (refund_id, sale_item_id, quantity, amount) VALUES (?, ?, ?, ?)",
                     refundId, l.saleItemId(), l.quantity(), l.amount());
@@ -229,11 +239,17 @@ public class SaleRefundService {
     }
 
     private boolean isOnline(Object appointmentId) {
-        if (appointmentId == null) return false;
-        Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE id = ? AND stripe_payment_intent IS NOT NULL",
-                Integer.class, ((Number) appointmentId).longValue());
-        return n != null && n > 0;
+        return onlineIntent(appointmentId) != null;
+    }
+
+    /** The Stripe PaymentIntent the sale's booking was paid with, or null when it was not paid online. */
+    private String onlineIntent(Object appointmentId) {
+        if (appointmentId == null) return null;
+        List<String> r = jdbc.queryForList(
+                "SELECT stripe_payment_intent FROM appointments WHERE id = ? AND stripe_payment_intent IS NOT NULL "
+                + "AND stripe_payment_intent <> ''",
+                String.class, ((Number) appointmentId).longValue());
+        return r.isEmpty() ? null : r.get(0);
     }
 
     private static BigDecimal money(Object v) {

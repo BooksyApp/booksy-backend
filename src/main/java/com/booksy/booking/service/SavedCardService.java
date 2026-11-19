@@ -107,6 +107,66 @@ public class SavedCardService {
     }
 
     /**
+     * FG-W6-03 (web): save a card through Stripe-hosted Checkout in setup mode, so the card
+     * number never touches booqi or the page. Returns the Checkout URL. Redirect URLs are
+     * validated by the controller.
+     */
+    public Map<String, Object> beginHostedSetup(String email, String successUrl, String cancelUrl) {
+        long userId = userId(email);
+        if (!payments.isStripeEnabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Card payments are not switched on for this deployment");
+        }
+        String customerId = stripeCustomerId(userId, email);
+        try {
+            com.stripe.model.checkout.Session session = com.stripe.model.checkout.Session.create(
+                    com.stripe.param.checkout.SessionCreateParams.builder()
+                            .setMode(com.stripe.param.checkout.SessionCreateParams.Mode.SETUP)
+                            .setCustomer(customerId)
+                            .addPaymentMethodType(com.stripe.param.checkout.SessionCreateParams.PaymentMethodType.CARD)
+                            .setSuccessUrl(successUrl + (successUrl.contains("?") ? "&" : "?")
+                                    + "setup_session={CHECKOUT_SESSION_ID}")
+                            .setCancelUrl(cancelUrl)
+                            .putMetadata("userId", String.valueOf(userId))
+                            .putMetadata("paymentType", "card_setup")
+                            .build());
+            return Map.of("url", session.getUrl());
+        } catch (StripeException e) {
+            log.error("Could not start hosted card setup for user {}: {}", userId, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Finish a hosted setup: read the finished session back from Stripe (never trust the
+     * client), check it belongs to this caller's Stripe customer, and save the card it made.
+     */
+    @Transactional
+    public Map<String, Object> finishHostedSetup(String email, String sessionId) {
+        long userId = userId(email);
+        if (sessionId == null || !sessionId.startsWith("cs_")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No setup session given");
+        }
+        if (!payments.isStripeEnabled()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Card payments are not switched on");
+        }
+        String customerId = stripeCustomerId(userId, email);
+        try {
+            com.stripe.model.checkout.Session session = com.stripe.model.checkout.Session.retrieve(
+                    sessionId, com.stripe.param.checkout.SessionRetrieveParams.builder()
+                            .addExpand("setup_intent").build(), null);
+            if (!customerId.equals(session.getCustomer()) || !"complete".equals(session.getStatus())
+                    || session.getSetupIntentObject() == null
+                    || session.getSetupIntentObject().getPaymentMethod() == null) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "That setup session is not yours or not finished");
+            }
+            return confirmSetup(email, session.getSetupIntentObject().getPaymentMethod(), false);
+        } catch (StripeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error: " + e.getMessage());
+        }
+    }
+
+    /**
      * Finish saving one, after the app's card sheet succeeds. The brand and last four are
      * read back from Stripe rather than taken from the client, so a caller cannot label
      * somebody else's card as their own.
@@ -227,6 +287,15 @@ public class SavedCardService {
      * the money moved.
      */
     public Map<String, Object> chargeSaved(String email, long bookingId, BigDecimal amount, String currency) {
+        return chargeSaved(email, bookingId, amount, currency, "Deposit", null);
+    }
+
+    /**
+     * FG-W6-02: the same off-session charge for another purpose (a late-cancellation fee).
+     * {@code idempotencyKey} makes a repeated call reuse the first PaymentIntent.
+     */
+    public Map<String, Object> chargeSaved(String email, long bookingId, BigDecimal amount, String currency,
+                                           String kind, String idempotencyKey) {
         long userId = userId(email);
         Map<String, Object> card;
         try {
@@ -265,12 +334,12 @@ public class SavedCardService {
                     .setConfirm(true)
                     // #109: a sentence, not an id. This is the column the Stripe dashboard
                     // shows and the one a payout report is read against.
-                    .setDescription(BookingChargeLabel.describe(bookingId, ctx, "Deposit"));
+                    .setDescription(BookingChargeLabel.describe(bookingId, ctx, kind));
 
             // Everything the booking knows, so a payment that goes wrong can be understood
             // from the Stripe dashboard alone rather than by going back to the database for
             // a booking that may since have been cancelled or edited.
-            params.putAllMetadata(BookingChargeLabel.metadata(bookingId, ctx, "deposit"));
+            params.putAllMetadata(BookingChargeLabel.metadata(bookingId, ctx, kind.toLowerCase()));
 
             // Stripe emails the receipt itself, which is one fewer thing for booqi to send
             // and get wrong. In test mode Stripe delivers nothing, so this is safe to set
@@ -298,7 +367,9 @@ public class SavedCardService {
                 if (split.feeCents() > 0) params.setApplicationFeeAmount(split.feeCents());
             }
 
-            PaymentIntent intent = PaymentIntent.create(params.build());
+            PaymentIntent intent = idempotencyKey == null ? PaymentIntent.create(params.build())
+                    : PaymentIntent.create(params.build(), com.stripe.net.RequestOptions.builder()
+                            .setIdempotencyKey(idempotencyKey).build());
             out.put("status", intent.getStatus());
             out.put("paid", "succeeded".equals(intent.getStatus()));
             out.put("paymentIntentId", intent.getId());

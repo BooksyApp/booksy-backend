@@ -55,5 +55,7 @@ public record ServiceDto(
     List<StaffServiceOverrideDto> staffOverrides,
     // FG-W3-02: mobile services only; null otherwise.
     BigDecimal travelFee,
-    String serviceArea
+    String serviceArea,
+    // FG-W6-01: null = business default, 0 = no online payment, 1-99 = deposit %, 100 = full prepay.
+    BigDecimal depositPercent
 ) {}

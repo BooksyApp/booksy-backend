@@ -107,6 +107,13 @@ public class ServiceEntity {
     @Column(name = "travel_fee")
     private BigDecimal travelFee;
 
+    // FG-W6-01: per-service override of the business deposit; null = inherit.
+    @Column(name = "deposit_percent")
+    private BigDecimal depositPercent;
+
+    public BigDecimal getDepositPercent() { return depositPercent; }
+    public void setDepositPercent(BigDecimal depositPercent) { this.depositPercent = depositPercent; }
+
     @Column(name = "service_area")
     private String serviceArea;
 

@@ -43,7 +43,9 @@ class SaleRefundServiceTest {
     private final StoredValueApi storedValue = mock(StoredValueApi.class);
     private final CommissionApi commissions = mock(CommissionApi.class);
     private final com.booksy.platform.ids.api.PublicIds publicIds = mock(com.booksy.platform.ids.api.PublicIds.class);
-    private final SaleRefundService svc = new SaleRefundService(jdbc, products, audit, storedValue, commissions, publicIds);
+    private final PaymentService payments = mock(PaymentService.class);
+    private final SaleRefundService svc = new SaleRefundService(jdbc, products, audit, storedValue, commissions, publicIds,
+            payments);
 
     private static SaleRefundService.RefundRequest cashRefund() {
         return new SaleRefundService.RefundRequest(null, new BigDecimal("25.00"), "CASH", "changed mind", null);
@@ -81,12 +83,12 @@ class SaleRefundServiceTest {
 
     private void refundRowId(long id) {
         when(jdbc.queryForObject(contains("INSERT INTO sale_refunds"), eq(Long.class),
-                any(), any(), any(), any(), any(), any())).thenReturn(id);
+                any(), any(), any(), any(), any(), any(), any())).thenReturn(id);
     }
 
     private void verifyNoRefundRow() {
         verify(jdbc, never()).queryForObject(contains("INSERT INTO sale_refunds"), eq(Long.class),
-                any(), any(), any(), any(), any(), any());
+                any(), any(), any(), any(), any(), any(), any());
     }
 
     private static void assertForbidden(Runnable call) {
@@ -135,7 +137,7 @@ class SaleRefundServiceTest {
 
         assertThat(out).containsEntry("method", "CASH").containsEntry("saleStatus", "COMPLETED");
         verify(jdbc).queryForObject(contains("INSERT INTO sale_refunds"), eq(Long.class),
-                eq(SALON), eq(SALE), eq(new BigDecimal("25.00")), eq("CASH"), eq("changed mind"), eq(12L));
+                eq(SALON), eq(SALE), eq(new BigDecimal("25.00")), eq("CASH"), eq("changed mind"), eq(12L), eq((String) null));
     }
 
     @Test
@@ -147,7 +149,7 @@ class SaleRefundServiceTest {
         svc.refund(SALE, OWNER_USER, cashRefund());
 
         verify(jdbc).queryForObject(contains("INSERT INTO sale_refunds"), eq(Long.class),
-                eq(SALON), eq(SALE), eq(new BigDecimal("25.00")), eq("CASH"), eq("changed mind"), eq((Long) null));
+                eq(SALON), eq(SALE), eq(new BigDecimal("25.00")), eq("CASH"), eq("changed mind"), eq((Long) null), eq((String) null));
     }
 
     @Test
@@ -206,5 +208,27 @@ class SaleRefundServiceTest {
 
         verify(commissions).reverseSaleCommissions(eq(SALON), eq(SALE), eq(List.of(
                 new CommissionApi.Reversal(3L, new BigDecimal("0.500000")))));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("FG-W6-08: a sale paid online is refunded through the Stripe Refund API, recorded as ONLINE")
+    void onlineSaleGoesBackThroughStripe() {
+        completedSale();
+        Map<String, Object> sale = new HashMap<>();
+        sale.put("id", SALE); sale.put("business_id", SALON); sale.put("status", "COMPLETED");
+        sale.put("total", new BigDecimal("100.00")); sale.put("subtotal", new BigDecimal("100.00"));
+        sale.put("tip_amount", BigDecimal.ZERO); sale.put("appointment_id", 41L);
+        when(jdbc.queryForList(contains("FROM sales WHERE id = ? FOR UPDATE"), eq(SALE))).thenReturn(List.of(sale));
+        when(jdbc.queryForList(contains("stripe_payment_intent FROM appointments"), eq(String.class), eq(41L)))
+                .thenReturn(List.of("pi_online"));
+        when(payments.refund(eq("pi_online"), eq(new BigDecimal("25.00")), eq("changed mind"), any())).thenReturn("re_77");
+        salonOwnedBy(OWNER_USER);
+        refundRowId(8L);
+
+        Map<String, Object> out = svc.refund(SALE, OWNER_USER, cashRefund());
+
+        assertThat(out).containsEntry("method", "ONLINE");
+        verify(jdbc).queryForObject(contains("INSERT INTO sale_refunds"), eq(Long.class),
+                eq(SALON), eq(SALE), eq(new BigDecimal("25.00")), eq("ONLINE"), eq("changed mind"), any(), eq("re_77"));
     }
 }
