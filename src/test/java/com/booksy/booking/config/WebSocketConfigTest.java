@@ -174,4 +174,49 @@ class WebSocketConfigTest {
                     .as(dest).isInstanceOf(MessagingException.class);
         }
     }
+
+    // ----- FG-W4-04 messaging: salon topic and per-user queue -----
+
+    @Test
+    @DisplayName("messaging: a customer cannot subscribe to a salon's message topic or another user's queue")
+    void customerCannotReachSalonMessagesOrOtherQueues() {
+        for (String dest : new String[] {
+                "/topic/messages/10", "/topic/messages/" + BIZ_UUID, "/topic/messages",
+                "/user/42/queue/messages", "/user/queue/other", "/queue/messages",
+                "/queue/messages-user42", "/user/**", "/user//queue/messages", "/queue/**"}) {
+            assertThatThrownBy(() -> config.authorizeSubscription(subscribe(dest, 1L, "CUSTOMER")))
+                    .as(dest).isInstanceOf(MessagingException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("messaging: a customer may subscribe only to their own /user/queue/messages")
+    void customerMayUseOwnQueue() {
+        assertThatCode(() -> config.authorizeSubscription(subscribe("/user/queue/messages", 1L, "CUSTOMER")))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("messaging: hub, admin and anonymous sessions get no customer queue")
+    void nonCustomersRefusedOnUserQueue() {
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/user/queue/messages", 1L, "OWNER")))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/user/queue/messages", 9L, "ADMIN")))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/user/queue/messages", null, null)))
+                .isInstanceOf(MessagingException.class);
+    }
+
+    @Test
+    @DisplayName("messaging: a hub token reaches only its own salon's message topic")
+    void hubMessagesTopicIsOwnSalonOnly() {
+        assertThatCode(() -> config.authorizeSubscription(subscribe("/topic/messages/10", 1L, "OWNER")))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> config.authorizeSubscription(subscribe("/topic/messages/" + BIZ_UUID, 1L, "OWNER")))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/topic/messages/10", 2L, "OWNER")))
+                .isInstanceOf(MessagingException.class);
+        assertThatThrownBy(() -> config.authorizeSubscription(subscribe("/topic/messages/10", null, null)))
+                .isInstanceOf(MessagingException.class);
+    }
 }

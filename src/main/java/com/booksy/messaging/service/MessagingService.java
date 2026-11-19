@@ -45,6 +45,7 @@ public class MessagingService {
     private final MessagingRepository repo;
     private final BookingEligibilityApi eligibility;
     private final PlatformMessageApi notifications;
+    private final MessageEvents events;
 
     // ----- customer side -----
 
@@ -86,7 +87,9 @@ public class MessagingService {
         MessageRow m = repo.insertMessage(t.id(), t.businessId(), MessagingRepository.SIDE_CUSTOMER, userId, body);
         repo.noteSent(t.id(), MessagingRepository.SIDE_CUSTOMER);
         alertSalon(t, name(me));
-        return view(m);
+        MessageView v = view(m);
+        events.publish(t.businessId(), t.customerUserId(), t.publicId(), v);
+        return v;
     }
 
     @Transactional
@@ -123,7 +126,9 @@ public class MessagingService {
         MessageRow m = repo.insertMessage(t.id(), businessId, MessagingRepository.SIDE_SALON, staffUserId, body);
         repo.noteSent(t.id(), MessagingRepository.SIDE_SALON);
         alertCustomer(t);
-        return view(m);
+        MessageView v = view(m);
+        events.publish(t.businessId(), t.customerUserId(), t.publicId(), v);
+        return v;
     }
 
     @Transactional

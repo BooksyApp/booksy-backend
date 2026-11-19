@@ -36,6 +36,10 @@ public final class MessagingDto {
     public record MessageView(UUID messageId, boolean fromSalon, String body, LocalDateTime sentAt) {
     }
 
+    /** Pushed over STOMP when a message is sent: which thread, and the message itself. */
+    public record MessageEvent(UUID conversationId, MessageView message) {
+    }
+
     public record SendMessageRequest(String body) {
     }
 

@@ -25,6 +25,7 @@ import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
@@ -56,16 +57,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // CustomerBookingController. A SUBSCRIBE whose destination is in one of these
     // families but from which no businessId can be extracted is denied, not allowed.
     private static final Pattern TENANT_FAMILY =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off)(?:/.*)?$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)(?:/.*)?$");
     // /topic/{appointments|sales|time-off}/{businessId}. The id segment is captured whatever it
     // is and then parsed strictly (IdRef: plain number or canonical UUID); an id that does not
     // parse or resolve leaves the destination unresolved, which is denied below — never skipped.
     private static final Pattern BIZ_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off)/([^/]+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)/([^/]+)$");
     // /topic/appointments/{businessId}/staff/{staffId} — the businessId is right there
     // in the destination; that is the tenant whose data the subscriber would receive.
     private static final Pattern BIZ_STAFF_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off)/([^/]+)/staff/([^/]+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)/([^/]+)/staff/([^/]+)$");
 
     private static final Pattern CANONICAL_DEST = Pattern.compile("^(?:/[A-Za-z0-9_.-]+)+$");
 
@@ -109,7 +110,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.enableSimpleBroker("/topic");
+        registry.enableSimpleBroker("/topic", "/queue");
+        registry.setUserDestinationPrefix("/user");
         registry.setApplicationDestinationPrefixes("/app");
     }
 
@@ -183,7 +185,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registration.interceptors(new ChannelInterceptor() {
             @Override
             public Message<?> preSend(Message<?> message, MessageChannel channel) {
-                StompHeaderAccessor acc = StompHeaderAccessor.wrap(message);
+                StompHeaderAccessor acc = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+                if (acc == null) acc = StompHeaderAccessor.wrap(message);
                 StompCommand cmd = acc.getCommand();
                 if (StompCommand.CONNECT.equals(cmd)) {
                     authenticate(acc);
@@ -218,7 +221,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             String role = claims.get("role", String.class);
             Long internal = com.booksy.platform.security.TokenIdentity.internalId(
                     userId, com.booksy.platform.ids.api.PublicIdKind.USER, publicIds);
-            if (internal != null) attrs.put("userId", internal);
+            if (internal != null) {
+                attrs.put("userId", internal);
+                // The user-destination resolver routes /user/queue/* to the session whose
+                // principal name matches; this is what makes a user queue private to its owner.
+                final String name = String.valueOf(internal);
+                acc.setUser(() -> name);
+            }
             if (role != null) attrs.put("role", role);
             // ISO: which app the token was issued for; salon topics need a hub token.
             String app = com.booksy.platform.security.AppAudience.of(claims);
@@ -241,6 +250,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 || dest.endsWith("/.") || dest.endsWith("/..")) {
             log.debug("WS SUBSCRIBE denied: non-canonical destination {}", dest);
             throw new MessagingException("Not authorized to subscribe to " + dest);
+        }
+        if (dest.startsWith("/user/") || dest.startsWith("/queue/") || dest.equals("/user") || dest.equals("/queue")) {
+            authorizeUserQueue(acc, dest);
+            return;
         }
         Long businessId = businessIdForDestination(dest);
         if (businessId == null) {
@@ -267,6 +280,23 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         Object uid = attrs == null ? null : attrs.get("userId");
         if (!(uid instanceof Long) || !maySubscribe((Long) uid, businessId, dest)) {
             log.debug("WS SUBSCRIBE denied: user={} has no access to {}", uid, dest);
+            throw new MessagingException("Not authorized to subscribe to " + dest);
+        }
+    }
+
+    /**
+     * The only client-subscribable queue is the caller's own {@code /user/queue/messages}, and only
+     * with a customer (web) token: the broker resolves it to this very session, so it can never
+     * carry another user's messages. Everything else under /user or /queue (another user's name in
+     * the path, or a resolved internal /queue/... address) is refused.
+     */
+    private void authorizeUserQueue(StompHeaderAccessor acc, String dest) {
+        Map<String, Object> attrs = acc.getSessionAttributes();
+        Object app = attrs == null ? null : attrs.get("app");
+        Object uid = attrs == null ? null : attrs.get("userId");
+        if (!"/user/queue/messages".equals(dest) || !com.booksy.platform.security.AppAudience.WEB.equals(app)
+                || !(uid instanceof Long)) {
+            log.debug("WS SUBSCRIBE denied: {} for app {}", dest, app);
             throw new MessagingException("Not authorized to subscribe to " + dest);
         }
     }
@@ -303,6 +333,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // worse than useless: a refused SUBSCRIBE makes STOMP drop the whole connection,
         // so the member's own updates were lost in a reconnect loop.
         if (dest.startsWith("/topic/time-off/")) return true;
+        if (dest.startsWith("/topic/messages/")) return perms.contains("CLIENTS_VIEW");
         return perms.contains("CALENDAR_ALL");
     }
 

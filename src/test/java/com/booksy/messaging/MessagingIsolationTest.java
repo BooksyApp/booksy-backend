@@ -38,7 +38,8 @@ class MessagingIsolationTest {
     private final MessagingRepository repo = mock(MessagingRepository.class);
     private final BookingEligibilityApi eligibility = mock(BookingEligibilityApi.class);
     private final PlatformMessageApi notifications = mock(PlatformMessageApi.class);
-    private final MessagingService service = new MessagingService(repo, eligibility, notifications);
+    private final MessagingService service = new MessagingService(repo, eligibility, notifications,
+            mock(com.booksy.messaging.service.MessageEvents.class));
 
     private static Thread thread(long businessId, long customerUserId) {
         return new Thread(7L, THREAD, businessId, customerUserId, 0, 0, LocalDateTime.now());
