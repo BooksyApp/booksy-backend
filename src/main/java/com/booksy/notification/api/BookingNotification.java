@@ -21,7 +21,9 @@ public record BookingNotification(
         /** The salon's own note about the service, sent with the confirmation. Null when there is none. */
         String serviceMessage,
         /** Set when one service of a multi-service visit was cancelled and the rest stands. */
-        VisitChange visitChange
+        VisitChange visitChange,
+        /** FG-W4-02: the signed consent-form link for this visit, when its service has a form. Null otherwise. */
+        String consentFormUrl
 ) {
     /** What is left of a visit after the salon cancelled one of its services. */
     public record VisitChange(String cancelledService, java.util.List<String> remainingServices,
@@ -30,9 +32,17 @@ public record BookingNotification(
     public BookingNotification(Long bookingId, String clientEmail, String clientName, String clientPhone,
                                String serviceName, String staffName, String businessName,
                                LocalDate appointmentDate, LocalTime startTime, LocalTime endTime,
+                               BigDecimal price, String locale, String serviceMessage, VisitChange visitChange) {
+        this(bookingId, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
+                appointmentDate, startTime, endTime, price, locale, serviceMessage, visitChange, null);
+    }
+
+    public BookingNotification(Long bookingId, String clientEmail, String clientName, String clientPhone,
+                               String serviceName, String staffName, String businessName,
+                               LocalDate appointmentDate, LocalTime startTime, LocalTime endTime,
                                BigDecimal price, String locale, String serviceMessage) {
         this(bookingId, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
-                appointmentDate, startTime, endTime, price, locale, serviceMessage, null);
+                appointmentDate, startTime, endTime, price, locale, serviceMessage, null, null);
     }
 
     public BookingNotification(Long bookingId, String clientEmail, String clientName, String clientPhone,
@@ -40,6 +50,6 @@ public record BookingNotification(
                                LocalDate appointmentDate, LocalTime startTime, LocalTime endTime,
                                BigDecimal price, String locale) {
         this(bookingId, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
-                appointmentDate, startTime, endTime, price, locale, null);
+                appointmentDate, startTime, endTime, price, locale, null, null, null);
     }
 }

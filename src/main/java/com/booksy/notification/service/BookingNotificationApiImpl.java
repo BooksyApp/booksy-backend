@@ -104,7 +104,8 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
                     n.visitChange() == null ? null : String.join(" + ", n.visitChange().remainingServices()),
                     n.visitChange() == null || n.visitChange().remainingStart() == null ? null : n.visitChange().remainingStart().toString(),
                     n.visitChange() == null || n.visitChange().remainingEnd() == null ? null : n.visitChange().remainingEnd().toString(),
-                    n.visitChange() == null ? null : n.visitChange().remainingTotal()));
+                    n.visitChange() == null ? null : n.visitChange().remainingTotal(),
+                    n.consentFormUrl()));
         } catch (Exception ex) {
             log.warn("Booking notification ({}) for booking {} failed: {}", eventType, n.bookingId(), ex.toString());
         }

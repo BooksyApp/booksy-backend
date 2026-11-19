@@ -41,6 +41,20 @@ class ConsentFormServiceTest {
                 .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
+    /** FG-W4-02: the confirmation email carries the open form link of the visit, and no other. */
+    @Test
+    void fillLinkIsTheOpenSubmissionOfTheVisit() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("consent_submissions"), eq(String.class), any(), any(), any()))
+                .thenReturn(List.of("tok123"));
+        ConsentFormService svc = new ConsentFormService(jdbc, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "customerWebUrl", "https://getbooqi.tech/");
+        assertThat(svc.fillLinkForAppointment(7L)).isEqualTo("https://getbooqi.tech/forms?t=tok123");
+        when(jdbc.queryForList(contains("consent_submissions"), eq(String.class), any(), any(), any()))
+                .thenReturn(List.of());
+        assertThat(svc.fillLinkForAppointment(7L)).isNull();
+    }
+
     @Test
     void requiredFieldMustBeAnswered() {
         List<Map<String, Object>> fields = List.of(field("allergy", "TEXT", true, false, null));

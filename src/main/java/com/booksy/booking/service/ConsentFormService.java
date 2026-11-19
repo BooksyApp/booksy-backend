@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -187,6 +188,47 @@ public class ConsentFormService {
                     + "FROM appointments a WHERE a.id = ? ON CONFLICT (appointment_id, form_id) DO NOTHING",
                     formId, newToken(), appointmentId);
         }
+    }
+
+    /** Base of the customer site, where the form page lives (app.customer-web-url). */
+    @org.springframework.beans.factory.annotation.Value("${app.customer-web-url:https://getbooqi.tech}")
+    private String customerWebUrl = "https://getbooqi.tech";
+
+    /**
+     * The client's form link for a visit, for the confirmation email: the first form of the
+     * visit that is still open (not signed, not expired). Null when the visit has no open form.
+     */
+    public String fillLinkForAppointment(long appointmentId) {
+        List<String> tokens = jdbc.queryForList(
+                "SELECT cs.token FROM consent_submissions cs JOIN appointments a ON a.id = cs.appointment_id "
+                + "WHERE cs.status = 'OPEN' AND cs.expires_at > NOW() "
+                + "AND (a.id = ? OR (a.visit_id IS NOT NULL AND a.visit_id = "
+                + "(SELECT x.visit_id FROM appointments x WHERE x.id = ?))) "
+                + "ORDER BY (a.id = ?) DESC, cs.id LIMIT 1",
+                String.class, appointmentId, appointmentId, appointmentId);
+        return tokens.isEmpty() ? null : linkFor(tokens.get(0));
+    }
+
+    /**
+     * The open form links of each visit in a customer's own list (appointment id to links). Only
+     * submissions still open and not expired; signed or expired forms are left out.
+     */
+    public Map<Long, List<String>> openFormLinks(java.util.Collection<Long> appointmentIds) {
+        Map<Long, List<String>> out = new HashMap<>();
+        if (appointmentIds == null || appointmentIds.isEmpty()) return out;
+        String in = String.join(",", java.util.Collections.nCopies(appointmentIds.size(), "?"));
+        jdbc.query("SELECT appointment_id, token FROM consent_submissions WHERE status = 'OPEN' "
+                + "AND expires_at > NOW() AND appointment_id IN (" + in + ") ORDER BY appointment_id, id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(linkFor(rs.getString(2))),
+                appointmentIds.toArray());
+        return out;
+    }
+
+    /** The link a client opens: {customer-web-url}/forms?t=TOKEN. */
+    String linkFor(String token) {
+        String base = customerWebUrl == null ? "https://getbooqi.tech" : customerWebUrl.replaceAll("/+$", "");
+        return base + "/forms?t=" + token;
     }
 
     // ---------------------------------------------------------------- the client's link (no login)

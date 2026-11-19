@@ -167,7 +167,7 @@ public class NotificationService {
                     event.businessName(), event.appointmentDate(),
                     start != null ? start.toString() : event.startTime(), end != null ? end.toString() : event.endTime(),
                     total, event.locale(), event.serviceMessage(), event.cancelledService(), event.remainingServices(),
-                    event.remainingStart(), event.remainingEnd(), event.remainingTotal());
+                    event.remainingStart(), event.remainingEnd(), event.remainingTotal(), event.consentFormUrl());
             return sendOne(visit);
         }
     }

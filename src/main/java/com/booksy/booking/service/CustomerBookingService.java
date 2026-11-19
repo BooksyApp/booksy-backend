@@ -160,6 +160,9 @@ public class CustomerBookingService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AppointmentTopics appointmentTopics;
     private final BookingNotificationApi bookingNotifications;
+    /** FG-W4-02: the consent-form link for the confirmation email (optional in tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ConsentFormService consentForms;
     private final BusinessPolicyApi businessPolicyApi;   // #308
     private final WaitlistService waitlistService;   // #279
     private final PaymentService paymentService;   // #302
@@ -277,9 +280,14 @@ public class CustomerBookingService {
                 appts.stream().map(Appointment::getServiceId).filter(id -> id > 0).distinct().toList(),
                 "SELECT id, message_to_client, mobile_service, virtual_appointment FROM services WHERE id IN (%s)");
 
+        // FG-W4-02: the open consent forms of this customer's own visits (the owner's list only).
+        Map<Long, List<String>> formLinks = consentForms == null ? Map.of()
+                : consentForms.openFormLinks(appts.stream().map(Appointment::getId).filter(java.util.Objects::nonNull).toList());
+
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
             Map<String, Object> row = new HashMap<>();
+            row.put("formUrls", formLinks.getOrDefault(a.getId(), List.of()));
             row.put("id", a.getPublicId());
             row.put("businessId", a.getBusinessId());
             row.put("serviceId", a.getServiceId());
@@ -1889,11 +1897,13 @@ public class CustomerBookingService {
         if (appt == null) {
             return;
         }
+        String formLink = "CONFIRMED".equals(kind) && consentForms != null ? consentForms.fillLinkForAppointment(appt.getId()) : null;
         BookingNotification n = new BookingNotification(
                 appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
                 appt.getServiceName(), null, null,
                 appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
-                appt.getPreferredLocale(), !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(appt.getServiceId()) : null);
+                appt.getPreferredLocale(), !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(appt.getServiceId()) : null,
+                null, formLink);
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266

@@ -342,6 +342,10 @@ public class EmailTemplateService {
                 salonNameOf(e, l));
         String custom = customParagraph(e, "CONFIRMATION");
         if (custom != null) body += "\n\n" + custom;
+        // FG-W4-02: the service has a consent form to fill in before the visit.
+        if (e.consentFormUrl() != null && !e.consentFormUrl().isBlank()) {
+            body += "\n\n" + msg(l, "booking.confirmed.form") + "\n" + e.consentFormUrl();
+        }
         // What the salon wants said about this service (prepare for it, what to bring...).
         if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
             body += "\n\n" + msg(l, "booking.salon.message", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();

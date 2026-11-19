@@ -39,10 +39,13 @@ public class HeldVisitConfirmationSweep {
 
     private final JdbcTemplate jdbc;
     private final BookingNotificationApi notifications;
+    private final ConsentFormService consentForms;
 
-    public HeldVisitConfirmationSweep(JdbcTemplate jdbc, BookingNotificationApi notifications) {
+    public HeldVisitConfirmationSweep(JdbcTemplate jdbc, BookingNotificationApi notifications,
+                                      ConsentFormService consentForms) {
         this.jdbc = jdbc;
         this.notifications = notifications;
+        this.consentForms = consentForms;
     }
 
     @Scheduled(fixedDelayString = "${booking.held-visit-sweep-ms:300000}", initialDelay = 120000)
@@ -57,13 +60,15 @@ public class HeldVisitConfirmationSweep {
         }
         for (Map<String, Object> r : rows) {
             try {
+                long id = ((Number) r.get("id")).longValue();
                 notifications.bookingConfirmed(new BookingNotification(
-                        ((Number) r.get("id")).longValue(), (String) r.get("client_email"),
+                        id, (String) r.get("client_email"),
                         (String) r.get("client_name"), (String) r.get("client_phone"),
                         (String) r.get("service_name"), null, null,
                         toDate(r.get("appointment_date")), toTime(r.get("start_time")), toTime(r.get("end_time")),
                         r.get("price") instanceof java.math.BigDecimal b ? b : null,
-                        (String) r.get("preferred_locale")));
+                        (String) r.get("preferred_locale"), null, null,
+                        consentForms == null ? null : consentForms.fillLinkForAppointment(id)));
                 log.info("Sent the held confirmation for visit booking {}", r.get("id"));
             } catch (RuntimeException e) {
                 log.warn("Held confirmation for booking {} failed: {}", r.get("id"), e.toString());

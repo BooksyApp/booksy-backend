@@ -23,7 +23,13 @@ public class NotificationController {
 
     @PostMapping("/booking-event")
     public NotificationResult handleBookingEvent(@RequestBody BookingNotificationEvent event) {
-        return notificationService.sendBookingNotification(event);
+        // The consent link is only ever set in-process; never take it from the request body.
+        return notificationService.sendBookingNotification(new com.booksy.notification.dto.BookingNotificationEvent(
+                event.bookingId(), event.eventType(), event.clientEmail(), event.clientName(), event.clientPhone(),
+                event.serviceName(), event.staffName(), event.businessName(), event.appointmentDate(),
+                event.startTime(), event.endTime(), event.price(), event.locale(), event.serviceMessage(),
+                event.cancelledService(), event.remainingServices(), event.remainingStart(), event.remainingEnd(),
+                event.remainingTotal(), null));
     }
 
     @GetMapping("/booking/{bookingId}")

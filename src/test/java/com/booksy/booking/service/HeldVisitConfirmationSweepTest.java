@@ -27,7 +27,7 @@ class HeldVisitConfirmationSweepTest {
                 "id", 41L, "client_email", "c@x.test", "client_name", "C", "service_name", "Cut",
                 "appointment_date", java.sql.Date.valueOf("2026-11-20"),
                 "start_time", java.sql.Time.valueOf("10:00:00"), "end_time", java.sql.Time.valueOf("10:45:00"))));
-        new HeldVisitConfirmationSweep(jdbc, api).sweep();
+        new HeldVisitConfirmationSweep(jdbc, api, mock(ConsentFormService.class)).sweep();
         ArgumentCaptor<BookingNotification> n = ArgumentCaptor.forClass(BookingNotification.class);
         verify(api).bookingConfirmed(n.capture());
         assertThat(n.getValue().bookingId()).isEqualTo(41L);
