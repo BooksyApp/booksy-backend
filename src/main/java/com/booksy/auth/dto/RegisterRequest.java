@@ -26,8 +26,17 @@ public record RegisterRequest(
 
         // ENG-2: what the person agreed to on the form. Optional, additive: an older client
         // sends nothing and no consent is claimed on its behalf.
-        @jakarta.validation.Valid Consent consent
+        @jakarta.validation.Valid Consent consent,
+
+        // The one referral code: a friend's share link carried through sign-up. Optional; a
+        // bad or self-used code is ignored rather than failing the registration.
+        @Size(max = 40) String referralCode
 ) {
+    public RegisterRequest(String firstName, String lastName, String email, String password, String phone,
+                           String role, String businessName, Consent consent) {
+        this(firstName, lastName, email, password, phone, role, businessName, consent, null);
+    }
+
     /** The boxes ticked at sign-up and the wording version shown. */
     public record Consent(Boolean acceptTerms, String termsVersion, Boolean marketingOptIn, String source) {}
 

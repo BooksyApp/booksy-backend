@@ -126,10 +126,41 @@ public class SalonReferralService {
         }
         jdbc.update("UPDATE referral_codes SET current_uses = current_uses + 1, updated_at = NOW() WHERE id = ?",
                 c.get("id"));
+        // The single referral ledger: this signup counts as a SALON referral of the code's owner.
+        if (owner != null && referrerOwner != null) {
+            jdbc.update("INSERT INTO platform_referrals (referrer_user_id, referred_user_id, code, type, referred_business_id) "
+                    + "VALUES (?, ?, ?, 'SALON', ?) ON CONFLICT (referred_user_id) DO NOTHING",
+                    referrerOwner, ((Number) owner).longValue(), code.toUpperCase(), businessId);
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("claimed", true);
         out.put("businessId", businessId);
         return out;
+    }
+
+    /**
+     * A salon signed up through {@code referrerUserId}'s code: queue the referrer's free month.
+     * The referrer's salon invite code is created if needed; a referrer with no salon of their
+     * own (a customer inviting a salon) simply has no free month to earn. Never throws.
+     */
+    @Transactional
+    public void recordUsage(long referrerUserId, long referredBusinessId, long referredOwnerId) {
+        try {
+            List<Long> mine = jdbc.queryForList(
+                    "SELECT id FROM businesses WHERE owner_id = ? AND id <> ? ORDER BY id LIMIT 1",
+                    Long.class, referrerUserId, referredBusinessId);
+            if (mine.isEmpty()) return;
+            Object codeId = codeFor(mine.get(0)).get("id");
+            jdbc.update("INSERT INTO referral_usages (referral_code_id, business_id, used_by_user_id, "
+                    + "referred_business_id, status) VALUES (?, ?, ?, ?, 'PENDING')",
+                    codeId, mine.get(0), referredOwnerId, referredBusinessId);
+            jdbc.update("UPDATE referral_codes SET current_uses = current_uses + 1, updated_at = NOW() WHERE id = ?",
+                    codeId);
+        } catch (DuplicateKeyException e) {
+            log.info("Salon {} was already invited", referredBusinessId);
+        } catch (RuntimeException e) {
+            log.warn("Salon referral usage not recorded for business {}: {}", referredBusinessId, e.toString());
+        }
     }
 
     /** Daily: settle pending salon invites, then apply credits if paid plans have started. */

@@ -35,6 +35,11 @@ public class PlatformReferralService implements PlatformReferralApi {
 
     private final JdbcTemplate jdbc;
     private final LoyaltyApi loyalty;
+    private final SalonReferralService salons;
+
+    /** The public share link: one per person, whoever opens it picks customer or salon. */
+    @Value("${referral.link-base:https://getbooqi.tech/r/}")
+    private String linkBase;
 
     @Value("${referral.platform.referrer-points:100}")
     private int referrerPoints;
@@ -66,29 +71,127 @@ public class PlatformReferralService implements PlatformReferralApi {
         return "BQ" + String.format("%08X", mixed);
     }
 
-    /** The code, the share text, and how it is doing. A bare code tells the referrer nothing. */
+    /**
+     * The one code, its share link, and how it is doing — split by what the invited person
+     * signed up as. A bare code tells the referrer nothing.
+     */
     public Map<String, Object> summaryFor(String email) {
         long userId = userIdOrThrow(email);
+        String code = codeFor(userId);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("code", codeFor(userId));
+        out.put("code", code);
+        out.put("link", linkBase + code);
         out.put("referrerPoints", referrerPoints);
         out.put("newUserPoints", newUserPoints);
+        // Customer figures keep their original names: older clients read them.
         out.put("pending", count(userId, "PENDING"));
         out.put("qualified", count(userId, "QUALIFIED"));
         Integer earned = jdbc.queryForObject(
                 "SELECT COALESCE(SUM(reward_points), 0) FROM platform_referrals "
-                + "WHERE referrer_user_id = ? AND status = 'QUALIFIED'",
+                + "WHERE referrer_user_id = ? AND type = 'CUSTOMER' AND status = 'QUALIFIED'",
                 Integer.class, userId);
         out.put("pointsEarned", earned == null ? 0 : earned);
+
+        Map<String, Object> customers = new LinkedHashMap<>();
+        customers.put("signedUp", countType(userId, "CUSTOMER"));
+        customers.put("booked", count(userId, "QUALIFIED"));
+        out.put("customers", customers);
+
+        Map<String, Object> salonStats = new LinkedHashMap<>();
+        salonStats.put("signedUp", countType(userId, "SALON"));
+        Integer paying = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM platform_referrals pr WHERE pr.referrer_user_id = ? AND pr.type = 'SALON' "
+                + "AND EXISTS (SELECT 1 FROM referral_usages u WHERE u.referred_business_id = pr.referred_business_id "
+                + "AND u.status = 'REWARDED')", Integer.class, userId);
+        salonStats.put("paying", paying == null ? 0 : paying);
+        salonStats.put("freeMonths", paying == null ? 0 : paying);
+        out.put("salons", salonStats);
+
         // Who they invited, and where each one got to. Names only — an invite list is not
         // a contact export.
         out.put("invites", jdbc.queryForList(
                 "SELECT COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), 'A friend') AS name, "
-                + "pr.status, pr.reward_points, pr.created_at, pr.qualified_at "
+                + "pr.type, pr.status, pr.reward_points, pr.created_at, pr.qualified_at "
                 + "FROM platform_referrals pr JOIN users u ON u.id = pr.referred_user_id "
                 + "WHERE pr.referrer_user_id = ? ORDER BY pr.created_at DESC LIMIT 50",
                 userId));
         return out;
+    }
+
+    /**
+     * Who owns this code. The primary code, a retired one kept as an alias, and a salon's
+     * old invite code all resolve, so every link ever shared keeps working.
+     */
+    public Long resolveReferrer(String rawCode) {
+        if (rawCode == null || rawCode.isBlank()) return null;
+        String code = rawCode.trim().toUpperCase();
+        List<Long> ids = jdbc.queryForList(
+                "SELECT user_id FROM ("
+                + "SELECT id AS user_id, 1 AS pri FROM users WHERE UPPER(referral_code) = ? "
+                + "UNION ALL SELECT user_id, 2 FROM referral_aliases WHERE UPPER(alias_code) = ? "
+                + "UNION ALL SELECT b.owner_id, 3 FROM referral_codes rc JOIN businesses b ON b.id = rc.business_id "
+                + "WHERE UPPER(rc.code) = ? AND rc.type = 'BUSINESS_REFERRAL' AND rc.status = 'ACTIVE' "
+                + "AND b.owner_id IS NOT NULL) r ORDER BY pri LIMIT 1",
+                Long.class, code, code, code);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** The first name behind a code, for the landing page ("Aysel invited you"). Null if unknown. */
+    public String referrerFirstName(String rawCode) {
+        Long id = resolveReferrer(rawCode);
+        if (id == null) return null;
+        List<String> names = jdbc.queryForList("SELECT first_name FROM users WHERE id = ?", String.class, id);
+        return names.isEmpty() || names.get(0) == null || names.get(0).isBlank() ? "" : names.get(0).trim();
+    }
+
+    /**
+     * Records that {@code referredUserId} signed up with {@code rawCode} as a CUSTOMER or a
+     * SALON. The referred identity is always the account just created or the verified
+     * principal — never a value from the request.
+     */
+    @Transactional
+    public Map<String, Object> record(long referredUserId, String rawCode, String type, Long referredBusinessId) {
+        if (rawCode == null || rawCode.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a code");
+        }
+        if (!"CUSTOMER".equals(type) && !"SALON".equals(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown referral type");
+        }
+        String code = rawCode.trim().toUpperCase();
+        Long referrer = resolveReferrer(code);
+        if (referrer == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That code does not exist");
+        }
+        if (referrer == referredUserId) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot use your own code");
+        }
+        Integer already = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM platform_referrals WHERE referred_user_id = ?", Integer.class, referredUserId);
+        if (already != null && already > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You have already used a referral code");
+        }
+        jdbc.update("INSERT INTO platform_referrals (referrer_user_id, referred_user_id, code, type, referred_business_id) "
+                + "VALUES (?, ?, ?, ?, ?)", referrer, referredUserId, code, type, referredBusinessId);
+        if ("SALON".equals(type) && referredBusinessId != null) {
+            // The referrer's free month rides on the existing salon-invite usage.
+            salons.recordUsage(referrer, referredBusinessId, referredUserId);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("accepted", true);
+        out.put("type", type);
+        out.put("newUserPoints", "CUSTOMER".equals(type) ? newUserPoints : 0);
+        return out;
+    }
+
+    /** Sign-up path: a referral problem must never fail the registration that carries it. */
+    @Override
+    public void recordSignup(long userId, String code, boolean salon, Long businessId) {
+        if (code == null || code.isBlank()) return;
+        try {
+            record(userId, code, salon ? "SALON" : "CUSTOMER", salon ? businessId : null);
+        } catch (Exception e) {
+            log.info("Referral code not recorded at sign-up for user {}: {}", userId, e.getMessage());
+        }
     }
 
     /**
@@ -100,34 +203,14 @@ public class PlatformReferralService implements PlatformReferralApi {
         if (rawCode == null || rawCode.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a code");
         }
-        String code = rawCode.trim().toUpperCase();
         long userId = userIdOrThrow(email);
-
-        List<Long> referrer = jdbc.queryForList(
-                "SELECT id FROM users WHERE UPPER(referral_code) = ?", Long.class, code);
-        if (referrer.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That code does not exist");
-        }
-        if (referrer.get(0) == userId) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot use your own code");
-        }
-        Integer already = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM platform_referrals WHERE referred_user_id = ?", Integer.class, userId);
-        if (already != null && already > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "You have already used a referral code");
-        }
         Integer booked = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM appointments WHERE LOWER(client_email) = LOWER(?)", Integer.class, email);
         if (booked != null && booked > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A referral code can only be used before your first booking");
         }
-
-        jdbc.update("INSERT INTO platform_referrals (referrer_user_id, referred_user_id, code) VALUES (?, ?, ?)",
-                referrer.get(0), userId, code);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("accepted", true);
-        out.put("newUserPoints", newUserPoints);
+        Map<String, Object> out = record(userId, rawCode, "CUSTOMER", null);
         out.put("message", "Code accepted. Your points land after your first appointment.");
         return out;
     }
@@ -141,7 +224,7 @@ public class PlatformReferralService implements PlatformReferralApi {
             if (userIds.isEmpty()) return;
             List<Map<String, Object>> pending = jdbc.queryForList(
                     "SELECT id, referrer_user_id FROM platform_referrals "
-                    + "WHERE referred_user_id = ? AND status = 'PENDING'",
+                    + "WHERE referred_user_id = ? AND status = 'PENDING' AND type = 'CUSTOMER'",
                     userIds.get(0));
             if (pending.isEmpty()) return;
 
@@ -179,8 +262,15 @@ public class PlatformReferralService implements PlatformReferralApi {
 
     private int count(long userId, String status) {
         Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM platform_referrals WHERE referrer_user_id = ? AND status = ?",
+                "SELECT COUNT(*) FROM platform_referrals WHERE referrer_user_id = ? AND type = 'CUSTOMER' AND status = ?",
                 Integer.class, userId, status);
+        return n == null ? 0 : n;
+    }
+
+    private int countType(long userId, String type) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM platform_referrals WHERE referrer_user_id = ? AND type = ?",
+                Integer.class, userId, type);
         return n == null ? 0 : n;
     }
 

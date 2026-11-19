@@ -135,7 +135,8 @@ public class AuthController {
                 request.phone(),
                 "CUSTOMER",
                 null,
-                request.consent()
+                request.consent(),
+                request.referralCode()
         );
         AuthResponse response = authService.register(customerRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -201,7 +202,8 @@ public class AuthController {
                 request.phone(),
                 "BUSINESS_OWNER",
                 request.businessName(),
-                request.consent()
+                request.consent(),
+                request.referralCode()
         );
         AuthResponse response = authService.register(ownerRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);

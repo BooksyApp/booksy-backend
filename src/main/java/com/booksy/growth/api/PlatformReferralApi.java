@@ -13,4 +13,11 @@ public interface PlatformReferralApi {
      * first booking. Never throws: a referral payout must not be able to fail a booking.
      */
     void qualifyOnFirstBooking(String customerEmail, long businessId);
+
+    /**
+     * A new account signed up with a referral code: records it as SALON (a salon owner, with
+     * their new business) or CUSTOMER. Never throws — a bad or self-used code is ignored so
+     * it cannot fail a registration.
+     */
+    void recordSignup(long userId, String code, boolean salon, Long businessId);
 }

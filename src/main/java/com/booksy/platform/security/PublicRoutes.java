@@ -56,6 +56,8 @@ public final class PublicRoutes {
                         path.startsWith("/api/public/support/tickets/")
                      || path.equals("/api/public/studios")
                      || path.startsWith("/api/public/staff-invites/")
+                     // The share link /r/<code>: is the code real, and whose is it.
+                     || path.startsWith("/api/public/referral/")
                      || path.startsWith("/api/public/studios/")
                      // Uploaded photos shown on public pages (random-id file names).
                      || path.startsWith("/api/public/uploads/")

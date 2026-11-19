@@ -52,6 +52,10 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.platform.consent.ConsentLogService consentLog;
 
+    // One referral code, carried in the sign-up body. Optional for the same reason.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.growth.api.PlatformReferralApi platformReferral;
+
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
 
@@ -157,6 +161,12 @@ public class AuthService {
         if ("BUSINESS_OWNER".equals(role)) {
             long businessId = businessProvisioning.provisionForOwner(user.getId(), request.businessName());
             user.setBusinessId(businessId);
+        }
+
+        // Recorded as SALON or CUSTOMER by which sign-up completed. Never fails the sign-up.
+        if (platformReferral != null && request.referralCode() != null && !request.referralCode().isBlank()) {
+            platformReferral.recordSignup(user.getId(), request.referralCode(),
+                    "BUSINESS_OWNER".equals(role), user.getBusinessId());
         }
 
         // ENG-2: keep the proof of what they agreed to, with the wording version and source.
