@@ -42,7 +42,8 @@ class PaymentConfirmationCommissionBaseTest {
                         mock(com.booksy.growth.api.PromoApi.class),
                         mock(com.booksy.growth.api.StoredValueApi.class),
                         mock(com.booksy.growth.api.LoyaltyApi.class),
-                        new com.booksy.platform.money.TaxService(jdbc)));
+                        new com.booksy.platform.money.TaxService(jdbc),
+                        mock(com.booksy.booking.service.ClientBalanceService.class)));
 
         // catalog price for service 5 in business 1
         when(jdbc.queryForObject(contains("FROM services WHERE id = ? AND business_id = ?"), eq(BigDecimal.class), eq(5), eq(1)))

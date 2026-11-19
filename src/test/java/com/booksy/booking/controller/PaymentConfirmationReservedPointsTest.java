@@ -50,7 +50,8 @@ class PaymentConfirmationReservedPointsTest {
         svc = new PaymentConfirmationService(jdbc, mock(com.booksy.payment.api.CommissionApi.class),
                 mock(com.booksy.booking.service.WalkInAppointmentLinker.class),
                 mock(com.booksy.growth.api.PromoApi.class), mock(com.booksy.growth.api.StoredValueApi.class),
-                mock(com.booksy.growth.api.LoyaltyApi.class), new com.booksy.platform.money.TaxService(jdbc));
+                mock(com.booksy.growth.api.LoyaltyApi.class), new com.booksy.platform.money.TaxService(jdbc),
+                mock(com.booksy.booking.service.ClientBalanceService.class));
     }
 
     private Map<String, Object> body() {

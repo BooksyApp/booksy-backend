@@ -54,11 +54,14 @@ public class PaymentConfirmationService {
         this.productApi = productApi;
     }
 
+    private final ClientBalanceService clientBalances;
+
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
             WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
             com.booksy.growth.api.StoredValueApi storedValue,
             com.booksy.growth.api.LoyaltyApi loyaltyApi,
-            com.booksy.platform.money.TaxService taxService) {
+            com.booksy.platform.money.TaxService taxService, ClientBalanceService clientBalances) {
+        this.clientBalances = clientBalances;
         this.taxService = taxService;
         this.jdbc = jdbc;
         this.commissionApi = commissionApi;
@@ -604,11 +607,18 @@ public class PaymentConfirmationService {
 
         BigDecimal due = total.subtract(coveredByBenefits).subtract(depositPaid)
                 .subtract(reservedPointsCovered).max(BigDecimal.ZERO);
-        if (tendered.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
+        // FG-W6-07: the rest of a bill may stay unpaid, but only on a client's account. The
+        // rest becomes a balance on the client card and is settled on a later visit.
+        BigDecimal balanceOwed = due.subtract(tendered);
+        boolean leaveBalance = "true".equals(String.valueOf(body.get("leaveBalance")));
+        if (balanceOwed.compareTo(new BigDecimal("0.01")) > 0 && leaveBalance && clientIdForBenefits != null) {
+            // allowed: a partly paid bill; the shortfall is recorded below once the sale exists
+        } else if (tendered.subtract(due).abs().compareTo(new BigDecimal("0.01")) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Payments add up to " + tendered + " but " + due + " is due"
                     + (depositPaid.signum() > 0 ? " (" + depositPaid + " deposit already paid)" : ""));
         }
+        if (balanceOwed.compareTo(new BigDecimal("0.01")) <= 0) balanceOwed = BigDecimal.ZERO;
 
         // Recorded as a tender of its own, so the sale's payments add up to its total and
         // the day's takings are not short by every deposit collected.
@@ -637,6 +647,10 @@ public class PaymentConfirmationService {
             } catch (Exception e) {
                 log.warn("Could not award loyalty points for sale {}: {}", saleId, e.toString());
             }
+        }
+
+        if (balanceOwed.signum() > 0) {
+            clientBalances.recordDebt(businessId, clientIdForBenefits, saleId, balanceOwed);
         }
 
         // The stamp card: this visit counts, and it counts once, after the sale is real — and
