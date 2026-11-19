@@ -343,6 +343,18 @@ public class PlatformAdminService {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "Support email is not a valid address");
             }
+            // FG-B-01: tracker ids are pasted into script URLs on the public site; only the
+            // exact shape Meta / Google issue is accepted, so an id can never carry markup.
+            if (key.equals("analytics.meta_pixel_id") || key.equals("analytics.ga_measurement_id")) {
+                value = value.trim();
+                if (!isValidTrackerId(key, value)) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST,
+                            key.equals("analytics.meta_pixel_id")
+                                    ? "Meta Pixel id: 8-20 digits"
+                                    : "Google Analytics id: G-XXXXXXXXXX");
+                }
+            }
             if (key.equals("support.whatsapp")) {
                 value = value.replaceAll("[^0-9]", "");
                 if (!value.isEmpty() && (value.length() < 7 || value.length() > 15)) {
@@ -366,6 +378,14 @@ public class PlatformAdminService {
         // The gate caches for ten seconds; an admin who saves a key and reloads should not
         // have to wait out a cache they cannot see.
         if (touchedStripe) stripeGate.invalidate();
+    }
+
+    /** Blank means "off". Pixel ids are digits; GA4 measurement ids are G- plus letters/digits. */
+    static boolean isValidTrackerId(String key, String value) {
+        if (value == null || value.isEmpty()) return true;
+        return key.equals("analytics.meta_pixel_id")
+                ? value.matches("^[0-9]{8,20}$")
+                : value.matches("^G-[A-Z0-9]{6,14}$");
     }
 
     /**

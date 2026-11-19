@@ -85,6 +85,10 @@ public class PlatformSettingsController {
         // A-06: where people reach booqi. Empty WhatsApp means "not offered".
         out.put("supportEmail", settings.getOrDefault("support.email", "").trim());
         out.put("supportWhatsapp", settings.getOrDefault("support.whatsapp", "").replaceAll("[^0-9+]", ""));
+        // FG-B-01: tracker ids from the admin. Blank = nothing loads on the site; the site
+        // additionally waits for the visitor's consent before loading either.
+        out.put("metaPixelId", settings.getOrDefault("analytics.meta_pixel_id", "").trim());
+        out.put("gaMeasurementId", settings.getOrDefault("analytics.ga_measurement_id", "").trim());
         out.put("customerSignupsOpen",
                 !"false".equalsIgnoreCase(settings.getOrDefault("signups.customers_open", "true")));
         out.put("businessSignupsOpen",
