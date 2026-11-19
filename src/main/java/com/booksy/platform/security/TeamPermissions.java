@@ -83,6 +83,8 @@ final class TeamPermissions {
             // FG-W2-29: a specialist's portfolio is part of the team's profiles.
             r(On.WRITE, "^/api/businesses/\\d+/staff/\\d+/portfolio(/.*)?$", TeamPermission.TEAM),
             r(On.READ, "^/api/businesses/\\d+/roles(/.*)?$", TeamPermission.TEAM),
+            // FG-W5-01: monthly targets per team member, set and read by owner and managers.
+            r(On.ANY, "^/api/businesses/\\d+/staff-targets(/.*)?$", TeamPermission.TEAM),
 
             r(On.READ, "^/api/businesses/\\d+/notification-settings$", TeamPermission.SETTINGS),
             r(On.WRITE, "^/api/businesses/\\d+(/(notification-settings|loyalty-card(/.*)?|photos(/\\d+)?))?$", TeamPermission.SETTINGS),
