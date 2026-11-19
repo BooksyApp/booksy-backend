@@ -36,7 +36,7 @@ class NotificationSettingsPartialSaveTest {
         ArgumentCaptor<Object> args = ArgumentCaptor.forClass(Object.class);
         verify(jdbc).update(anyString(), args.capture(), args.capture(), args.capture(), args.capture(),
                 args.capture(), args.capture(), args.capture(), args.capture(), args.capture(), args.capture(),
-                args.capture(), args.capture(), args.capture());
+                args.capture(), args.capture(), args.capture(), args.capture(), args.capture(), args.capture());
         List<Object> v = args.getAllValues();
         assertThat(v.get(1)).isEqualTo(false); // emailConfirmation: sent
         assertThat(v.get(2)).isEqualTo(false); // emailReminder: kept
@@ -44,5 +44,8 @@ class NotificationSettingsPartialSaveTest {
         assertThat(v.get(8)).isEqualTo(true);  // SMS: kept (was reset to false)
         assertThat(v.get(10)).isEqualTo("Studio");
         assertThat(v.get(12)).isEqualTo(false); // salonAlerts: kept (was reset to true)
+        assertThat(v.get(13)).isEqualTo(false); // WhatsApp: off unless chosen
+        assertThat(v.get(14)).isEqualTo("push,whatsapp,sms,email"); // channel order: default kept
+        assertThat(v.get(15)).isEqualTo(false); // AI receptionist: off unless chosen
     }
 }

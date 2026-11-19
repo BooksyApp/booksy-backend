@@ -82,6 +82,14 @@ public interface PlatformMessageApi {
     boolean sendSms(String phone, String body);
 
     /**
+     * A campaign text for a salon, through the chosen SMS provider: the salon's prepaid SMS balance is
+     * debited per segment, a number that replied STOP is skipped.
+     *
+     * @return SENT, OPTED_OUT, NO_BALANCE, NOT_CONFIGURED, INVALID_PHONE or FAILED
+     */
+    String sendCampaignSms(long businessId, String phone, String body);
+
+    /**
      * A push to every device registered to these accounts, addressed by email because
      * that is what {@code device_tokens} is keyed by. Silently does nothing for an account
      * with no device: a customer who has never opened the app is not an error.

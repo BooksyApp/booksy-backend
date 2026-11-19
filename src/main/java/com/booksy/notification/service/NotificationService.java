@@ -32,6 +32,11 @@ public class NotificationService {
     private final SmsNotificationSender smsSender;   // #287: the SMS channel, @Async
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // #287: allow_sms_notifications lookup
     private final NotificationSettingsService notificationSettings;   // salon-hub Setup > Notifications
+    // Reminders choose one channel in the salon's order; SMS goes through the gateway (balance, STOP, outbox).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.channel.ReminderRouter reminderRouter;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.channel.SmsGateway smsGateway;
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -173,7 +178,9 @@ public class NotificationService {
     }
 
     private NotificationResult sendOne(BookingNotificationEvent event) {
-        if (event.clientEmail() == null || event.clientEmail().isBlank()) {
+        boolean reminderEvent = "BOOKING_REMINDER".equals(event.eventType());
+        if ((event.clientEmail() == null || event.clientEmail().isBlank())
+                && !(reminderEvent && event.clientPhone() != null && !event.clientPhone().isBlank())) {
             log.warn("No client email for booking {}, skipping notification", event.bookingId());
             return new NotificationResult(false, "No recipient email");
         }
@@ -244,11 +251,20 @@ public class NotificationService {
         // #305/#287: push and SMS are separate channels from email — fire them
         // regardless of whether email is enabled/skipped.
         // Each channel also has the salon's own switch (Setup > Notifications).
-        if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push")) {
-            pushToDevices(event.clientEmail(), subject, body);
-        }
-        if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms")) {
-            sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body);
+        if (reminderEvent && reminderRouter != null && settingsBusinessId != null) {
+            // One reminder, on the first channel that works (push, WhatsApp, SMS, email by default).
+            var routed = reminderRouter.route(event, settingsBusinessId, subject, body);
+            if (routed.duplicate()) return new NotificationResult(true, "Duplicate suppressed");
+            if (routed.chosen() == null) return new NotificationResult(false, "No reminder channel available");
+            if (!"email".equals(routed.chosen())) return new NotificationResult(true, "Reminder sent via " + routed.chosen());
+            // email chosen: falls through to the usual queued email below
+        } else {
+            if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push")) {
+                pushToDevices(event.clientEmail(), subject, body);
+            }
+            if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms")) {
+                sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body, settingsBusinessId, event.bookingId());
+            }
         }
 
         NotificationLog logEntry = new NotificationLog();
@@ -426,7 +442,7 @@ public class NotificationService {
         // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
         // A freed slot goes to whoever books it first, so the one message that most needs
         // to arrive immediately was the one missing its fastest channel.
-        sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body);
+        sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body, null, null);
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setRecipientEmail(n.clientEmail());
@@ -475,7 +491,7 @@ public class NotificationService {
      * defaults to allowed when the client has no stored preference or no client
      * record exists at all (e.g. a first-time customer-app booking).
      */
-    private void sendSmsIfAllowed(String recipientEmail, String phone, String body) {
+    private void sendSmsIfAllowed(String recipientEmail, String phone, String body, Long businessId, Long bookingId) {
         if (phone == null || phone.isBlank()) return;
         Boolean allowed;
         try {
@@ -488,6 +504,12 @@ public class NotificationService {
         }
         if (Boolean.FALSE.equals(allowed)) {
             log.info("SMS suppressed for {}: opted out via allow_sms_notifications", com.booksy.platform.LogMask.email(recipientEmail));
+            return;
+        }
+        // The chosen provider (admin: test sink or an HTTP gateway) takes it, debits the salon's
+        // balance per segment and honours STOP; with none chosen the legacy Twilio sender stays as it was.
+        if (smsGateway != null && smsGateway.available()) {
+            smsGateway.send(businessId, "BOOKING", phone, body, bookingId);
             return;
         }
         smsSender.send(phone, body);

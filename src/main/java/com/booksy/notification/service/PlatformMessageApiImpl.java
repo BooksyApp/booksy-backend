@@ -28,6 +28,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final EmailTemplateService templates;
     private final com.booksy.platform.consent.UnsubscribeLinks unsubscribeLinks;
     private final MailBudgetService budget;
+    private final com.booksy.notification.channel.SmsGateway smsGateway;
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
@@ -186,6 +187,11 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
             log.warn("Could not queue {} email to {}: {}", type, com.booksy.platform.LogMask.email(email), e.toString());
             return false;
         }
+    }
+
+    @Override
+    public String sendCampaignSms(long businessId, String phone, String body) {
+        return smsGateway.send(businessId, "CAMPAIGN", phone, body, null).outcome().name();
     }
 
     @Override

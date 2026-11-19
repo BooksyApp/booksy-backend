@@ -53,6 +53,19 @@ public class NotificationSettingsService implements NotificationSettingsApi {
     @org.springframework.beans.factory.annotation.Value("${notification.push.enabled:false}")
     private boolean pushChannelConfigured;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.channel.SmsGateway smsGateway;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.channel.WhatsAppGateway whatsappGateway;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.channel.MessagingSettings messagingSettings;
+
+    /** The AI receptionist is offered only with a key entered in the admin and the platform switch on. */
+    private boolean aiConfigured() {
+        return messagingSettings != null && !messagingSettings.get("ai.anthropic_api_key").isBlank()
+                && !"false".equalsIgnoreCase(messagingSettings.get("ai.enabled"));
+    }
+
     @Override
     public boolean isEnabled(long businessId, String eventType) {
         String column = COLUMN_FOR_EVENT.get(eventType == null ? "" : eventType);
@@ -78,16 +91,30 @@ public class NotificationSettingsService implements NotificationSettingsApi {
      * flags still apply on top, in the senders.
      */
     public boolean isChannelEnabled(long businessId, String channel) {
-        String column = "sms".equals(channel) ? "sms_enabled" : "push".equals(channel) ? "push_enabled" : null;
+        String column = "sms".equals(channel) ? "sms_enabled" : "push".equals(channel) ? "push_enabled"
+                : "whatsapp".equals(channel) ? "whatsapp_enabled" : null;
         if (column == null) return true;
+        // WhatsApp is new and costs balance: only a salon that turned it on gets it.
+        boolean unsetDefault = !"whatsapp".equals(channel);
         try {
             List<Boolean> rows = jdbc.queryForList(
                     "SELECT " + column + " FROM business_notification_settings WHERE business_id = ?",
                     Boolean.class, businessId);
-            return rows.isEmpty() || !Boolean.FALSE.equals(rows.get(0));
+            return rows.isEmpty() ? unsetDefault : !Boolean.FALSE.equals(rows.get(0));
         } catch (Exception e) {
             log.warn("Channel settings lookup failed for business {}: {}", businessId, e.toString());
             return true;
+        }
+    }
+
+    /** The salon's reminder channel order, as saved (the default when it never chose). */
+    public String channelOrder(long businessId) {
+        try {
+            List<String> rows = jdbc.queryForList("SELECT channel_order FROM business_notification_settings WHERE business_id = ?",
+                    String.class, businessId);
+            return rows.isEmpty() || rows.get(0) == null ? com.booksy.notification.channel.ReminderRouter.DEFAULT_ORDER : rows.get(0);
+        } catch (Exception e) {
+            return com.booksy.notification.channel.ReminderRouter.DEFAULT_ORDER;
         }
     }
 
@@ -183,12 +210,19 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 ? 24 : ((Number) r.get("reminder_hours_before")).intValue());
         out.put("smsEnabled", bool(r.get("sms_enabled"), false));
         out.put("pushEnabled", bool(r.get("push_enabled"), false));
+        out.put("whatsappEnabled", bool(r.get("whatsapp_enabled"), false));
+        out.put("channelOrder", String.join(",", com.booksy.notification.channel.ReminderRouter.parseOrder(
+                r.get("channel_order") == null ? null : String.valueOf(r.get("channel_order")))));
+        out.put("aiReceptionistEnabled", bool(r.get("ai_receptionist_enabled"), false));
         out.put("senderName", r.get("sender_name"));
         out.put("replyTo", r.get("reply_to"));
         // Whether this deployment has a provider behind the channel, so the screen can say
         // "not configured" instead of offering a switch that does nothing.
-        out.put("smsAvailable", smsChannelConfigured);
         out.put("pushAvailable", pushChannelConfigured);
+        // The channels with a provider chosen in the admin (test sink counts on staging).
+        out.put("smsAvailable", smsChannelConfigured || (smsGateway != null && smsGateway.available()));
+        out.put("whatsappAvailable", whatsappGateway != null && whatsappGateway.available());
+        out.put("aiReceptionistAvailable", aiConfigured());
         return out;
     }
 
@@ -207,8 +241,9 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         jdbc.update(
                 "INSERT INTO business_notification_settings (business_id, email_confirmation, email_reminder, "
                 + "email_cancellation, email_reschedule, email_waitlist, email_review_request, "
-                + "reminder_hours_before, sms_enabled, push_enabled, sender_name, reply_to, salon_alerts, updated_at) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,now()) "
+                + "reminder_hours_before, sms_enabled, push_enabled, sender_name, reply_to, salon_alerts, whatsapp_enabled, "
+                + "channel_order, ai_receptionist_enabled, updated_at) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,now()) "
                 + "ON CONFLICT (business_id) DO UPDATE SET "
                 + "email_confirmation = EXCLUDED.email_confirmation, "
                 + "email_reminder = EXCLUDED.email_reminder, "
@@ -220,7 +255,9 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 + "sms_enabled = EXCLUDED.sms_enabled, "
                 + "push_enabled = EXCLUDED.push_enabled, "
                 + "sender_name = EXCLUDED.sender_name, "
-                + "reply_to = EXCLUDED.reply_to, salon_alerts = EXCLUDED.salon_alerts, updated_at = now()",
+                + "reply_to = EXCLUDED.reply_to, salon_alerts = EXCLUDED.salon_alerts, "
+                + "whatsapp_enabled = EXCLUDED.whatsapp_enabled, channel_order = EXCLUDED.channel_order, "
+                + "ai_receptionist_enabled = EXCLUDED.ai_receptionist_enabled, updated_at = now()",
                 businessId,
                 flag.apply("emailConfirmation"),
                 flag.apply("emailReminder"),
@@ -233,7 +270,11 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 flag.apply("pushEnabled"),
                 str(body.containsKey("senderName") ? body.get("senderName") : cur.get("senderName")),
                 str(body.containsKey("replyTo") ? body.get("replyTo") : cur.get("replyTo")),
-                flag.apply("salonAlerts"));
+                flag.apply("salonAlerts"),
+                flag.apply("whatsappEnabled"),
+                String.join(",", com.booksy.notification.channel.ReminderRouter.parseOrder(String.valueOf(
+                        body.containsKey("channelOrder") ? body.get("channelOrder") : cur.get("channelOrder")))),
+                flag.apply("aiReceptionistEnabled"));
         return get(businessId);
     }
 

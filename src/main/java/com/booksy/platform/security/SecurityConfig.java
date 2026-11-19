@@ -111,6 +111,8 @@ public class SecurityConfig {
                         "/api/public/promotions/events",
                         // One-click unsubscribe from an emailed, HMAC-signed link.
                         "/api/public/unsubscribe",
+                        // SMS provider callback (STOP replies); the shared secret header is the credential.
+                        "/api/public/sms/inbound",
                         // A-01: one-time impersonation code -> owner session (the code is the credential).
                         "/api/public/impersonation/exchange",
                         "/api/public/staff-invites/*/accept").permitAll()

@@ -123,10 +123,16 @@ public class MarketingCampaignDispatcher {
                 status = queued ? "SENT" : "FAILED";
                 if (!queued) error = "Email could not be queued";
             } else {
-                boolean ok = messages.sendSms(String.valueOf(r.get("phone")),
-                        r.get("salon") + ": " + text + " Reply STOP to opt out.");
-                status = ok ? "SENT" : "FAILED";
-                if (!ok) error = "SMS sending is not set up";
+                String res = messages.sendCampaignSms(r.get("business_id") instanceof Number bn ? bn.longValue() : 0L,
+                        String.valueOf(r.get("phone")), r.get("salon") + ": " + text + " Reply STOP to opt out.");
+                switch (res) {
+                    case "SENT" -> status = "SENT";
+                    case "OPTED_OUT" -> { status = "SKIPPED"; error = "Replied STOP"; }
+                    case "NO_BALANCE" -> { status = "FAILED"; error = "SMS message balance is too low"; }
+                    case "INVALID_PHONE" -> { status = "FAILED"; error = "No usable phone number"; }
+                    case "NOT_CONFIGURED" -> { status = "FAILED"; error = "SMS sending is not set up"; }
+                    default -> { status = "FAILED"; error = "SMS could not be sent"; }
+                }
             }
             jdbc.update("UPDATE marketing_campaign_recipients SET status = ?, error = ?, "
                     + "sent_at = CASE WHEN ? = 'SENT' THEN NOW() ELSE NULL END WHERE id = ?", status, error, status, id);
