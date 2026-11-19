@@ -314,7 +314,18 @@ public class BookingController {
             updated.setClientName(request.clientName().trim());
         }
 
+        final long oldStaff = existing.getStaffId();
+        final java.time.LocalDate oldDate = existing.getAppointmentDate();
+        final java.time.LocalTime oldStart = existing.getStartTime();
+        final long oldService = existing.getServiceId();
+        final String oldStatus = existing.getStatus();
         appointments.updateIfSlotFree(bookingId, updated, values(request), override);
+        // Moved to another time or master: the old time is free, same flow as a cancellation.
+        if (!"CANCELLED".equals(oldStatus) && oldDate != null && oldStart != null
+                && (oldStaff != updated.getStaffId() || !oldDate.equals(updated.getAppointmentDate())
+                        || !oldStart.equals(updated.getStartTime()))) {
+            afterCommit(() -> waitlist.onSlotFreed(existing.getBusinessId(), oldService, oldDate, oldStaff, oldStart));
+        }
         if (override != null && !sameSlot) {
             auditOverride(updated, "PUT", "/api/bookings/" + bookingId, 200, conflicts, override);
         }

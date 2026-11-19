@@ -162,6 +162,8 @@ public class WaitlistService {
     public void closeForBooking(long businessId, String clientEmail, Long serviceId) {
         if (clientEmail == null || clientEmail.isBlank()) return;
         try {
+            releaseHolds("business_id = ? AND LOWER(client_email) = LOWER(?) AND status IN ('WAITING','NOTIFIED')",
+                    businessId, clientEmail);
             jdbc.update(
                     "UPDATE waitlist_entries SET status = 'BOOKED' "
                     + "WHERE business_id = ? AND LOWER(client_email) = LOWER(?) "
@@ -184,6 +186,7 @@ public class WaitlistService {
         }
         entry.setStatus("CANCELLED");
         repository.save(entry);
+        releaseHolds("id = ?", id);
     }
 
     /** Salon switch: whether this client is told automatically when a matching slot frees up. */
@@ -262,6 +265,7 @@ public class WaitlistService {
         }
         entry.setStatus("CANCELLED");
         repository.save(entry);
+        releaseHolds("id = ?", id);
     }
 
     /** How long the first matching client has the freed slot to themselves (soft hold). */
@@ -273,6 +277,44 @@ public class WaitlistService {
                 entry.getId(), entry.getClientEmail(), entry.getClientName(), entry.getClientPhone(),
                 serviceName == null ? "your service" : serviceName, nameOf("businesses", entry.getBusinessId()),
                 entry.getPreferredDate(), entry.getPreferredLocale(), offerNote);
+    }
+
+    /** holder_key of the slot_holds row that keeps a freed slot for this waiting client. */
+    static String holdKey(Long entryId) {
+        return "waitlist:" + entryId;
+    }
+
+    /**
+     * Soft hold becomes a real one: the freed slot is written to slot_holds (the table public
+     * availability already reads) for the first waiter, so every other public booking sees it as
+     * busy. The held client is let through by SlotHoldService.holderKeyFor. Never throws.
+     */
+    private void holdSlot(WaitlistEntry e, Long staffId, LocalDate date, java.time.LocalTime start,
+                          java.time.LocalDateTime now) {
+        if (staffId == null || start == null || date == null) return;
+        try {
+            Integer dur = jdbc.query("SELECT COALESCE(duration, 60) FROM services WHERE id = ?",
+                    rs -> rs.next() ? rs.getInt(1) : null, e.getServiceId());
+            java.time.LocalTime end = start.plusMinutes(dur == null || dur <= 0 ? 30 : dur);
+            if (!end.isAfter(start)) return;   // crosses midnight: no hold rather than a wrong one
+            jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holdKey(e.getId()));
+            jdbc.update("INSERT INTO slot_holds (id, business_id, staff_id, service_ids, appointment_date, "
+                            + "start_time, end_time, holder_key, expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    java.util.UUID.randomUUID(), e.getBusinessId(), staffId, String.valueOf(e.getServiceId()),
+                    java.sql.Date.valueOf(date), java.sql.Time.valueOf(start), java.sql.Time.valueOf(end),
+                    holdKey(e.getId()), java.sql.Timestamp.valueOf(now.plusMinutes(HOLD_MINUTES)));
+        } catch (Exception ex) {
+            log.warn("Could not hold freed slot for waitlist entry {}: {}", e.getId(), ex.toString());
+        }
+    }
+
+    private void releaseHolds(String whereSql, Object... args) {
+        try {
+            jdbc.update("DELETE FROM slot_holds WHERE holder_key IN (SELECT 'waitlist:' || id FROM waitlist_entries WHERE "
+                    + whereSql + ")", args);
+        } catch (Exception ex) {
+            log.warn("Could not release waitlist holds: {}", ex.toString());
+        }
     }
 
     /** Does a freed slot (staff, start) suit this entry? Unknown staff/time never excludes. */
@@ -310,6 +352,7 @@ public class WaitlistService {
                     bookingNotifications.waitlistSlotOpened(notificationFor(e, null));
                     e.setStatus("NOTIFIED");
                     e.setHoldUntil(now.plusMinutes(HOLD_MINUTES));
+                    holdSlot(e, staffId, date, start, now);
                     messaged = true;
                 }
                 repository.save(e);

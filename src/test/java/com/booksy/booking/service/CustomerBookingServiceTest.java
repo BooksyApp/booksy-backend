@@ -779,6 +779,8 @@ class CustomerBookingServiceTest {
     @Test
     void aBookingMadeFromAHoldConsumesIt() {
         stubServiceFound();
+        // The browser's own key passes through unless the customer holds a waitlist slot.
+        when(slotHolds.holderKeyFor(anyLong(), any(), any())).thenAnswer(i -> i.getArgument(2));
         CustomerBookingCreateRequest req = new CustomerBookingCreateRequest(
                 1L, 10L, 7, "Casey", futureDate, "10:00", null, null, null, null, null, null, null, null, null,
                 "hold-1", "holder-A");

@@ -665,6 +665,11 @@ public class CustomerBookingService {
         return taken;
     }
 
+    /** The waiting client who was told a slot opened books it under their waitlist hold (see SlotHoldService). */
+    private String holderKeyOf(Appointment appt, String email, String requested) {
+        return slotHolds.holderKeyFor(appt.getBusinessId(), email, requested);
+    }
+
     private void requireOfferedSlot(Appointment appt, String holderKey, boolean vip) {
         if (appt.getAppointmentDate() == null || appt.getStartTime() == null
                 || appt.getBusinessId() <= 0 || appt.getServiceId() <= 0) {
@@ -1153,7 +1158,7 @@ public class CustomerBookingService {
                     try {
                         com.booksy.booking.dto.DailySlots ds = availability.calculateDailySlots(
                                 (int) appt.getBusinessId(), (int) appt.getServiceId(), appt.getAppointmentDate(),
-                                m.getId(), addonDurationMinutes, req.holderKey(), vip);
+                                m.getId(), addonDurationMinutes, holderKeyOf(appt, email, req.holderKey()), vip);
                         if (ds != null && ds.getAvailableSlots() != null && ds.getAvailableSlots().contains(hhmm)) {
                             chosen = m.getId();
                             break;
@@ -1193,7 +1198,7 @@ public class CustomerBookingService {
 
         // UX-2: another customer's live hold on this time is a 409; the booker's own is fine.
         slotHolds.assertNotHeldByOther(appt.getBusinessId(), appt.getStaffId(), appt.getAppointmentDate(),
-                appt.getStartTime(), appt.getEndTime(), req.holderKey());
+                appt.getStartTime(), appt.getEndTime(), holderKeyOf(appt, email, req.holderKey()));
 
         // Double-booking check
         if (appt.getStaffId() > 0
@@ -1314,7 +1319,7 @@ public class CustomerBookingService {
         // very slots the apps show, so the two cannot disagree. A multi-service visit's
         // later items start where the previous one ends and are placed by createCart.
         if (visitId == null) {
-            requireOfferedSlot(appt, req.holderKey(), vip);
+            requireOfferedSlot(appt, holderKeyOf(appt, email, req.holderKey()), vip);
         }
 
         Appointment saved;
@@ -1327,6 +1332,8 @@ public class CustomerBookingService {
         audit.record(saved.getBusinessId(), null, "POST", "bookings", String.valueOf(saved.getPublicId()),
                 "/api/bookings", 201, "POST bookings (customer)");
         if (promotionApi != null) promotionApi.attributeBooking(saved.getBusinessId(), saved.getId(), email);   // ADS-01
+        // They have their appointment: off the waiting list, and the slot held for them is spent.
+        waitlistService.closeForBooking(saved.getBusinessId(), email, saved.getServiceId());
 
         // The code's use is taken now, with the booking. Counting it only at the till let
         // any number of customers book with a 5-use code, and the sixth payment was then
@@ -1703,6 +1710,8 @@ public class CustomerBookingService {
         // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
         BookingStateMachine.assertCanTransition(appt.getStatus(), "CONFIRMED");
 
+        final LocalDate oldDate = appt.getAppointmentDate();
+        final LocalTime oldStart = appt.getStartTime();
         appt.setAppointmentDate(newDate);
         appt.setStartTime(newStart);
         appt.setEndTime(newEnd);
@@ -1716,6 +1725,11 @@ public class CustomerBookingService {
         log.info("Customer booking id={} rescheduled by {}", saved.getId(), com.booksy.platform.LogMask.email(email));
         broadcast(saved);
         notifyCustomer(saved, "RESCHEDULED"); // #266: a reschedule notice, not a fresh confirmation
+        // The time they left is free again: same flow as a cancellation for anyone waiting for it.
+        if (oldDate != null && oldStart != null && (!oldDate.equals(newDate) || !oldStart.equals(newStart))) {
+            waitlistService.onSlotFreed(saved.getBusinessId(), saved.getServiceId(), oldDate,
+                    saved.getStaffId(), oldStart);
+        }
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getPublicId());

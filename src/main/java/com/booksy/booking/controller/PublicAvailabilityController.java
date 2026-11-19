@@ -14,6 +14,7 @@ import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.AvailabilityCalculationService;
 import com.booksy.booking.service.ClientService;
 import com.booksy.booking.service.CustomerBookingService;
+import com.booksy.booking.service.SlotHoldService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
 
@@ -32,6 +33,8 @@ public class PublicAvailabilityController {
     private final AvailabilityCache availabilityCache;
     // FG-W4-06: the slot's final price (peak surcharge) is quoted the same way the booking is priced.
     private final CustomerBookingService customerBookingService;
+    // A waiting client told "a slot opened" sees that held slot as free (see SlotHoldService.holderKeyFor).
+    private final SlotHoldService slotHolds;
 
     /** Coarse per-date availability over the next {@code daysAhead} days. */
     @GetMapping("/availability")
@@ -132,6 +135,9 @@ public class PublicAvailabilityController {
 
         LocalDate day = LocalDate.parse(date);
         int extra = Math.max(0, Math.min(extraMinutes, 720));
+        if (auth != null && auth.isAuthenticated()) {
+            holderKey = slotHolds.holderKeyFor(studioId, auth.getName(), holderKey);
+        }
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
             // FG-W4-03: a VIP client (the salon's own flag) may book inside the minimum notice.

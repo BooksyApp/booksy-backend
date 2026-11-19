@@ -246,6 +246,26 @@ public class SlotHoldService {
         }
     }
 
+    /**
+     * A waiting client the salon told "a slot opened" has that slot held under "waitlist:&lt;entry&gt;"
+     * (WaitlistService). Everyone else sees it as busy; this lets the held client through: when the
+     * signed-in customer owns a live waitlist hold at this salon, their requests use that key so the
+     * hold shows as free to them and does not block their own booking.
+     */
+    public String holderKeyFor(long businessId, String email, String requested) {
+        if (email == null || email.isBlank()) return requested;
+        try {
+            List<String> keys = jdbc.queryForList(
+                    "SELECT h.holder_key FROM slot_holds h JOIN waitlist_entries w ON h.holder_key = 'waitlist:' || w.id "
+                            + "WHERE h.business_id = ? AND LOWER(w.client_email) = LOWER(?) AND h.expires_at > ? "
+                            + "ORDER BY h.expires_at DESC LIMIT 1",
+                    String.class, businessId, email, Timestamp.from(clock.instant()));
+            return keys.isEmpty() ? requested : keys.get(0);
+        } catch (Exception e) {
+            return requested;
+        }
+    }
+
     /** Expired holds are already ignored everywhere; this just keeps the table small. */
     @Scheduled(fixedDelayString = "${booking.slot-hold-sweep-ms:60000}", initialDelay = 45000)
     @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "slotHoldSweep", lockAtMostFor = "PT5M", lockAtLeastFor = "PT30S")

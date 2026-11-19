@@ -154,6 +154,9 @@ class WaitlistServiceTest {
         assertThat(second.getStatus()).isEqualTo("WAITING");
         assertThat(second.getSlotFreedAt()).isNotNull();   // highlighted, not messaged
         assertThat(otherMaster.getSlotFreedAt()).isNull(); // wants a different master
+        // The first waiter's slot is really held (public availability reads slot_holds), once.
+        verify(jdbc, org.mockito.Mockito.times(1)).update(contains("INSERT INTO slot_holds"),
+                any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -167,6 +170,8 @@ class WaitlistServiceTest {
         svc.onSlotFreed(1L, 5L, d, 7L, java.time.LocalTime.of(14, 0));
 
         verify(notifications, never()).waitlistSlotOpened(any());
+        verify(jdbc, never()).update(contains("INSERT INTO slot_holds"),
+                any(), any(), any(), any(), any(), any(), any(), any(), any());
         assertThat(e.getSlotFreedAt()).isNotNull();
         assertThat(e.getStatus()).isEqualTo("WAITING");
     }
