@@ -1,0 +1,59 @@
+package com.booksy.platform.security;
+
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * What each back-office access level may do. Pure rules, no I/O, enforced server-side by
+ * {@link AdminAccessInterceptor} on every /api/admin/** request; the admin app only mirrors it.
+ *
+ * <ul>
+ *   <li>FULL: everything.</li>
+ *   <li>OPERATOR: read-only. Every GET except exports of personal data.</li>
+ *   <li>SUPPORT: reads customer-facing data (not money, settings, keys, audit, admins) and may
+ *       answer tickets, work cases and notes, unlock a sign-in or mark an email verified.</li>
+ * </ul>
+ */
+public final class AdminAccess {
+
+    public static final String FULL = "FULL";
+    public static final String OPERATOR = "OPERATOR";
+    public static final String SUPPORT = "SUPPORT";
+    public static final Set<String> LEVELS = Set.of(FULL, OPERATOR, SUPPORT);
+
+    private static final String PREFIX = "/api/admin";
+
+    private AdminAccess() {}
+
+    public static String normalise(String level) {
+        String l = level == null ? FULL : level.trim().toUpperCase(Locale.ROOT);
+        return LEVELS.contains(l) ? l : null;
+    }
+
+    /** Personal data leaves the system, or someone else's session is taken: full admins only. */
+    private static boolean fullOnlyRead(String p) {
+        return p.matches("^/users/[^/]+/export$") || p.contains("/impersonat");
+    }
+
+    private static final Set<String> SUPPORT_HIDDEN = Set.of(
+            "/settings", "/billing", "/integrations", "/finance", "/payouts", "/admins", "/audit", "/security",
+            "/pricing", "/maintenance", "/notification-templates", "/content", "/subscriptions", "/promotions", "/payments");
+
+    public static boolean allowed(String level, String method, String fullPath) {
+        String lvl = level == null ? FULL : level;
+        if (FULL.equals(lvl)) return true;
+        String p = fullPath.startsWith(PREFIX) ? fullPath.substring(PREFIX.length()) : fullPath;
+        boolean read = method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS");
+        if (fullOnlyRead(p)) return false;
+        if (OPERATOR.equals(lvl)) return read;
+        if (SUPPORT.equals(lvl)) {
+            if (read) return SUPPORT_HIDDEN.stream().noneMatch(h -> p.equals(h) || p.startsWith(h + "/"));
+            if (p.startsWith("/support/") || p.equals("/notes") || p.startsWith("/notes/")) return true;
+            if (p.equals("/cases") || p.startsWith("/cases/")) {
+                return !p.endsWith("/clawback-referral") && !p.endsWith("/block-account");
+            }
+            return p.matches("^/users/[^/]+/(unlock|verify-email)$");
+        }
+        return false;
+    }
+}

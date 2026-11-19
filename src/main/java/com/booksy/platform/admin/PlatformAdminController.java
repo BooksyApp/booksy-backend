@@ -461,6 +461,25 @@ public class PlatformAdminController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Change a level, or (with `email`) invite someone. */
+    @PutMapping("/admins/{userId}/level")
+    public ResponseEntity<Void> setAdminLevel(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long userId,
+                                              @RequestBody Map<String, Object> body) {
+        admin.setAdminLevel(actor(auth), userId, str(body.get("level")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/admins/invite")
+    public Map<String, Object> inviteAdmin(Authentication auth, @RequestBody Map<String, Object> body) {
+        return admin.inviteAdmin(actor(auth), str(body.get("email")), str(body.get("level")), str(body.get("firstName")));
+    }
+
+    /** Who am I, and what may I do: the admin app hides what the server would refuse. */
+    @GetMapping("/me")
+    public Map<String, Object> me(Authentication auth) {
+        return Map.of("email", actor(auth), "level", admin.levelOf(actor(auth)));
+    }
+
     @GetMapping("/audit")
     public List<Map<String, Object>> audit(@RequestParam(required = false) String actor,
                                            @RequestParam(required = false) String action,

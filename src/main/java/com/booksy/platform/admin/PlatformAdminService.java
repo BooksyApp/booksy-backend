@@ -631,8 +631,74 @@ public class PlatformAdminService {
 
     public List<Map<String, Object>> admins() {
         return jdbc.queryForList(
-                "SELECT id, email, first_name, last_name, is_active, created_at FROM users "
+                "SELECT id, email, first_name, last_name, is_active, admin_level AS level, created_at FROM users "
                 + "WHERE role = 'ADMIN' ORDER BY created_at");
+    }
+
+    // Set from the controller so hand-built tests of this service need not supply them.
+    private com.booksy.auth.api.AccountRecoveryApi recovery;
+    private com.booksy.platform.security.AdminAccessInterceptor accessCache;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccess(com.booksy.auth.api.AccountRecoveryApi recovery,
+                   com.booksy.platform.security.AdminAccessInterceptor accessCache) {
+        this.recovery = recovery;
+        this.accessCache = accessCache;
+    }
+
+    public String levelOf(String email) {
+        return accessCache == null ? com.booksy.platform.security.AdminAccess.FULL : accessCache.levelOf(email);
+    }
+
+    /** Change an administrator's level (FULL / OPERATOR / SUPPORT). Not your own; never leave no FULL admin. */
+    @Transactional
+    public void setAdminLevel(String actor, long userId, String level) {
+        String l = com.booksy.platform.security.AdminAccess.normalise(level);
+        if (l == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Level must be FULL, OPERATOR or SUPPORT");
+        List<String> emails = jdbc.queryForList("SELECT email FROM users WHERE id = ? AND role = 'ADMIN'", String.class, userId);
+        if (emails.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Administrator not found");
+        if (emails.get(0).equalsIgnoreCase(actor)) throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot change your own level");
+        if (!l.equals("FULL")) {
+            Integer left = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND admin_level = 'FULL' AND id <> ?", Integer.class, userId);
+            if (left == null || left == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "That is the last full administrator");
+        }
+        jdbc.update("UPDATE users SET admin_level = ? WHERE id = ?", l, userId);
+        if (accessCache != null) accessCache.evict();
+        audit(actor, "admin.level", "user", String.valueOf(userId), emails.get(0) + " → " + l);
+    }
+
+    /**
+     * Invite someone by email. A new address becomes an administrator account with no usable password and gets the
+     * "set your password" mail; an existing account is only given the level (and no mail), so an invite can never
+     * be used to reset someone else's password.
+     */
+    @Transactional
+    public Map<String, Object> inviteAdmin(String actor, String email, String level, String firstName) {
+        String address = email == null ? "" : email.trim().toLowerCase();
+        if (!address.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a valid email address");
+        }
+        String l = com.booksy.platform.security.AdminAccess.normalise(level);
+        if (l == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Level must be FULL, OPERATOR or SUPPORT");
+        List<Map<String, Object>> existing = jdbc.queryForList("SELECT id, role FROM users WHERE LOWER(email) = ?", address);
+        boolean created = false;
+        if (existing.isEmpty()) {
+            jdbc.update("INSERT INTO users (email, password_hash, first_name, role, is_active, email_verified, admin_level) "
+                    + "VALUES (?, ?, ?, 'ADMIN', TRUE, TRUE, ?)",
+                    address, "!invited-" + java.util.UUID.randomUUID(), firstName == null || firstName.isBlank() ? null : firstName.trim(), l);
+            created = true;
+        } else {
+            String role = String.valueOf(existing.get(0).get("role"));
+            if (!"ADMIN".equals(role) && !"CUSTOMER".equals(role)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "That address belongs to a salon account; use another one");
+            }
+            jdbc.update("UPDATE users SET role = 'ADMIN', admin_level = ? WHERE LOWER(email) = ?", l, address);
+        }
+        if (accessCache != null) accessCache.evict();
+        if (created && recovery != null) recovery.sendPasswordSetup(address);
+        audit(actor, created ? "admin.invite" : "admin.grant", "user", address, l);
+        return Map.of("email", address, "level", l, "mailSent", created && recovery != null);
     }
 
     /**
