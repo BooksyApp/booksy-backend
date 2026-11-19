@@ -136,4 +136,57 @@ class WaitlistServiceTest {
                 new WaitlistRequest(1L, null, 5L, "Cust", null, LocalDate.of(2026, 9, 21), null)))
                 .hasMessageContaining("422");
     }
+
+    @Test
+    void freedSlotMessagesOnlyTheFirstMatchingWaiterAndHighlightsAll() {
+        LocalDate d = LocalDate.of(2026, 9, 21);
+        WaitlistEntry first = entry(1L, null);
+        WaitlistEntry second = entry(2L, null);
+        WaitlistEntry otherMaster = entry(3L, 99L);
+        when(repo.findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
+                eq(1L), eq(5L), eq(d), any())).thenReturn(List.of(first, second, otherMaster));
+
+        svc.onSlotFreed(1L, 5L, d, 7L, java.time.LocalTime.of(14, 0));
+
+        verify(notifications, org.mockito.Mockito.times(1)).waitlistSlotOpened(any(WaitlistNotification.class));
+        assertThat(first.getStatus()).isEqualTo("NOTIFIED");
+        assertThat(first.getHoldUntil()).isNotNull();
+        assertThat(second.getStatus()).isEqualTo("WAITING");
+        assertThat(second.getSlotFreedAt()).isNotNull();   // highlighted, not messaged
+        assertThat(otherMaster.getSlotFreedAt()).isNull(); // wants a different master
+    }
+
+    @Test
+    void autoNotifyOffStillHighlightsButSendsNothing() {
+        LocalDate d = LocalDate.of(2026, 9, 21);
+        WaitlistEntry e = entry(1L, null);
+        e.setAutoNotify(false);
+        when(repo.findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
+                eq(1L), eq(5L), eq(d), any())).thenReturn(List.of(e));
+
+        svc.onSlotFreed(1L, 5L, d, 7L, java.time.LocalTime.of(14, 0));
+
+        verify(notifications, never()).waitlistSlotOpened(any());
+        assertThat(e.getSlotFreedAt()).isNotNull();
+        assertThat(e.getStatus()).isEqualTo("WAITING");
+    }
+
+    @Test
+    void timeWindowExcludesSlotsOutsideIt() {
+        WaitlistEntry e = entry(1L, null);
+        e.setPreferredStartTime(java.time.LocalTime.of(10, 0));
+        e.setPreferredEndTime(java.time.LocalTime.of(12, 0));
+        assertThat(WaitlistService.matches(e, 7L, java.time.LocalTime.of(11, 0))).isTrue();
+        assertThat(WaitlistService.matches(e, 7L, java.time.LocalTime.of(14, 0))).isFalse();
+    }
+
+    private static WaitlistEntry entry(Long id, Long staffId) {
+        WaitlistEntry e = new WaitlistEntry();
+        e.setId(id);
+        e.setStaffId(staffId);
+        e.setClientEmail("c" + id + "@x.test");
+        e.setClientName("C" + id);
+        e.setPreferredDate(LocalDate.of(2026, 9, 21));
+        return e;
+    }
 }

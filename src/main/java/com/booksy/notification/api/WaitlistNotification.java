@@ -13,5 +13,11 @@ public record WaitlistNotification(
         String serviceName,
         String businessName,
         LocalDate preferredDate,
-        String locale   // #306: e.g. "en", "es" — null/blank means "en"
-) {}
+        String locale,   // #306: e.g. "en", "es" — null/blank means "en"
+        String offerNote // salon-offered times, appended to the SMS/push text; null for plain "a slot opened"
+) {
+    public WaitlistNotification(Long waitlistEntryId, String clientEmail, String clientName, String clientPhone,
+                                String serviceName, String businessName, LocalDate preferredDate, String locale) {
+        this(waitlistEntryId, clientEmail, clientName, clientPhone, serviceName, businessName, preferredDate, locale, null);
+    }
+}

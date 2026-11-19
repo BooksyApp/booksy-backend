@@ -72,7 +72,7 @@ class DepositEnforcementServiceTest {
         verify(notifications).bookingCancelled(any(BookingNotification.class));
         verify(messaging, times(2)).convertAndSend(contains("/topic/appointments/"), any(Object.class));
         // A freed slot is exactly the signal a waitlisted client is waiting for.
-        verify(waitlist).notifyWaitingClients(3L, 10L, a.getAppointmentDate());
+        verify(waitlist).onSlotFreed(org.mockito.ArgumentMatchers.eq(3L), org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.eq(a.getAppointmentDate()), any(), any());
     }
 
     @Test
@@ -83,7 +83,7 @@ class DepositEnforcementServiceTest {
 
         verify(repo, never()).save(any());
         verify(notifications, never()).bookingCancelled(any());
-        verify(waitlist, never()).notifyWaitingClients(any(Long.class), any(Long.class), any());
+        verify(waitlist, never()).onSlotFreed(any(Long.class), any(Long.class), any(), any(), any());
     }
 
     @Test
@@ -102,7 +102,7 @@ class DepositEnforcementServiceTest {
         verify(repo).save(ok);
         assertThat(ok.getStatus()).isEqualTo("CANCELLED");
         verify(notifications).bookingCancelled(any(BookingNotification.class));
-        verify(waitlist).notifyWaitingClients(3L, 10L, ok.getAppointmentDate());
+        verify(waitlist).onSlotFreed(org.mockito.ArgumentMatchers.eq(3L), org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.eq(ok.getAppointmentDate()), any(), any());
     }
 
     @Test
@@ -116,6 +116,6 @@ class DepositEnforcementServiceTest {
 
         assertThat(a.getStatus()).isEqualTo("CANCELLED");
         verify(repo).save(a);
-        verify(waitlist).notifyWaitingClients(3L, 10L, a.getAppointmentDate());
+        verify(waitlist).onSlotFreed(org.mockito.ArgumentMatchers.eq(3L), org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.eq(a.getAppointmentDate()), any(), any());
     }
 }

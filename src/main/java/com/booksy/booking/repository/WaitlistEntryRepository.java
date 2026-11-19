@@ -24,4 +24,8 @@ public interface WaitlistEntryRepository extends JpaRepository<WaitlistEntry, Lo
      */
     List<WaitlistEntry> findByBusinessIdAndServiceIdAndPreferredDateAndStatus(
             Long businessId, Long serviceId, LocalDate preferredDate, String status);
+
+    /** Entries that can still take a freed slot (not yet booked or given up), oldest first. */
+    List<WaitlistEntry> findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
+            Long businessId, Long serviceId, LocalDate preferredDate, java.util.Collection<String> statuses);
 }

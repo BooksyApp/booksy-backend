@@ -66,8 +66,9 @@ public class PlatformBookingApiImpl implements PlatformBookingApi {
         afterCommit(() -> {
             safely(() -> bookingNotifications.bookingCancelled(customer), bookingId);
             safely(() -> bookingNotifications.salonAlert(salon), bookingId);
-            safely(() -> waitlistService.notifyWaitingClients(
-                    appt.getBusinessId(), appt.getServiceId(), appt.getAppointmentDate()), bookingId);
+            safely(() -> waitlistService.onSlotFreed(
+                    appt.getBusinessId(), appt.getServiceId(), appt.getAppointmentDate(),
+                    appt.getStaffId(), appt.getStartTime()), bookingId);
         });
         return true;
     }

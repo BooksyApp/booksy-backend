@@ -78,7 +78,8 @@ public class DepositEnforcementService {
         notifyCancelled(appt);
         // #279: this auto-cancellation just freed a slot for this business/service/date —
         // tell anyone waiting for exactly that. Same hook the customer cancel uses.
-        waitlistService.notifyWaitingClients(appt.getBusinessId(), appt.getServiceId(), appt.getAppointmentDate());
+        waitlistService.onSlotFreed(appt.getBusinessId(), appt.getServiceId(), appt.getAppointmentDate(),
+                appt.getStaffId(), appt.getStartTime());
     }
 
     /**

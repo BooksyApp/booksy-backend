@@ -44,4 +44,27 @@ public class BusinessWaitlistController {
     public void remove(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
         service.removeForBusiness(businessId, id);
     }
+
+    public record AutoNotifyRequest(boolean autoNotify) {}
+
+    /** Turn automatic "a slot opened" messages on or off for one waiting client. */
+    @org.springframework.web.bind.annotation.PatchMapping("/business/{businessId}/{id}")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void update(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id,
+                       @org.springframework.web.bind.annotation.RequestBody AutoNotifyRequest body) {
+        service.setAutoNotify(businessId, id, body.autoNotify());
+    }
+
+    public record OfferRequest(List<OfferItem> slots) {}
+
+    public record OfferItem(@IdOf(PublicIdKind.STAFF) Long staffId, java.time.LocalDate date, java.time.LocalTime startTime) {}
+
+    /** "Boş vaxt təklif et": send the client 1-3 concrete times. */
+    @org.springframework.web.bind.annotation.PostMapping("/business/{businessId}/{id}/offer")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void offer(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id,
+                      @org.springframework.web.bind.annotation.RequestBody OfferRequest body) {
+        service.offerSlots(businessId, id, body.slots() == null ? null
+                : body.slots().stream().map(s -> new WaitlistService.OfferSlot(s.staffId(), s.date(), s.startTime())).toList());
+    }
 }

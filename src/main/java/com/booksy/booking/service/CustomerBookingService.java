@@ -1544,8 +1544,9 @@ public class CustomerBookingService {
         notifyCustomer(saved, "CANCELLED");
         // #279: this cancellation just freed up a slot for this business/service/date —
         // tell anyone waiting for exactly that. Never lets a notification failure affect
-        // the cancellation itself (see WaitlistService.notifyWaitingClients).
-        waitlistService.notifyWaitingClients(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate());
+        // the cancellation itself (see WaitlistService.onSlotFreed).
+        waitlistService.onSlotFreed(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate(),
+                saved.getStaffId(), saved.getStartTime());
 
         Map<String, Object> resp = new HashMap<>();
         resp.put("id", saved.getPublicId());
@@ -1595,7 +1596,8 @@ public class CustomerBookingService {
             Appointment saved = appointmentRepository.save(a);
             if (saved.getId().equals(leadId)) lead = saved;
             broadcast(saved);
-            waitlistService.notifyWaitingClients(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate());
+            waitlistService.onSlotFreed(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate(),
+                saved.getStaffId(), saved.getStartTime());
         }
         if (lead == null) lead = appointmentRepository.findById(ids.get(0)).orElse(clicked);
         // The visit's deposit was charged as one payment against the lead: settle it as one.

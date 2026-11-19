@@ -416,6 +416,9 @@ public class BookingController {
         existing.setStatus("CANCELLED");
         appointments.markCancelledBySalon(bookingId, note);
         publishAppointmentUpdate(existing);
+        // The salon's own cancellation frees the chair too: highlight / notify whoever is waiting for it.
+        afterCommit(() -> waitlist.onSlotFreed(existing.getBusinessId(), existing.getServiceId(),
+                existing.getAppointmentDate(), existing.getStaffId(), existing.getStartTime()));
 
         // FG-W6-02: "charge fee" ticked by the salon (off by default). The salon decided, so the fee is
         // the policy's full late fee; a salon with no policy has nothing to charge.

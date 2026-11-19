@@ -60,6 +60,38 @@ public class WaitlistEntry {
     @Column(name = "preferred_date", nullable = false)
     private LocalDate preferredDate;
 
+    /** Optional time window (salon-local) the client can come in; null = any time that day. */
+    @Column(name = "preferred_start_time")
+    private java.time.LocalTime preferredStartTime;
+
+    @Column(name = "preferred_end_time")
+    private java.time.LocalTime preferredEndTime;
+
+    /** Salon switch: tell this client automatically when a matching slot frees up. */
+    @Column(name = "auto_notify", nullable = false)
+    private boolean autoNotify = true;
+
+    /** Set when a cancellation/reschedule freed a slot that matches this entry. */
+    @Column(name = "slot_freed_at")
+    private LocalDateTime slotFreedAt;
+
+    @Column(name = "freed_staff_id")
+    private Long freedStaffId;
+
+    @Column(name = "freed_start_time")
+    private java.time.LocalTime freedStartTime;
+
+    /** Soft hold: the client was told about the slot and gets first call until then. */
+    @Column(name = "hold_until")
+    private LocalDateTime holdUntil;
+
+    /** JSON array of the times the salon offered: [{staffId,date,startTime}]. */
+    @Column(name = "offer_slots", columnDefinition = "text")
+    private String offerSlots;
+
+    @Column(name = "offered_at")
+    private LocalDateTime offeredAt;
+
     @Column(name = "status", nullable = false)
     private String status = "WAITING";
 

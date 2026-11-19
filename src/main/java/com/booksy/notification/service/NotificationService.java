@@ -437,6 +437,7 @@ public class NotificationService {
         EmailTemplateService.Rendered rendered = templateService.renderWaitlist(n);
         String subject = rendered.subject();
         String body = rendered.text();
+        if (n.offerNote() != null && !n.offerNote().isBlank()) body = body + "\n\n" + n.offerNote();
 
         pushToDevices(n.clientEmail(), subject, body);
         // #287: this path sent email and push but not SMS, unlike sendBookingNotification.

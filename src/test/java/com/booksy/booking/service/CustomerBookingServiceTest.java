@@ -657,7 +657,7 @@ class CustomerBookingServiceTest {
 
         svc.cancel(EMAIL, 5L);
 
-        verify(waitlistService).notifyWaitingClients(3L, 10L, appt.getAppointmentDate());
+        verify(waitlistService).onSlotFreed(org.mockito.ArgumentMatchers.eq(3L), org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.eq(appt.getAppointmentDate()), any(), any());
     }
 
     @Test
