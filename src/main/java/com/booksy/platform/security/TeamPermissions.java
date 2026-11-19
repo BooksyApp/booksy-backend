@@ -32,7 +32,9 @@ final class TeamPermissions {
             r(On.ANY, ".*/(subscription|subscriptions|billing|stripe)(/.*)?$", null),
             r(On.WRITE, "^/api/businesses/\\d+/branches$", null),
             // FG-W5-09: the side-by-side report of all the owner's salons.
-            r(On.ANY, "^/api/analytics/owner(/.*)?$", null));
+            r(On.ANY, "^/api/analytics/owner(/.*)?$", null),
+            // FG-W5-08: the owner's switch for sharing clients across their salons.
+            r(On.ANY, "^/api/clients/sharing$", null));
 
     private static final List<Rule> RULES = List.of(
             // Allowed to every team member: their own time off, their own sign-in bits.
