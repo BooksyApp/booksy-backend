@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import com.booksy.notification.dto.DeviceTokenRequest;
 import com.booksy.notification.model.DeviceToken;
 import com.booksy.notification.repository.DeviceTokenRepository;
+import com.booksy.notification.service.WebPushService;
 
 /**
  * #305: register/unregister a client's push token. Auth-only — {@code /api/notifications/**}
@@ -26,10 +27,21 @@ import com.booksy.notification.repository.DeviceTokenRepository;
 public class DeviceTokenController {
 
     private final DeviceTokenRepository repository;
+    private final WebPushService webPush;
+
+    /** The VAPID public key a browser needs to subscribe. Signed-in customers/staff only. */
+    @GetMapping("/web-push-key")
+    public java.util.Map<String, String> webPushKey() {
+        return java.util.Map.of("publicKey", webPush.publicKey());
+    }
 
     @PostMapping
     public ResponseEntity<DeviceToken> register(Authentication auth, @Valid @RequestBody DeviceTokenRequest req) {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        // A browser subscription is JSON that names the push service to call: only real ones are kept.
+        if ("WEB".equals(req.platform()) && !WebPushService.validSubscription(req.token())) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
         DeviceToken entry = repository.findByOwnerEmailAndToken(auth.getName(), req.token())
                 .orElseGet(DeviceToken::new);
         entry.setOwnerEmail(auth.getName());

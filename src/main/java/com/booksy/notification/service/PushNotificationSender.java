@@ -45,9 +45,27 @@ public class PushNotificationSender {
     @Value("${notification.push.fcm-server-key:}")
     private String fcmServerKey;
 
+    /** Browser (web push) subscriptions: independent of the FCM/Expo switch; VAPID keys self-generate. */
+    @org.springframework.beans.factory.annotation.Autowired
+    private WebPushService webPush;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.booksy.notification.repository.DeviceTokenRepository deviceTokens;
+
     /** Fire-and-forget: a push failure must never affect the email channel or the caller. */
     @Async
     public void send(String deviceToken, String title, String body) {
+        if (WebPushService.isSubscription(deviceToken)) {
+            int status = webPush.send(deviceToken, title, body);
+            if (status == 404 || status == 410) {
+                // The browser dropped this subscription: stop sending to it.
+                for (var d : deviceTokens.findByToken(deviceToken)) {
+                    d.setActive(false);
+                    deviceTokens.save(d);
+                }
+            }
+            return;
+        }
         if (!pushEnabled) {
             log.info("Push disabled. Would send '{}' to device token {}", title, mask(deviceToken));
             return;

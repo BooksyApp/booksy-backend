@@ -78,6 +78,20 @@ class AppAudienceHubPagesTest {
     }
 
     @Test
+    @DisplayName("web push: a customer (web) and a staff member (hub) can subscribe; admin cannot")
+    void pushSubscriptionRoutesAreWebAndHub() {
+        for (String m : List.of("GET", "POST", "DELETE")) {
+            assertThat(AppAudience.allowedFor(m, "/api/notifications/device-tokens")).contains(AppAudience.WEB, AppAudience.HUB)
+                    .doesNotContain(AppAudience.ADMIN);
+        }
+        assertThat(AppAudience.allowedFor("GET", "/api/notifications/device-tokens/web-push-key"))
+                .contains(AppAudience.WEB, AppAudience.HUB).doesNotContain(AppAudience.ADMIN);
+        // The rest of /api/notifications stays closed to customers.
+        assertThat(AppAudience.allowedFor("GET", "/api/notifications/settings")).doesNotContain(AppAudience.WEB);
+        assertThat(AppAudience.allowedFor("POST", "/api/notifications/booking-event")).containsExactly(AppAudience.ADMIN);
+    }
+
+    @Test
     @DisplayName("customer messaging accepts a web token only")
     void customerMessagingIsWebOnly() {
         assertThat(AppAudience.allowedFor("POST", "/api/messaging/conversations")).containsExactly(AppAudience.WEB);
