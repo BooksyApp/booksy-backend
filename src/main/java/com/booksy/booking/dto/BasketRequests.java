@@ -33,4 +33,17 @@ public final class BasketRequests {
             @Size(max = 64) String holderKey,
             @Size(max = 32) String source,
             @Size(max = 500) String clientAddress) {}
+
+    /** POST /api/public/studios/{studioId}/basket/holds: hold the chosen chain for five minutes. */
+    public record Hold(
+            @NotBlank String date,
+            @NotBlank String startTime,
+            @NotEmpty @Size(max = 6) @Valid List<CartBookingItemRequest> items,
+            @NotBlank @Size(max = 64) String holderKey) {}
+
+    /** Move a whole visit: customer (POST /api/customer/bookings/visit/{visitId}/reschedule) or salon (PUT /api/bookings/visit/{visitId}/reschedule, businessId required). */
+    public record Move(
+            @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,
+            @NotBlank String appointmentDate,
+            @NotBlank String startTime) {}
 }

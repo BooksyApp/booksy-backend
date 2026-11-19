@@ -69,6 +69,18 @@ public class CustomerBookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createCart(auth.getName(), body));
     }
 
+    /** Move a whole multi-service visit to a new start; the chain is planned again. */
+    @PostMapping("/bookings/visit/{visitId}/reschedule")
+    public ResponseEntity<Map<String, Object>> rescheduleMyVisit(
+            Authentication auth, @PathVariable java.util.UUID visitId,
+            @Valid @RequestBody com.booksy.booking.dto.BasketRequests.Move body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(customerBookings.rescheduleVisit(auth.getName(), null, visitId,
+                body.appointmentDate(), body.startTime()));
+    }
+
     /** POST /api/customer/bookings/basket: several services, a master (or "any") each, one visit, all or nothing. */
     @PostMapping("/bookings/basket")
     public ResponseEntity<Map<String, Object>> createMyBasketBooking(

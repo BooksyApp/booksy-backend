@@ -61,6 +61,9 @@ public class SlotHoldService {
     // FG-W3-01: plans the segments of a package so every one of them can be held.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PackagePlanner packagePlanner;
+    // A multi-service basket: every part is held with the master the planner picked.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BasketSearchService basketSearch;
 
     @org.springframework.beans.factory.annotation.Autowired
     public SlotHoldService(JdbcTemplate jdbc, AvailabilityCalculationService availability,
@@ -190,6 +193,35 @@ public class SlotHoldService {
                     holderKey, Timestamp.from(expires));
         }
         return new HoldResult(first, expires);
+    }
+
+    /**
+     * Hold every part of a multi-service basket (the planner's masters, back to back) for the same five
+     * minutes under one holder key; a new set replaces the old. The returned plan says who was held.
+     */
+    @Transactional
+    public Object[] holdBasket(long studioId, List<BasketPlanner.Item> items, LocalDate date, LocalTime start,
+                               String holderKey, boolean skipNotice) {
+        requireHolderKey(holderKey);
+        if (basketSearch == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No basket search");
+        jdbc.query("SELECT pg_advisory_xact_lock(?)",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> { }, studioId);
+        jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holderKey);
+        BasketPlanner.Ctx ctx = basketSearch.ctx(studioId, date, holderKey, skipNotice, java.util.Set.of());
+        BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, items, start)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE));
+        Instant expires = clock.instant().plusSeconds(HOLD_MINUTES * 60L);
+        UUID first = null;
+        for (BasketPlanner.Segment sg : plan.segments()) {
+            UUID id = UUID.randomUUID();
+            if (first == null) first = id;
+            jdbc.update("INSERT INTO slot_holds (id, business_id, staff_id, service_ids, appointment_date, "
+                            + "start_time, end_time, holder_key, expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    id, studioId, sg.staffId(), String.valueOf(sg.serviceId()),
+                    java.sql.Date.valueOf(date), java.sql.Time.valueOf(sg.start()), java.sql.Time.valueOf(sg.end()),
+                    holderKey, Timestamp.from(expires));
+        }
+        return new Object[] {new HoldResult(first, expires), plan};
     }
 
     /** Release a hold; only its owner can. Idempotent. A package hold is a set: it goes together. */

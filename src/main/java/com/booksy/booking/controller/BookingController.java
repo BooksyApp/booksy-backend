@@ -72,6 +72,8 @@ public class BookingController {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // salon/staff names for the email
     private final com.booksy.business.api.BusinessPolicyApi businessPolicyApi;
     private final com.booksy.booking.service.WaitlistService waitlist;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.booking.service.CustomerBookingService customerBookingService;   // moves a whole visit
     private final com.booksy.booking.api.BookingRefs bookingRefs;
     private final BookingOverridePolicy overridePolicy;
     private final com.booksy.platform.audit.AuditLogService audit;
@@ -334,6 +336,18 @@ public class BookingController {
         Appointment refreshed = appointments.findById(bookingId);
         publishAppointmentUpdate(refreshed != null ? refreshed : updated);
         return refreshed != null ? refreshed : updated;
+    }
+
+    /** The salon moves a whole multi-service visit (body businessId is checked against every part). */
+    @PutMapping("/visit/{visitId}/reschedule")
+    public Map<String, Object> rescheduleVisit(@PathVariable java.util.UUID visitId,
+            @org.springframework.web.bind.annotation.RequestBody @jakarta.validation.Valid com.booksy.booking.dto.BasketRequests.Move body) {
+        if (body.businessId() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "businessId is required");
+        }
+        return customerBookingService.rescheduleVisit(null, body.businessId(), visitId,
+                body.appointmentDate(), body.startTime());
     }
 
     @PutMapping("/{bookingId}/confirm")

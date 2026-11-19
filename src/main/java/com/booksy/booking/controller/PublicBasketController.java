@@ -41,4 +41,27 @@ public class PublicBasketController {
         return search.slots(studioId, com.booksy.util.TimeParsing.parseDate(body.date(), "date"), items,
                 body.holderKey(), vip);
     }
+
+    private final com.booksy.booking.service.SlotHoldService holds;
+
+    /** Hold every part of the chosen chain (the planner's masters) for five minutes while the customer confirms. */
+    @PostMapping("/api/public/studios/{studioId}/basket/holds")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public Map<String, Object> hold(
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
+            @RequestBody @Valid BasketRequests.Hold body,
+            Authentication auth) {
+        boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
+        List<BasketPlanner.Item> items = body.items().stream()
+                .map(i -> new BasketPlanner.Item(i.serviceId(),
+                        i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
+                .toList();
+        Object[] r = holds.holdBasket(studioId, items, com.booksy.util.TimeParsing.parseDate(body.date(), "date"),
+                com.booksy.util.TimeParsing.parseTime(body.startTime(), "startTime"), body.holderKey(), vip);
+        var hr = (com.booksy.booking.service.SlotHoldService.HoldResult) r[0];
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("holdId", hr.holdId().toString());
+        out.put("expiresAt", hr.expiresAt());
+        return out;
+    }
 }

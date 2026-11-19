@@ -588,9 +588,21 @@ public class AvailabilityCalculationService {
         return out;
     }
 
+    /**
+     * Appointments this thread's search must treat as not there: a visit being moved is planned as if its own
+     * rows were already gone. Always set and cleared by the one caller (try/finally); empty otherwise.
+     */
+    public static final ThreadLocal<java.util.Set<Long>> IGNORED_APPOINTMENTS =
+            ThreadLocal.withInitial(java.util.Set::of);
+
     private List<Appointment> bookedAppointments(int businessId, LocalDate date) {
         try {
-            return appointmentRepository.findByBusinessIdAndAppointmentDate(businessId, date);
+            List<Appointment> all = appointmentRepository.findByBusinessIdAndAppointmentDate(businessId, date);
+            java.util.Set<Long> ignored = IGNORED_APPOINTMENTS.get();
+            if (ignored.isEmpty() || all == null) return all;
+            List<Appointment> kept = new ArrayList<>();
+            for (Appointment a : all) if (a.getId() == null || !ignored.contains(a.getId())) kept.add(a);
+            return kept;
         } catch (Exception e) {
             log.debug("Could not load appointments for business {} on {}: {}", businessId, date, e.getMessage());
             return new ArrayList<>();

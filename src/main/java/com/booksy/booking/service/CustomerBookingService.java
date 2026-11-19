@@ -191,6 +191,13 @@ public class CustomerBookingService {
     private final PackagePlanner packagePlanner;   // FG-W3-01: availability and staffing of package services
     private final StaffAssignmentService staffAssignment;   // who gets a "no preference" booking
     private final BasketSearchService basketSearch;   // one combined search / plan for a multi-service basket
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate tx;   // null in unit tests: run directly
+
+    private <T> T inTx(java.util.function.Supplier<T> work) {
+        return tx == null ? work.get() : tx.execute(status -> work.get());
+    }
+   // one combined search / plan for a multi-service basket
 
     /** Masters an automatic assignment must skip because they lost a race for the slot (this thread only). */
     private static final ThreadLocal<java.util.Set<Long>> AUTO_EXCLUDED = ThreadLocal.withInitial(java.util.HashSet::new);
@@ -662,40 +669,51 @@ public class CustomerBookingService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
                             "That time is not available for this basket. Please pick one of the times offered."));
             java.util.UUID visitId = java.util.UUID.randomUUID();
-            List<Map<String, Object>> createdItems = new ArrayList<>();
-            List<Long> createdIds = new ArrayList<>();
             List<BasketPlanner.Segment> segs = plan.segments();
-            boolean retry = false;
-            for (int i = 0; i < segs.size(); i++) {
-                BasketPlanner.Segment sg = segs.get(i);
-                CartBookingItemRequest item = req.items().get(sg.index());
-                CustomerBookingCreateRequest segReq = new CustomerBookingCreateRequest(
-                        req.businessId(), sg.serviceId(), (int) sg.staffId(), req.clientName(),
-                        date.toString(), sg.start().toString(), sg.end().toString(), null, req.locale(),
-                        null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
-                        null, req.holderKey(), null, item.answers(), req.source(), req.clientAddress());
-                try {
-                    Map<String, Object> result = createOccurrence(email, segReq, null, visitId, null);
-                    Long id = internalIdOf(result);
-                    createdIds.add(id);
-                    if (sg.autoAssigned()) {
-                        jdbcTemplate.update("UPDATE appointments SET staff_auto_assigned = true WHERE id = ?", id);
-                        result.put("staffAutoAssigned", true);
+            int[] failedAt = {-1};
+            Map<String, Object> created;
+            try {
+                // ONE transaction for every part: any failure rolls all of them back, nothing is left to delete
+                // and nothing is sent (notifications and live-calendar pushes wait for the commit).
+                created = inTx(() -> {
+                    List<Map<String, Object>> createdItems = new ArrayList<>();
+                    List<Long> createdIds = new ArrayList<>();
+                    for (int i = 0; i < segs.size(); i++) {
+                        BasketPlanner.Segment sg = segs.get(i);
+                        failedAt[0] = i;
+                        CartBookingItemRequest item = req.items().get(sg.index());
+                        CustomerBookingCreateRequest segReq = new CustomerBookingCreateRequest(
+                                req.businessId(), sg.serviceId(), (int) sg.staffId(), req.clientName(),
+                                date.toString(), sg.start().toString(), sg.end().toString(), null, req.locale(),
+                                null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
+                                null, req.holderKey(), null, item.answers(), req.source(), req.clientAddress());
+                        Map<String, Object> result = createOccurrence(email, segReq, null, visitId, null);
+                        Long id = internalIdOf(result);
+                        createdIds.add(id);
+                        if (sg.autoAssigned()) {
+                            jdbcTemplate.update("UPDATE appointments SET staff_auto_assigned = true WHERE id = ?", id);
+                            result.put("staffAutoAssigned", true);
+                        }
+                        createdItems.add(result);
                     }
-                    createdItems.add(result);
-                } catch (ResponseStatusException e) {
-                    for (Long id : createdIds) appointmentRepository.deleteById(id);
-                    log.info("Basket visit {} rolled back at item {} of {}: {}", visitId, i + 1, segs.size(), e.getReason());
-                    if (attempt < 3 && sg.autoAssigned() && e.getStatusCode().value() == 409) {
-                        banned.add(sg.index() + ":" + sg.staffId());
-                        retry = true;
-                        break;
-                    }
-                    throw new ResponseStatusException(e.getStatusCode(),
-                            "Service " + (sg.index() + 1) + " of " + segs.size() + " could not be scheduled: " + e.getReason());
+                    Map<String, Object> out = new HashMap<>();
+                    out.put("ids", createdIds);
+                    out.put("items", createdItems);
+                    return out;
+                });
+            } catch (ResponseStatusException e) {
+                BasketPlanner.Segment sg = segs.get(Math.max(0, failedAt[0]));
+                log.info("Basket visit {} rolled back at item {} of {}: {}", visitId, failedAt[0] + 1, segs.size(), e.getReason());
+                if (attempt < 3 && sg.autoAssigned() && e.getStatusCode().value() == 409) {
+                    banned.add(sg.index() + ":" + sg.staffId());
+                    continue;
                 }
+                throw new ResponseStatusException(e.getStatusCode(),
+                        "Service " + (sg.index() + 1) + " of " + segs.size() + " could not be scheduled: " + e.getReason());
             }
-            if (retry) continue;
+            @SuppressWarnings("unchecked") List<Long> createdIds = (List<Long>) created.get("ids");
+            @SuppressWarnings("unchecked") List<Map<String, Object>> createdItems = (List<Map<String, Object>>) created.get("items");
+            // The money part runs after the commit: the rows exist, then one deposit is asked for the whole visit.
             String depositCheckoutUrl = collectGroupDeposit(createdIds, email, null, null);
             if (req.holderKey() != null && !req.holderKey().isBlank()) slotHolds.consumeAll(req.holderKey());
             BigDecimal total = BigDecimal.ZERO;
@@ -712,6 +730,109 @@ public class CustomerBookingService {
             createdItems.forEach(CustomerBookingService::publicResult);
             resp.put("items", createdItems);
             return resp;
+        }
+    }
+
+    /**
+     * Move a whole multi-service visit to a new start: the chain is planned again (the visit's own rows count as
+     * free) and the SAME appointments are updated in place, in one transaction, so deposits and payments stay
+     * attached. "any" parts may get a different master; a part the customer pinned keeps theirs. 409 when the
+     * chain no longer fits. {@code owner} is the customer's email, or null for the salon (businessId given).
+     */
+    public Map<String, Object> rescheduleVisit(String ownerEmail, Long salonId, java.util.UUID visitId,
+                                               String newDate, String newStart) {
+        List<Appointment> rows = new ArrayList<>(appointmentRepository.findAllById(
+                jdbcTemplate.queryForList("SELECT id FROM appointments WHERE visit_id = ?", Long.class, visitId)));
+        rows.removeIf(a -> "CANCELLED".equals(a.getStatus()) || "COMPLETED".equals(a.getStatus()));
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found");
+        long businessId = rows.get(0).getBusinessId();
+        for (Appointment a : rows) {
+            boolean mine = ownerEmail != null
+                    ? a.getClientEmail() != null && a.getClientEmail().equalsIgnoreCase(ownerEmail)
+                    : salonId != null && a.getBusinessId() == salonId;
+            if (!mine || a.getBusinessId() != businessId) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This visit does not belong to you");
+            }
+            if (a.getPackageServiceId() != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "A package visit cannot be moved. Cancel it and book a new time.");
+            }
+        }
+        rows.sort(java.util.Comparator.comparing(Appointment::getStartTime).thenComparing(Appointment::getId));
+        LocalDate date = TimeParsing.parseDate(newDate, "appointmentDate");
+        LocalTime start = TimeParsing.parseTime(newStart, "startTime");
+        boolean vip = ownerEmail != null && clientService.isVipClient(businessId, ownerEmail);
+        LocalDateTime when = LocalDateTime.of(date, start);
+        if (when.isBefore(SalonClock.nowAt(jdbcTemplate, businessId))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot reschedule to a time in the past");
+        }
+        if (ownerEmail != null) requireWithinBookingWindow(businessId, when, vip);
+        List<BasketPlanner.Item> items = new ArrayList<>();
+        for (Appointment a : rows) {
+            items.add(new BasketPlanner.Item(a.getServiceId(), a.isStaffAutoAssigned() ? null : a.getStaffId()));
+        }
+        java.util.Set<Long> own = new java.util.HashSet<>();
+        for (Appointment a : rows) own.add(a.getId());
+        java.util.Set<String> banned = new java.util.HashSet<>();
+        AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
+        try {
+            for (int attempt = 0; ; attempt++) {
+                BasketPlanner.Ctx ctx = basketSearch.ctx(businessId, date, null, vip, banned);
+                BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, items, start)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                                "That time is not available for the whole visit. Please pick another."));
+                List<LocalDate> oldDates = new ArrayList<>();
+                List<LocalTime> oldStarts = new ArrayList<>();
+                List<Long> oldStaff = new ArrayList<>();
+                for (Appointment a : rows) { oldDates.add(a.getAppointmentDate()); oldStarts.add(a.getStartTime()); oldStaff.add(a.getStaffId()); }
+                int[] at = {-1};
+                try {
+                    inTx(() -> {
+                        // Park every row far away first so moving one never collides with a sibling that has not moved yet.
+                        for (int i = 0; i < rows.size(); i++) {
+                            jdbcTemplate.update("UPDATE appointments SET appointment_date = DATE '2999-01-01' + ? WHERE id = ?",
+                                    i, rows.get(i).getId());
+                        }
+                        for (int i = 0; i < rows.size(); i++) {
+                            at[0] = i;
+                            BasketPlanner.Segment sg = plan.segments().get(i);
+                            jdbcTemplate.update("UPDATE appointments SET appointment_date = ?, start_time = ?, end_time = ?, "
+                                            + "staff_id = ?, reminder_sent = false WHERE id = ?",
+                                    date, sg.start(), sg.end(), sg.staffId(), rows.get(i).getId());
+                        }
+                        return null;
+                    });
+                } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                    BasketPlanner.Segment sg = plan.segments().get(Math.max(0, at[0]));
+                    if (attempt < 3 && sg.autoAssigned()) {
+                        banned.add(sg.index() + ":" + sg.staffId());
+                        continue;
+                    }
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                }
+                // Committed. Tell the customer once, free the old times for the waitlist, refresh the calendar.
+                List<Map<String, Object>> out = new ArrayList<>();
+                for (int i = 0; i < rows.size(); i++) {
+                    Appointment fresh = appointmentRepository.findById(rows.get(i).getId()).orElse(rows.get(i));
+                    broadcast(fresh);
+                    if (i == 0) notifyCustomer(fresh, "RESCHEDULED");
+                    waitlistService.onSlotFreed(fresh.getBusinessId(), fresh.getServiceId(), oldDates.get(i),
+                            oldStaff.get(i), oldStarts.get(i));
+                    Map<String, Object> m = basketSearch.segmentRow(plan.segments().get(i));
+                    m.put("id", fresh.getPublicId());
+                    out.add(m);
+                }
+                Map<String, Object> resp = new HashMap<>();
+                resp.put("visitId", visitId.toString());
+                resp.put("appointmentDate", date.toString());
+                resp.put("startTime", plan.start().toString());
+                resp.put("endTime", plan.end().toString());
+                resp.put("items", out);
+                log.info("Visit {} rescheduled to {} {} ({} parts)", visitId, date, start, rows.size());
+                return resp;
+            }
+        } finally {
+            AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
         }
     }
 
@@ -2240,10 +2361,31 @@ public class CustomerBookingService {
      * using the same topics the admin BookingController publishes to, so a booking
      * made from the customer app appears without a manual refresh.
      */
+    /** True while an after-commit callback runs, so what it triggers is sent now, not queued again. */
+    private static final ThreadLocal<Boolean> IN_AFTER_COMMIT = ThreadLocal.withInitial(() -> false);
+
+    /** Inside a transaction a booking's side effects wait for the commit (a rollback must send nothing). */
+    private static boolean deferToCommit(Runnable r) {
+        if (!IN_AFTER_COMMIT.get()
+                && org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            IN_AFTER_COMMIT.set(true);
+                            try { r.run(); } finally { IN_AFTER_COMMIT.set(false); }
+                        }
+                    });
+            return true;
+        }
+        return false;
+    }
+
     private void broadcast(Appointment appt) {
         if (appt == null) {
             return;
         }
+        if (deferToCommit(() -> broadcast(appt))) return;
         if (appointmentTopics != null) appointmentTopics.publish(appt);
         else com.booksy.booking.service.AppointmentTopics.legacy(messagingTemplate, appt);
     }
@@ -2259,6 +2401,7 @@ public class CustomerBookingService {
         if (appt == null) {
             return;
         }
+        if (deferToCommit(() -> notifyCustomer(appt, kind))) return;
         // FG-W3-01: one message per package visit, sent for its lead segment, naming the package
         // and spanning the whole visit; the other segments stay quiet.
         if (appt.getPackageServiceId() != null) {
@@ -2334,7 +2477,7 @@ public class CustomerBookingService {
                 appt.getStaffId(), appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
                 "CANCELLED".equals(kind) ? cancelTextOf(appt) : null);
         Runnable send = () -> bookingNotifications.salonAlert(alert);
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+        if (!IN_AFTER_COMMIT.get() && org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
                         @Override
