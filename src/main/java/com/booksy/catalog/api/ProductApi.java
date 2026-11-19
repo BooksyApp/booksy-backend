@@ -15,6 +15,13 @@ public interface ProductApi {
     void decrementStock(long productId, int quantity);
 
     /**
+     * Put stock back for a refunded product line (FG-W6-08). Unlike {@link #decrementStock}
+     * this is not best-effort: a refund must not be recorded while its stock is not returned,
+     * so a product that is not this business's throws and the refund rolls back.
+     */
+    void restoreStock(long businessId, long productId, int quantity);
+
+    /**
      * Take out the product a sale's <em>services</em> consumed — the 60ml of tube stock a
      * colour gets through, as opposed to the bottle sold over the counter, which
      * {@link #decrementStock} already covered.

@@ -79,6 +79,14 @@ public class ProductService {
         });
     }
 
+    /** FG-W6-08: a refunded product goes back on the shelf. Tenant-checked; throws if not this salon's. */
+    @Transactional
+    public void restoreStock(long businessId, long productId, int quantity) {
+        Product p = find(productId, businessId);
+        p.setQuantityOnHand(p.getQuantityOnHand() + Math.max(1, quantity));
+        repository.save(p);
+    }
+
     private Product find(Long id, Long businessId) {
         Product p = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));

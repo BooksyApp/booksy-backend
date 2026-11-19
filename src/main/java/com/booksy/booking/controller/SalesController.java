@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.SaleRequest;
 import com.booksy.booking.service.InvoiceService;
+import com.booksy.booking.service.SaleRefundService;
 import com.booksy.booking.service.SalesService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
@@ -36,10 +37,12 @@ public class SalesController {
 
     private final SalesService sales;
     private final InvoiceService invoices;
+    private final SaleRefundService saleRefunds;
 
-    public SalesController(SalesService sales, InvoiceService invoices) {
+    public SalesController(SalesService sales, InvoiceService invoices, SaleRefundService saleRefunds) {
         this.sales = sales;
         this.invoices = invoices;
+        this.saleRefunds = saleRefunds;
     }
 
     @GetMapping("/business/{businessId}")
@@ -82,6 +85,24 @@ public class SalesController {
     public Map<String, Object> createSale(@Valid @RequestBody SaleRequest body,
                                           @RequestHeader(value = "Idempotency-Key", required = false) String idemKey) {
         return sales.create(body, idemKey);
+    }
+
+    /** FG-W6-08: what is left to refund on a sale, its refunds, and whether it was paid online. */
+    @GetMapping("/{id}/refunds")
+    public Map<String, Object> refundSummary(@PathVariable @IdOf(PublicIdKind.SALE) long id) {
+        return saleRefunds.summary(id);
+    }
+
+    /**
+     * FG-W6-08: refund a completed sale, fully or partly. Body: {@code lines} (sale item id +
+     * quantity) or {@code amount}; {@code method} (CASH, CARD_TERMINAL, CHECK); {@code reason}
+     * (required); {@code staffId} of the owner or manager making the refund.
+     */
+    @PostMapping("/{id}/refunds")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> refund(@PathVariable @IdOf(PublicIdKind.SALE) long id,
+                                      @RequestBody SaleRefundService.RefundRequest body) {
+        return saleRefunds.refund(id, body);
     }
 
     @DeleteMapping("/{id}")

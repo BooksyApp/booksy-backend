@@ -1,0 +1,214 @@
+package com.booksy.booking.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.catalog.api.ProductApi;
+import com.booksy.platform.audit.AuditLogService;
+
+/**
+ * FG-W6-08: refund a completed till sale, fully or in part, at the till.
+ *
+ * <p>Chosen by lines (quantities of sale items, priced at list price and prorated for the sale's
+ * discount, tip excluded) or by a typed amount. Stored as a {@code sale_refunds} row plus a
+ * negative {@code sale_payments} row, so the day's takings net out by method. Product lines put
+ * their stock back. Owner or manager only; a reason is required. Sales paid online are refused:
+ * they are refunded through the payment provider by hand.
+ */
+@Service
+public class SaleRefundService {
+
+    private static final Set<String> METHODS = Set.of("CASH", "CARD_TERMINAL", "CHECK");
+    private static final BigDecimal CENT = new BigDecimal("0.01");
+
+    private final JdbcTemplate jdbc;
+    private final ProductApi productApi;
+    private final AuditLogService audit;
+
+    public SaleRefundService(JdbcTemplate jdbc, ProductApi productApi, AuditLogService audit) {
+        this.jdbc = jdbc;
+        this.productApi = productApi;
+        this.audit = audit;
+    }
+
+    /** What is left to refund on a sale, and whether it was paid online. */
+    public Map<String, Object> summary(long saleId) {
+        Map<String, Object> sale = loadSale(saleId);
+        BigDecimal total = money(sale.get("total"));
+        BigDecimal refunded = refundedSoFar(saleId);
+        boolean online = isOnline(sale.get("appointment_id"));
+        List<Map<String, Object>> refunds = jdbc.queryForList(
+                "SELECT amount, method, reason, created_at FROM sale_refunds WHERE sale_id = ? ORDER BY created_at DESC, id DESC",
+                saleId);
+        return Map.of("status", String.valueOf(sale.get("status")), "total", total, "refunded", refunded,
+                "refundable", total.subtract(refunded).max(BigDecimal.ZERO), "onlinePayment", online,
+                "refunds", refunds);
+    }
+
+    @Transactional
+    public Map<String, Object> refund(long saleId, RefundRequest req) {
+        if (req == null) throw bad("Request body is required");
+        String reason = req.reason() == null ? "" : req.reason().trim();
+        if (reason.isEmpty()) throw bad("A reason is required");
+        if (reason.length() > 255) throw bad("Reason must be at most 255 characters");
+        String method = req.method() == null || req.method().isBlank() ? "CASH" : req.method().trim().toUpperCase();
+        if (!METHODS.contains(method)) throw bad("Refund method must be CASH, CARD_TERMINAL or CHECK");
+
+        // Lock the sale row so two refunds cannot both see the same amount left to refund.
+        Map<String, Object> sale = jdbc.queryForList(
+                "SELECT id, business_id, status, total, subtotal, tip_amount, appointment_id FROM sales WHERE id = ? FOR UPDATE",
+                saleId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found"));
+        long businessId = ((Number) sale.get("business_id")).longValue();
+        requireOwnerOrManager(businessId, req.staffId());
+
+        if (!"COMPLETED".equals(String.valueOf(sale.get("status")))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a completed sale can be refunded");
+        }
+        if (isOnline(sale.get("appointment_id"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This sale was paid online. Refund via provider manually.");
+        }
+
+        BigDecimal total = money(sale.get("total"));
+        BigDecimal refunded = refundedSoFar(saleId);
+        BigDecimal refundable = total.subtract(refunded);
+        if (refundable.compareTo(CENT) < 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This sale is already fully refunded");
+        }
+
+        List<LineRefund> lines = new ArrayList<>();
+        BigDecimal amount;
+        if (req.lines() != null && !req.lines().isEmpty()) {
+            // Line prices are list prices; prorate them for the sale's discount. Tip is never refunded here.
+            BigDecimal subtotal = money(sale.get("subtotal"));
+            BigDecimal tip = money(sale.get("tip_amount"));
+            BigDecimal net = subtotal.signum() > 0
+                    ? total.subtract(tip).divide(subtotal, 10, RoundingMode.HALF_UP) : BigDecimal.ONE;
+            amount = BigDecimal.ZERO;
+            for (LineRequest l : req.lines()) {
+                if (l == null || l.saleItemId() == null || l.quantity() == null || l.quantity() <= 0) {
+                    throw bad("Each refund line needs a sale item and a quantity above 0");
+                }
+                Map<String, Object> item = jdbc.queryForList(
+                        "SELECT id, service_type, service_id, quantity, unit_price FROM sale_items WHERE id = ? AND sale_id = ?",
+                        l.saleItemId(), saleId).stream().findFirst()
+                        .orElseThrow(() -> bad("A refund line is not on this sale"));
+                int itemQty = item.get("quantity") == null ? 1 : ((Number) item.get("quantity")).intValue();
+                long alreadyQty = ((Number) jdbc.queryForObject(
+                        "SELECT COALESCE(SUM(quantity), 0) FROM sale_refund_lines WHERE sale_item_id = ?",
+                        Long.class, l.saleItemId())).longValue();
+                if (l.quantity() + alreadyQty > itemQty) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Only " + (itemQty - alreadyQty) + " left to refund on this line");
+                }
+                BigDecimal lineAmount = money(item.get("unit_price")).multiply(BigDecimal.valueOf(l.quantity()))
+                        .multiply(net).setScale(2, RoundingMode.HALF_UP);
+                amount = amount.add(lineAmount);
+                lines.add(new LineRefund(l.saleItemId(), l.quantity(), lineAmount,
+                        String.valueOf(item.get("service_type")),
+                        item.get("service_id") == null ? null : ((Number) item.get("service_id")).longValue()));
+            }
+            amount = amount.setScale(2, RoundingMode.HALF_UP);
+        } else {
+            amount = money(req.amount());
+        }
+
+        if (amount.compareTo(CENT) < 0) throw bad("Pick lines or enter an amount above 0");
+        if (amount.compareTo(refundable) > 0) {
+            throw bad("Refund " + amount + " is more than the " + refundable + " left to refund");
+        }
+
+        Long refundId = jdbc.queryForObject(
+                "INSERT INTO sale_refunds (business_id, sale_id, amount, method, reason, staff_id) "
+                + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+                Long.class, businessId, saleId, amount, method, reason, req.staffId());
+        for (LineRefund l : lines) {
+            jdbc.update("INSERT INTO sale_refund_lines (refund_id, sale_item_id, quantity, amount) VALUES (?, ?, ?, ?)",
+                    refundId, l.saleItemId(), l.quantity(), l.amount());
+            if ("PRODUCT".equalsIgnoreCase(l.serviceType()) && l.productId() != null) {
+                productApi.restoreStock(businessId, l.productId(), l.quantity());
+            }
+        }
+        jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?, ?, ?, ?)",
+                saleId, method, amount.negate(), "REFUND:" + refundId);
+
+        BigDecimal refundedNow = refunded.add(amount);
+        if (refundedNow.compareTo(total) >= 0) {
+            jdbc.update("UPDATE sales SET status = 'REFUNDED' WHERE id = ?", saleId);
+        }
+        audit.record(businessId, null, "POST", "sale", String.valueOf(saleId), "/api/sales/" + saleId + "/refunds",
+                200, "Refund " + amount + " " + method + " by staff " + req.staffId() + ": " + reason);
+
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("amount", amount);
+        out.put("method", method);
+        out.put("saleStatus", refundedNow.compareTo(total) >= 0 ? "REFUNDED" : "COMPLETED");
+        out.put("refunded", refundedNow);
+        out.put("refundable", total.subtract(refundedNow).max(BigDecimal.ZERO));
+        return out;
+    }
+
+    /** Owner or manager of the sale's own salon. The staff id comes from the till (see the controller notes). */
+    private void requireOwnerOrManager(long businessId, Long staffId) {
+        if (staffId == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT s.business_id, s.role, r.is_owner, r.name FROM staff s "
+                + "LEFT JOIN business_roles r ON r.id = s.role_id WHERE s.id = ?", staffId);
+        if (rows.isEmpty() || ((Number) rows.get(0).get("business_id")).longValue() != businessId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+        }
+        Map<String, Object> r = rows.get(0);
+        boolean owner = "OWNER".equalsIgnoreCase(String.valueOf(r.get("role"))) || Boolean.TRUE.equals(r.get("is_owner"));
+        boolean manager = "MANAGER".equalsIgnoreCase(String.valueOf(r.get("role")))
+                || "manager".equalsIgnoreCase(String.valueOf(r.get("name")));
+        if (!owner && !manager) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owner or a manager can refund");
+    }
+
+    private Map<String, Object> loadSale(long saleId) {
+        return jdbc.queryForList("SELECT id, business_id, status, total, appointment_id FROM sales WHERE id = ?", saleId)
+                .stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sale not found"));
+    }
+
+    private BigDecimal refundedSoFar(long saleId) {
+        BigDecimal v = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(-amount), 0) FROM sale_payments WHERE sale_id = ? AND amount < 0",
+                BigDecimal.class, saleId);
+        return v == null ? BigDecimal.ZERO : v.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private boolean isOnline(Object appointmentId) {
+        if (appointmentId == null) return false;
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM appointments WHERE id = ? AND stripe_payment_intent IS NOT NULL",
+                Integer.class, ((Number) appointmentId).longValue());
+        return n != null && n > 0;
+    }
+
+    private static BigDecimal money(Object v) {
+        if (v == null) return BigDecimal.ZERO;
+        if (v instanceof BigDecimal b) return b.setScale(2, RoundingMode.HALF_UP);
+        return new BigDecimal(String.valueOf(v)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static ResponseStatusException bad(String msg) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
+    }
+
+    /** One refunded line: a sale item and how many of it. */
+    public record LineRequest(Long saleItemId, Integer quantity) {}
+
+    public record RefundRequest(List<LineRequest> lines, BigDecimal amount, String method, String reason, Long staffId) {}
+
+    private record LineRefund(long saleItemId, int quantity, BigDecimal amount, String serviceType, Long productId) {}
+}

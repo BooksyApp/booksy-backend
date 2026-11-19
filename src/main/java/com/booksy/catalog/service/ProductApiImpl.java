@@ -24,6 +24,11 @@ public class ProductApiImpl implements ProductApi {
     }
 
     @Override
+    public void restoreStock(long businessId, long productId, int quantity) {
+        productService.restoreStock(businessId, productId, quantity);
+    }
+
+    @Override
     public void consumeForSale(long businessId, long saleId) {
         try {
             stockService.consumeForSale(businessId, saleId);
