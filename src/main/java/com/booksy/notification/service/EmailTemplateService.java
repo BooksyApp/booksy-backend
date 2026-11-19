@@ -948,6 +948,29 @@ public class EmailTemplateService {
     }
 
     /**
+     * FG-W5-03: the owner's daily stock digest, the first 20 products by name and a count of the rest,
+     * with one button into the hub inventory page.
+     */
+    public Rendered renderLowStockDigest(String email, Long businessId, String salonName, List<String> products) {
+        String lang = accountLang(email, businessId);
+        String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String link = panelUrl(businessId, "/inventory");
+        int count = products.size();
+        String subject = m(lang, "email.lowstock.subject", name, count);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.lowstock.preheader", count), logoUrl())
+                .kicker(m(lang, "email.lowstock.eyebrow") + " · " + name)
+                .hero(m(lang, "email.lowstock.headline", count), m(lang, "email.lowstock.lead"));
+        for (String product : products.subList(0, Math.min(20, count))) {
+            doc.paragraph("• " + product);
+        }
+        if (count > 20) doc.paragraph(m(lang, "email.lowstock.more", count - 20));
+        doc.button(m(lang, "email.lowstock.button"), link)
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link)
+                .footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /**
      * A plain-text email someone else wrote (support replies, platform broadcasts) in booqi's
      * layout, with the footer in the recipient's own language.
      */

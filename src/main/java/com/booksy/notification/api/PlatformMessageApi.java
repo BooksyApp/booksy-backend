@@ -53,6 +53,14 @@ public interface PlatformMessageApi {
                                 List<String> missing);
 
     /**
+     * FG-W5-03: the owner's daily list of products at or below their low-stock level, in the
+     * owner's language. The caller sends it only when the list is not empty.
+     *
+     * @return true when it was queued
+     */
+    boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products);
+
+    /**
      * One recipient of a salon's marketing campaign: the salon's own subject and words in
      * booqi's layout, with the reason and the opt-out link in the footer.
      */

@@ -101,6 +101,13 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products) {
+        if (!deliverable(ownerEmail) || products == null || products.isEmpty()) return false;
+        return queue(ownerEmail, "LOW_STOCK_DIGEST",
+                () -> templates.renderLowStockDigest(ownerEmail.trim(), businessId, salonName, products));
+    }
+
+    @Override
     public boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
         if (!deliverable(email)) return false;
         return queue(email, "MARKETING_CAMPAIGN",
