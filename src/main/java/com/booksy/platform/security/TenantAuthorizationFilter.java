@@ -201,6 +201,9 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             // 1. /owner/{ownerId}: the caller must be that owner.
             Matcher om = OWNER_IN_PATH.matcher(path);
             while (om.find()) {
+                // FG-W5-09: /api/analytics/owner/<report> names a report, not an owner id; the
+                // controller scopes it to the verified X-User-Id.
+                if (path.startsWith("/api/analytics/owner/")) break;
                 long ownerId = refId(om.group(1), "users", res);
                 if (ownerId != userId) { forbid(response, "Not your account"); return; }
             }

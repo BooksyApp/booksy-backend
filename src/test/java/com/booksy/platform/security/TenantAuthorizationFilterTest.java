@@ -253,6 +253,12 @@ class TenantAuthorizationFilterTest {
     }
 
     @Test
+    @DisplayName("the owner's salon comparison report is not read as an owner id")
+    void ownerReportPathAllowed() throws Exception {
+        assertThat(run("GET", "/api/analytics/owner/branch-comparison", OWNER)).isEqualTo(200);
+    }
+
+    @Test
     @DisplayName("a quoted numeric body businessId (Jackson binds it) is checked like a number")
     void quotedBodyBusinessIdChecked() throws Exception {
         assertThat(runWith("POST", "/api/things", OWNER, null, "{\"businessId\":\"99\"}")).isEqualTo(403);
