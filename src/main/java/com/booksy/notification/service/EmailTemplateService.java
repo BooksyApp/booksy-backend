@@ -305,6 +305,29 @@ public class EmailTemplateService {
     }
 
     private String msg(Locale locale, String key, Object... args) {
+        return resolve(key, args, locale);
+    }
+
+    // Operator-edited wording (admin > Notification templates); optional so hand-built tests need not supply it.
+    private MessageOverrides overrides;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOverrides(MessageOverrides overrides) {
+        this.overrides = overrides;
+    }
+
+    /** The operator's text when one exists for this key and language, else the bundled message. */
+    private String resolve(String key, Object[] args, Locale locale) {
+        if (overrides != null) {
+            String custom = overrides.text(key, locale.getLanguage());
+            if (custom != null) {
+                try {
+                    return MessageOverrides.format(custom, locale, args);
+                } catch (Exception ex) {
+                    // a broken override must not stop the email: fall through to the code's text
+                }
+            }
+        }
         return messageSource.getMessage(key, args, locale);
     }
 
@@ -512,7 +535,7 @@ public class EmailTemplateService {
     }
 
     private String m(String lang, String key, Object... args) {
-        return messageSource.getMessage(key, args, Locale.forLanguageTag(lang));
+        return resolve(key, args, Locale.forLanguageTag(lang));
     }
 
     private static String firstName(String full) {
