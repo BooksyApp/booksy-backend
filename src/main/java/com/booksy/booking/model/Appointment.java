@@ -204,6 +204,9 @@ public class Appointment {
     @Column(name = "series_id")   // #278: shared across every occurrence of a recurring booking, else null
     private java.util.UUID seriesId;
 
+    @Column(name = "staff_auto_assigned")   // true when the system picked the master ("any master")
+    private boolean staffAutoAssigned;
+
     @Column(name = "visit_id")   // #281: shared across every service booked in one multi-service visit, else null
     private java.util.UUID visitId;
 
@@ -302,6 +305,8 @@ public class Appointment {
     public void setReminderSent(boolean reminderSent) { this.reminderSent = reminderSent; }
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
+    public void setStaffAutoAssigned(boolean v) { this.staffAutoAssigned = v; }
+    public boolean isStaffAutoAssigned() { return staffAutoAssigned; }
     public void setVisitId(java.util.UUID visitId) { this.visitId = visitId; }
     public void setPackageServiceId(Long v) { this.packageServiceId = v; }
     public void setPackageStep(Integer v) { this.packageStep = v; }

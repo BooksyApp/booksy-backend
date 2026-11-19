@@ -74,5 +74,14 @@ public record BusinessUpdateRequest(
         /** FG-W3-08: ticked health and safety practices (comma-separated codes), null leaves them. */
         @Size(max = 255) String healthSafety,
         /** FG-W3-08: free-text health and safety note, '' clears it. */
-        @Size(max = 2000) String healthSafetyNote
-) {}
+        @Size(max = 2000) String healthSafetyNote,
+        /** How "no preference" bookings are handed out: FAIR_EARNINGS (default), ROUND_ROBIN or PRIORITY. */
+        @jakarta.validation.constraints.Pattern(regexp = "FAIR_EARNINGS|ROUND_ROBIN|PRIORITY") String staffAssignmentMode,
+        /** Two different masters may work on one customer at the same time. */
+        Boolean allowParallelServices
+) {
+    /** Before the assignment settings existed: callers that do not set them. */
+    public BusinessUpdateRequest(String name, String category, String address, String city, String country, String phone, String website, String description, Double latitude, Double longitude, BigDecimal depositPercent, Integer cancellationWindowHours, BigDecimal lateCancellationFee, String coverImageUrl, String currency, BigDecimal taxRate, String logoUrl, String brandColor, String receiptFooter, Boolean onlineBookingEnabled, Integer minBookingNoticeMinutes, Integer maxBookingDaysAhead, String acceptedPaymentMethods, String healthSafety, String healthSafetyNote) {
+        this(name, category, address, city, country, phone, website, description, latitude, longitude, depositPercent, cancellationWindowHours, lateCancellationFee, coverImageUrl, currency, taxRate, logoUrl, brandColor, receiptFooter, onlineBookingEnabled, minBookingNoticeMinutes, maxBookingDaysAhead, acceptedPaymentMethods, healthSafety, healthSafetyNote, null, null);
+    }
+}

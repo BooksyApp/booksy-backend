@@ -69,6 +69,16 @@ public class CustomerBookingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createCart(auth.getName(), body));
     }
 
+    /** POST /api/customer/bookings/basket: several services, a master (or "any") each, one visit, all or nothing. */
+    @PostMapping("/bookings/basket")
+    public ResponseEntity<Map<String, Object>> createMyBasketBooking(
+            Authentication auth, @Valid @RequestBody com.booksy.booking.dto.BasketRequests.Book body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createBasket(auth.getName(), body));
+    }
+
     /**
      * FG-W3-01: POST /api/customer/bookings/package — book a package service (several specialists
      * in one visit, optionally for a party). The server plans who does which step; all-or-nothing.

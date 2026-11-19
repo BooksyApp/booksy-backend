@@ -71,7 +71,7 @@ class BusinessServiceTest {
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq("New name"), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -82,7 +82,7 @@ class BusinessServiceTest {
         // fullAddress (3rd bind param) is assembled the same way createBusiness() does
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq("1 St, Baku, AZ"), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -94,7 +94,7 @@ class BusinessServiceTest {
 
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -104,7 +104,7 @@ class BusinessServiceTest {
 
         verify(jdbc).update(contains("latitude=COALESCE(?,latitude)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -115,7 +115,7 @@ class BusinessServiceTest {
         verify(jdbc).update(contains("deposit_percent=COALESCE(?,deposit_percent)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(new java.math.BigDecimal("20")), eq(24), eq(new java.math.BigDecimal("15.00")),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test

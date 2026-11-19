@@ -41,6 +41,8 @@ public final class PublicRoutes {
                      || path.equals("/api/public/impersonation/exchange")
                      // UX-2: a five-minute slot hold taken before the customer has an account.
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
+                     // One combined time search for a multi-service basket (read-only, a POST for the body).
+                     || (path.startsWith("/api/public/studios/") && path.endsWith("/basket/slots"))
                      // Support without an account (the replies path is guarded by a signed token).
                      || path.equals("/api/public/support/tickets")
                      || (path.startsWith("/api/public/support/tickets/") && path.endsWith("/replies"))

@@ -189,6 +189,12 @@ public class CustomerBookingService {
     private final com.booksy.platform.audit.AuditLogService audit;   // booking history: record each new booking
     private final CancellationFeeService cancellationFees;   // FG-W6-02: deposit retained / fee charged
     private final PackagePlanner packagePlanner;   // FG-W3-01: availability and staffing of package services
+    private final StaffAssignmentService staffAssignment;   // who gets a "no preference" booking
+    private final BasketSearchService basketSearch;   // one combined search / plan for a multi-service basket
+
+    /** Masters an automatic assignment must skip because they lost a race for the slot (this thread only). */
+    private static final ThreadLocal<java.util.Set<Long>> AUTO_EXCLUDED = ThreadLocal.withInitial(java.util.HashSet::new);
+    private static final ThreadLocal<Long> LAST_AUTO = new ThreadLocal<>();
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -304,6 +310,8 @@ public class CustomerBookingService {
             row.put("businessId", a.getBusinessId());
             row.put("serviceId", a.getServiceId());
             row.put("staffId", a.getStaffId());
+            row.put("staffName", staffNameOf(a.getStaffId()));
+            row.put("staffAutoAssigned", a.isStaffAutoAssigned());
             row.put("serviceName", a.getServiceName() != null ? a.getServiceName() : "");
             row.put("appointmentDate", a.getAppointmentDate() != null ? a.getAppointmentDate().toString() : "");
             row.put("startTime", a.getStartTime() != null ? a.getStartTime().toString() : "");
@@ -609,6 +617,114 @@ public class CustomerBookingService {
         return resp;
     }
 
+    private int visitSize(java.util.UUID visitId) {
+        Integer n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM appointments WHERE visit_id = ? AND status <> 'CANCELLED'", Integer.class, visitId);
+        return n == null ? 0 : n;
+    }
+
+    /**
+     * Multi-service basket: several services, each with its own master or "any", planned as one chain
+     * (back to back, or in parallel when the salon allows it) and booked as ONE visit, all or nothing.
+     * The plan is recomputed here with the same planner the slot list uses. When a master the system
+     * picked is taken by someone else in the meantime, the visit is undone and planned again without
+     * that master (three more tries) before the customer hears that the time is gone.
+     */
+    public Map<String, Object> createBasket(String email, com.booksy.booking.dto.BasketRequests.Book req) {
+        requireOnlineBookingOpen(req.businessId());
+        List<BasketPlanner.Item> items = new ArrayList<>();
+        for (CartBookingItemRequest it : req.items()) {
+            Boolean visible = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(is_visible, true) FROM services WHERE id = ? AND business_id = ?",
+                    Boolean.class, it.serviceId(), req.businessId());
+            if (!Boolean.TRUE.equals(visible)) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "A service in the basket cannot be booked online. Please contact the salon.");
+            }
+            items.add(new BasketPlanner.Item(it.serviceId(),
+                    it.staffId() == null || it.staffId() <= 0 ? null : it.staffId().longValue()));
+        }
+        LocalDate date = TimeParsing.parseDate(req.appointmentDate(), "appointmentDate");
+        LocalTime start = TimeParsing.parseTime(req.startTime(), "startTime");
+        boolean vip = clientService.isVipClient(req.businessId(), email);
+        requireWithinBookingWindow(req.businessId(), LocalDateTime.of(date, start), vip);
+
+        java.util.Set<String> banned = new java.util.HashSet<>();
+        for (int attempt = 0; ; attempt++) {
+            BasketPlanner.Ctx ctx = basketSearch.ctx(req.businessId(), date, req.holderKey(), vip, banned);
+            List<BasketPlanner.Issue> issues = basketSearch.planner().issues(ctx, items);
+            if (!issues.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Service " + (issues.get(0).index() + 1) + " cannot be done by the chosen specialist. "
+                                + "Pick another specialist or no preference.");
+            }
+            BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, items, start)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                            "That time is not available for this basket. Please pick one of the times offered."));
+            java.util.UUID visitId = java.util.UUID.randomUUID();
+            List<Map<String, Object>> createdItems = new ArrayList<>();
+            List<Long> createdIds = new ArrayList<>();
+            List<BasketPlanner.Segment> segs = plan.segments();
+            boolean retry = false;
+            for (int i = 0; i < segs.size(); i++) {
+                BasketPlanner.Segment sg = segs.get(i);
+                CartBookingItemRequest item = req.items().get(sg.index());
+                CustomerBookingCreateRequest segReq = new CustomerBookingCreateRequest(
+                        req.businessId(), sg.serviceId(), (int) sg.staffId(), req.clientName(),
+                        date.toString(), sg.start().toString(), sg.end().toString(), null, req.locale(),
+                        null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
+                        null, req.holderKey(), null, item.answers(), req.source(), req.clientAddress());
+                try {
+                    Map<String, Object> result = createOccurrence(email, segReq, null, visitId, null);
+                    Long id = internalIdOf(result);
+                    createdIds.add(id);
+                    if (sg.autoAssigned()) {
+                        jdbcTemplate.update("UPDATE appointments SET staff_auto_assigned = true WHERE id = ?", id);
+                        result.put("staffAutoAssigned", true);
+                    }
+                    createdItems.add(result);
+                } catch (ResponseStatusException e) {
+                    for (Long id : createdIds) appointmentRepository.deleteById(id);
+                    log.info("Basket visit {} rolled back at item {} of {}: {}", visitId, i + 1, segs.size(), e.getReason());
+                    if (attempt < 3 && sg.autoAssigned() && e.getStatusCode().value() == 409) {
+                        banned.add(sg.index() + ":" + sg.staffId());
+                        retry = true;
+                        break;
+                    }
+                    throw new ResponseStatusException(e.getStatusCode(),
+                            "Service " + (sg.index() + 1) + " of " + segs.size() + " could not be scheduled: " + e.getReason());
+                }
+            }
+            if (retry) continue;
+            String depositCheckoutUrl = collectGroupDeposit(createdIds, email, null, null);
+            if (req.holderKey() != null && !req.holderKey().isBlank()) slotHolds.consumeAll(req.holderKey());
+            BigDecimal total = BigDecimal.ZERO;
+            for (Map<String, Object> item : createdItems) {
+                if (item.get("price") instanceof BigDecimal b) total = total.add(b);
+            }
+            Map<String, Object> resp = new HashMap<>();
+            if (depositCheckoutUrl != null) resp.put("depositCheckoutUrl", depositCheckoutUrl);
+            resp.put("visitId", visitId.toString());
+            resp.put("price", total);
+            resp.put("startTime", plan.start().toString());
+            resp.put("endTime", plan.end().toString());
+            resp.put("parallel", plan.parallel());
+            createdItems.forEach(CustomerBookingService::publicResult);
+            resp.put("items", createdItems);
+            return resp;
+        }
+    }
+
+    private String staffNameOf(long staffId) {
+        if (staffId <= 0) return null;
+        try {
+            List<String> n = jdbcTemplate.queryForList("SELECT name FROM staff WHERE id = ?", String.class, staffId);
+            return n == null || n.isEmpty() ? null : n.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** UX-26: money value of the points still held on this booking; zero once released. */
     private BigDecimal pointsDiscountFor(Appointment a) {
         if (a.getId() == null) return BigDecimal.ZERO;
@@ -791,7 +907,41 @@ public class CustomerBookingService {
         return createOccurrence(email, req, seriesId, visitId, null);
     }
 
+    /**
+     * "No preference" with a race: the database's no_overlap_booking constraint is the final word, so when
+     * the automatically chosen master was taken in the meantime the next candidate (by the salon's rule)
+     * is tried, up to three more times, before the customer is told the time is gone.
+     */
     private Map<String, Object> createOccurrence(
+            String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId,
+            PackageSeg seg) {
+        if (req.staffId() != null && req.staffId() > 0) {
+            return createOccurrenceOnce(email, req, seriesId, visitId, seg);
+        }
+        java.util.Set<Long> excluded = AUTO_EXCLUDED.get();
+        excluded.clear();
+        try {
+            for (int attempt = 0; ; attempt++) {
+                LAST_AUTO.remove();
+                try {
+                    return createOccurrenceOnce(email, req, seriesId, visitId, seg);
+                } catch (ResponseStatusException e) {
+                    Long tried = LAST_AUTO.get();
+                    if (attempt < 3 && tried != null && e.getStatusCode().value() == 409
+                            && e.getReason() != null && e.getReason().contains("already booked")) {
+                        excluded.add(tried);
+                        continue;
+                    }
+                    throw e;
+                }
+            }
+        } finally {
+            excluded.clear();
+            LAST_AUTO.remove();
+        }
+    }
+
+    private Map<String, Object> createOccurrenceOnce(
             String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId,
             PackageSeg seg) {
         Appointment appt = new Appointment();
@@ -1101,7 +1251,7 @@ public class CustomerBookingService {
                 && appt.getStartTime() != null
                 && appt.getEndTime() != null) {
             String weekday = appt.getAppointmentDate().getDayOfWeek().name(); // MONDAY..SUNDAY
-            Integer chosen;
+            Integer chosen = null;
             // FG-W2-02: "any specialist" — each candidate is judged on their OWN duration
             // when the end was derived from the service's (an explicit end stays as given).
             int baseMins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
@@ -1124,9 +1274,9 @@ public class CustomerBookingService {
             autoArgs.add(req.holderKey() != null ? req.holderKey() : "");
             autoArgs.addAll(java.util.Arrays.asList(endPart));
             autoArgs.add(appt.getStartTime());
-            autoArgs.add(appt.getAppointmentDate());
+            List<Long> candidateIds;
             try {
-                chosen = jdbcTemplate.queryForObject(
+                candidateIds = jdbcTemplate.queryForList(
                         "SELECT s.id FROM staff s "
                                 + "JOIN service_staff_assignments ssa ON ssa.staff_id = s.id AND ssa.service_id = ? "
                                 + "JOIN staff_working_hours wh ON wh.staff_id = s.id AND wh.day_of_week = ? AND wh.is_working = true "
@@ -1139,13 +1289,18 @@ public class CustomerBookingService {
                                 + "AND NOT EXISTS (SELECT 1 FROM slot_holds h WHERE h.staff_id = s.id "
                                 + "  AND h.appointment_date = ? AND h.expires_at > now() AND h.holder_key <> ? "
                                 + "  AND h.start_time < " + endExpr + " AND h.end_time > ?) "
-                                + "ORDER BY (SELECT COUNT(*) FROM appointments a WHERE a.staff_id = s.id "
-                                + "  AND a.appointment_date = ? AND a.status <> 'CANCELLED') ASC, s.id ASC "
-                                + "LIMIT 1",
-                        Integer.class,
+                                + "ORDER BY s.id",
+                        Long.class,
                         autoArgs.toArray());
             } catch (EmptyResultDataAccessException e) {
-                chosen = null;
+                candidateIds = new ArrayList<>();
+            }
+            candidateIds = new ArrayList<>(candidateIds);
+            candidateIds.removeAll(AUTO_EXCLUDED.get());   // a candidate that just lost a race (see createOccurrence)
+            if (!candidateIds.isEmpty()) {
+                // The salon's rule decides among the masters who are free (fair by earnings by default).
+                chosen = staffAssignment.rank(appt.getBusinessId(), appt.getAppointmentDate(), candidateIds)
+                        .get(0).intValue();
             }
             if (chosen == null && endDerived) {
                 // The slot list is the rule: a time it offers must be bookable. The SQL above knows
@@ -1153,19 +1308,24 @@ public class CustomerBookingService {
                 // so a "no preference" booking of a time the app showed free was refused here.
                 // Ask the same calculator, staff member by staff member (as a hold does).
                 String hhmm = String.format("%02d:%02d", appt.getStartTime().getHour(), appt.getStartTime().getMinute());
+                List<Long> calcOk = new ArrayList<>();
                 for (com.booksy.booking.dto.AvailableMaster m
                         : availability.staffForService((int) appt.getBusinessId(), (int) appt.getServiceId())) {
                     try {
                         com.booksy.booking.dto.DailySlots ds = availability.calculateDailySlots(
                                 (int) appt.getBusinessId(), (int) appt.getServiceId(), appt.getAppointmentDate(),
                                 m.getId(), addonDurationMinutes, holderKeyOf(appt, email, req.holderKey()), vip);
-                        if (ds != null && ds.getAvailableSlots() != null && ds.getAvailableSlots().contains(hhmm)) {
-                            chosen = m.getId();
-                            break;
+                        if (ds != null && ds.getAvailableSlots() != null && ds.getAvailableSlots().contains(hhmm)
+                                && !AUTO_EXCLUDED.get().contains((long) m.getId())) {
+                            calcOk.add((long) m.getId());
                         }
                     } catch (Exception e) {
                         log.warn("Slot check failed for staff {}: {}", m.getId(), e.toString());
                     }
+                }
+                if (!calcOk.isEmpty()) {
+                    chosen = staffAssignment.rank(appt.getBusinessId(), appt.getAppointmentDate(), calcOk)
+                            .get(0).intValue();
                 }
             }
             if (chosen == null) {
@@ -1173,6 +1333,8 @@ public class CustomerBookingService {
                         HttpStatus.CONFLICT, "No staff is available for this time. Please pick another slot.");
             }
             appt.setStaffId(chosen);
+            appt.setStaffAutoAssigned(true);
+            LAST_AUTO.set(chosen.longValue());
             Map<String, Object> own = staffOverrideRow(appt.getServiceId(), chosen);   // FG-W2-02
             if (own != null) {
                 if (own.get("price") instanceof BigDecimal p) {
@@ -1451,6 +1613,9 @@ public class CustomerBookingService {
         resp.put(INTERNAL_ID, saved.getId());
         resp.put("businessId", saved.getBusinessId());
         resp.put("serviceId", saved.getServiceId());
+        resp.put("staffId", saved.getStaffId());
+        resp.put("staffName", staffNameOf(saved.getStaffId()));
+        resp.put("staffAutoAssigned", saved.isStaffAutoAssigned());
         resp.put("appointmentDate", saved.getAppointmentDate() != null ? saved.getAppointmentDate().toString() : "");
         resp.put("startTime", saved.getStartTime() != null ? saved.getStartTime().toString() : "");
         resp.put("endTime", saved.getEndTime() != null ? saved.getEndTime().toString() : "");
@@ -1513,7 +1678,7 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
         }
         BookingStateMachine.assertCanTransition(appt.getStatus(), "CANCELLED"); // #187
-        if (appt.getPackageServiceId() != null && appt.getVisitId() != null) {
+        if (appt.getVisitId() != null) {   // package or basket: the whole visit goes
             return cancelPackageVisit(email, appt, reason, note);   // FG-W3-01
         }
 
@@ -1645,11 +1810,11 @@ public class CustomerBookingService {
         if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
         }
-        if (appt.getPackageServiceId() != null) {
+        if (appt.getPackageServiceId() != null || (appt.getVisitId() != null && visitSize(appt.getVisitId()) > 1)) {
             // FG-W3-01: moving one segment would tear the visit apart; the whole package is re-planned
             // by cancelling and booking again.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A package visit cannot be moved by itself. Cancel it and book a new time.");
+                    "A multi-service visit cannot be moved one part at a time. Cancel it and book a new time.");
         }
 
         LocalDate newDate = req.appointmentDate() != null

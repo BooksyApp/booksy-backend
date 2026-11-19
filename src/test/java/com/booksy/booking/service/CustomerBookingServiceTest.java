@@ -44,6 +44,7 @@ class CustomerBookingServiceTest {
     private com.booksy.platform.web.RedirectUrlValidator redirectUrlValidator;
     private CustomerBookingService svc;
     private SlotHoldService slotHolds;
+    private StaffAssignmentService staffAssignment;
     private ClientService clientService;
     private com.booksy.growth.api.LoyaltyApi loyaltyApi;
 
@@ -66,6 +67,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(BigDecimal.ZERO);
         when(businessPolicy.depositPercent(org.mockito.ArgumentMatchers.anyLong(), any()))
                 .thenReturn(BigDecimal.ZERO);
+        staffAssignment = mock(StaffAssignmentService.class);
         slotHolds = mock(SlotHoldService.class);
         clientService = mock(ClientService.class);
         loyaltyApi = mock(com.booksy.growth.api.LoyaltyApi.class);
@@ -76,7 +78,7 @@ class CustomerBookingServiceTest {
                 mock(AvailabilityCalculationService.class), loyaltyApi, slotHolds,
                 mock(com.booksy.growth.api.BookingEligibilityApi.class),
                 new com.booksy.platform.audit.AuditLogService(jdbc), mock(CancellationFeeService.class),
-                mock(PackagePlanner.class));
+                mock(PackagePlanner.class), staffAssignment, mock(BasketSearchService.class));
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -446,8 +448,9 @@ class CustomerBookingServiceTest {
     @Test
     void createWithNoStaffAutoAssignsTheChosenOne() {
         stubServiceFound();
-        when(jdbc.queryForObject(contains("SELECT s.id FROM staff s"), eq(Integer.class), any(Object[].class)))
-                .thenReturn(42);
+        when(jdbc.queryForList(contains("SELECT s.id FROM staff s"), eq(Long.class), any(Object[].class)))
+                .thenReturn(new java.util.ArrayList<>(List.of(42L)));
+        when(staffAssignment.rank(org.mockito.ArgumentMatchers.anyLong(), any(), any())).thenReturn(List.of(42L));
         when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
                 .thenReturn(0);
 
@@ -461,8 +464,8 @@ class CustomerBookingServiceTest {
     @Test
     void createWithNoStaffAndNobodyAvailableIs409() {
         stubServiceFound();
-        when(jdbc.queryForObject(contains("SELECT s.id FROM staff s"), eq(Integer.class), any(Object[].class)))
-                .thenThrow(new EmptyResultDataAccessException(1));
+        when(jdbc.queryForList(contains("SELECT s.id FROM staff s"), eq(Long.class), any(Object[].class)))
+                .thenReturn(new java.util.ArrayList<>());
 
         assertThatThrownBy(() -> svc.create(EMAIL, create(null, futureDate, "10:00")))
                 .isInstanceOf(ResponseStatusException.class)
