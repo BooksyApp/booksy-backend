@@ -34,4 +34,16 @@ class PublicRoutesTest {
         assertThat(PublicRoutes.isPublic("GET", "/api/public/studios/42/services/7/availability")).isTrue();
         assertThat(PublicRoutes.isPublic("GET", "/api/public/salons/42/availability")).isTrue();
     }
+
+    @Test
+    void openApiPassesTheJwtCheckButNothingElseIsAffected() {
+        // FG-W5-11: /api/v1/ext/** is authenticated by ApiKeyAuthFilter, not by a JWT.
+        assertThat(PublicRoutes.isPublic("GET", "/api/v1/ext/bookings")).isTrue();
+        assertThat(PublicRoutes.isPublic("POST", "/api/v1/ext/bookings")).isTrue();
+        // Hub-only routes still demand a JWT, so an API key (not a JWT) is a 401 there.
+        assertThat(PublicRoutes.isPublic("GET", "/api/bookings")).isFalse();
+        assertThat(PublicRoutes.isPublic("GET", "/api/businesses/1/api-keys")).isFalse();
+        assertThat(PublicRoutes.isPublic("GET", "/api/v1/extra")).isFalse();
+        assertThat(PublicRoutes.isPublic("GET", "/api/v1")).isFalse();
+    }
 }

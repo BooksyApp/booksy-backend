@@ -138,6 +138,15 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
 
+        // FG-W5-11: the open API is scoped to the API key's own salon by ApiKeyAuthFilter, which
+        // sets it from the stored key. It has no user identity here: the edge filter hid any
+        // client X-User-* header, and a JWT is refused on this path.
+        String rawPath = request.getRequestURI();
+        if (rawPath.equals("/api/v1/ext") || rawPath.startsWith("/api/v1/ext/")) {
+            chain.doFilter(request, response);
+            return;
+        }
+
         String userIdHeader = request.getHeader("X-User-Id");
         String role = request.getHeader("X-User-Role");
 

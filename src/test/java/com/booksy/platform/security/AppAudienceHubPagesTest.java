@@ -39,6 +39,10 @@ class AppAudienceHubPagesTest {
             "GET /api/marketing/campaigns/business/1", "POST /api/marketing/campaigns/business/1",
             "GET /api/referrals/analytics/business/1", "POST /api/referrals/codes", "GET /api/referral/me",
             "GET /api/reviews/business/1", "GET /api/support/tickets", "POST /api/support/tickets",
+            // FG-W5-07 / FG-W5-11: report builder, API keys, webhooks (hub-only)
+            "POST /api/businesses/1/custom-reports/run", "GET /api/businesses/1/custom-reports",
+            "GET /api/businesses/1/api-keys", "POST /api/businesses/1/api-keys",
+            "GET /api/businesses/1/webhooks", "POST /api/businesses/1/webhooks/1/test",
             // session
             "GET /api/auth/me", "POST /api/auth/validate", "POST /api/auth/logout");
 
@@ -78,5 +82,14 @@ class AppAudienceHubPagesTest {
     void customerMessagingIsWebOnly() {
         assertThat(AppAudience.allowedFor("POST", "/api/messaging/conversations")).containsExactly(AppAudience.WEB);
         assertThat(AppAudience.allowedFor("GET", "/api/messaging")).containsExactly(AppAudience.WEB);
+    }
+
+    @Test
+    @DisplayName("FG-W5-11: the open API accepts no sign-in token of any app (API keys only)")
+    void openApiTakesNoSignInToken() {
+        for (String m : List.of("GET", "POST")) {
+            assertThat(AppAudience.allowedFor(m, "/api/v1/ext/bookings")).isEmpty();
+            assertThat(AppAudience.allowedFor(m, "/api/v1/ext")).isEmpty();
+        }
     }
 }

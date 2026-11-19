@@ -27,10 +27,13 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final ApiKeyAuthFilter apiKeyAuthFilter;
     private final UrlBasedCorsConfigurationSource corsSource;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter, UrlBasedCorsConfigurationSource corsSource) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, ApiKeyAuthFilter apiKeyAuthFilter,
+                          UrlBasedCorsConfigurationSource corsSource) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.apiKeyAuthFilter = apiKeyAuthFilter;
         this.corsSource = corsSource;
     }
 
@@ -60,6 +63,9 @@ public class SecurityConfig {
                 // controller: this is the only surface allowed to read across tenants, and
                 // a routing mistake in one file should not be enough to open it.
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                // FG-W5-11: the open API. Only ApiKeyAuthFilter can grant ROLE_API_KEY (a valid key,
+                // never a JWT), and nothing else is reachable with it (see AppAudience / PublicRoutes).
+                .requestMatchers("/api/v1/ext/**").hasRole("API_KEY")
                 .requestMatchers("/error").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                 // SEC-2026-11-15-05: metrics/prometheus list every route, its traffic and
@@ -169,7 +175,9 @@ public class SecurityConfig {
 
                 .anyRequest().authenticated()
             )
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            // After the JWT filter: it clears the context for a bearer value that is not a JWT.
+            .addFilterAfter(apiKeyAuthFilter, JwtAuthFilter.class);
         return http.build();
     }
 
@@ -183,6 +191,14 @@ public class SecurityConfig {
     @Bean
     public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter filter) {
         FilterRegistrationBean<JwtAuthFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
+    /** Same reason as {@link #jwtAuthFilterRegistration}: the chain is the only place it runs. */
+    @Bean
+    public FilterRegistrationBean<ApiKeyAuthFilter> apiKeyAuthFilterRegistration(ApiKeyAuthFilter filter) {
+        FilterRegistrationBean<ApiKeyAuthFilter> reg = new FilterRegistrationBean<>(filter);
         reg.setEnabled(false);
         return reg;
     }

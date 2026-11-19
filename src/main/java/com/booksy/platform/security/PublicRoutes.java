@@ -83,6 +83,11 @@ public final class PublicRoutes {
                      // #299: reading reviews / rating summaries is public salon info.
                      || path.startsWith("/api/reviews/")));
 
+        // FG-W5-11: the open API carries an API key, not a JWT. This only lets the request past the
+        // JWT check of this filter; ApiKeyAuthFilter (inside the Spring Security chain) answers 401
+        // without a valid key and SecurityConfig requires its ROLE_API_KEY, so it is never anonymous.
+        if (path.equals("/api/v1/ext") || path.startsWith("/api/v1/ext/")) return true;
+
         boolean alwaysPublic = path.startsWith("/api/auth/")
                 || publicApi
                 || path.equals("/ws") || path.startsWith("/ws/")

@@ -35,6 +35,8 @@ final class TeamPermissions {
             r(On.ANY, "^/api/analytics/owner(/.*)?$", null),
             // FG-W5-08: the owner's switch for sharing clients across their salons.
             r(On.ANY, "^/api/clients/sharing$", null),
+            // FG-W5-11: API keys and webhooks give a program the salon's data; only the owner hands that out.
+            r(On.ANY, "^/api/businesses/\\d+/(api-keys|webhooks)(/.*)?$", null),
             // FG-W5-10: the central service and price list is the owner's.
             r(On.ANY, "^/api/catalog/central(/.*)?$", null));
 
@@ -51,6 +53,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/bookings(/(\\d+|[0-9a-fA-F-]{36})(/(cancel|confirm|no-show))?)?$", null),
 
             r(On.ANY, "^/api/analytics(/.*)?$", TeamPermission.ANALYTICS),
+            // FG-W5-07: the custom report builder (a manager with the reports permission, or the owner).
+            r(On.ANY, "^/api/businesses/\\d+/custom-reports(/.*)?$", TeamPermission.ANALYTICS),
             // FG-W5-06: the monthly revenue plan sits in the analytics revenue report.
             r(On.ANY, "^/api/businesses/\\d+/revenue-plan(/.*)?$", TeamPermission.ANALYTICS),
             r(On.ANY, "^/api/sales/business/\\d+/invoices$", TeamPermission.MONEY),

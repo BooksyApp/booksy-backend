@@ -30,6 +30,8 @@ public final class AppAudience {
     private static final Set<String> ONLY_HUB = Set.of(HUB);
     private static final Set<String> ONLY_ADMIN = Set.of(ADMIN);
     private static final Set<String> WEB_OR_HUB = Set.of(WEB, HUB);
+    /** No signed-in app: the route is open to something other than a sign-in token. */
+    private static final Set<String> NONE = Set.of();
 
     private AppAudience() {}
 
@@ -75,6 +77,10 @@ public final class AppAudience {
                 || path.equals("/api/notifications/booking-event")) {
             return ONLY_ADMIN;
         }
+        // FG-W5-11: the open API for a salon's own integrations. Callers hold an API key, not a
+        // sign-in token, and ApiKeyAuthFilter is what authenticates them: no web, hub or admin
+        // token is accepted here, and no API key is accepted anywhere else.
+        if (under(path, "/api/v1/ext")) return NONE;
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;
         // Customer side of salon messaging (the salon side lives under /api/businesses).
