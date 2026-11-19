@@ -37,6 +37,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class CustomerWalletController {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.growth.service.LoyaltyService loyalty;
 
     @GrowthIdsOut.Out(nested = {"packages=CLIENT_PACKAGE"})
     @GetMapping
@@ -63,6 +64,8 @@ public class CustomerWalletController {
                 // UX-32: what the points are worth, in that salon's own currency.
                 row.put("currency", client.get("currency"));
                 row.put("worth", com.booksy.growth.service.LoyaltyService.worth(balance));
+                // FG-W4-07: the level this client has reached at the salon.
+                row.put("tier", loyalty.tier(businessId, clientId));
                 points.add(row);
                 totalPoints += balance;
             }

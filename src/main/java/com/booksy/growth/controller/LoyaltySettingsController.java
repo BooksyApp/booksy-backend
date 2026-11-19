@@ -145,4 +145,15 @@ public class LoyaltySettingsController {
         }
         return loyalty.visitReward(businessId, clientId);
     }
+
+    /** FG-W4-07: the salon's levels, by the lifetime points a client has earned there. */
+    @GetMapping("/api/businesses/{businessId}/loyalty-tiers")
+    public List<Map<String, Object>> tiers(@PathVariable long businessId) {
+        return loyalty.tiers(businessId);
+    }
+
+    @PutMapping("/api/businesses/{businessId}/loyalty-tiers")
+    public List<Map<String, Object>> setTiers(@PathVariable long businessId, @RequestBody List<Map<String, Object>> body) {
+        return loyalty.replaceTiers(businessId, body);
+    }
 }

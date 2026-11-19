@@ -68,8 +68,13 @@ public class LoyaltyService {
         long rate = pointsPerUnit(businessId);
         long points = amountSpent.setScale(0, RoundingMode.DOWN).longValueExact() * rate;
         if (points <= 0) return 0L;
-        post(accountId(businessId, clientId), points, "EARN_SALE", saleId, appointmentId);
-        return points;
+        long account = accountId(businessId, clientId);
+        // FG-W4-07: the level the client has reached by now adds its bonus to this purchase.
+        Long lifetime = jdbc.queryForObject("SELECT lifetime_points FROM loyalty_accounts WHERE id = ?", Long.class, account);
+        long total = points + points * bonusPercentFor(businessId, lifetime == null ? 0L : lifetime) / 100;
+        post(account, total, "EARN_SALE", saleId, appointmentId);
+        jdbc.update("UPDATE loyalty_accounts SET lifetime_points = lifetime_points + ? WHERE id = ?", total, account);
+        return total;
     }
 
     /** Redeem points for a discount amount. 409 if the balance is short. */
@@ -200,5 +205,73 @@ public class LoyaltyService {
         int rows = jdbc.update("UPDATE loyalty_accounts SET rewards_available = rewards_available - 1, "
                 + "rewards_used = rewards_used + 1 WHERE id = ? AND rewards_available > 0", accountId);
         return rows > 0;
+    }
+
+    /** FG-W4-07: the bonus percent of the highest level the lifetime points reach; 0 with no levels. */
+    public long bonusPercentFor(long businessId, long lifetimePoints) {
+        List<Long> rows = jdbc.queryForList(
+                "SELECT bonus_percent FROM loyalty_tiers WHERE business_id = ? AND min_points <= ? "
+                + "ORDER BY min_points DESC LIMIT 1", Long.class, businessId, lifetimePoints);
+        return rows.isEmpty() || rows.get(0) == null ? 0L : rows.get(0);
+    }
+
+    /** FG-W4-07: the salon's levels, lowest first. */
+    public List<Map<String, Object>> tiers(long businessId) {
+        return jdbc.queryForList(
+                "SELECT name, min_points AS \"minPoints\", bonus_percent AS \"bonusPercent\" "
+                + "FROM loyalty_tiers WHERE business_id = ? ORDER BY min_points", businessId);
+    }
+
+    /** FG-W4-07: replaces the salon's levels. Up to 10, names of 1 to 40 characters, thresholds unique. */
+    @Transactional
+    public List<Map<String, Object>> replaceTiers(long businessId, List<Map<String, Object>> body) {
+        if (body == null || body.size() > 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A salon can have up to 10 levels");
+        }
+        java.util.Set<Long> thresholds = new java.util.HashSet<>();
+        for (Map<String, Object> t : body) {
+            String name = t.get("name") == null ? "" : String.valueOf(t.get("name")).trim();
+            if (name.isEmpty() || name.length() > 40) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each level needs a name of 1 to 40 characters");
+            }
+            Object min = t.get("minPoints");
+            if (!(min instanceof Number) || ((Number) min).longValue() < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each level needs a points threshold of 0 or more");
+            }
+            Object pct = t.get("bonusPercent");
+            if (!(pct instanceof Number) || ((Number) pct).intValue() < 0 || ((Number) pct).intValue() > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A level bonus is 0 to 100 percent");
+            }
+            if (!thresholds.add(((Number) min).longValue())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Two levels cannot start at the same number of points");
+            }
+        }
+        jdbc.update("DELETE FROM loyalty_tiers WHERE business_id = ?", businessId);
+        for (Map<String, Object> t : body) {
+            jdbc.update("INSERT INTO loyalty_tiers (business_id, name, min_points, bonus_percent) VALUES (?, ?, ?, ?)",
+                    businessId, String.valueOf(t.get("name")).trim(),
+                    ((Number) t.get("minPoints")).longValue(), ((Number) t.get("bonusPercent")).intValue());
+        }
+        return tiers(businessId);
+    }
+
+    /** FG-W4-07: the client's level at this salon: name, bonus, lifetime points, and the next level up. */
+    public Map<String, Object> tier(long businessId, long clientId) {
+        Long lifetime = jdbc.query("SELECT lifetime_points FROM loyalty_accounts WHERE business_id = ? AND client_id = ?",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId, clientId);
+        long points = lifetime == null ? 0L : lifetime;
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("lifetimePoints", points);
+        List<Map<String, Object>> current = jdbc.queryForList(
+                "SELECT name, bonus_percent FROM loyalty_tiers WHERE business_id = ? AND min_points <= ? "
+                + "ORDER BY min_points DESC LIMIT 1", businessId, points);
+        out.put("name", current.isEmpty() ? null : current.get(0).get("name"));
+        out.put("bonusPercent", current.isEmpty() ? 0 : current.get(0).get("bonus_percent"));
+        List<Map<String, Object>> next = jdbc.queryForList(
+                "SELECT name, min_points FROM loyalty_tiers WHERE business_id = ? AND min_points > ? "
+                + "ORDER BY min_points LIMIT 1", businessId, points);
+        out.put("nextName", next.isEmpty() ? null : next.get(0).get("name"));
+        out.put("nextAtPoints", next.isEmpty() ? null : next.get(0).get("min_points"));
+        return out;
     }
 }
