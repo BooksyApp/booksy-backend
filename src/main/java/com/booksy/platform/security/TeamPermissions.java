@@ -50,6 +50,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/payments/refund(/.*)?$", TeamPermission.REFUNDS),
             // FG-W6-08: a till refund. The service still requires the owner or a manager role.
             r(On.WRITE, "^/api/sales/[^/]+/refunds$", TeamPermission.REFUNDS),
+            // FG-W4-02: the salon's consent forms are set up by whoever runs its settings.
+            r(On.WRITE, "^/api/consent-forms(/.*)?$", TeamPermission.SETTINGS),
             r(On.ANY, "^/api/payment-confirmation$", TeamPermission.TILL),
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer/history$", TeamPermission.MONEY),
             r(On.ANY, "^/api/businesses/\\d+/cash-drawer(/.*)?$", TeamPermission.TILL),

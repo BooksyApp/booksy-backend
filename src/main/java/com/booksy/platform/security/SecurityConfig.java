@@ -116,6 +116,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/public/studios/*/holds/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()
+                // FG-W4-02: the signed consent form (the token in the link is the only credential).
+                .requestMatchers(HttpMethod.GET, "/api/public/forms/*").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/public/forms/*/answers").permitAll()
                 // salon-hub #56: address autocomplete runs on the signup wizard, before
                 // the user has an account. Kept in lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/geocode", "/api/public/geocode/**").permitAll()

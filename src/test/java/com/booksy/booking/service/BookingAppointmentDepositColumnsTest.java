@@ -25,7 +25,7 @@ import com.booksy.booking.model.Appointment;
 class BookingAppointmentDepositColumnsTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final BookingAppointmentService svc = new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc));
+    private final BookingAppointmentService svc = new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc), new ConsentFormService(jdbc, null));
 
     /** The mapper reads every column of APPOINTMENT_SELECT — stub the non-deposit ones too. */
     private void stubBaseColumns(ResultSet rs) throws Exception {

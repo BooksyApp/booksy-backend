@@ -47,7 +47,9 @@ public final class PublicRoutes {
                      // #143: a promoted salon was opened. Browsing is anonymous, so a click
                      // rate that counted only signed-in taps would understate what the
                      // salon paid for. It writes one counter and reads nothing.
-                     || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))))
+                     || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))
+                     // FG-W4-02: a signed consent form, opened from the link in the booking (no login).
+                     || (path.startsWith("/api/public/forms/") && path.endsWith("/answers"))))
              || ("GET".equalsIgnoreCase(method) && (
                         path.startsWith("/api/public/support/tickets/")
                      || path.equals("/api/public/studios")
@@ -55,6 +57,7 @@ public final class PublicRoutes {
                      || path.startsWith("/api/public/studios/")
                      // Uploaded photos shown on public pages (random-id file names).
                      || path.startsWith("/api/public/uploads/")
+                     || path.startsWith("/api/public/forms/")
                      || path.startsWith("/api/public/salons/")
                      // salon-hub #56: address autocomplete on the signup wizard, which
                      // runs before the user has an account.

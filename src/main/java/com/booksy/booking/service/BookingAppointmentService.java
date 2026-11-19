@@ -71,10 +71,13 @@ public class BookingAppointmentService {
 
     private final JdbcTemplate jdbc;
     private final com.booksy.platform.audit.AuditLogService audit;
+    private final ConsentFormService consentForms;
 
-    public BookingAppointmentService(JdbcTemplate jdbc, com.booksy.platform.audit.AuditLogService audit) {
+    public BookingAppointmentService(JdbcTemplate jdbc, com.booksy.platform.audit.AuditLogService audit,
+                                     ConsentFormService consentForms) {
         this.jdbc = jdbc;
         this.audit = audit;
+        this.consentForms = consentForms;
     }
 
     public record ServiceSnapshot(String name, BigDecimal price) {}
@@ -383,6 +386,8 @@ public class BookingAppointmentService {
         if (id == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, SLOT_TAKEN);
         }
+        // FG-W4-02: a service with a consent form opens it for this visit (signed link, no login).
+        consentForms.openForAppointment(id.longValue());
         // The row got its public_id from the column default; carry it on the entity the caller returns.
         try {
             List<java.util.UUID> pub = jdbc.queryForList(

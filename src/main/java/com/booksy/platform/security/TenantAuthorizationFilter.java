@@ -62,7 +62,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
     private static final java.util.Set<String> ALLOWED_TABLES = java.util.Set.of(
             "appointments", "categories", "commission_rules", "commissions", "business_hours",
             "staff", "time_off", "shifts", "invitations", "services", "clients", "addons", "sales",
-            "marketing_campaigns", "commission_payments", "referral_usages");
+            "marketing_campaigns", "commission_payments", "referral_usages", "consent_forms");
     private static final String UUID_RE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     private static final Pattern OWNER_IN_PATH = Pattern.compile("/owner/([^/]+)");
     /** A literal route word ("business", "me", "bulk-update"): never an id. */

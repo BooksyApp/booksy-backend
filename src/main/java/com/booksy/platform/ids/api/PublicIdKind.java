@@ -28,6 +28,8 @@ public enum PublicIdKind {
     COMMISSION("commissions", "business_id"),
     COMMISSION_PAYMENT("commission_payments", "business_id"),
     COMMISSION_RULE("commission_rules", "business_id"),
+    CONSENT_FORM("consent_forms", "business_id"),
+    CONSENT_SUBMISSION("consent_submissions", "business_id"),
     EXPENSE("expenses", "business_id"),
     GIFT_CARD("gift_cards", "business_id"),
     INVITATION("invitations", "business_id"),

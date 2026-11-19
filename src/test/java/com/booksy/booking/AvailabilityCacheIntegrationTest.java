@@ -35,6 +35,7 @@ import com.booksy.booking.model.Appointment;
 import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.BookingAppointmentService;
 import com.booksy.booking.service.BusinessClientDirectory;
+import com.booksy.booking.service.ConsentFormService;
 import com.booksy.platform.web.PageBounds;
 
 /**
@@ -177,7 +178,7 @@ class AvailabilityCacheIntegrationTest {
 
     @Test
     void sameSlotBookedConcurrentlyGivesOneSuccessAndOne409() throws Exception {
-        BookingAppointmentService bookings = new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc));
+        BookingAppointmentService bookings = new BookingAppointmentService(jdbc, new com.booksy.platform.audit.AuditLogService(jdbc), new ConsentFormService(jdbc, null));
         LocalDate day = DAY.plusDays(1);
         int threads = 2;
         CountDownLatch start = new CountDownLatch(1);
