@@ -46,6 +46,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/bookings/business/\\d+/slot-discounts$", TeamPermission.BOOKINGS_ALL),
             // FG-W2-03: importing another calendar's future bookings.
             r(On.WRITE, "^/api/bookings/business/\\d+/import(/preview)?$", TeamPermission.BOOKINGS_ALL),
+            // FG-W3-01: a package books several specialists at once, so it needs the whole-calendar permission.
+            r(On.WRITE, "^/api/bookings/package$", TeamPermission.BOOKINGS_ALL),
             r(On.WRITE, "^/api/bookings(/(\\d+|[0-9a-fA-F-]{36})(/(cancel|confirm|no-show))?)?$", null),
 
             r(On.ANY, "^/api/analytics(/.*)?$", TeamPermission.ANALYTICS),

@@ -109,4 +109,25 @@ class AnalyticsQueriesSchemaTest {
         analytics.getDiscountImpact(1, start, end, "UTC");
         analytics.getNoShowImpact(1, start, end, "UTC");
     }
+
+    @Test
+    void packageVisitCountsOnceInBookingCountsButItsMoneyStaysWhole() {
+        // FG-W3-01: one package visit = two segments (lead + second), 30 + 20 money.
+        LocalDate d = start.plusDays(5);
+        for (int[] seg : new int[][] {{0, 1, 30}, {1, 0, 20}}) {
+            jdbc.update("INSERT INTO appointments (business_id, staff_id, service_id, appointment_date, start_time, end_time, "
+                    + "status, client_email, price, package_service_id, package_step, package_party, package_lead) "
+                    + "VALUES (1, 7, 10, ?, TIME '12:00', TIME '13:00', 'CONFIRMED', 'p@x.test', ?, 11, ?, 0, ?)",
+                    d, seg[2], seg[0], seg[1] == 1);
+        }
+        Map<String, Object> b = analytics.getBookings(1, start, end, "UTC");
+        // the two seeded single bookings + ONE visit, not two segments
+        assertThat(((Number) b.get("totalBookings")).longValue()).isEqualTo(3L);
+
+        Map<String, Object> overview = analytics.getOverview(1, start, end, "UTC");
+        assertThat(overview.toString()).contains("3");
+        Number revenue = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(price),0) FROM appointments WHERE business_id = 1 AND appointment_date = ?", Number.class, d);
+        assertThat(revenue.intValue()).isEqualTo(50);   // money is summed over every segment, once
+    }
 }

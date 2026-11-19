@@ -33,7 +33,9 @@ import com.booksy.platform.pricing.ServicePricing;
  * <p>Timeline per person: steps run one after another; a step flagged {@code parallel} starts
  * together with the previous one, and the next sequential step waits for the longest of the group.
  * Every person starts together. A specialist cannot take two overlapping steps, so a party fills
- * different specialists (any-specialist steps) or fails (one required specialist).
+ * different specialists (any-specialist steps). A step with one REQUIRED specialist falls back to
+ * sequential: that specialist serves the people one after another, each person's remaining steps
+ * following the delayed one, and the plan's end moves out accordingly.
  */
 @Service
 public class PackagePlanner {
@@ -119,6 +121,39 @@ public class PackagePlanner {
         return assign(def, start, p, new SlotLookup(def.businessId(), date, holderKey, vip));
     }
 
+    /**
+     * The staffing a salon can force when {@link #plan} finds nothing free: every step at its own
+     * offset, the named specialist or else the candidate with the fewest segments so far, no
+     * availability check. Only for the salon's confirmed override; the caller lists what clashes.
+     * Empty when some step has nobody who could do it at all.
+     */
+    public Optional<Plan> forcedPlan(Def def, LocalTime start, int party) {
+        int p = clampParty(def, party);
+        int startMin = start.getHour() * 60 + start.getMinute();
+        Map<Long, Integer> load = new HashMap<>();
+        List<Segment> out = new ArrayList<>();
+        for (int person = 0; person < p; person++) {
+            for (Step step : def.steps()) {
+                Long chosen = step.staffId();
+                if (chosen == null) {
+                    int best = Integer.MAX_VALUE;
+                    for (AvailableMaster m : availability.staffForService((int) def.businessId(), (int) step.serviceId())) {
+                        int l = load.getOrDefault((long) m.getId(), 0);
+                        if (l < best) { best = l; chosen = (long) m.getId(); }
+                    }
+                }
+                if (chosen == null) return Optional.empty();
+                load.merge(chosen, 1, Integer::sum);
+                int from = startMin + step.offset();
+                int to = from + step.minutes();
+                if (to > 24 * 60) return Optional.empty();
+                out.add(new Segment(person, step.index(), step.serviceId(), chosen,
+                        LocalTime.of(from / 60, from % 60), LocalTime.of(to / 60, to % 60)));
+            }
+        }
+        return Optional.of(new Plan(out, start, start.plusMinutes(def.totalMinutes())));
+    }
+
     private static int clampParty(Def def, int party) {
         if (party < 1 || party > def.maxParty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -131,29 +166,66 @@ public class PackagePlanner {
         int startMin = start.getHour() * 60 + start.getMinute();
         Map<Long, List<int[]>> taken = new HashMap<>();   // staff -> [from, to) already given in this plan
         List<Segment> out = new ArrayList<>();
+        int endMin = startMin + def.totalMinutes();
         for (int person = 0; person < party; person++) {
+            // Everyone starts together (delay 0). Only when a step NAMES one specialist who is already
+            // busy with an earlier person does this person wait for that specialist: the specialist
+            // serves people one after another, and the person's later steps follow the delayed one.
+            int delay = 0;
             for (Step step : def.steps()) {
-                int from = startMin + step.offset();
-                int to = from + step.minutes();
-                Long chosen = null;
-                int bestLoad = Integer.MAX_VALUE;
-                for (long staffId : candidates(def, step, lookup)) {
-                    if (!lookup.freeAt(step.serviceId(), staffId, hhmm(LocalTime.of(from / 60, from % 60)))) continue;
-                    List<int[]> mine = taken.getOrDefault(staffId, List.of());
-                    boolean clash = false;
-                    for (int[] w : mine) {
-                        if (from < w[1] && w[0] < to) { clash = true; break; }
-                    }
-                    if (clash) continue;
-                    if (mine.size() < bestLoad) { bestLoad = mine.size(); chosen = staffId; }
+                Segment placed = null;
+                for (int d : delayOptions(step, startMin, delay, taken)) {
+                    int from = startMin + step.offset() + d;
+                    int to = from + step.minutes();
+                    if (to > 24 * 60) break;
+                    Long chosen = pickStaff(def, step, from, to, lookup, taken);
+                    if (chosen == null) continue;
+                    taken.computeIfAbsent(chosen, k -> new ArrayList<>()).add(new int[] {from, to});
+                    placed = new Segment(person, step.index(), step.serviceId(), chosen,
+                            LocalTime.of(from / 60, from % 60), LocalTime.of(to / 60, to % 60));
+                    delay = d;
+                    break;
                 }
-                if (chosen == null) return Optional.empty();
-                taken.computeIfAbsent(chosen, k -> new ArrayList<>()).add(new int[] {from, to});
-                out.add(new Segment(person, step.index(), step.serviceId(), chosen,
-                        LocalTime.of(from / 60, from % 60), LocalTime.of(to / 60, to % 60)));
+                if (placed == null) return Optional.empty();
+                out.add(placed);
+                endMin = Math.max(endMin, placed.end().getHour() * 60 + placed.end().getMinute());
             }
         }
-        return Optional.of(new Plan(out, start, start.plusMinutes(def.totalMinutes())));
+        return Optional.of(new Plan(out, start, LocalTime.of(endMin / 60, endMin % 60)));
+    }
+
+    /**
+     * Delays to try for a step, in order: the person's current delay first (parallel with the others),
+     * then, only for a step with a required specialist, the moments that specialist becomes free.
+     */
+    private static List<Integer> delayOptions(Step step, int startMin, int delay, Map<Long, List<int[]>> taken) {
+        List<Integer> out = new ArrayList<>();
+        out.add(delay);
+        if (step.staffId() == null) return out;
+        int base = startMin + step.offset();
+        List<Integer> later = new ArrayList<>();
+        for (int[] w : taken.getOrDefault(step.staffId(), List.of())) {
+            int d = w[1] - base;
+            if (d > delay) later.add(d);
+        }
+        later.stream().distinct().sorted().forEach(out::add);
+        return out;
+    }
+
+    private Long pickStaff(Def def, Step step, int from, int to, SlotLookup lookup, Map<Long, List<int[]>> taken) {
+        Long chosen = null;
+        int bestLoad = Integer.MAX_VALUE;
+        for (long staffId : candidates(def, step, lookup)) {
+            if (!lookup.freeAt(step.serviceId(), staffId, hhmm(LocalTime.of(from / 60, from % 60)))) continue;
+            List<int[]> mine = taken.getOrDefault(staffId, List.of());
+            boolean clash = false;
+            for (int[] w : mine) {
+                if (from < w[1] && w[0] < to) { clash = true; break; }
+            }
+            if (clash) continue;
+            if (mine.size() < bestLoad) { bestLoad = mine.size(); chosen = staffId; }
+        }
+        return chosen;
     }
 
     private List<Long> candidates(Def def, Step step, SlotLookup lookup) {

@@ -199,4 +199,42 @@ class PackagePlannerTest {
         assertThat(PackagePlanner.listTotal(sequential(null), 1)).isEqualByComparingTo("20");
         assertThat(PackagePlanner.listTotal(sequential(null), 3)).isEqualByComparingTo("60");
     }
+
+    @Test
+    @DisplayName("party + required specialist: parallel is tried first, then that specialist serves people one after another")
+    void requiredSpecialistServesPartySequentially() {
+        Def def = new Def(50, 5, "Bridal", 6, 15,
+                List.of(step(0, 1, null, false, 60, 0), step(1, 2, 8L, true, 30, 0)), 60);
+
+        assertThat(planner.slots(def, day, 2, null, false)).contains("10:00");
+        PackagePlanner.Plan plan = planner.plan(def, day, LocalTime.of(10, 0), 2, null, false).orElseThrow();
+
+        List<PackagePlanner.Segment> makeup = plan.segments().stream().filter(s -> s.step() == 1).toList();
+        assertThat(makeup).extracting(PackagePlanner.Segment::staffId).containsOnly(8L);
+        assertThat(makeup).extracting(PackagePlanner.Segment::start)
+                .containsExactly(LocalTime.of(10, 0), LocalTime.of(10, 30));   // person 1 waits for artist 8
+        assertThat(plan.end()).isEqualTo(LocalTime.of(11, 0));
+        // a party of one is unchanged: parallel, no wait
+        assertThat(planner.plan(def, day, LocalTime.of(10, 0), 1, null, false).orElseThrow().segments())
+                .allSatisfy(s -> assertThat(s.start()).isEqualTo(LocalTime.of(10, 0)));
+    }
+
+    @Test
+    @DisplayName("party + required specialist after a sequential step: later steps follow the delay and the plan ends later")
+    void requiredSpecialistDelayMovesPlanEnd() {
+        PackagePlanner.Plan plan = planner.plan(sequential(8L), day, LocalTime.of(10, 0), 2, null, false).orElseThrow();
+
+        List<PackagePlanner.Segment> makeup = plan.segments().stream().filter(s -> s.step() == 1).toList();
+        assertThat(makeup).extracting(PackagePlanner.Segment::start)
+                .containsExactly(LocalTime.of(11, 0), LocalTime.of(11, 30));
+        assertThat(plan.end()).isEqualTo(LocalTime.of(12, 0));
+    }
+
+    @Test
+    @DisplayName("party + required specialist: a start is refused when the waiting person would run past closing")
+    void requiredSpecialistDelayRespectsClosing() {
+        // sequential(8): person 1's makeup is 16:30-17:00 for a 15:30 start only if artist 8 is free then
+        assertThat(planner.slots(sequential(8L), day, 2, null, false)).contains("15:00");
+        assertThat(planner.slots(sequential(8L), day, 2, null, false)).doesNotContain("15:30", "16:00");
+    }
 }

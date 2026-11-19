@@ -589,6 +589,7 @@ public class CustomerBookingService {
         }
         String depositCheckoutUrl = collectGroupDeposit(createdIds, email, req.depositSuccessUrl(),
                 req.depositCancelUrl());
+        slotHolds.consumeAll(req.holderKey());   // the package hold set is used up
         BigDecimal total = BigDecimal.ZERO;
         for (Map<String, Object> item : createdItems) {
             if (item.get("price") instanceof BigDecimal b) total = total.add(b);

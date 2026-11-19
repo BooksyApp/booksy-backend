@@ -32,6 +32,7 @@ public class PublicPackageController {
     private final PackagePlanner planner;
     private final ClientService clientService;
     private final JdbcTemplate jdbc;
+    private final com.booksy.booking.service.SlotHoldService holds;
 
     /** Start times (HH:mm) for a package on one date and party size, with the total length and price. */
     @GetMapping("/api/public/studios/{studioId}/packages/{serviceId}/slots")
@@ -62,6 +63,30 @@ public class PublicPackageController {
         out.put("availableSlots", slots);
         out.put("price", listTotal);
         out.put("slotPrices", prices);   // only the slots that carry a peak surcharge
+        return out;
+    }
+
+    public record PackageHoldRequest(
+            @jakarta.validation.constraints.NotBlank String date,
+            @jakarta.validation.constraints.NotBlank String startTime,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(6) Integer partySize,
+            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 64) String holderKey) {}
+
+    /** Hold every segment of the package for five minutes while the customer checks out. */
+    @PostMapping("/api/public/studios/{studioId}/packages/{serviceId}/holds")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> hold(
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
+            @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId,
+            @RequestBody @jakarta.validation.Valid PackageHoldRequest body,
+            Authentication auth) {
+        boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
+        var r = holds.holdPackage(studioId, serviceId, body.partySize() == null ? 1 : body.partySize(),
+                com.booksy.util.TimeParsing.parseDate(body.date(), "date"),
+                com.booksy.util.TimeParsing.parseTime(body.startTime(), "startTime"), body.holderKey(), vip);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("holdId", r.holdId().toString());
+        out.put("expiresAt", r.expiresAt());
         return out;
     }
 }

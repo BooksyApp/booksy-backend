@@ -69,7 +69,7 @@ public class AnalyticsService {
             + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS total_revenue, "
             + "     (SELECT COALESCE(AVG(s.total - COALESCE(s.tip_amount, 0)),0) FROM sales s WHERE s.business_id = a0.bid "
             + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS average_ticket, "
-            + "     COUNT(DISTINCT a.id) AS total_bookings, "
+            + "     COUNT(DISTINCT a.id) FILTER (WHERE " + VisitCounting.ONCE_A + ") AS total_bookings, "
             + "     COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) "
             + "       FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients "
             + "FROM (SELECT ?::bigint AS bid, ?::date AS d1, ?::date AS d2) a0 "
@@ -82,7 +82,7 @@ public class AnalyticsService {
 
         // Daily revenue for the period
         List<Map<String, Object>> daily = jdbc.queryForList(
-                "SELECT appointment_date AS date, COALESCE(SUM(price),0) AS revenue, COUNT(*) AS bookings " +
+                "SELECT appointment_date AS date, COALESCE(SUM(price),0) AS revenue, " + VisitCounting.COUNT + " AS bookings " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
@@ -204,31 +204,31 @@ public class AnalyticsService {
         LocalDate start = w[0], end = w[1];
 
         Map<String, Object> totals = jdbc.queryForMap(
-                "SELECT COUNT(*) AS total, " +
-                "COUNT(*) FILTER (WHERE status = 'CONFIRMED' OR status = 'COMPLETED') AS confirmed, " +
-                "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled, " +
-                "COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS no_show " +
+                "SELECT " + VisitCounting.COUNT + " AS total, " +
+                VisitCounting.countWhere("status = 'CONFIRMED' OR status = 'COMPLETED'") + " AS confirmed, " +
+                VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancelled, " +
+                VisitCounting.countWhere("status = 'NO_SHOW'") + " AS no_show " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
                 businessId, start, end);
 
         List<Map<String, Object>> byDow = jdbc.queryForList(
-                "SELECT TO_CHAR(appointment_date, 'Day') AS \"dayOfWeek\", COUNT(*) AS bookings, 0.0 AS percentage " +
+                "SELECT TO_CHAR(appointment_date, 'Day') AS \"dayOfWeek\", " + VisitCounting.COUNT + " AS bookings, 0.0 AS percentage " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY TO_CHAR(appointment_date, 'Day'), EXTRACT(DOW FROM appointment_date) " +
                 "ORDER BY EXTRACT(DOW FROM appointment_date)",
                 businessId, start, end);
 
         List<Map<String, Object>> byHour = jdbc.queryForList(
-                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, COUNT(*) AS bookings, 0.0 AS percentage " +
+                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings, 0.0 AS percentage " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY hour ORDER BY hour",
                 businessId, start, end);
 
         List<Map<String, Object>> trends = jdbc.queryForList(
-                "SELECT appointment_date::TEXT AS period, COUNT(*) AS bookings, " +
-                "COUNT(*) FILTER (WHERE status = 'CONFIRMED' OR status = 'COMPLETED') AS confirmed, " +
-                "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled, " +
-                "COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS \"noShow\" " +
+                "SELECT appointment_date::TEXT AS period, " + VisitCounting.COUNT + " AS bookings, " +
+                VisitCounting.countWhere("status = 'CONFIRMED' OR status = 'COMPLETED'") + " AS confirmed, " +
+                VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancelled, " +
+                VisitCounting.countWhere("status = 'NO_SHOW'") + " AS \"noShow\" " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
@@ -429,7 +429,7 @@ public class AnalyticsService {
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT appointment_date AS date, COUNT(*) AS cancellations " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status = 'CANCELLED' " +
+                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status = 'CANCELLED' AND " + VisitCounting.ONCE + " " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
         return Map.of("cancellationsByDay", rows, "totalCancellations", rows.stream().mapToLong(r -> toLong(r.get("cancellations"))).sum());
@@ -439,7 +439,7 @@ public class AnalyticsService {
         LocalDate start = resolveStart(startDate);
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, COUNT(*) AS bookings " +
+                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY hour ORDER BY bookings DESC",
                 businessId, start, end);
@@ -502,9 +502,9 @@ public class AnalyticsService {
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT TO_CHAR(appointment_date, 'YYYY-MM') AS period, " +
-                "COUNT(*) AS bookings, COALESCE(SUM(price), 0) AS revenue, " +
-                "COALESCE(COUNT(*) FILTER (WHERE status = 'NO_SHOW'), 0) AS no_shows, " +
-                "COALESCE(COUNT(*) FILTER (WHERE status = 'CANCELLED'), 0) AS cancellations " +
+                VisitCounting.COUNT + " AS bookings, COALESCE(SUM(price), 0) AS revenue, " +
+                VisitCounting.countWhere("status = 'NO_SHOW'") + " AS no_shows, " +
+                VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancellations " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "GROUP BY TO_CHAR(appointment_date, 'YYYY-MM') ORDER BY period",
                 businessId, start, end);
@@ -537,7 +537,7 @@ public class AnalyticsService {
         // (time from previous appointment end to current appointment start).
         // Returns busiest hours as peak hours since true wait time requires check-in time.
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, COUNT(*) AS bookings, " +
+                "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings, " +
                 "COALESCE(SUM(price), 0) AS revenue, " +
                 "ROUND(AVG(price), 2) AS avg_ticket " +
                 "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +

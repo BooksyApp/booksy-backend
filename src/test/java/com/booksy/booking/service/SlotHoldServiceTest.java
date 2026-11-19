@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -189,5 +191,42 @@ class SlotHoldServiceTest {
     void durationIncludesExtraMinutes() {
         DailySlots s = availability.calculateDailySlots(5, 1, day, 7, 30, "A");
         assertThat(s.getDurationMinutes()).isEqualTo(90);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("FG-W3-01: a package hold takes one row per segment, and one release frees the whole set")
+    void packageHoldTakesEverySegment() {
+        PackagePlanner planner = mock(PackagePlanner.class);
+        PackagePlanner.Def def = new PackagePlanner.Def(50, 5, "Bridal", 6, 15, List.of(), 90);
+        when(planner.load(5L, 50L)).thenReturn(java.util.Optional.of(def));
+        when(planner.plan(any(), any(), any(), anyInt(), eq("holder-1"), anyBoolean())).thenReturn(java.util.Optional.of(
+                new PackagePlanner.Plan(List.of(
+                        new PackagePlanner.Segment(0, 0, 1, 7, LocalTime.of(10, 0), LocalTime.of(11, 0)),
+                        new PackagePlanner.Segment(0, 1, 2, 8, LocalTime.of(11, 0), LocalTime.of(11, 30))),
+                        LocalTime.of(10, 0), LocalTime.of(11, 30))));
+        org.springframework.test.util.ReflectionTestUtils.setField(holds, "packagePlanner", planner);
+
+        SlotHoldService.HoldResult r = holds.holdPackage(5, 50, 1, day, LocalTime.of(10, 0), "holder-1", false);
+
+        assertThat(r.holdId()).isNotNull();
+        long inserts = org.mockito.Mockito.mockingDetails(jdbc).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("update") && String.valueOf(i.getArguments()[0]).contains("INSERT INTO slot_holds"))
+                .count();
+        assertThat(inserts).isEqualTo(2);
+        holds.release(r.holdId(), "holder-1");
+        verify(jdbc).update(contains("DELETE FROM slot_holds WHERE holder_key = ? AND EXISTS"),
+                eq("holder-1"), eq(r.holdId()), eq("holder-1"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("FG-W3-01: a package that no longer fits is refused with the usual 409")
+    void packageHoldRefusedWhenItDoesNotFit() {
+        PackagePlanner planner = mock(PackagePlanner.class);
+        when(planner.load(5L, 50L)).thenReturn(java.util.Optional.of(new PackagePlanner.Def(50, 5, "Bridal", 6, 15, List.of(), 90)));
+        when(planner.plan(any(), any(), any(), anyInt(), any(), anyBoolean())).thenReturn(java.util.Optional.empty());
+        org.springframework.test.util.ReflectionTestUtils.setField(holds, "packagePlanner", planner);
+
+        assertThatThrownBy(() -> holds.holdPackage(5, 50, 1, day, LocalTime.of(10, 0), "holder-1", false))
+                .isInstanceOf(ResponseStatusException.class);
     }
 }

@@ -114,6 +114,8 @@ public class SecurityConfig {
                 // UX-2: slot holds before sign-in. Kept in lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/holds").permitAll()
                 .requestMatchers(HttpMethod.DELETE, "/api/public/studios/*/holds/*").permitAll()
+                // FG-W3-01: hold every segment of a package while the customer checks out.
+                .requestMatchers(HttpMethod.POST, "/api/public/studios/*/packages/*/holds").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()
                 // FG-W4-02: the signed consent form (the token in the link is the only credential).

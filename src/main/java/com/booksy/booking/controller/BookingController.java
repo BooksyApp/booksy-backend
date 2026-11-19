@@ -75,6 +75,9 @@ public class BookingController {
     private final com.booksy.booking.api.BookingRefs bookingRefs;
     private final BookingOverridePolicy overridePolicy;
     private final com.booksy.platform.audit.AuditLogService audit;
+    // FG-W3-01: the same planner the customer's package booking uses, so the salon and the web agree.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.booking.service.PackagePlanner packagePlanner;
     // FG-W6-02: the one place that keeps a deposit, charges the saved card or records the fee as owed.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.booking.service.CancellationFeeService cancellationFees;
@@ -432,7 +435,9 @@ public class BookingController {
 
         // A visit with several services: cancelling the whole visit is one call (so the customer
         // gets one message), cancelling one service leaves the rest standing.
-        boolean wholeVisit = body != null && Boolean.TRUE.equals(body.get("wholeVisit"));
+        // FG-W3-01: a package visit is one booking - cancelling any segment cancels all of them.
+        boolean wholeVisit = (body != null && Boolean.TRUE.equals(body.get("wholeVisit")))
+                || existing.getPackageServiceId() != null;
         java.util.List<java.util.Map<String, Object>> others = existing.getVisitId() == null
                 ? java.util.List.of() : appointments.visitSiblings(existing.getVisitId(), bookingId);
         if (wholeVisit) {
@@ -450,10 +455,16 @@ public class BookingController {
                 .filter(o -> !"CANCELLED".equals(String.valueOf(o.get("status")))).toList();
         final String said = note == null || note.isBlank() ? null : note.trim();
         if (remaining.isEmpty()) {
+            // FG-W3-01: one message for the package, naming it and spanning the whole visit.
+            final String shownName = packageDisplayName(existing);
+            final java.time.LocalTime shownFrom = existing.getPackageServiceId() == null ? existing.getStartTime()
+                    : spanOf(existing, others, true);
+            final java.time.LocalTime shownTo = existing.getPackageServiceId() == null ? existing.getEndTime()
+                    : spanOf(existing, others, false);
             afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
                     bookingId, contact[0], existing.getClientName(), contact[1],
-                    existing.getServiceName(), null, null,
-                    existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
+                    shownName, null, null,
+                    existing.getAppointmentDate(), shownFrom, shownTo,
                     existing.getPrice(), existing.getPreferredLocale(),
                     // For a cancellation this carries the salon's own words to the customer.
                     said)));
@@ -474,6 +485,162 @@ public class BookingController {
                             remaining.stream().map(o -> (java.sql.Time) o.get("end_time")).max(java.util.Comparator.naturalOrder()).map(java.sql.Time::toLocalTime).orElse(null),
                             total))));
         }
+    }
+
+    /** FG-W3-01: the package's own name for a message about a package visit; the service name otherwise. */
+    private String packageDisplayName(Appointment a) {
+        if (a.getPackageServiceId() == null) return a.getServiceName();
+        try {
+            String n = jdbc.queryForObject("SELECT name FROM services WHERE id = ?", String.class, a.getPackageServiceId());
+            return n != null ? n : a.getServiceName();
+        } catch (Exception e) {
+            return a.getServiceName();
+        }
+    }
+
+    /** FG-W3-01: first start / last end over the clicked segment and its siblings. */
+    private static java.time.LocalTime spanOf(Appointment a, List<java.util.Map<String, Object>> siblings, boolean start) {
+        java.time.LocalTime best = start ? a.getStartTime() : a.getEndTime();
+        for (java.util.Map<String, Object> o : siblings) {
+            Object v = o.get(start ? "start_time" : "end_time");
+            if (!(v instanceof java.sql.Time t)) continue;
+            java.time.LocalTime lt = t.toLocalTime();
+            if (best == null || (start ? lt.isBefore(best) : lt.isAfter(best))) best = lt;
+        }
+        return best;
+    }
+
+    /**
+     * FG-W3-01: start times at which a package fits for the whole party. Same planner as the
+     * customer side; the salon is not held to the minimum notice and sees every hold as busy.
+     */
+    @GetMapping("/package/slots")
+    public Map<String, Object> packageSlots(
+            @RequestParam @IdOf(PublicIdKind.BUSINESS) long businessId,
+            @RequestParam @IdOf(PublicIdKind.SERVICE) long serviceId,
+            @RequestParam LocalDate date,
+            @RequestParam(defaultValue = "1") int partySize) {
+        com.booksy.booking.service.PackagePlanner.Def def = requirePackage(businessId, serviceId);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("date", date.toString());
+        out.put("name", def.name());
+        out.put("partySize", partySize);
+        out.put("maxPartySize", def.maxParty());
+        out.put("durationMinutes", def.totalMinutes());
+        out.put("availableSlots", packagePlanner.slots(def, date, partySize, null, true));
+        out.put("price", com.booksy.booking.service.PackagePlanner.listTotal(def, partySize));
+        return out;
+    }
+
+    private com.booksy.booking.service.PackagePlanner.Def requirePackage(long businessId, long serviceId) {
+        if (packagePlanner == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not a package");
+        return packagePlanner.load(businessId, serviceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "That service is not a package of this salon"));
+    }
+
+    public record PackageBookingRequest(
+            @jakarta.validation.constraints.Positive @IdOf(PublicIdKind.BUSINESS) int businessId,
+            @jakarta.validation.constraints.Positive @IdOf(PublicIdKind.SERVICE) int serviceId,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(6) Integer partySize,
+            /** One name per person after the first; blank entries are fine. */
+            @jakarta.validation.constraints.Size(max = 5) List<@jakarta.validation.constraints.Size(max = 120) String> guestNames,
+            @IdOf(PublicIdKind.CLIENT) Integer clientId,
+            @jakarta.validation.constraints.Size(max = 255) String clientName,
+            @jakarta.validation.constraints.Size(max = 50) String clientPhone,
+            @jakarta.validation.constraints.Email String clientEmail,
+            @jakarta.validation.constraints.NotNull LocalDate appointmentDate,
+            @jakarta.validation.constraints.NotNull LocalTime startTime,
+            @jakarta.validation.constraints.Size(max = 2000) String notes,
+            OverrideRequest override) {}
+
+    /**
+     * FG-W3-01: the salon books a package for a client. Who does which step is decided on the
+     * server by the planner, never taken from the request. When the time does not fit, the usual
+     * salon override applies: 409 with the conflicts, then {@code override.confirm} from a user who
+     * may override forces the staffing (and every segment records the override).
+     */
+    @PostMapping("/package")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
+    public Map<String, Object> createPackageBooking(
+            @jakarta.validation.Valid @RequestBody PackageBookingRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
+            @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
+                    required = false) Boolean canOverride) {
+        com.booksy.booking.service.PackagePlanner.Def def = requirePackage(request.businessId(), request.serviceId());
+        int party = request.partySize() == null ? 1 : request.partySize();
+        LocalDateTime salonNow = com.booksy.booking.service.SalonClock.nowAt(jdbc, request.businessId());
+        if (request.appointmentDate().isBefore(salonNow.toLocalDate())
+                || (request.appointmentDate().isEqual(salonNow.toLocalDate())
+                        && request.startTime().isBefore(salonNow.toLocalTime()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create bookings in the past");
+        }
+        boolean permitted = Boolean.TRUE.equals(canOverride);
+        List<com.booksy.booking.service.PackagePlanner.Segment> segments;
+        var plan = packagePlanner.plan(def, request.appointmentDate(), request.startTime(), party, null, true);
+        if (plan.isPresent()) {
+            segments = plan.get().segments();
+        } else {
+            segments = packagePlanner.forcedPlan(def, request.startTime(), party)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                            "No specialist can do every step of this package"))
+                    .segments();
+            List<BookingConflict> conflicts = new java.util.ArrayList<>();
+            for (var sg : segments) conflicts.addAll(collectConflicts(packageSegmentRequest(request, sg, null), null));
+            if (conflicts.isEmpty()) {
+                conflicts.add(BookingConflict.of("DOUBLE_BOOKING",
+                        "Not every step of this package can be staffed at that time"));
+            }
+            overridePolicy.decide(conflicts, request.override(), permitted);   // 409 / 403 unless confirmed
+        }
+
+        java.util.UUID visitId = java.util.UUID.randomUUID();
+        List<Appointment> items = new java.util.ArrayList<>();
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+        for (int i = 0; i < segments.size(); i++) {
+            var sg = segments.get(i);
+            Appointment created = createBooking(packageSegmentRequest(request, sg, visitId), userIdHeader, canOverride);
+            String guest = null;
+            if (sg.party() > 0 && request.guestNames() != null && request.guestNames().size() >= sg.party()) {
+                String g = request.guestNames().get(sg.party() - 1);
+                guest = g == null || g.isBlank() ? null : g.trim();
+            }
+            jdbc.update("UPDATE appointments SET package_service_id = ?, package_step = ?, package_party = ?, "
+                    + "package_lead = ?, guest_name = ? WHERE id = ?",
+                    (long) request.serviceId(), sg.step(), sg.party(), i == 0, guest, created.getId());
+            created.setPackageServiceId((long) request.serviceId());
+            created.setPackageStep(sg.step());
+            created.setPackageParty(sg.party());
+            created.setPackageLead(i == 0);
+            created.setGuestName(guest);
+            items.add(created);
+            if (created.getPrice() != null) total = total.add(created.getPrice());
+        }
+        // The segments held their confirmations (visitPending); the client gets ONE for the package.
+        Appointment lead = items.get(0);
+        final java.math.BigDecimal shownTotal = total;
+        final java.time.LocalTime from = items.stream().map(Appointment::getStartTime).min(java.util.Comparator.naturalOrder()).orElse(lead.getStartTime());
+        final java.time.LocalTime to = items.stream().map(Appointment::getEndTime).max(java.util.Comparator.naturalOrder()).orElse(lead.getEndTime());
+        final String businessName = nameOf("businesses", lead.getBusinessId());
+        afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
+                lead.getId(), request.clientEmail(), lead.getClientName(), request.clientPhone(),
+                def.name(), null, businessName, lead.getAppointmentDate(), from, to, shownTotal,
+                lead.getPreferredLocale())));
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("visitId", visitId.toString());
+        resp.put("partySize", party);
+        resp.put("price", total);
+        resp.put("startTime", from.toString());
+        resp.put("endTime", to.toString());
+        resp.put("items", items);
+        return resp;
+    }
+
+    private static BookingRequest packageSegmentRequest(PackageBookingRequest r,
+            com.booksy.booking.service.PackagePlanner.Segment sg, java.util.UUID visitId) {
+        return new BookingRequest(r.businessId(), (int) sg.staffId(), r.clientId(), (int) sg.serviceId(),
+                r.appointmentDate(), sg.start(), sg.end(), r.clientName(), r.clientPhone(), r.clientEmail(),
+                null, null, r.notes(), null, r.override(), visitId, visitId != null ? Boolean.TRUE : null);
     }
 
     private void settleFee(long bookingId, String customerEmail, java.math.BigDecimal fee) {

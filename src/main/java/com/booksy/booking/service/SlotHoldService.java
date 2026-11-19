@@ -58,6 +58,9 @@ public class SlotHoldService {
     private final AvailabilityCalculationService availability;
     private final ServiceCatalogApi catalog;
     private final Clock clock;
+    // FG-W3-01: plans the segments of a package so every one of them can be held.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PackagePlanner packagePlanner;
 
     @org.springframework.beans.factory.annotation.Autowired
     public SlotHoldService(JdbcTemplate jdbc, AvailabilityCalculationService availability,
@@ -157,10 +160,43 @@ public class SlotHoldService {
         return new HoldResult(id, expires);
     }
 
-    /** Release a hold; only its owner can. Idempotent. */
+    /**
+     * FG-W3-01: hold EVERY segment of a package (each step, for each person, with the specialist the
+     * planner picked) for the same five minutes, under one holder key. One live hold set per key: a new
+     * one replaces the old. The returned id stands for the whole set; releasing or consuming it frees all
+     * of the holder's rows.
+     */
+    @Transactional
+    public HoldResult holdPackage(long studioId, long packageServiceId, int party, LocalDate date, LocalTime start,
+                                  String holderKey, boolean skipNotice) {
+        requireHolderKey(holderKey);
+        if (packagePlanner == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not a package");
+        PackagePlanner.Def def = packagePlanner.load(studioId, packageServiceId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Not a package"));
+        jdbc.query("SELECT pg_advisory_xact_lock(?)",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> { }, studioId);
+        jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holderKey);   // so it does not block itself
+        PackagePlanner.Plan plan = packagePlanner.plan(def, date, start, party, holderKey, skipNotice)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE));
+        Instant expires = clock.instant().plusSeconds(HOLD_MINUTES * 60L);
+        UUID first = null;
+        for (PackagePlanner.Segment sg : plan.segments()) {
+            UUID id = UUID.randomUUID();
+            if (first == null) first = id;
+            jdbc.update("INSERT INTO slot_holds (id, business_id, staff_id, service_ids, appointment_date, "
+                            + "start_time, end_time, holder_key, expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    id, studioId, sg.staffId(), String.valueOf(sg.serviceId()),
+                    java.sql.Date.valueOf(date), java.sql.Time.valueOf(sg.start()), java.sql.Time.valueOf(sg.end()),
+                    holderKey, Timestamp.from(expires));
+        }
+        return new HoldResult(first, expires);
+    }
+
+    /** Release a hold; only its owner can. Idempotent. A package hold is a set: it goes together. */
     @Transactional
     public void release(UUID holdId, String holderKey) {
         requireHolderKey(holderKey);
+        dropHolderSet(holdId, holderKey);
         jdbc.update("DELETE FROM slot_holds WHERE id = ? AND holder_key = ?", holdId, holderKey);
     }
 
@@ -168,11 +204,28 @@ public class SlotHoldService {
     public void consume(String holdId, String holderKey) {
         if (holdId == null || holdId.isBlank() || holderKey == null || holderKey.isBlank()) return;
         try {
-            jdbc.update("DELETE FROM slot_holds WHERE id = ? AND holder_key = ?",
-                    UUID.fromString(holdId.trim()), holderKey);
+            UUID id = UUID.fromString(holdId.trim());
+            dropHolderSet(id, holderKey);
+            jdbc.update("DELETE FROM slot_holds WHERE id = ? AND holder_key = ?", id, holderKey);
         } catch (IllegalArgumentException e) {
             // A malformed id never matched anything.
         }
+    }
+
+    /** The package booking took its times: everything this holder still holds is used up. */
+    public void consumeAll(String holderKey) {
+        if (holderKey == null || holderKey.isBlank()) return;
+        jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holderKey);
+    }
+
+    /**
+     * Deletes the OTHER rows of the holder's set when the named hold is theirs (the other segments of a
+     * package hold; a single-service hold has none). A foreign id deletes nothing. Run before the named
+     * row itself is deleted.
+     */
+    private void dropHolderSet(UUID holdId, String holderKey) {
+        jdbc.update("DELETE FROM slot_holds WHERE holder_key = ? AND EXISTS "
+                + "(SELECT 1 FROM slot_holds h WHERE h.id = ? AND h.holder_key = ?)", holderKey, holdId, holderKey);
     }
 
     /**
