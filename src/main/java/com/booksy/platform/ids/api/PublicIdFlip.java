@@ -66,6 +66,7 @@ public final class PublicIdFlip {
             Map.entry("orderId", PublicIdKind.PURCHASE_ORDER),
             Map.entry("lineId", PublicIdKind.PAYROLL_LINE),
             Map.entry("runId", PublicIdKind.PAYROLL_RUN),
+            Map.entry("advanceId", PublicIdKind.STAFF_ADVANCE),
             Map.entry("batchId", PublicIdKind.PAYOUT_BATCH),
             Map.entry("expenseId", PublicIdKind.EXPENSE),
             Map.entry("blockId", PublicIdKind.RECURRING_BLOCK),

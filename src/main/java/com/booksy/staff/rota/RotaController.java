@@ -172,8 +172,34 @@ public class RotaController {
 
     @PostMapping("/payroll/{runId}/paid")
     @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
-    public Map<String, Object> markPayrollPaid(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
-        return payroll.markPaid(businessId, runId);
+    public Map<String, Object> markPayrollPaid(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
+                                               @RequestBody(required = false) PaidRequest body) {
+        return payroll.markPaid(businessId, runId, body != null ? body.paidOn() : null, body != null ? body.method() : null);
     }
+
+    public record PaidRequest(@DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate paidOn, String method) {}
+
+    // ----- advances (taken off the next pay run) -----
+
+    @GetMapping("/payroll/advances")
+    @IdsOut(PublicIdKind.STAFF_ADVANCE)
+    public List<Map<String, Object>> advances(@PathVariable long businessId,
+                                              @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Long staffId) {
+        return payroll.advances(businessId, staffId);
+    }
+
+    @PostMapping("/payroll/advances")
+    @IdsOut(PublicIdKind.STAFF_ADVANCE)
+    public Map<String, Object> addAdvance(@PathVariable long businessId, @RequestBody AdvanceRequest body) {
+        return payroll.addAdvance(businessId, body.staffId(), body.amount(), body.givenOn(), body.note());
+    }
+
+    @DeleteMapping("/payroll/advances/{advanceId}")
+    public void deleteAdvance(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.STAFF_ADVANCE) long advanceId) {
+        payroll.deleteAdvance(businessId, advanceId);
+    }
+
+    public record AdvanceRequest(@IdOf(PublicIdKind.STAFF) long staffId, BigDecimal amount,
+                                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate givenOn, String note) {}
 
 }

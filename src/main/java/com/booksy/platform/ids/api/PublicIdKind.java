@@ -60,6 +60,7 @@ public enum PublicIdKind {
     SERVICE_PACKAGE("service_packages", "business_id"),
     SHIFT("shifts", "business_id"),
     STAFF("staff", "business_id"),
+    STAFF_ADVANCE("staff_advances", "business_id"),
     STAFF_INVITE("staff_invites", "business_id"),
     STAFF_PORTFOLIO_PHOTO("staff_portfolio_photos", "business_id"),
     STOCK_LOCATION("stock_locations", "business_id"),

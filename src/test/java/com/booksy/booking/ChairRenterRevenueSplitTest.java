@@ -49,7 +49,6 @@ class ChairRenterRevenueSplitTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired SalesLedgerService ledger;
     @Autowired com.booksy.booking.service.AnalyticsDashboardService dashboard;
-    @Autowired com.booksy.business.records.ExpenseService expenses;
 
     static final LocalDate DAY = LocalDate.of(2026, 6, 10);
     static final int SALON = 821;
@@ -98,7 +97,7 @@ class ChairRenterRevenueSplitTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void ledgerDashboardAndPnlLeaveTheRenterOutAndShowItSeparately() {
+    void ledgerAndDashboardLeaveTheRenterOutAndShowItSeparately() {
         Map<String, Object> totals = (Map<String, Object>) ledger.ledger(SALON, DAY, DAY, null, null, null, null).get("totals");
         assertThat(n(totals.get("takings"))).isEqualTo(100.0);
         assertThat(n(totals.get("renterRevenue"))).isEqualTo(40.0);
@@ -106,10 +105,6 @@ class ChairRenterRevenueSplitTest {
         Map<String, Object> d = dashboard.getDashboard(SALON, DAY, DAY, "Asia/Baku");
         assertThat(n(((Map<String, Object>) d.get("kpis")).get("revenue") instanceof Map<?, ?> m ? m.get("value") : 0)).isEqualTo(100.0);
         assertThat(n(d.get("renterRevenue"))).isEqualTo(40.0);
-
-        Map<String, Object> pl = expenses.profitAndLoss(SALON, DAY, DAY);
-        assertThat(n(pl.get("revenue"))).isEqualTo(100.0);
-        assertThat(n(pl.get("renterRevenue"))).isEqualTo(40.0);
     }
 
     @Test

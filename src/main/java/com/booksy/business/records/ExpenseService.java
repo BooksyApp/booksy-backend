@@ -113,7 +113,8 @@ public class ExpenseService {
                 BigDecimal.class, businessId, from, to));
 
         BigDecimal wagesFromPayroll = nz(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(total_amount), 0) FROM payroll_runs "
+                // Advances were cash out before payday; the wage cost of the run is what was earned.
+                "SELECT COALESCE(SUM(total_amount + (SELECT COALESCE(SUM(l.advances), 0) FROM payroll_lines l WHERE l.run_id = payroll_runs.id)), 0) FROM payroll_runs "
                 + "WHERE business_id = ? AND status IN ('APPROVED','PAID') "
                 + "AND period_start >= ? AND period_end <= ?",
                 BigDecimal.class, businessId, from, to));
@@ -121,8 +122,10 @@ public class ExpenseService {
         // Hand-entered wages are ignored for the period payroll already covers.
         BigDecimal otherCosts = nz(jdbc.queryForObject(
                 "SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE business_id = ? AND spent_on BETWEEN ? AND ? "
-                + "AND (category <> 'WAGES' OR ? = 0)",
-                BigDecimal.class, businessId, from, to, wagesFromPayroll.signum()));
+                + "AND (category <> 'WAGES' OR ? = 0) "
+                // The expense a paid pay run wrote is already in the run's wages above.
+                + "AND id NOT IN (SELECT expense_id FROM payroll_runs WHERE business_id = ? AND expense_id IS NOT NULL)",
+                BigDecimal.class, businessId, from, to, wagesFromPayroll.signum(), businessId));
 
         BigDecimal revenue = takings.subtract(refunds);
         BigDecimal costs = otherCosts.add(wagesFromPayroll);
