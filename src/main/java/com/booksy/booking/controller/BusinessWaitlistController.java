@@ -37,6 +37,23 @@ public class BusinessWaitlistController {
         return service.listForBusinessDetailed(businessId);
     }
 
+    public record AddRequest(
+            @IdOf(PublicIdKind.SERVICE) Long serviceId, @IdOf(PublicIdKind.STAFF) Long staffId,
+            String clientName, String clientEmail, String clientPhone,
+            java.time.LocalDate preferredDate, java.time.LocalDate preferredEndDate,
+            List<String> timeOfDay, java.time.LocalTime preferredTime) {}
+
+    /** The salon adds a waiting client by hand (a phone call, a walk-in). */
+    @org.springframework.web.bind.annotation.PostMapping("/business/{businessId}")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public java.util.Map<String, Object> add(@PathVariable Long businessId,
+                                             @org.springframework.web.bind.annotation.RequestBody AddRequest body) {
+        var saved = service.addBySalon(businessId, new WaitlistService.SalonAdd(body.serviceId(), body.staffId(),
+                body.clientName(), body.clientEmail(), body.clientPhone(), body.preferredDate(),
+                body.preferredEndDate(), body.timeOfDay(), body.preferredTime()));
+        return java.util.Map.of("id", saved.getId());
+    }
+
     /** Take someone off the list — they booked elsewhere, or are no longer waiting. */
     @org.springframework.web.bind.annotation.DeleteMapping("/business/{businessId}/{id}")
     @org.springframework.web.bind.annotation.ResponseStatus(

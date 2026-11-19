@@ -35,6 +35,14 @@ public class WaitlistService {
     private final JdbcTemplate jdbc;
     private final BookingNotificationApi bookingNotifications;
 
+    /** Live ping to the salon panel; optional so the service still builds without Spring in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WaitlistTopics topics;
+
+    private void ping(Long businessId, String event) {
+        if (topics != null) topics.publish(businessId, event);
+    }
+
     /** table is one of two constants passed by join(), never user input. */
     private void requireOfBusiness(String table, Long id, Long businessId, String message) {
         if (id == null || businessId == null) return;
@@ -52,6 +60,14 @@ public class WaitlistService {
         // entry the salon could see but never place.
         requireOfBusiness("staff", req.staffId(), req.businessId(), "Unknown staff member for this salon");
         requireOfBusiness("services", req.serviceId(), req.businessId(), "Unknown service for this salon");
+        // Pressing the button twice must not put someone on the list twice.
+        for (WaitlistEntry same : repository.findByBusinessIdAndServiceIdAndPreferredDateAndStatus(
+                req.businessId(), req.serviceId(), req.preferredDate(), "WAITING")) {
+            if (clientEmail != null && clientEmail.equalsIgnoreCase(same.getClientEmail())
+                    && java.util.Objects.equals(same.getStaffId(), req.staffId())) {
+                return same;
+            }
+        }
         WaitlistEntry entry = new WaitlistEntry();
         entry.setBusinessId(req.businessId());
         entry.setStaffId(req.staffId());
@@ -61,17 +77,133 @@ public class WaitlistService {
                 : (clientEmail != null && clientEmail.indexOf('@') > 0
                         ? clientEmail.substring(0, clientEmail.indexOf('@')) : clientEmail));
         entry.setClientPhone(req.clientPhone());
-        entry.setPreferredDate(req.preferredDate());
-        if (req.preferredStartTime() != null && req.preferredEndTime() != null
-                && req.preferredEndTime().isAfter(req.preferredStartTime())) {
-            entry.setPreferredStartTime(req.preferredStartTime());
-            entry.setPreferredEndTime(req.preferredEndTime());
-        }
-        entry.setPreferredTime(req.preferredTime());
+        applyPreferences(entry, req.preferredDate(), req.preferredEndDate(), req.timeOfDay(),
+                req.preferredStartTime(), req.preferredEndTime(), req.preferredTime());
         entry.setStatus("WAITING");
         entry.setPreferredLocale(req.locale() == null || req.locale().isBlank() ? "" // unknown: salon country decides
                 : com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
-        return repository.save(entry);
+        WaitlistEntry saved = repository.save(entry);
+        announceJoin(saved);
+        return saved;
+    }
+
+    /** Date range, time-of-day and time window, validated the same way for customer and salon. */
+    private static void applyPreferences(WaitlistEntry entry, LocalDate date, LocalDate endDate, List<String> parts,
+                                         java.time.LocalTime start, java.time.LocalTime end, java.time.LocalTime exact) {
+        entry.setPreferredDate(date);
+        if (endDate != null && date != null && endDate.isAfter(date)) {
+            entry.setPreferredEndDate(endDate.isAfter(date.plusDays(MAX_RANGE_DAYS)) ? date.plusDays(MAX_RANGE_DAYS) : endDate);
+        }
+        if (start != null && end != null && end.isAfter(start)) {
+            entry.setPreferredStartTime(start);
+            entry.setPreferredEndTime(end);
+        }
+        entry.setPreferredTime(exact);
+        if (parts != null) {
+            java.util.LinkedHashSet<String> ok = new java.util.LinkedHashSet<>();
+            for (String p : parts) {
+                if (p == null) continue;
+                String u = p.trim().toUpperCase(java.util.Locale.ROOT);
+                if (u.equals("MORNING") || u.equals("AFTERNOON") || u.equals("EVENING")) ok.add(u);
+            }
+            if (!ok.isEmpty() && ok.size() < 3) entry.setTimeOfDay(String.join(",", ok));
+        }
+    }
+
+    static final int MAX_RANGE_DAYS = 30;
+
+    /** Customer confirmation, salon notification and the live ping. Never throws: the join already happened. */
+    private void announceJoin(WaitlistEntry e) {
+        try {
+            String lang = e.getPreferredLocale() == null ? "" : e.getPreferredLocale();
+            String detail = describe(e, lang);
+            String service = nameOf("services", e.getServiceId());
+            String salon = nameOf("businesses", e.getBusinessId());
+            Runnable send = () -> {
+                try {
+                    if (!e.isAddedBySalon() && e.getClientEmail() != null && !e.getClientEmail().isBlank()) {
+                        bookingNotifications.waitlistSlotOpened(new WaitlistNotification(
+                                e.getId(), e.getClientEmail(), e.getClientName(), e.getClientPhone(),
+                                service == null ? "your service" : service, salon, e.getPreferredDate(),
+                                e.getPreferredLocale(), detail, WaitlistNotification.JOINED, e.getBusinessId()));
+                    }
+                    if (!e.isAddedBySalon()) {
+                        bookingNotifications.waitlistSlotOpened(new WaitlistNotification(
+                                e.getId(), e.getClientEmail(), e.getClientName(), e.getClientPhone(),
+                                service == null ? "" : service, salon, e.getPreferredDate(),
+                                e.getPreferredLocale(), detail, WaitlistNotification.SALON_JOINED, e.getBusinessId()));
+                    }
+                } catch (Exception ex) {
+                    log.warn("Waitlist join notifications for entry {} failed: {}", e.getId(), ex.toString());
+                }
+                ping(e.getBusinessId(), "JOINED");
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                send.run();
+                            }
+                        });
+            } else {
+                send.run();
+            }
+        } catch (Exception ex) {
+            log.warn("Waitlist join announcement for entry {} failed: {}", e.getId(), ex.toString());
+        }
+    }
+
+    /** "21 Nov - 23 Nov, morning, any master": what the customer asked for, in their language. */
+    static String describe(WaitlistEntry e, String lang) {
+        String l = lang == null ? "" : lang;
+        java.util.function.Function<LocalDate, String> d = x -> x == null ? "" : x.getDayOfMonth() + "." + String.format("%02d", x.getMonthValue());
+        StringBuilder b = new StringBuilder();
+        b.append(d.apply(e.getPreferredDate()));
+        if (e.getPreferredEndDate() != null) b.append(" - ").append(d.apply(e.getPreferredEndDate()));
+        if (e.getTimeOfDay() != null && !e.getTimeOfDay().isBlank()) {
+            List<String> names = new java.util.ArrayList<>();
+            for (String p : e.getTimeOfDay().split(",")) {
+                names.add(switch (p) {
+                    case "MORNING" -> switch (l) { case "az" -> "səhər"; case "ru" -> "утро"; default -> "morning"; };
+                    case "AFTERNOON" -> switch (l) { case "az" -> "gündüz"; case "ru" -> "день"; default -> "afternoon"; };
+                    default -> switch (l) { case "az" -> "axşam"; case "ru" -> "вечер"; default -> "evening"; };
+                });
+            }
+            b.append(", ").append(String.join("/", names));
+        } else if (e.getPreferredStartTime() != null && e.getPreferredEndTime() != null) {
+            b.append(", ").append(e.getPreferredStartTime().toString(), 0, 5).append("-").append(e.getPreferredEndTime().toString(), 0, 5);
+        }
+        return b.toString();
+    }
+
+    /** The salon puts someone on its own waitlist (a phone call, a walk-in). No customer message is sent. */
+    public record SalonAdd(Long serviceId, Long staffId, String clientName, String clientEmail, String clientPhone,
+                           LocalDate preferredDate, LocalDate preferredEndDate, List<String> timeOfDay,
+                           java.time.LocalTime preferredTime) {}
+
+    @Transactional
+    public WaitlistEntry addBySalon(Long businessId, SalonAdd req) {
+        if (req.serviceId() == null || req.preferredDate() == null || req.clientName() == null || req.clientName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Client name, service and date are required");
+        }
+        requireOfBusiness("staff", req.staffId(), businessId, "Unknown staff member for this salon");
+        requireOfBusiness("services", req.serviceId(), businessId, "Unknown service for this salon");
+        WaitlistEntry entry = new WaitlistEntry();
+        entry.setBusinessId(businessId);
+        entry.setStaffId(req.staffId());
+        entry.setServiceId(req.serviceId());
+        entry.setClientName(req.clientName().trim());
+        entry.setClientEmail(req.clientEmail() == null ? "" : req.clientEmail().trim());
+        entry.setClientPhone(req.clientPhone());
+        entry.setAddedBySalon(true);
+        entry.setAutoNotify(req.clientEmail() != null && !req.clientEmail().isBlank());
+        applyPreferences(entry, req.preferredDate(), req.preferredEndDate(), req.timeOfDay(), null, null, req.preferredTime());
+        entry.setStatus("WAITING");
+        entry.setPreferredLocale("");
+        WaitlistEntry saved = repository.save(entry);
+        ping(businessId, "JOINED");
+        return saved;
     }
 
     /**
@@ -91,6 +223,18 @@ public class WaitlistService {
             row.put("status", e.getStatus());
             row.put("businessName", nameOf("businesses", e.getBusinessId()));
             row.put("serviceName", nameOf("services", e.getServiceId()));
+            row.put("staffName", nameOf("staff", e.getStaffId()));
+            row.put("preferredEndDate", e.getPreferredEndDate() == null ? null : e.getPreferredEndDate().toString());
+            row.put("timeOfDay", e.getTimeOfDay());
+            row.put("preferredTime", e.getPreferredTime() == null ? null : e.getPreferredTime().toString());
+            row.put("holdUntil", e.getHoldUntil() == null ? null : e.getHoldUntil().toString());
+            boolean offer = isClaimable(e, java.time.LocalDateTime.now());
+            row.put("claimable", offer);
+            if (offer) {
+                row.put("offerDate", e.getFreedDate().toString());
+                row.put("offerStartTime", e.getFreedStartTime().toString());
+                row.put("offerStaffName", nameOf("staff", e.getFreedStaffId()));
+            }
             out.add(row);
         }
         return out;
@@ -124,7 +268,8 @@ public class WaitlistService {
         for (WaitlistEntry e : repository.findByBusinessIdOrderByCreatedAtDesc(businessId)) {
             // A finished entry is not a waiting one: BOOKED means they got their
             // appointment, CANCELLED that they gave up. Neither belongs on the list.
-            if ("CANCELLED".equalsIgnoreCase(e.getStatus()) || "BOOKED".equalsIgnoreCase(e.getStatus())) continue;
+            if ("CANCELLED".equalsIgnoreCase(e.getStatus()) || "BOOKED".equalsIgnoreCase(e.getStatus())
+                    || "EXPIRED".equalsIgnoreCase(e.getStatus())) continue;
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("id", e.getId());
             row.put("businessId", e.getBusinessId());
@@ -140,6 +285,9 @@ public class WaitlistService {
             row.put("preferredStartTime", e.getPreferredStartTime() == null ? null : e.getPreferredStartTime().toString());
             row.put("preferredEndTime", e.getPreferredEndTime() == null ? null : e.getPreferredEndTime().toString());
             row.put("preferredTime", e.getPreferredTime() == null ? null : e.getPreferredTime().toString());
+            row.put("preferredEndDate", e.getPreferredEndDate() == null ? null : e.getPreferredEndDate().toString());
+            row.put("timeOfDay", e.getTimeOfDay());
+            row.put("addedBySalon", e.isAddedBySalon());
             row.put("autoNotify", e.isAutoNotify());
             row.put("slotFreedAt", e.getSlotFreedAt() == null ? null : e.getSlotFreedAt().toString());
             row.put("freedStaffId", e.getFreedStaffId());
@@ -172,6 +320,7 @@ public class WaitlistService {
                     + "AND status IN ('WAITING','NOTIFIED') "
                     + "AND (? IS NULL OR service_id IS NULL OR service_id = ?)",
                     businessId, clientEmail, serviceId, serviceId);
+            ping(businessId, "BOOKED");
         } catch (Exception e) {
             // Never at the cost of the booking that triggered it.
             log.warn("Could not close waitlist for {} at business {}: {}", com.booksy.platform.LogMask.email(clientEmail), businessId, e.toString());
@@ -189,6 +338,7 @@ public class WaitlistService {
         entry.setStatus("CANCELLED");
         repository.save(entry);
         releaseHolds("id = ?", id);
+        ping(businessId, "LEFT");
     }
 
     /** Salon switch: whether this client is told automatically when a matching slot frees up. */
@@ -268,6 +418,7 @@ public class WaitlistService {
         entry.setStatus("CANCELLED");
         repository.save(entry);
         releaseHolds("id = ?", id);
+        ping(entry.getBusinessId(), "LEFT");
     }
 
     /** How long the first matching client has the freed slot to themselves (soft hold). */
@@ -319,13 +470,31 @@ public class WaitlistService {
         }
     }
 
+    /** MORNING before 12:00, AFTERNOON 12:00-16:59, EVENING from 17:00. */
+    static String partOfDay(java.time.LocalTime t) {
+        return t.getHour() < 12 ? "MORNING" : t.getHour() < 17 ? "AFTERNOON" : "EVENING";
+    }
+
     /** Does a freed slot (staff, start) suit this entry? Unknown staff/time never excludes. */
     static boolean matches(WaitlistEntry e, Long freedStaffId, java.time.LocalTime freedStart) {
         if (e.getStaffId() != null && freedStaffId != null && !e.getStaffId().equals(freedStaffId)) return false;
         if (freedStart != null && e.getPreferredStartTime() != null && e.getPreferredEndTime() != null) {
             return !freedStart.isBefore(e.getPreferredStartTime()) && freedStart.isBefore(e.getPreferredEndTime());
         }
+        if (freedStart != null && e.getTimeOfDay() != null && !e.getTimeOfDay().isBlank()) {
+            return java.util.Arrays.asList(e.getTimeOfDay().split(",")).contains(partOfDay(freedStart));
+        }
         return true;
+    }
+
+    static String offerKey(Long staffId, LocalDate date, java.time.LocalTime start) {
+        return staffId + "|" + date + "|" + start;
+    }
+
+    /** A live offer: a slot was freed for this entry, it is held, and the hold has not run out. */
+    static boolean isClaimable(WaitlistEntry e, java.time.LocalDateTime now) {
+        return "NOTIFIED".equals(e.getStatus()) && e.getHoldUntil() != null && e.getHoldUntil().isAfter(now)
+                && e.getFreedStaffId() != null && e.getFreedStartTime() != null && e.getFreedDate() != null;
     }
 
     /**
@@ -337,12 +506,25 @@ public class WaitlistService {
      */
     @Transactional
     public void onSlotFreed(Long businessId, Long serviceId, LocalDate date, Long staffId, java.time.LocalTime start) {
+        offerFreedSlot(businessId, serviceId, date, staffId, start);
+    }
+
+    /** Returns true when somebody was offered the slot. */
+    private boolean offerFreedSlot(Long businessId, Long serviceId, LocalDate date, Long staffId, java.time.LocalTime start) {
         try {
-            List<WaitlistEntry> candidates = repository
-                    .findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
-                            businessId, serviceId, date, List.of("WAITING", "NOTIFIED")).stream()
-                    .filter(e -> matches(e, staffId, start)).toList();
-            if (candidates.isEmpty()) return;
+            java.util.List<String> live = List.of("WAITING", "NOTIFIED");
+            java.util.LinkedHashMap<Long, WaitlistEntry> byId = new java.util.LinkedHashMap<>();
+            for (WaitlistEntry e : repository.findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
+                    businessId, serviceId, date, live)) byId.put(e.getId(), e);
+            List<WaitlistEntry> ranged = repository.findRangeCandidates(businessId, serviceId, date, live);
+            if (ranged != null) for (WaitlistEntry e : ranged) byId.putIfAbsent(e.getId(), e);
+            String key = offerKey(staffId, date, start);
+            List<WaitlistEntry> candidates = byId.values().stream()
+                    .filter(e -> matches(e, staffId, start))
+                    .sorted(java.util.Comparator.comparing(WaitlistEntry::getCreatedAt,
+                            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                    .toList();
+            if (candidates.isEmpty()) return false;
             java.time.LocalDateTime now = java.time.LocalDateTime.now();
             boolean held = candidates.stream().anyMatch(e -> e.getHoldUntil() != null && e.getHoldUntil().isAfter(now));
             boolean messaged = held;
@@ -350,18 +532,139 @@ public class WaitlistService {
                 e.setSlotFreedAt(now);
                 e.setFreedStaffId(staffId);
                 e.setFreedStartTime(start);
-                if (!messaged && e.isAutoNotify() && "WAITING".equals(e.getStatus())) {
-                    bookingNotifications.waitlistSlotOpened(notificationFor(e, null));
+                e.setFreedDate(date);
+                if (!messaged && e.isAutoNotify() && "WAITING".equals(e.getStatus()) && !key.equals(e.getLastOfferKey())) {
                     e.setStatus("NOTIFIED");
                     e.setHoldUntil(now.plusMinutes(HOLD_MINUTES));
                     holdSlot(e, staffId, date, start, now);
+                    String slotText = (start == null ? "" : date.getDayOfMonth() + "." + String.format("%02d", date.getMonthValue())
+                            + " " + start.toString().substring(0, 5))
+                            + (staffId == null || nameOf("staff", staffId) == null ? "" : " · " + nameOf("staff", staffId));
+                    String serviceName = nameOf("services", e.getServiceId());
+                    bookingNotifications.waitlistSlotOpened(new WaitlistNotification(
+                            e.getId(), e.getClientEmail(), e.getClientName(), e.getClientPhone(),
+                            serviceName == null ? "your service" : serviceName, nameOf("businesses", e.getBusinessId()),
+                            date, e.getPreferredLocale(), slotText, WaitlistNotification.OFFER, e.getBusinessId()));
                     messaged = true;
+                    ping(businessId, "OFFERED");
                 }
                 repository.save(e);
             }
+            return messaged && !held;
         } catch (Exception e) {
             log.warn("Failed to process freed slot for business {} service {} date {}: {}",
                     businessId, serviceId, date, e.toString());
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------- claim, rollover, expiry
+
+    /** The entry if it is this customer's; 404 otherwise (not 403: do not confirm that an id exists). */
+    public WaitlistEntry ownedByCustomer(Long id, String clientEmail) {
+        WaitlistEntry e = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Waitlist entry not found"));
+        if (e.getClientEmail() == null || !e.getClientEmail().equalsIgnoreCase(clientEmail)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Waitlist entry not found");
+        }
+        return e;
+    }
+
+    /** What the claim page shows: the salon, the service, the held slot and when the hold ends. */
+    public Map<String, Object> offerDetails(Long id, String clientEmail) {
+        WaitlistEntry e = ownedByCustomer(id, clientEmail);
+        boolean live = isClaimable(e, java.time.LocalDateTime.now());
+        Map<String, Object> row = new java.util.LinkedHashMap<>();
+        row.put("status", e.getStatus());
+        row.put("claimable", live);
+        row.put("businessId", e.getBusinessId());
+        row.put("serviceId", e.getServiceId());
+        row.put("businessName", nameOf("businesses", e.getBusinessId()));
+        row.put("serviceName", nameOf("services", e.getServiceId()));
+        if (e.getFreedDate() != null) row.put("date", e.getFreedDate().toString());
+        if (e.getFreedStartTime() != null) row.put("startTime", e.getFreedStartTime().toString());
+        row.put("staffName", nameOf("staff", e.getFreedStaffId()));
+        row.put("holdUntil", e.getHoldUntil() == null || !live ? null : e.getHoldUntil().toString());
+        return row;
+    }
+
+    /** The held slot as a customer booking, or a clear 410 when the hold has run out. */
+    public com.booksy.booking.dto.CustomerBookingCreateRequest claimRequest(WaitlistEntry e) {
+        if (!isClaimable(e, java.time.LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.GONE, "This offer has expired or was already used");
+        }
+        Integer dur = jdbc.query("SELECT COALESCE(duration, 60) FROM services WHERE id = ?",
+                rs -> rs.next() ? rs.getInt(1) : null, e.getServiceId());
+        java.time.LocalTime end = e.getFreedStartTime().plusMinutes(dur == null || dur <= 0 ? 30 : dur);
+        return new com.booksy.booking.dto.CustomerBookingCreateRequest(
+                e.getBusinessId(), e.getServiceId(), e.getFreedStaffId().intValue(), e.getClientName(),
+                e.getFreedDate().toString(), e.getFreedStartTime().toString(), end.toString(), null,
+                e.getPreferredLocale(), null, null, null, null, null, null, null, holdKey(e.getId()),
+                null, null, "waitlist", null);
+    }
+
+    /** Called when a booking was made out of the waitlist (claim or the salon placing them). */
+    public void announceBooked(Long businessId) {
+        ping(businessId, "BOOKED");
+    }
+
+    /**
+     * Every minute: an offer nobody claimed in {@value #HOLD_MINUTES} minutes goes to the next
+     * waiter (never the same slot to the same person twice), and entries whose last wanted day
+     * is behind us expire.
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${booking.waitlist-sweep-ms:60000}", initialDelay = 50000)
+    @net.javacrumbs.shedlock.spring.annotation.SchedulerLock(name = "waitlistSweep", lockAtMostFor = "PT5M", lockAtLeastFor = "PT20S")
+    public void sweep() {
+        try {
+            rollOverExpiredOffers();
+            expireOld();
+        } catch (Exception ex) {
+            log.warn("Waitlist sweep failed: {}", ex.toString());
+        }
+    }
+
+    @Transactional
+    public void rollOverExpiredOffers() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        List<WaitlistEntry> lapsed = repository.findByStatusAndHoldUntilBefore("NOTIFIED", now).stream()
+                .filter(e -> e.getFreedStartTime() != null && e.getFreedDate() != null && e.getFreedStaffId() != null)
+                .toList();
+        for (WaitlistEntry e : lapsed) {
+            e.setLastOfferKey(offerKey(e.getFreedStaffId(), e.getFreedDate(), e.getFreedStartTime()));
+            e.setStatus("WAITING");
+            e.setHoldUntil(null);
+            repository.save(e);
+            releaseHolds("id = ?", e.getId());
+            ping(e.getBusinessId(), "EXPIRED");
+            if (slotStillFree(e)) {
+                offerFreedSlot(e.getBusinessId(), e.getServiceId(), e.getFreedDate(), e.getFreedStaffId(), e.getFreedStartTime());
+            }
+        }
+    }
+
+    private boolean slotStillFree(WaitlistEntry e) {
+        try {
+            Integer dur = jdbc.query("SELECT COALESCE(duration, 60) FROM services WHERE id = ?",
+                    rs -> rs.next() ? rs.getInt(1) : null, e.getServiceId());
+            java.time.LocalTime end = e.getFreedStartTime().plusMinutes(dur == null || dur <= 0 ? 30 : dur);
+            Long busy = jdbc.queryForObject("SELECT COUNT(*) FROM appointments WHERE business_id = ? AND staff_id = ? "
+                    + "AND appointment_date = ? AND status NOT IN ('CANCELLED','NO_SHOW') AND start_time < ? AND end_time > ?",
+                    Long.class, e.getBusinessId(), e.getFreedStaffId(), java.sql.Date.valueOf(e.getFreedDate()),
+                    java.sql.Time.valueOf(end), java.sql.Time.valueOf(e.getFreedStartTime()));
+            return busy == null || busy == 0;
+        } catch (Exception ex) {
+            return false;   // cannot tell: do not offer a slot that may be gone
+        }
+    }
+
+    @Transactional
+    public void expireOld() {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM waitlist_entries WHERE status IN ('WAITING','NOTIFIED') "
+                + "AND COALESCE(preferred_end_date, preferred_date) < CURRENT_DATE", Long.class);
+        for (Long id : ids) {
+            releaseHolds("id = ?", id);
+            jdbc.update("UPDATE waitlist_entries SET status = 'EXPIRED', hold_until = NULL, updated_at = now() WHERE id = ?", id);
         }
     }
 

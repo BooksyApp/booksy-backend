@@ -21,9 +21,31 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class WaitlistController {
 
     private final WaitlistService service;
+    private final com.booksy.booking.service.CustomerBookingService customerBookings;
 
-    public WaitlistController(WaitlistService service) {
+    public WaitlistController(WaitlistService service,
+                              com.booksy.booking.service.CustomerBookingService customerBookings) {
         this.service = service;
+        this.customerBookings = customerBookings;
+    }
+
+    /** The offer behind a claim link: salon, service, the held time and when the hold ends. */
+    @GetMapping("/{id}/offer")
+    public ResponseEntity<java.util.Map<String, Object>> offer(
+            Authentication auth, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(service.offerDetails(id, auth.getName()));
+    }
+
+    /** One click: books the held slot for the customer (410 when the hold has run out). */
+    @PostMapping("/{id}/claim")
+    public ResponseEntity<java.util.Map<String, Object>> claim(
+            Authentication auth, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        WaitlistEntry entry = service.ownedByCustomer(id, auth.getName());
+        java.util.Map<String, Object> booking = customerBookings.create(auth.getName(), service.claimRequest(entry));
+        service.announceBooked(entry.getBusinessId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(booking);
     }
 
     @PostMapping

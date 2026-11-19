@@ -28,4 +28,17 @@ public interface WaitlistEntryRepository extends JpaRepository<WaitlistEntry, Lo
     /** Entries that can still take a freed slot (not yet booked or given up), oldest first. */
     List<WaitlistEntry> findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
             Long businessId, Long serviceId, LocalDate preferredDate, java.util.Collection<String> statuses);
+
+    /** Waitlist v2: entries asking for a date RANGE that contains {@code date}. */
+    @org.springframework.data.jpa.repository.Query("SELECT e FROM WaitlistEntry e WHERE e.businessId = :businessId "
+            + "AND e.serviceId = :serviceId AND e.preferredEndDate IS NOT NULL AND e.preferredDate <= :date "
+            + "AND e.preferredEndDate >= :date AND e.status IN :statuses ORDER BY e.createdAt ASC")
+    List<WaitlistEntry> findRangeCandidates(
+            @org.springframework.data.repository.query.Param("businessId") Long businessId,
+            @org.springframework.data.repository.query.Param("serviceId") Long serviceId,
+            @org.springframework.data.repository.query.Param("date") LocalDate date,
+            @org.springframework.data.repository.query.Param("statuses") java.util.Collection<String> statuses);
+
+    /** Offers whose hold has run out. */
+    List<WaitlistEntry> findByStatusAndHoldUntilBefore(String status, java.time.LocalDateTime before);
 }

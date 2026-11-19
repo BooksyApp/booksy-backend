@@ -209,4 +209,50 @@ class WaitlistServiceTest {
         e.setPreferredDate(LocalDate.of(2026, 9, 21));
         return e;
     }
+
+    @Test
+    void timeOfDayPreferenceFiltersFreedSlots() {
+        WaitlistEntry e = new WaitlistEntry();
+        e.setTimeOfDay("MORNING,EVENING");
+        assertThat(WaitlistService.matches(e, null, java.time.LocalTime.of(9, 0))).isTrue();
+        assertThat(WaitlistService.matches(e, null, java.time.LocalTime.of(14, 0))).isFalse();
+        assertThat(WaitlistService.matches(e, null, java.time.LocalTime.of(18, 30))).isTrue();
+    }
+
+    @Test
+    void rangeEntryIsOfferedAFreedSlotInsideItsDates() {
+        WaitlistEntry e = new WaitlistEntry();
+        e.setId(9L);
+        e.setBusinessId(1L);
+        e.setServiceId(5L);
+        e.setClientEmail("w@x.test");
+        e.setStatus("WAITING");
+        e.setPreferredDate(LocalDate.of(2026, 11, 20));
+        e.setPreferredEndDate(LocalDate.of(2026, 11, 25));
+        when(repo.findRangeCandidates(eq(1L), eq(5L), eq(LocalDate.of(2026, 11, 22)), any())).thenReturn(List.of(e));
+
+        svc.onSlotFreed(1L, 5L, LocalDate.of(2026, 11, 22), 7L, java.time.LocalTime.of(10, 0));
+
+        assertThat(e.getStatus()).isEqualTo("NOTIFIED");
+        assertThat(e.getFreedDate()).isEqualTo(LocalDate.of(2026, 11, 22));
+        assertThat(WaitlistService.isClaimable(e, java.time.LocalDateTime.now())).isTrue();
+        verify(notifications).waitlistSlotOpened(org.mockito.ArgumentMatchers.argThat(
+                (WaitlistNotification n) -> WaitlistNotification.OFFER.equals(n.kind())));
+    }
+
+    @Test
+    void anOfferThatLapsedIsNotMadeToTheSamePersonForTheSameSlot() {
+        WaitlistEntry e = new WaitlistEntry();
+        e.setId(9L);
+        e.setStatus("WAITING");
+        e.setPreferredDate(LocalDate.of(2026, 11, 22));
+        e.setLastOfferKey(WaitlistService.offerKey(7L, LocalDate.of(2026, 11, 22), java.time.LocalTime.of(10, 0)));
+        when(repo.findByBusinessIdAndServiceIdAndPreferredDateAndStatusInOrderByCreatedAtAsc(
+                eq(1L), eq(5L), eq(LocalDate.of(2026, 11, 22)), any())).thenReturn(List.of(e));
+
+        svc.onSlotFreed(1L, 5L, LocalDate.of(2026, 11, 22), 7L, java.time.LocalTime.of(10, 0));
+
+        assertThat(e.getStatus()).isEqualTo("WAITING");
+        verify(notifications, never()).waitlistSlotOpened(any());
+    }
 }

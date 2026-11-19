@@ -96,6 +96,26 @@ public class WaitlistEntry {
     @Column(name = "offered_at")
     private LocalDateTime offeredAt;
 
+    /** Last day they can come in; null = just {@link #preferredDate}. */
+    @Column(name = "preferred_end_date")
+    private LocalDate preferredEndDate;
+
+    /** Comma list of MORNING, AFTERNOON, EVENING the customer can come in; null/blank = any time. */
+    @Column(name = "time_of_day")
+    private String timeOfDay;
+
+    /** The date of the slot currently offered (freedStaffId / freedStartTime are the rest of it). */
+    @Column(name = "freed_date")
+    private LocalDate freedDate;
+
+    /** "staff|date|start" of the last offer that ran out unclaimed: never offered the same slot twice. */
+    @Column(name = "last_offer_key")
+    private String lastOfferKey;
+
+    /** The salon added this person by hand rather than the customer joining online. */
+    @Column(name = "added_by_salon", nullable = false)
+    private boolean addedBySalon = false;
+
     @Column(name = "status", nullable = false)
     private String status = "WAITING";
 

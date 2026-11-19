@@ -833,8 +833,38 @@ public class EmailTemplateService {
         String lang = EmailLocale.resolve(userLocale, n.locale(), countryLocale);
         String salon = n.businessName() != null ? n.businessName() : m(lang, "common.us");
         String when = n.preferredDate() == null ? "" : EmailLocale.shortDate(n.preferredDate(), lang);
-        String subject = m(lang, "waitlist.available.subject", n.serviceName());
         String first = firstName(n.clientName());
+        if (n.kind() != null) {
+            // Waitlist v2: the "you joined" confirmation and the freed-slot offer with a claim link.
+            boolean offer = com.booksy.notification.api.WaitlistNotification.OFFER.equals(n.kind());
+            String k = offer ? "offer" : "joined";
+            String detail = n.offerNote() == null ? "" : n.offerNote();
+            String entryRef = null;
+            if (jdbc != null && n.waitlistEntryId() != null) {
+                try {
+                    entryRef = jdbc.queryForObject("SELECT public_id::text FROM waitlist_entries WHERE id = ?",
+                            String.class, n.waitlistEntryId());
+                } catch (Exception ex) { /* the button falls back to the salon page */ }
+            }
+            String url = offer && entryRef != null ? base() + "/waitlist/claim/" + entryRef
+                    : (offer ? salonUrl(businessId) : base() + "/activity#waitlist");
+            String subject2 = m(lang, "waitlist." + k + ".subject", n.serviceName(), salon);
+            EmailHtml.Doc d = EmailHtml.doc(lang, subject2, m(lang, "email.waitlist." + k + ".preheader", salon), logoUrl())
+                    .cover(coverOf(businessId)[0], salon, color)
+                    .kicker(m(lang, "email.waitlist." + k + ".eyebrow") + " · " + salon)
+                    .hero(m(lang, "email.waitlist." + k + ".headline"),
+                            named(lang, "email.waitlist." + k + ".lead", first, salon, n.serviceName(), detail))
+                    .summary(new EmailHtml.Summary(labels(lang),
+                            n.preferredDate() == null ? null
+                                    : EmailLocale.capitalize(EmailLocale.longDate(n.preferredDate(), lang)),
+                            null, salon, address, List.of(new Item(n.serviceName(), null, null)), null, null))
+                    .button(m(lang, offer ? "email.button.claim" : "email.button.myWaitlist"), url)
+                    .footer(footer(lang, "email.footer.waitlist", salon, false, null));
+            String text2 = m(lang, "waitlist." + k + ".body", n.clientName() == null ? "" : n.clientName(),
+                    n.serviceName(), salon, detail) + (url == null ? "" : "\n\n" + url);
+            return new Rendered(subject2, text2, d.html(), null);
+        }
+        String subject = m(lang, "waitlist.available.subject", n.serviceName());
         EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.waitlist.preheader", salon), logoUrl())
                 .cover(coverOf(businessId)[0], salon, color)
                 .kicker(m(lang, "email.waitlist.eyebrow") + " · " + salon)
@@ -1182,6 +1212,31 @@ public class EmailTemplateService {
         EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, key + ".headline", client), logoUrl())
                 .kicker(salon.isEmpty() ? m(lang, "salon.alert.eyebrow") : m(lang, "salon.alert.eyebrow") + " · " + salon)
                 .hero(m(lang, key + ".headline", client), m(lang, key + ".lead"))
+                .answers(m(lang, "salon.alert.details"), rows)
+                .button(m(lang, "salon.alert.button"), url)
+                .footer(footer(lang, "email.footer.salonAlert", salon.isEmpty() ? "booqi" : salon, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /** Waitlist v2: tells the salon (owner / the master) that someone joined its waitlist. */
+    public Rendered renderWaitlistSalon(String email, com.booksy.notification.api.WaitlistNotification n,
+                                        Long businessId) {
+        String lang = accountLang(email, businessId);
+        String client = n.clientName() == null || n.clientName().isBlank() ? m(lang, "salon.alert.guest") : n.clientName().trim();
+        String service = n.serviceName() == null ? "" : n.serviceName();
+        String detail = n.offerNote() == null ? "" : n.offerNote();
+        String subject = m(lang, "salon.waitlist.subject", client, service, detail);
+        if (subject.length() > 250) subject = subject.substring(0, 249) + "…";
+        List<Row> rows = new ArrayList<>();
+        rows.add(new Row(m(lang, "salon.alert.label.client"), client));
+        if (!service.isEmpty()) rows.add(new Row(m(lang, "salon.alert.label.service"), service));
+        if (!detail.isBlank()) rows.add(new Row(m(lang, "salon.alert.label.when"), detail));
+        if (n.clientPhone() != null && !n.clientPhone().isBlank()) rows.add(new Row(m(lang, "salon.waitlist.label.phone"), n.clientPhone()));
+        String url = panelUrl(businessId, "/calendar" + (n.preferredDate() == null ? "" : "?date=" + n.preferredDate()));
+        String salon = n.businessName() == null ? "" : n.businessName();
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "salon.waitlist.headline", client), logoUrl())
+                .kicker(salon.isEmpty() ? m(lang, "salon.waitlist.eyebrow") : m(lang, "salon.waitlist.eyebrow") + " · " + salon)
+                .hero(m(lang, "salon.waitlist.headline", client), m(lang, "salon.waitlist.lead"))
                 .answers(m(lang, "salon.alert.details"), rows)
                 .button(m(lang, "salon.alert.button"), url)
                 .footer(footer(lang, "email.footer.salonAlert", salon.isEmpty() ? "booqi" : salon, true, null));

@@ -57,16 +57,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // CustomerBookingController. A SUBSCRIBE whose destination is in one of these
     // families but from which no businessId can be extracted is denied, not allowed.
     private static final Pattern TENANT_FAMILY =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)(?:/.*)?$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages|waitlist)(?:/.*)?$");
     // /topic/{appointments|sales|time-off}/{businessId}. The id segment is captured whatever it
     // is and then parsed strictly (IdRef: plain number or canonical UUID); an id that does not
     // parse or resolve leaves the destination unresolved, which is denied below — never skipped.
     private static final Pattern BIZ_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)/([^/]+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages|waitlist)/([^/]+)$");
     // /topic/appointments/{businessId}/staff/{staffId} — the businessId is right there
     // in the destination; that is the tenant whose data the subscriber would receive.
     private static final Pattern BIZ_STAFF_TOPIC =
-            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages)/([^/]+)/staff/([^/]+)$");
+            Pattern.compile("^/topic/(?:appointments|sales|time-off|messages|waitlist)/([^/]+)/staff/([^/]+)$");
 
     private static final Pattern CANONICAL_DEST = Pattern.compile("^(?:/[A-Za-z0-9_.-]+)+$");
 
@@ -333,6 +333,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // worse than useless: a refused SUBSCRIBE makes STOMP drop the whole connection,
         // so the member's own updates were lost in a reconnect loop.
         if (dest.startsWith("/topic/time-off/")) return true;
+        // Waitlist pings carry no personal data (just "something changed"): the calendar shows
+        // every waiter anyway, and a refused SUBSCRIBE would drop the whole connection.
+        if (dest.startsWith("/topic/waitlist/")) return true;
         if (dest.startsWith("/topic/messages/")) return perms.contains("CLIENTS_VIEW");
         return perms.contains("CALENDAR_ALL");
     }

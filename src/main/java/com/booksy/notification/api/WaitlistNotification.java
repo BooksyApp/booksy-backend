@@ -14,10 +14,26 @@ public record WaitlistNotification(
         String businessName,
         LocalDate preferredDate,
         String locale,   // #306: e.g. "en", "es" — null/blank means "en"
-        String offerNote // salon-offered times, appended to the SMS/push text; null for plain "a slot opened"
-) {
+        String offerNote, // salon-offered times / the slot on offer / what the customer asked for
+        // Waitlist v2: null = the original "a slot opened" message; JOINED = confirmation to the
+        // customer; OFFER = a held slot with a one-click claim link; SALON_JOINED = told to the salon.
+        String kind,
+        Long businessId) {
+
+    public static final String JOINED = "JOINED";
+    public static final String OFFER = "OFFER";
+    public static final String SALON_JOINED = "SALON_JOINED";
+
+    public WaitlistNotification(Long waitlistEntryId, String clientEmail, String clientName, String clientPhone,
+                                String serviceName, String businessName, LocalDate preferredDate, String locale,
+                                String offerNote) {
+        this(waitlistEntryId, clientEmail, clientName, clientPhone, serviceName, businessName, preferredDate, locale,
+                offerNote, null, null);
+    }
+
     public WaitlistNotification(Long waitlistEntryId, String clientEmail, String clientName, String clientPhone,
                                 String serviceName, String businessName, LocalDate preferredDate, String locale) {
-        this(waitlistEntryId, clientEmail, clientName, clientPhone, serviceName, businessName, preferredDate, locale, null);
+        this(waitlistEntryId, clientEmail, clientName, clientPhone, serviceName, businessName, preferredDate, locale,
+                null, null, null);
     }
 }

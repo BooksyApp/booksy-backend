@@ -431,23 +431,32 @@ public class NotificationService {
 
     /** #279: a distinct, appointment-less notification — the waitlisted client has no booking yet. */
     public NotificationResult sendWaitlistNotification(com.booksy.notification.api.WaitlistNotification n) {
+        if (com.booksy.notification.api.WaitlistNotification.SALON_JOINED.equals(n.kind())) {
+            return sendWaitlistSalonAlert(n);
+        }
         if (n.clientEmail() == null || n.clientEmail().isBlank()) {
             return new NotificationResult(false, "No recipient email");
         }
         EmailTemplateService.Rendered rendered = templateService.renderWaitlist(n);
         String subject = rendered.subject();
         String body = rendered.text();
-        if (n.offerNote() != null && !n.offerNote().isBlank()) body = body + "\n\n" + n.offerNote();
+        boolean v2 = n.kind() != null;   // the v2 text already carries the slot / preferences
+        if (!v2 && n.offerNote() != null && !n.offerNote().isBlank()) body = body + "\n\n" + n.offerNote();
 
         pushToDevices(n.clientEmail(), subject, body);
         // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
         // A freed slot goes to whoever books it first, so the one message that most needs
-        // to arrive immediately was the one missing its fastest channel.
-        sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body, null, null);
+        // to arrive immediately was the one missing its fastest channel. The "you joined"
+        // confirmation is not urgent: no SMS for it.
+        if (!com.booksy.notification.api.WaitlistNotification.JOINED.equals(n.kind())) {
+            sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body, null, null);
+        }
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setRecipientEmail(n.clientEmail());
-        logEntry.setType("WAITLIST_AVAILABLE");
+        logEntry.setType(com.booksy.notification.api.WaitlistNotification.JOINED.equals(n.kind()) ? "WAITLIST_JOINED"
+                : com.booksy.notification.api.WaitlistNotification.OFFER.equals(n.kind()) ? "WAITLIST_OFFER"
+                : "WAITLIST_AVAILABLE");
         logEntry.setSubject(subject);
         logEntry.setBody(com.booksy.notification.email.EmailEnvelope.pack(body, rendered.html(), null));
 
@@ -461,6 +470,41 @@ public class NotificationService {
         logEntry.setStatus("PENDING");
         logRepository.save(logEntry);
         sender.deliver(logEntry.getId());
+        return new NotificationResult(true, "Notification queued");
+    }
+
+    /** Waitlist v2: the salon (owner, and the master asked for) hears that someone joined its waitlist. */
+    private NotificationResult sendWaitlistSalonAlert(com.booksy.notification.api.WaitlistNotification n) {
+        if (n.businessId() == null) return new NotificationResult(false, "No business");
+        if (!notificationSettings.isEnabled(n.businessId(), "SALON_ALERT")) {
+            return new NotificationResult(true, "Disabled by business settings");
+        }
+        java.util.LinkedHashSet<String> to = new java.util.LinkedHashSet<>();
+        try {
+            for (String e : jdbc.queryForList("SELECT u.email FROM businesses b JOIN users u ON u.id = b.owner_id "
+                    + "WHERE b.id = ?", String.class, n.businessId())) {
+                if (e != null && !e.isBlank()) to.add(e.trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        } catch (Exception ex) {
+            log.warn("Waitlist alert recipients for business {} could not be read: {}", n.businessId(), ex.toString());
+        }
+        if (to.isEmpty()) return new NotificationResult(false, "No recipient email");
+        for (String email : to) {
+            EmailTemplateService.Rendered r = templateService.renderWaitlistSalon(email, n, n.businessId());
+            NotificationLog logEntry = new NotificationLog();
+            logEntry.setRecipientEmail(email);
+            logEntry.setType("SALON_WAITLIST");
+            logEntry.setSubject(r.subject());
+            logEntry.setBody(com.booksy.notification.email.EmailEnvelope.pack(r.text(), r.html(), null));
+            if (!emailEnabled) {
+                logEntry.setStatus("SKIPPED");
+                logRepository.save(logEntry);
+                continue;
+            }
+            logEntry.setStatus("PENDING");
+            logRepository.save(logEntry);
+            sender.deliver(logEntry.getId());
+        }
         return new NotificationResult(true, "Notification queued");
     }
 
