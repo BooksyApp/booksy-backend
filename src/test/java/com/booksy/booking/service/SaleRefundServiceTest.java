@@ -42,7 +42,8 @@ class SaleRefundServiceTest {
     private final AuditLogService audit = mock(AuditLogService.class);
     private final StoredValueApi storedValue = mock(StoredValueApi.class);
     private final CommissionApi commissions = mock(CommissionApi.class);
-    private final SaleRefundService svc = new SaleRefundService(jdbc, products, audit, storedValue, commissions);
+    private final com.booksy.platform.ids.api.PublicIds publicIds = mock(com.booksy.platform.ids.api.PublicIds.class);
+    private final SaleRefundService svc = new SaleRefundService(jdbc, products, audit, storedValue, commissions, publicIds);
 
     private static SaleRefundService.RefundRequest cashRefund() {
         return new SaleRefundService.RefundRequest(null, new BigDecimal("25.00"), "CASH", "changed mind", null);

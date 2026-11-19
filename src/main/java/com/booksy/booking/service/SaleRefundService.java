@@ -17,6 +17,9 @@ import com.booksy.catalog.api.ProductApi;
 import com.booksy.growth.api.StoredValueApi;
 import com.booksy.payment.api.CommissionApi;
 import com.booksy.platform.audit.AuditLogService;
+import com.booksy.platform.ids.api.IdRefs;
+import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.ids.api.PublicIds;
 
 /**
  * FG-W6-08: refund a completed till sale, fully or in part, at the till.
@@ -40,9 +43,11 @@ public class SaleRefundService {
     private final AuditLogService audit;
     private final StoredValueApi storedValue;
     private final CommissionApi commissions;
+    private final PublicIds publicIds;
 
     public SaleRefundService(JdbcTemplate jdbc, ProductApi productApi, AuditLogService audit,
-                             StoredValueApi storedValue, CommissionApi commissions) {
+                             StoredValueApi storedValue, CommissionApi commissions, PublicIds publicIds) {
+        this.publicIds = publicIds;
         this.jdbc = jdbc;
         this.productApi = productApi;
         this.storedValue = storedValue;
@@ -111,14 +116,15 @@ public class SaleRefundService {
                 if (l == null || l.saleItemId() == null || l.quantity() == null || l.quantity() <= 0) {
                     throw bad("Each refund line needs a sale item and a quantity above 0");
                 }
+                long itemId = saleItemId(l.saleItemId());
                 Map<String, Object> item = jdbc.queryForList(
                         "SELECT id, service_type, service_id, quantity, unit_price FROM sale_items WHERE id = ? AND sale_id = ?",
-                        l.saleItemId(), saleId).stream().findFirst()
+                        itemId, saleId).stream().findFirst()
                         .orElseThrow(() -> bad("A refund line is not on this sale"));
                 int itemQty = item.get("quantity") == null ? 1 : ((Number) item.get("quantity")).intValue();
                 long alreadyQty = ((Number) jdbc.queryForObject(
                         "SELECT COALESCE(SUM(quantity), 0) FROM sale_refund_lines WHERE sale_item_id = ?",
-                        Long.class, l.saleItemId())).longValue();
+                        Long.class, itemId)).longValue();
                 if (l.quantity() + alreadyQty > itemQty) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "Only " + (itemQty - alreadyQty) + " left to refund on this line");
@@ -126,7 +132,7 @@ public class SaleRefundService {
                 BigDecimal lineAmount = money(item.get("unit_price")).multiply(BigDecimal.valueOf(l.quantity()))
                         .multiply(net).setScale(2, RoundingMode.HALF_UP);
                 amount = amount.add(lineAmount);
-                lines.add(new LineRefund(l.saleItemId(), l.quantity(), lineAmount,
+                lines.add(new LineRefund(itemId, l.quantity(), lineAmount,
                         String.valueOf(item.get("service_type")),
                         item.get("service_id") == null ? null : ((Number) item.get("service_id")).longValue()));
             }
@@ -251,6 +257,17 @@ public class SaleRefundService {
     }
 
     /** Cash handed back: an OUT movement on the open drawer, or none when no drawer is open. */
+    /** A sale item from a refund line: the public id the hub holds, or a plain number. */
+    private long saleItemId(Object raw) {
+        try {
+            Long id = IdRefs.toId(publicIds, PublicIdKind.SALE_ITEM, raw);
+            if (id == null) throw bad("Each refund line needs a sale item and a quantity above 0");
+            return id;
+        } catch (IllegalArgumentException e) {
+            throw bad("A refund line is not on this sale");
+        }
+    }
+
     private void writeCashOut(long businessId, long refundId, BigDecimal amount, Long staffId) {
         Long session = jdbc.query(
                 "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
@@ -285,7 +302,7 @@ public class SaleRefundService {
     }
 
     /** One refunded line: a sale item and how many of it. */
-    public record LineRequest(Long saleItemId, Integer quantity) {}
+    public record LineRequest(Object saleItemId, Integer quantity) {}
 
     /**
      * The caller is taken from the authenticated request, so no staff id is accepted here.
