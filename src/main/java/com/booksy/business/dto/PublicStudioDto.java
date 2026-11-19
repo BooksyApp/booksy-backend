@@ -87,7 +87,13 @@ public record PublicStudioDto(
          * LR-14: "live" when the salon is a live member of the İlk 100 cohort, else null.
          * Other cohort states (applied, waitlist, declined…) are internal and never sent.
          */
-        String ilk100Status
+        String ilk100Status,
+        /**
+         * ADS-01: signed impression token of a promoted slot (null for organic rows). The web echoes it
+         * back when the card was viewable or tapped; serving it counts nothing.
+         */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String promoToken
 ) {
     /** A service picked out because it matches the search text; price is what the customer pays. */
     public record MatchedService(String name, double price, int durationMinutes) {}

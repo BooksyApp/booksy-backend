@@ -52,13 +52,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class PromotionService {
 
     private final JdbcTemplate jdbc;
+    private final PromotionReportService reports;
     private final com.booksy.platform.payments.billing.BillingProvider billing;
     private final com.booksy.platform.payments.billing.BillingCustomers billingCustomers;
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
     private final com.booksy.platform.pricing.SalonPriceOverrides overrides;
 
-    /** Surfaces a promotion can be shown on. Anything else is rejected rather than counted. */
-    private static final List<String> SURFACES = List.of("home", "list", "search");
 
     // ----- what the platform sells -----
 
@@ -519,32 +518,6 @@ public class PromotionService {
     // ----- what it delivered -----
 
     /**
-     * Count impressions or clicks against whatever promotion is running for these salons.
-     *
-     * <p>Upserted into a daily row per surface. Never throws and never blocks: a counter
-     * that can fail a salon search is a worse bug than a lost impression.
-     */
-    public void record(List<Long> businessIds, String surface, boolean click) {
-        if (businessIds == null || businessIds.isEmpty()) return;
-        String safeSurface = SURFACES.contains(surface) ? surface : "list";
-        String column = click ? "clicks" : "impressions";
-        try {
-            for (Long businessId : businessIds) {
-                jdbc.update(
-                        "INSERT INTO promotion_stats (promotion_id, on_date, surface, " + column + ") "
-                        + "SELECT p.id, CURRENT_DATE, ?, 1 FROM salon_promotions p "
-                        + "WHERE p.business_id = ? AND p.status = 'ACTIVE' "
-                        + "AND p.starts_at <= now() AND p.ends_at > now() "
-                        + "ON CONFLICT (promotion_id, on_date, surface) "
-                        + "DO UPDATE SET " + column + " = promotion_stats." + column + " + 1",
-                        safeSurface, businessId);
-            }
-        } catch (Exception e) {
-            log.debug("Could not record promotion {}: {}", column, e.getMessage());
-        }
-    }
-
-    /**
      * Drop a reservation that was never paid for.
      *
      * <p>The salon's own way out of a checkout it abandoned, or one whose payment never
@@ -606,26 +579,14 @@ public class PromotionService {
         return currentFor(businessId);
     }
 
-    /** What a salon bought and what it returned, newest first. */
+    /** What a salon bought and what it returned, newest first (measured, with the money; one query). */
     public List<Map<String, Object>> history(long businessId) {
-        return jdbc.queryForList(
-                "SELECT p.id, p.starts_at AS \"startsAt\", p.ends_at AS \"endsAt\", p.amount, "
-                + "p.daily_budget AS \"dailyBudget\", p.days, "
-                + "p.currency, p.status, p.country_code AS \"countryCode\", p.source, "
-                + "COALESCE(SUM(s.impressions), 0) AS impressions, "
-                + "COALESCE(SUM(s.clicks), 0) AS clicks "
-                + "FROM salon_promotions p LEFT JOIN promotion_stats s ON s.promotion_id = p.id "
-                + "WHERE p.business_id = ? "
-                + "GROUP BY p.id ORDER BY p.created_at DESC LIMIT 50", businessId);
+        return reports.list(businessId, null, null, 50);
     }
 
     /** The daily chart behind one promotion. */
     public List<Map<String, Object>> daily(long businessId, long promotionId) {
-        return jdbc.queryForList(
-                "SELECT s.on_date AS \"onDate\", s.surface, s.impressions, s.clicks "
-                + "FROM promotion_stats s JOIN salon_promotions p ON p.id = s.promotion_id "
-                + "WHERE s.promotion_id = ? AND p.business_id = ? "
-                + "ORDER BY s.on_date", promotionId, businessId);
+        return reports.daily(businessId, promotionId);
     }
 
     /**

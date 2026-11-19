@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 public class PlatformPaymentsService {
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.growth.api.PromotionApi promotions;
 
     /**
      * The states worth separating, in the order somebody triaging would work through them.
@@ -138,23 +139,8 @@ public class PlatformPaymentsService {
      * is oversight rather than control.
      */
     public List<Map<String, Object>> promotions(String status) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT p.id, p.business_id AS \"businessId\", b.name AS \"businessName\", "
-                + "p.country_code AS \"countryCode\", p.starts_at AS \"startsAt\", p.ends_at AS \"endsAt\", "
-                + "p.daily_budget AS \"dailyBudget\", p.days, p.amount, p.currency, p.status, "
-                + "COALESCE(SUM(s.impressions), 0) AS impressions, "
-                + "COALESCE(SUM(s.clicks), 0) AS clicks "
-                + "FROM salon_promotions p "
-                + "JOIN businesses b ON b.id = p.business_id "
-                + "LEFT JOIN promotion_stats s ON s.promotion_id = p.id "
-                + "WHERE 1 = 1");
-        List<Object> args = new ArrayList<>();
-        if (status != null && !status.isBlank() && !"all".equalsIgnoreCase(status)) {
-            sql.append(" AND p.status = ?");
-            args.add(status.trim().toUpperCase());
-        }
-        sql.append(" GROUP BY p.id, b.name ORDER BY p.created_at DESC LIMIT 200");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        // Same measured numbers and money as the salon panel: one query in the growth module.
+        return promotions.reports(null, status, 200);
     }
 
     /**

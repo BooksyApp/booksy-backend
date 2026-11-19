@@ -107,6 +107,8 @@ public class SecurityConfig {
                         // click rate counting only signed-in taps would understate what the
                         // salon paid for. Kept in lock-step with PublicRoutes.
                         "/api/public/promotions/*/click",
+                        // ADS-01: viewable impressions and signed clicks reported by the web.
+                        "/api/public/promotions/events",
                         // One-click unsubscribe from an emailed, HMAC-signed link.
                         "/api/public/unsubscribe",
                         // A-01: one-time impersonation code -> owner session (the code is the credential).

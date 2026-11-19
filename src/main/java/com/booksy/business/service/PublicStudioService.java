@@ -337,7 +337,17 @@ public class PublicStudioService {
             return List.of();
         }
 
-        rows = liftPromoted(rows);
+        java.util.Set<Long> liftedIds = new java.util.HashSet<>();
+        rows = liftPromoted(rows, liftedIds);
+        // ADS-01: nothing is counted here. Each lifted promoted slot gets a signed token; the web reports
+        // a viewable impression or a click with it.
+        java.util.Map<Long, Integer> promoPositions = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < rows.size(); i++) {
+            if (liftedIds.contains(rows.get(i).id())) promoPositions.put(rows.get(i).id(), i + 1);
+        }
+        final java.util.Map<Long, String> promoTokens = promoPositions.isEmpty() ? java.util.Map.of()
+                : promotions.issueTokens(promoPositions,
+                        (q != null && !q.isBlank()) || (query != null && !query.isBlank()) ? "search" : "list");
 
         // Step 2: Collect IDs for batch fetch.
         // IDs originate from our own DB query result, not from user input,
@@ -465,7 +475,8 @@ public class PublicStudioService {
                     bestMatch(bizServices, q),
                     CityLocator.cityOf(row.latitude(), row.longitude()),
                     zoneById.get(row.id()),
-                    ilk100Live.contains(row.id()) ? "live" : null);
+                    ilk100Live.contains(row.id()) ? "live" : null,
+                    promoTokens.get(row.id()));
         }).toList();
     }
 
@@ -890,10 +901,9 @@ public class PublicStudioService {
      * place in the ordinary list rather than being dropped — a salon that paid is still a
      * salon, and the overflow is not hidden.
      *
-     * <p>The impression is counted here, on the rows actually returned, which is the only
-     * place that knows what was shown.
+     * <p>Nothing is counted here any more (ADS-01): serving a row is not seeing it.
      */
-    private List<StudioRow> liftPromoted(List<StudioRow> rows) {
+    private List<StudioRow> liftPromoted(List<StudioRow> rows, java.util.Set<Long> liftedOut) {
         java.time.Instant now = java.time.Instant.now();
         List<Long> promoted = rows.stream()
                 .filter(r -> r.featuredUntil() != null && r.featuredUntil().toInstant().isAfter(now))
@@ -919,9 +929,8 @@ public class PublicStudioService {
             if (!lifted.contains(row.id())) out.add(row);
         }
 
-        // Fire-and-forget, and only for the ones that reached the top — an impression is
-        // "it was seen", and a promoted salon sitting at position forty was not.
-        promotions.recordImpressions(lifted, "list");
+        // Only the ones that reached the top are served as promoted slots (and given a token).
+        liftedOut.addAll(lifted);
         return out;
     }
 

@@ -41,17 +41,20 @@ public interface PromotionApi {
     int maxPerList();
 
     /**
-     * Count that these salons were shown.
+     * Sign an impression token for each promoted salon in a list that is being served. Nothing is
+     * counted here: the web reports a viewable impression or a click carrying the token.
      *
-     * <p>Fire-and-forget: the salon's chart is worth less than the list the customer is
-     * waiting for, so this never blocks and never throws.
-     *
-     * @param surface "home", "list" or "search"
+     * @param positions business id to its 1-based place in the list
+     * @param placement "home", "list" or "search"
+     * @return business id to token, only for salons with a running promotion; never throws
      */
-    void recordImpressions(java.util.List<Long> businessIds, String surface);
+    java.util.Map<Long, String> issueTokens(java.util.Map<Long, Integer> positions, String placement);
 
-    /** Count that a promoted salon was opened. */
-    void recordClick(long businessId, String surface);
+    /** Credit a new booking to the promotion its customer last clicked within 7 days. Never throws. */
+    void attributeBooking(long businessId, long bookingId, String customerEmail);
+
+    /** Measured results and money of promotions (one query for hub and admin); any filter may be null. */
+    java.util.List<java.util.Map<String, Object>> reports(Long businessId, String status, int limit);
 
     /**
      * Admin-granted free placement for a salon, recorded as such (never as a purchase).

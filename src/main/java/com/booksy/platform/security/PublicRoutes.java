@@ -48,6 +48,8 @@ public final class PublicRoutes {
                      // rate that counted only signed-in taps would understate what the
                      // salon paid for. It writes one counter and reads nothing.
                      || (path.startsWith("/api/public/promotions/") && path.endsWith("/click"))
+                     // ADS-01: the web's batch of viewable impressions / signed clicks (tokens are the credential).
+                     || path.equals("/api/public/promotions/events")
                      // FG-W4-02: a signed consent form, opened from the link in the booking (no login).
                      || (path.startsWith("/api/public/forms/") && path.endsWith("/answers"))
                      // FG-W6-04: the customer opens Stripe Checkout from a payment link (no login).

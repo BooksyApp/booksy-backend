@@ -81,6 +81,10 @@ public final class AppAudience {
         // sign-in token, and ApiKeyAuthFilter is what authenticates them: no web, hub or admin
         // token is accepted here, and no API key is accepted anywhere else.
         if (under(path, "/api/v1/ext")) return NONE;
+        // ADS-01: promotion measurement events are reported by the customer web (public route, so a token
+        // is optional; a signed-in one must be a web token). Promotion reports are the salon panel's
+        // (/api/businesses/{id}/promotion, the hub default below) and the back office's (/api/admin).
+        if (under(path, "/api/public/promotions")) return ONLY_WEB;
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;
         // Customer side of salon messaging (the salon side lives under /api/businesses).

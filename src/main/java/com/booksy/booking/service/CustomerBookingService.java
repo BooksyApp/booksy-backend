@@ -183,6 +183,9 @@ public class CustomerBookingService {
     private final com.booksy.growth.api.LoyaltyApi loyaltyApi;   // UX-26: points spent at booking
     private final SlotHoldService slotHolds;   // UX-2: five-minute holds taken while a customer confirms
     private final com.booksy.growth.api.BookingEligibilityApi bookingEligibility;   // FG-W2-06: salon block
+    /** ADS-01: credits a booking to the promotion its customer last clicked (optional in tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.growth.api.PromotionApi promotionApi;
     private final com.booksy.platform.audit.AuditLogService audit;   // booking history: record each new booking
     private final CancellationFeeService cancellationFees;   // FG-W6-02: deposit retained / fee charged
     private final PackagePlanner packagePlanner;   // FG-W3-01: availability and staffing of package services
@@ -1323,6 +1326,7 @@ public class CustomerBookingService {
         log.info("Customer booking created id={} for {}", saved.getId(), com.booksy.platform.LogMask.email(email));
         audit.record(saved.getBusinessId(), null, "POST", "bookings", String.valueOf(saved.getPublicId()),
                 "/api/bookings", 201, "POST bookings (customer)");
+        if (promotionApi != null) promotionApi.attributeBooking(saved.getBusinessId(), saved.getId(), email);   // ADS-01
 
         // The code's use is taken now, with the booking. Counting it only at the till let
         // any number of customers book with a 5-use code, and the sixth payment was then
