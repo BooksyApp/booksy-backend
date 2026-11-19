@@ -139,11 +139,14 @@ public class CashDrawerService {
 
         BigDecimal takings = jdbc.queryForObject(
                 "SELECT COALESCE(SUM(cash), 0) FROM ("
+                // FG-W6-08: a refunded sale stays in the takings (its cash was taken). The cash handed
+                // back is an OUT movement, so the negative refund tender rows are left out here.
                 + "  SELECT COALESCE(p.amount, 0) AS cash FROM sale_payments p JOIN sales s ON s.id = p.sale_id "
-                + "   WHERE s.drawer_session_id = ? AND s.status = 'COMPLETED' AND p.method = 'CASH'"
+                + "   WHERE s.drawer_session_id = ? AND s.status IN ('COMPLETED', 'REFUNDED') AND p.method = 'CASH'"
+                + "   AND p.amount > 0"
                 + "  UNION ALL "
-                + "  SELECT COALESCE(s.total, 0) FROM sales s WHERE s.drawer_session_id = ? AND s.status = 'COMPLETED' "
-                + "   AND s.payment_method = 'CASH' "
+                + "  SELECT COALESCE(s.total, 0) FROM sales s WHERE s.drawer_session_id = ? "
+                + "   AND s.status IN ('COMPLETED', 'REFUNDED') AND s.payment_method = 'CASH' "
                 + "   AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id)"
                 + ") q", BigDecimal.class, sessionId, sessionId);
 
@@ -157,7 +160,7 @@ public class CashDrawerService {
         // made every closing day with a cash tip show a shortfall of exactly the tips.
         BigDecimal cashTipsHandedOver = jdbc.queryForObject(
                 "SELECT COALESCE(SUM(t.amount), 0) FROM sale_tips t JOIN sales s ON s.id = t.sale_id "
-                + "WHERE s.drawer_session_id = ? AND s.status = 'COMPLETED' AND t.method = 'CASH' AND t.paid_out",
+                + "WHERE s.drawer_session_id = ? AND s.status IN ('COMPLETED', 'REFUNDED') AND t.method = 'CASH' AND t.paid_out",
                 BigDecimal.class, sessionId);
 
         return nz(opening).add(nz(takings)).add(nz(in)).subtract(nz(cashTipsHandedOver));

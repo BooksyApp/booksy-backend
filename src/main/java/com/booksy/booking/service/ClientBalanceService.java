@@ -53,9 +53,21 @@ public class ClientBalanceService {
                     "Amount " + amount + " is more than the balance " + owed);
         }
         String m = method == null || method.isBlank() ? "CASH" : method.trim().toUpperCase();
+        String cleanNote = note == null || note.isBlank() ? null : note.trim();
         jdbc.update("INSERT INTO client_balance_entries (business_id, client_id, kind, amount, method, note) "
-                + "VALUES (?, ?, 'SETTLEMENT', ?, ?, ?)", businessId, clientId, amount, m,
-                note == null || note.isBlank() ? null : note.trim());
+                + "VALUES (?, ?, 'SETTLEMENT', ?, ?, ?)", businessId, clientId, amount, m, cleanNote);
+        if ("CASH".equals(m)) {
+            // FG-W6-08: cash taken against a debt goes into the open drawer, as a cash sale does.
+            Long session = jdbc.query(
+                    "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
+                    + "ORDER BY opened_at DESC LIMIT 1",
+                    rs -> rs.next() ? rs.getLong(1) : null, businessId);
+            if (session != null) {
+                jdbc.update("INSERT INTO cash_drawer_movements (session_id, business_id, direction, amount, reason) "
+                        + "VALUES (?, ?, 'IN', ?, ?)", session, businessId, amount,
+                        "Debt settlement" + (cleanNote == null ? "" : ": " + cleanNote));
+            }
+        }
         return summary(clientId);
     }
 

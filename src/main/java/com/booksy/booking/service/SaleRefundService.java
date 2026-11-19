@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.catalog.api.ProductApi;
+import com.booksy.growth.api.StoredValueApi;
+import com.booksy.payment.api.CommissionApi;
 import com.booksy.platform.audit.AuditLogService;
 
 /**
@@ -22,22 +24,29 @@ import com.booksy.platform.audit.AuditLogService;
  * <p>Chosen by lines (quantities of sale items, priced at list price and prorated for the sale's
  * discount, tip excluded) or by a typed amount. Stored as a {@code sale_refunds} row plus a
  * negative {@code sale_payments} row, so the day's takings net out by method. Product lines put
- * their stock back. Owner or manager only; a reason is required. Sales paid online are refused:
- * they are refunded through the payment provider by hand.
+ * their stock back. A cash refund is paid out of the open cash drawer, the way a cash sale is
+ * paid into it. A gift card refund puts the value back on the card. The commission for the
+ * refunded service lines is reversed. Owner or manager only; a reason is required. Sales paid
+ * online are refused: they are refunded through the payment provider by hand.
  */
 @Service
 public class SaleRefundService {
 
-    private static final Set<String> METHODS = Set.of("CASH", "CARD_TERMINAL", "CHECK");
+    private static final Set<String> METHODS = Set.of("CASH", "CARD_TERMINAL", "CHECK", "GIFT_CARD");
     private static final BigDecimal CENT = new BigDecimal("0.01");
 
     private final JdbcTemplate jdbc;
     private final ProductApi productApi;
     private final AuditLogService audit;
+    private final StoredValueApi storedValue;
+    private final CommissionApi commissions;
 
-    public SaleRefundService(JdbcTemplate jdbc, ProductApi productApi, AuditLogService audit) {
+    public SaleRefundService(JdbcTemplate jdbc, ProductApi productApi, AuditLogService audit,
+                             StoredValueApi storedValue, CommissionApi commissions) {
         this.jdbc = jdbc;
         this.productApi = productApi;
+        this.storedValue = storedValue;
+        this.commissions = commissions;
         this.audit = audit;
     }
 
@@ -65,7 +74,7 @@ public class SaleRefundService {
         if (reason.isEmpty()) throw bad("A reason is required");
         if (reason.length() > 255) throw bad("Reason must be at most 255 characters");
         String method = req.method() == null || req.method().isBlank() ? "CASH" : req.method().trim().toUpperCase();
-        if (!METHODS.contains(method)) throw bad("Refund method must be CASH, CARD_TERMINAL or CHECK");
+        if (!METHODS.contains(method)) throw bad("Refund method must be CASH, CARD_TERMINAL, CHECK or GIFT_CARD");
 
         // Lock the sale row so two refunds cannot both see the same amount left to refund.
         Map<String, Object> sale = jdbc.queryForList(
@@ -131,6 +140,9 @@ public class SaleRefundService {
             throw bad("Refund " + amount + " is more than the " + refundable + " left to refund");
         }
 
+        // A gift card refund needs a card of this salon: the code given, or the one the sale was paid with.
+        String giftCardCode = "GIFT_CARD".equals(method) ? resolveGiftCard(saleId, req.giftCardCode()) : null;
+
         Long refundId = jdbc.queryForObject(
                 "INSERT INTO sale_refunds (business_id, sale_id, amount, method, reason, staff_id) "
                 + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
@@ -144,6 +156,15 @@ public class SaleRefundService {
         }
         jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?, ?, ?, ?)",
                 saleId, method, amount.negate(), "REFUND:" + refundId);
+
+        if ("CASH".equals(method)) {
+            // Cash handed back comes out of the open drawer, as a cash sale put it in.
+            writeCashOut(businessId, refundId, amount, actorStaffId);
+        }
+        if (giftCardCode != null) {
+            storedValue.refundGiftCard(businessId, giftCardCode, amount);
+        }
+        reverseCommissions(businessId, saleId, lines);
 
         BigDecimal refundedNow = refunded.add(amount);
         if (refundedNow.compareTo(total) >= 0) {
@@ -219,11 +240,59 @@ public class SaleRefundService {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
     }
 
+    /** The gift card code to refund to, or null to use the card the sale was paid with. */
+    private String resolveGiftCard(long saleId, String requested) {
+        if (requested != null && !requested.isBlank()) return requested.trim();
+        List<String> codes = jdbc.queryForList(
+                "SELECT DISTINCT reference FROM sale_payments WHERE sale_id = ? AND method = 'GIFT_CARD' "
+                + "AND amount > 0 AND reference IS NOT NULL", String.class, saleId);
+        if (codes.size() == 1) return codes.get(0);
+        throw bad("Give the gift card code to refund to");
+    }
+
+    /** Cash handed back: an OUT movement on the open drawer, or none when no drawer is open. */
+    private void writeCashOut(long businessId, long refundId, BigDecimal amount, Long staffId) {
+        Long session = jdbc.query(
+                "SELECT id FROM cash_drawer_sessions WHERE business_id = ? AND status = 'OPEN' "
+                + "ORDER BY opened_at DESC LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null, businessId);
+        if (session == null) return;
+        jdbc.update("INSERT INTO cash_drawer_movements (session_id, business_id, direction, amount, reason, created_by) "
+                + "VALUES (?, ?, 'OUT', ?, ?, ?)", session, businessId, amount, "Refund #" + refundId, staffId);
+    }
+
+    /**
+     * Takes back the share of each refunded service's commission: the refunded quantity over the
+     * quantity sold on the sale. Products carry no commission, so they are skipped.
+     */
+    private void reverseCommissions(long businessId, long saleId, List<LineRefund> lines) {
+        Map<Long, Integer> refundedQty = new java.util.LinkedHashMap<>();
+        for (LineRefund l : lines) {
+            if (l.productId() == null || "PRODUCT".equalsIgnoreCase(l.serviceType())) continue;
+            refundedQty.merge(l.productId(), l.quantity(), Integer::sum);
+        }
+        if (refundedQty.isEmpty()) return;
+        List<CommissionApi.Reversal> reversals = new ArrayList<>();
+        for (Map.Entry<Long, Integer> e : refundedQty.entrySet()) {
+            Long soldQty = jdbc.queryForObject(
+                    "SELECT COALESCE(SUM(quantity), 0) FROM sale_items WHERE sale_id = ? AND service_id = ? "
+                    + "AND UPPER(COALESCE(service_type, '')) <> 'PRODUCT'", Long.class, saleId, e.getKey());
+            if (soldQty == null || soldQty <= 0) continue;
+            reversals.add(new CommissionApi.Reversal(e.getKey(),
+                    BigDecimal.valueOf(e.getValue()).divide(BigDecimal.valueOf(soldQty), 6, RoundingMode.HALF_UP)));
+        }
+        commissions.reverseSaleCommissions(businessId, saleId, reversals);
+    }
+
     /** One refunded line: a sale item and how many of it. */
     public record LineRequest(Long saleItemId, Integer quantity) {}
 
-    /** The caller is taken from the authenticated request, so no staff id is accepted here. */
-    public record RefundRequest(List<LineRequest> lines, BigDecimal amount, String method, String reason) {}
+    /**
+     * The caller is taken from the authenticated request, so no staff id is accepted here.
+     * {@code giftCardCode} is used only for a GIFT_CARD refund.
+     */
+    public record RefundRequest(List<LineRequest> lines, BigDecimal amount, String method, String reason,
+                                String giftCardCode) {}
 
     private record LineRefund(long saleItemId, int quantity, BigDecimal amount, String serviceType, Long productId) {}
 }

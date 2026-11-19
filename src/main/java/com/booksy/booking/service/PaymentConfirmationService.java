@@ -882,7 +882,9 @@ public class PaymentConfirmationService {
                 } else {
                     jdbc.update("UPDATE appointment_prepayments SET refunded_at = NOW() WHERE id = ?", id);
                 }
-                storedValue.refundGiftCard(code, unused);
+                Long cardBusinessId = jdbc.queryForObject(
+                        "SELECT business_id FROM appointments WHERE id = ?", Long.class, appointmentId);
+                storedValue.refundGiftCard(cardBusinessId, code, unused);
                 left = BigDecimal.ZERO;
             }
         }

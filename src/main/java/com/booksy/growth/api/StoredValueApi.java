@@ -54,7 +54,8 @@ public interface StoredValueApi {
     /** Takes what the card can cover, up to {@code max}; returns the amount taken. */
     BigDecimal chargeGiftCardUpTo(long businessId, String code, BigDecimal max);
 
-    void refundGiftCard(String code, BigDecimal amount);
+    /** FG-W6-08: puts {@code amount} back on a gift card of this business; 404/403 when it is not theirs. */
+    void refundGiftCard(long businessId, String code, BigDecimal amount);
 
     /** The customer's spendable cards at this salon — "My wallet". */
     java.util.List<String> spendableGiftCards(long businessId, String email);

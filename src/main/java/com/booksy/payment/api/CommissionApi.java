@@ -21,4 +21,14 @@ public interface CommissionApi {
      * failure must not roll back the sale. Returns the number of commission rows written.
      */
     int recordSaleCommissions(long businessId, Long saleId, Long appointmentId, List<SaleLine> lines);
+
+    /** FG-W6-08: the share (0-1] of one sold service on a sale that was refunded. */
+    record Reversal(Long serviceId, BigDecimal share) {}
+
+    /**
+     * Takes back {@code share} of the commissions written for {@code serviceId} on this sale, as
+     * negative PENDING rows (a clawback on the next payout). Never throws, like the recording.
+     * Returns the number of reversal rows written.
+     */
+    int reverseSaleCommissions(long businessId, long saleId, List<Reversal> reversals);
 }

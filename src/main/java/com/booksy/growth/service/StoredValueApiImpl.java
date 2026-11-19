@@ -69,7 +69,8 @@ public class StoredValueApiImpl implements StoredValueApi {
     }
 
     @Override
-    public void refundGiftCard(String code, BigDecimal amount) {
+    public void refundGiftCard(long businessId, String code, BigDecimal amount) {
+        giftCards.get(code, businessId);   // tenant check: one salon must not credit another's card
         giftCards.refund(code, amount);
     }
 

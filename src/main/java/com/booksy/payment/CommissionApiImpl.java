@@ -1,16 +1,17 @@
 package com.booksy.payment;
 
-import com.booksy.payment.api.CommissionApi;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.Map;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.List;
-import java.util.Map;
+import com.booksy.payment.api.CommissionApi;
 
 /**
  * Applies {@code commission_rules} to sold lines and inserts {@code commissions}
@@ -45,6 +46,37 @@ public class CommissionApiImpl implements CommissionApi {
                 written++;
             } catch (Exception e) {
                 log.warn("Commission calc failed for sale {} staff {}: {}", saleId, line.staffId(), e.toString());
+            }
+        }
+        return written;
+    }
+
+    @Override
+    @Transactional
+    public int reverseSaleCommissions(long businessId, long saleId, List<Reversal> reversals) {
+        if (reversals == null || reversals.isEmpty()) return 0;
+        int written = 0;
+        for (Reversal r : reversals) {
+            if (r.serviceId() == null || r.share() == null || r.share().signum() <= 0) continue;
+            try {
+                // Only the original rows: earlier reversals are negative and are not reversed again.
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT staff_id, appointment_id, category, sale_amount, commission_amount FROM commissions "
+                        + "WHERE business_id = ? AND sale_id = ? AND service_id = ? AND commission_amount > 0",
+                        businessId, saleId, r.serviceId());
+                for (Map<String, Object> row : rows) {
+                    BigDecimal sale = ((BigDecimal) row.get("sale_amount")).multiply(r.share()).setScale(2, RoundingMode.HALF_UP);
+                    BigDecimal commission = ((BigDecimal) row.get("commission_amount")).multiply(r.share()).setScale(2, RoundingMode.HALF_UP);
+                    jdbc.update(
+                            "INSERT INTO commissions (business_id, staff_id, appointment_id, service_id, sale_id, " +
+                            "category, sale_amount, commission_amount, status, commission_date) " +
+                            "VALUES (?,?,?,?,?,?,?,?, 'PENDING', CURRENT_DATE)",
+                            businessId, row.get("staff_id"), row.get("appointment_id"), r.serviceId(), saleId,
+                            row.get("category"), sale.negate(), commission.negate());
+                    written++;
+                }
+            } catch (Exception e) {
+                log.warn("Commission reversal failed for sale {} service {}: {}", saleId, r.serviceId(), e.toString());
             }
         }
         return written;
