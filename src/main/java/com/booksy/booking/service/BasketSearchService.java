@@ -45,7 +45,7 @@ public class BasketSearchService {
     /** What a master takes for a service: their own duration when the salon set one, else the service's. */
     int minutes(long serviceId, long staffId) {
         List<Integer> r = jdbc.queryForList(
-                "SELECT COALESCE(ssa.duration_minutes, sv.duration_minutes) FROM services sv "
+                "SELECT COALESCE(ssa.duration_minutes, sv.duration) FROM services sv "
                 + "LEFT JOIN service_staff_assignments ssa ON ssa.service_id = sv.id AND ssa.staff_id = ? "
                 + "WHERE sv.id = ?", Integer.class, staffId, serviceId);
         return r.isEmpty() || r.get(0) == null || r.get(0) <= 0 ? 30 : r.get(0);
