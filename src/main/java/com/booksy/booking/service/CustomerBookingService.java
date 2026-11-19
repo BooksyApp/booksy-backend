@@ -67,9 +67,16 @@ public class CustomerBookingService {
      * on it. Add-ons and the travel fee are added after this, at their own price.
      */
     private void applyPeakSurcharge(Appointment appt) {
+        applyPeakSurcharge(appt, null);
+    }
+
+    /** FG-W3-01: a package segment takes the PACKAGE's peak rule at the package's start, not its own step's. */
+    private void applyPeakSurcharge(Appointment appt, PackageSeg seg) {
         if (appt.getPrice() == null || appt.getAppointmentDate() == null || appt.getStartTime() == null) return;
-        BigDecimal pct = PeakPricing.percentAt(jdbcTemplate, appt.getBusinessId(), appt.getServiceId(),
-                LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()));
+        BigDecimal pct = seg == null
+                ? PeakPricing.percentAt(jdbcTemplate, appt.getBusinessId(), appt.getServiceId(),
+                        LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()))
+                : PeakPricing.percentAt(jdbcTemplate, appt.getBusinessId(), seg.packageServiceId(), seg.packageStart());
         if (pct == null) return;
         appt.setPrice(PeakPricing.surcharge(appt.getPrice(), pct));
         if (appt.getListPrice() != null && appt.getListPrice().compareTo(appt.getPrice()) <= 0) {
@@ -178,6 +185,7 @@ public class CustomerBookingService {
     private final com.booksy.growth.api.BookingEligibilityApi bookingEligibility;   // FG-W2-06: salon block
     private final com.booksy.platform.audit.AuditLogService audit;   // booking history: record each new booking
     private final CancellationFeeService cancellationFees;   // FG-W6-02: deposit retained / fee charged
+    private final PackagePlanner packagePlanner;   // FG-W3-01: availability and staffing of package services
 
     /**
      * createOccurrence() results carry the booking's public UUID as "id" plus its numeric key
@@ -521,6 +529,82 @@ public class CustomerBookingService {
         return resp;
     }
 
+    /**
+     * FG-W3-01: book a package (several specialists in one visit, optionally for a party of up to
+     * six). The plan is recomputed here with the same calculator the slot list uses; the request
+     * only says which package, when and how many. One visit is created with a child appointment
+     * per step and person, priced as the sum of the steps, with the PACKAGE's deposit and peak
+     * rules. All-or-nothing, like a cart.
+     */
+    public Map<String, Object> createPackage(String email, com.booksy.booking.dto.PackageBookingCreateRequest req) {
+        requireOnlineBookingOpen(req.businessId());
+        PackagePlanner.Def def = packagePlanner.load(req.businessId(), req.serviceId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "That service is not a package of this salon"));
+        Boolean visible = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(is_visible, true) FROM services WHERE id = ?", Boolean.class, req.serviceId());
+        if (Boolean.FALSE.equals(visible)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "This service cannot be booked online. Please contact the salon.");
+        }
+        int party = req.partySize() == null ? 1 : req.partySize();
+        LocalDate date = TimeParsing.parseDate(req.appointmentDate(), "appointmentDate");
+        LocalTime start = TimeParsing.parseTime(req.startTime(), "startTime");
+        boolean vip = clientService.isVipClient(req.businessId(), email);
+        requireWithinBookingWindow(req.businessId(), LocalDateTime.of(date, start), vip);
+        PackagePlanner.Plan plan = packagePlanner.plan(def, date, start, party, req.holderKey(), vip)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                        "That time is not available for this package. Please pick one of the times offered."));
+
+        java.util.UUID visitId = java.util.UUID.randomUUID();
+        LocalDateTime packageStart = LocalDateTime.of(date, start);
+        List<Map<String, Object>> createdItems = new ArrayList<>();
+        List<Long> createdIds = new ArrayList<>();
+        List<PackagePlanner.Segment> segments = plan.segments();
+        for (int i = 0; i < segments.size(); i++) {
+            PackagePlanner.Segment sg = segments.get(i);
+            String guest = null;
+            if (sg.party() > 0 && req.guestNames() != null && req.guestNames().size() >= sg.party()) {
+                String g = req.guestNames().get(sg.party() - 1);
+                guest = g == null || g.isBlank() ? null : g.trim();
+            }
+            CustomerBookingCreateRequest segReq = new CustomerBookingCreateRequest(
+                    req.businessId(), sg.serviceId(), (int) sg.staffId(), req.clientName(),
+                    date.toString(), sg.start().toString(), sg.end().toString(), null, req.locale(),
+                    null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
+                    null, req.holderKey(), null, null, req.source(), null);
+            PackageSeg seg = new PackageSeg(req.serviceId(), sg.step(), sg.party(), i == 0, guest, packageStart);
+            try {
+                Map<String, Object> result = createOccurrence(email, segReq, null, visitId, seg);
+                createdIds.add(internalIdOf(result));
+                createdItems.add(result);
+            } catch (ResponseStatusException e) {
+                for (Long id : createdIds) {
+                    appointmentRepository.deleteById(id);
+                }
+                log.info("Package visit {} rolled back at segment {} of {}: {}", visitId, i + 1,
+                        segments.size(), e.getReason());
+                throw e;
+            }
+        }
+        String depositCheckoutUrl = collectGroupDeposit(createdIds, email, req.depositSuccessUrl(),
+                req.depositCancelUrl());
+        BigDecimal total = BigDecimal.ZERO;
+        for (Map<String, Object> item : createdItems) {
+            if (item.get("price") instanceof BigDecimal b) total = total.add(b);
+        }
+        Map<String, Object> resp = new HashMap<>();
+        if (depositCheckoutUrl != null) resp.put("depositCheckoutUrl", depositCheckoutUrl);
+        resp.put("visitId", visitId.toString());
+        resp.put("partySize", party);
+        resp.put("price", total);
+        resp.put("startTime", plan.start().toString());
+        resp.put("endTime", plan.end().toString());
+        createdItems.forEach(CustomerBookingService::publicResult);
+        resp.put("items", createdItems);
+        return resp;
+    }
+
     /** UX-26: money value of the points still held on this booking; zero once released. */
     private BigDecimal pointsDiscountFor(Appointment a) {
         if (a.getId() == null) return BigDecimal.ZERO;
@@ -689,9 +773,26 @@ public class CustomerBookingService {
         }
     }
 
+    /** FG-W3-01: what a package segment adds to an ordinary booking (null for everything else). */
+    record PackageSeg(long packageServiceId, int step, int party, boolean lead, String guestName,
+                      LocalDateTime packageStart) {}
+
     private Map<String, Object> createOccurrence(
             String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId) {
+        return createOccurrence(email, req, seriesId, visitId, null);
+    }
+
+    private Map<String, Object> createOccurrence(
+            String email, CustomerBookingCreateRequest req, java.util.UUID seriesId, java.util.UUID visitId,
+            PackageSeg seg) {
         Appointment appt = new Appointment();
+        if (seg != null) {
+            appt.setPackageServiceId(seg.packageServiceId());
+            appt.setPackageStep(seg.step());
+            appt.setPackageParty(seg.party());
+            appt.setPackageLead(seg.lead());
+            appt.setGuestName(seg.guestName());
+        }
         appt.setSeriesId(seriesId);   // #278: null for a normal, non-recurring booking
         appt.setVisitId(visitId);   // #281: null unless this is one item of a multi-service visit
         appt.setBookingSource(BookingSources.customer(req.source()));   // A-25 / R02: online, by channel
@@ -879,7 +980,7 @@ public class CustomerBookingService {
                 }
             }
         }
-        applyPeakSurcharge(appt);   // FG-W4-06: the salon's peak surcharge for this slot, on the service price
+        applyPeakSurcharge(appt, seg);   // FG-W4-06: the salon's peak surcharge for this slot, on the service price
         appt.setIsClass(isClassService);   // #280: snapshot for the no_overlap_booking exemption (V68)
         // #280: a class is a specific advertised staff+date+time session a client joins,
         // not a generic slot the system should auto-assign staff for — "least busy" has
@@ -941,7 +1042,8 @@ public class CustomerBookingService {
         // that amount below (createDepositCheckout) — deposit_amount is the single source
         // of truth both for the checkout amount and the later enforcement auto-cancel.
         if (appt.getPrice() != null) {
-            BigDecimal depositPct = businessPolicyApi.depositPercent(appt.getBusinessId(), appt.getServiceId());
+            BigDecimal depositPct = businessPolicyApi.depositPercent(appt.getBusinessId(),
+                    seg != null ? seg.packageServiceId() : appt.getServiceId());   // FG-W3-01: the package's own deposit rule
             if (depositPct != null && depositPct.signum() > 0) {
                 // #113: on the discounted price, not the list price.
                 //
@@ -1066,7 +1168,7 @@ public class CustomerBookingService {
             if (own != null) {
                 if (own.get("price") instanceof BigDecimal p) {
                     applyStaffPrice(appt, p, activeDiscount);
-                    applyPeakSurcharge(appt);   // FG-W4-06: the staff price replaced the one peaked above
+                    applyPeakSurcharge(appt, seg);   // FG-W4-06: the staff price replaced the one peaked above
                 }
                 if (endDerived && own.get("duration_minutes") instanceof Number n && n.intValue() > 0) {
                     appt.setEndTime(appt.getStartTime().plusMinutes(n.intValue() + addonDurationMinutes));
@@ -1399,6 +1501,9 @@ public class CustomerBookingService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
         }
         BookingStateMachine.assertCanTransition(appt.getStatus(), "CANCELLED"); // #187
+        if (appt.getPackageServiceId() != null && appt.getVisitId() != null) {
+            return cancelPackageVisit(email, appt, reason, note);   // FG-W3-01
+        }
 
         // #308: BusinessPolicyApi.cancellationFee() has always computed the correct
         // late-cancellation fee (business's cancellation_window_hours + late_cancellation_fee)
@@ -1446,6 +1551,67 @@ public class CustomerBookingService {
         return resp;
     }
 
+    /**
+     * FG-W3-01: cancelling any segment of a package cancels the whole visit. The late fee is worked
+     * out once, from the visit's first start, and settled on the lead segment (where the group
+     * deposit was collected, so it temporarily carries the visit's whole deposit for the refund).
+     */
+    private Map<String, Object> cancelPackageVisit(String email, Appointment clicked, String reason, String note) {
+        java.util.UUID visitId = clicked.getVisitId();
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM appointments WHERE visit_id = ? AND client_email IS NOT NULL "
+                + "AND LOWER(client_email) = LOWER(?) AND status IN ('PENDING', 'CONFIRMED') ORDER BY id",
+                Long.class, visitId, email);
+        if (ids.isEmpty()) ids = List.of(clicked.getId());
+        Long leadId = null;
+        try {
+            leadId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM appointments WHERE visit_id = ? AND package_lead ORDER BY id LIMIT 1",
+                    Long.class, visitId);
+        } catch (EmptyResultDataAccessException e) {
+            leadId = ids.get(0);
+        }
+        LocalDateTime firstStart = null;
+        for (Appointment a : appointmentRepository.findAllById(ids)) {
+            LocalDateTime st = LocalDateTime.of(a.getAppointmentDate(), a.getStartTime());
+            if (firstStart == null || st.isBefore(firstStart)) firstStart = st;
+        }
+        long hoursBeforeStart = java.time.Duration.between(
+                SalonClock.nowAt(jdbcTemplate, clicked.getBusinessId()), firstStart).toHours();
+        BigDecimal fee = businessPolicyApi.cancellationFee(clicked.getBusinessId(), Math.max(0, hoursBeforeStart));
+        Appointment lead = null;
+        for (Appointment a : appointmentRepository.findAllById(ids)) {
+            a.setStatus("CANCELLED");
+            a.setCancelledAt(LocalDateTime.now());
+            a.setCancelledBy("CUSTOMER");
+            if (reason != null && !reason.isBlank()) a.setCancellationReason(trimTo(reason, 40));
+            if (note != null && !note.isBlank()) a.setCancellationNote(trimTo(note, 500));
+            if (a.getId().equals(leadId) && fee.signum() > 0) a.setCancellationFee(fee);
+            Appointment saved = appointmentRepository.save(a);
+            if (saved.getId().equals(leadId)) lead = saved;
+            broadcast(saved);
+            waitlistService.notifyWaitingClients(saved.getBusinessId(), saved.getServiceId(), saved.getAppointmentDate());
+        }
+        if (lead == null) lead = appointmentRepository.findById(ids.get(0)).orElse(clicked);
+        // The visit's deposit was charged as one payment against the lead: settle it as one.
+        jdbcTemplate.update("UPDATE appointments SET deposit_amount = (SELECT COALESCE(SUM(deposit_amount), 0) "
+                + "FROM appointments WHERE visit_id = ? AND deposit_paid) WHERE id = ? AND deposit_paid",
+                visitId, lead.getId());
+        BigDecimal feeCollected = cancellationFees.settle(lead.getId(), email, fee);
+        log.info("Customer cancelled package visit {} ({} segments){}", visitId, ids.size(),
+                fee.signum() > 0 ? " (late-cancellation fee: " + fee + ")" : "");
+        notifyCustomer(lead, "CANCELLED");
+
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("id", clicked.getPublicId());
+        resp.put("status", "CANCELLED");
+        resp.put("cancellationFee", fee);
+        resp.put("cancellationFeeCollected", feeCollected);
+        resp.put("cancellationReason", clicked.getCancellationReason());
+        resp.put("cancelledSegments", ids.size());
+        return resp;
+    }
+
     /** Client-supplied text goes in a sized column; truncate rather than 500 on a long note. */
     private static String trimTo(String value, int max) {
         String trimmed = value.trim();
@@ -1464,6 +1630,12 @@ public class CustomerBookingService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
         if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
+        }
+        if (appt.getPackageServiceId() != null) {
+            // FG-W3-01: moving one segment would tear the visit apart; the whole package is re-planned
+            // by cancelling and booking again.
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A package visit cannot be moved by itself. Cancel it and book a new time.");
         }
 
         LocalDate newDate = req.appointmentDate() != null
@@ -1901,6 +2073,13 @@ public class CustomerBookingService {
         if (appt == null) {
             return;
         }
+        // FG-W3-01: one message per package visit, sent for its lead segment, naming the package
+        // and spanning the whole visit; the other segments stay quiet.
+        if (appt.getPackageServiceId() != null) {
+            if (!appt.isPackageLead()) return;
+            notifyPackageVisit(appt, kind);
+            return;
+        }
         String formLink = "CONFIRMED".equals(kind) && consentForms != null ? consentForms.fillLinkForAppointment(appt.getId()) : null;
         BookingNotification n = new BookingNotification(
                 appt.getId(), appt.getClientEmail(), appt.getClientName(), null,
@@ -1914,6 +2093,40 @@ public class CustomerBookingService {
             default -> bookingNotifications.bookingConfirmed(n);
         }
         alertSalon(appt, kind);
+    }
+
+    /** FG-W3-01: the visit-wide confirmation / cancellation for a package, sent once. */
+    private void notifyPackageVisit(Appointment lead, String kind) {
+        String name = lead.getServiceName();
+        java.time.LocalTime from = lead.getStartTime();
+        java.time.LocalTime to = lead.getEndTime();
+        BigDecimal total = lead.getPrice();
+        try {
+            name = jdbcTemplate.queryForObject("SELECT name FROM services WHERE id = ?", String.class,
+                    lead.getPackageServiceId());
+            if (lead.getVisitId() != null) {
+                Map<String, Object> agg = jdbcTemplate.queryForMap(
+                        "SELECT MIN(start_time) AS s, MAX(end_time) AS e, SUM(COALESCE(price, 0)) AS p "
+                        + "FROM appointments WHERE visit_id = ?", lead.getVisitId());
+                if (agg.get("s") instanceof java.sql.Time t) from = t.toLocalTime();
+                if (agg.get("e") instanceof java.sql.Time t) to = t.toLocalTime();
+                if (agg.get("p") instanceof BigDecimal p) total = p;
+            }
+        } catch (Exception e) {
+            log.warn("Package visit summary for booking {} failed: {}", lead.getId(), e.toString());
+        }
+        BookingNotification n = new BookingNotification(
+                lead.getId(), lead.getClientEmail(), lead.getClientName(), null,
+                name, null, null, lead.getAppointmentDate(), from, to, total,
+                lead.getPreferredLocale(),
+                !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(lead.getPackageServiceId()) : null,
+                null, null);
+        switch (kind) {
+            case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
+            case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);
+            default -> bookingNotifications.bookingConfirmed(n);
+        }
+        alertSalon(lead, kind);
     }
 
     /**

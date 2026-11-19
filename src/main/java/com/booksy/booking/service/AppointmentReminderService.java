@@ -177,14 +177,32 @@ public class AppointmentReminderService {
 
     private void sendOne(Appointment appt) {
         try {
+            String name = appt.getServiceName();
+            LocalTime from = appt.getStartTime();
+            LocalTime to = appt.getEndTime();
+            java.math.BigDecimal price = appt.getPrice();
+            if (appt.getPackageServiceId() != null && appt.getVisitId() != null) {
+                // FG-W3-01: one reminder for the whole package visit, naming the package.
+                java.util.Map<String, Object> v = jdbc.queryForMap(
+                        "SELECT (SELECT name FROM services WHERE id = ?) AS name, MIN(start_time) AS s, "
+                        + "MAX(end_time) AS e, SUM(COALESCE(price, 0)) AS p FROM appointments "
+                        + "WHERE visit_id = ? AND status <> 'CANCELLED'", appt.getPackageServiceId(), appt.getVisitId());
+                if (v.get("name") != null) name = String.valueOf(v.get("name"));
+                if (v.get("s") instanceof java.sql.Time t) from = t.toLocalTime();
+                if (v.get("e") instanceof java.sql.Time t) to = t.toLocalTime();
+                if (v.get("p") instanceof java.math.BigDecimal p) price = p;
+            }
             BookingNotification n = new BookingNotification(
                     appt.getId(), appt.getClientEmail(), appt.getClientName(), appt.getClientPhone(),
-                    appt.getServiceName(), null, null,
-                    appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
+                    name, null, null,
+                    appt.getAppointmentDate(), from, to, price,
                     appt.getPreferredLocale());
             bookingNotifications.bookingReminder(n);
             appt.setReminderSent(true);
             appointmentRepository.save(appt);
+            if (appt.getPackageServiceId() != null && appt.getVisitId() != null) {
+                jdbc.update("UPDATE appointments SET reminder_sent = TRUE WHERE visit_id = ?", appt.getVisitId());
+            }
         } catch (Exception e) {
             // A failed reminder must never crash the whole batch or repeat forever —
             // log and move on; it'll simply be missing for this appointment.

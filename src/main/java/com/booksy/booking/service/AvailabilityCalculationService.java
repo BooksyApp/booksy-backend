@@ -187,6 +187,17 @@ public class AvailabilityCalculationService {
     public DailySlots calculateDailySlots(
             int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey,
             boolean skipNotice) {
+        return calculateDailySlots(studioId, serviceId, date, staffId, extraMinutes, holderKey, skipNotice, null);
+    }
+
+    /**
+     * As above with the step between start times set by the caller. FG-W3-01: a package asks "is
+     * this staff member free for a step that starts at 10:45", which the step service's own
+     * interval would never offer; the package planner passes a fine grid and reads the answer.
+     */
+    public DailySlots calculateDailySlots(
+            int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey,
+            boolean skipNotice, Integer intervalOverride) {
         int extra = Math.max(0, extraMinutes);
         if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             return DailySlots.empty(serviceId, date.toString(), 60);
@@ -210,7 +221,8 @@ public class AvailabilityCalculationService {
         if (!businessHours.isOpenOn(date)) {
             return DailySlots.empty(serviceId, date.toString(), duration);
         }
-        int interval = info.bookingInterval() > 0 ? info.bookingInterval() : duration;
+        int interval = intervalOverride != null && intervalOverride > 0 ? intervalOverride
+                : info.bookingInterval() > 0 ? info.bookingInterval() : duration;
         int padBefore = Math.max(0, info.paddingBefore());
         int padAfter = Math.max(0, info.paddingAfter());
         int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter())

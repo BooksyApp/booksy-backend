@@ -75,6 +75,9 @@ public class BookingController {
     private final com.booksy.booking.api.BookingRefs bookingRefs;
     private final BookingOverridePolicy overridePolicy;
     private final com.booksy.platform.audit.AuditLogService audit;
+    // FG-W6-02: the one place that keeps a deposit, charges the saved card or records the fee as owed.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.booking.service.CancellationFeeService cancellationFees;
 
     public BookingController(SimpMessagingTemplate messagingTemplate,
                              BookingNotificationApi bookingNotifications,
@@ -368,6 +371,9 @@ public class BookingController {
                 if (fee.signum() > 0) {
                     jdbc.update("UPDATE appointments SET cancellation_fee = ? WHERE id = ?", fee, bookingId);
                     existing.setCancellationFee(fee);
+                    // FG-W6-02: collect it the way a customer cancellation does - kept out of the deposit
+                    // first, then the saved card, otherwise recorded as owed. Never throws.
+                    settleFee(bookingId, existing.getClientEmail(), fee);
                 }
             } catch (Exception e) {
                 // The no-show itself is the point; a fee that could not be read is a
@@ -407,6 +413,22 @@ public class BookingController {
         existing.setStatus("CANCELLED");
         appointments.markCancelledBySalon(bookingId, note);
         publishAppointmentUpdate(existing);
+
+        // FG-W6-02: "charge fee" ticked by the salon (off by default). The salon decided, so the fee is
+        // the policy's full late fee; a salon with no policy has nothing to charge.
+        if (body != null && Boolean.TRUE.equals(body.get("chargeFee")) && existing.getCancellationFee() == null) {
+            try {
+                java.math.BigDecimal fee = businessPolicyApi.cancellationFee(existing.getBusinessId(), 0);
+                if (fee.signum() > 0) {
+                    jdbc.update("UPDATE appointments SET cancellation_fee = ? WHERE id = ?", fee, bookingId);
+                    existing.setCancellationFee(fee);
+                    settleFee(bookingId, contact[0] != null ? contact[0] : existing.getClientEmail(), fee);
+                }
+            } catch (Exception e) {
+                LoggerFactory.getLogger(BookingController.class)
+                        .warn("Could not record cancellation fee for booking {}: {}", bookingId, e.toString());
+            }
+        }
 
         // A visit with several services: cancelling the whole visit is one call (so the customer
         // gets one message), cancelling one service leaves the rest standing.
@@ -452,6 +474,11 @@ public class BookingController {
                             remaining.stream().map(o -> (java.sql.Time) o.get("end_time")).max(java.util.Comparator.naturalOrder()).map(java.sql.Time::toLocalTime).orElse(null),
                             total))));
         }
+    }
+
+    private void settleFee(long bookingId, String customerEmail, java.math.BigDecimal fee) {
+        if (cancellationFees == null) return;
+        cancellationFees.settle(bookingId, customerEmail, fee);
     }
 
     @DeleteMapping("/{bookingId}")

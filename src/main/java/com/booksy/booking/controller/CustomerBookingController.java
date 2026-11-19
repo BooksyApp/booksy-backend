@@ -70,6 +70,19 @@ public class CustomerBookingController {
     }
 
     /**
+     * FG-W3-01: POST /api/customer/bookings/package — book a package service (several specialists
+     * in one visit, optionally for a party). The server plans who does which step; all-or-nothing.
+     */
+    @PostMapping("/bookings/package")
+    public ResponseEntity<Map<String, Object>> createMyPackageBooking(
+            Authentication auth, @Valid @RequestBody com.booksy.booking.dto.PackageBookingCreateRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(customerBookings.createPackage(auth.getName(), body));
+    }
+
+    /**
      * #278: POST /api/customer/bookings/recurring — book a WEEKLY/BIWEEKLY series
      * (12 occurrences, v1 scope). An occurrence whose slot is unavailable is skipped
      * (reported in the response), not a request-wide failure.

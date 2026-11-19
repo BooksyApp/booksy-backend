@@ -6,10 +6,6 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
-import com.booksy.booking.service.StaffTargetService;
-import com.booksy.platform.ids.api.IdOf;
-import com.booksy.platform.ids.api.IdsOut;
-import com.booksy.platform.ids.api.PublicIdKind;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +16,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.booking.service.StaffTargetService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * FG-W5-01: GET /api/businesses/{id}/staff-targets?month=yyyy-MM (targets next to the month's

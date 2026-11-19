@@ -207,6 +207,23 @@ public class Appointment {
     @Column(name = "visit_id")   // #281: shared across every service booked in one multi-service visit, else null
     private java.util.UUID visitId;
 
+    // FG-W3-01: a segment of a package visit (null/false for an ordinary booking).
+    @Column(name = "package_service_id")
+    @JsonIgnore
+    private Long packageServiceId;
+
+    @Column(name = "package_step")
+    private Integer packageStep;
+
+    @Column(name = "package_party")
+    private Integer packageParty;
+
+    @Column(name = "package_lead", nullable = false)
+    private boolean packageLead = false;
+
+    @Column(name = "guest_name")
+    private String guestName;
+
     /** JSON snapshot of the customer's answers: [{"question": "...", "answer": "..."}]. */
     @Column(name = "client_answers")
     private String clientAnswers;
@@ -286,6 +303,11 @@ public class Appointment {
     public void setPreferredLocale(String preferredLocale) { this.preferredLocale = preferredLocale; }
     public void setSeriesId(java.util.UUID seriesId) { this.seriesId = seriesId; }
     public void setVisitId(java.util.UUID visitId) { this.visitId = visitId; }
+    public void setPackageServiceId(Long v) { this.packageServiceId = v; }
+    public void setPackageStep(Integer v) { this.packageStep = v; }
+    public void setPackageParty(Integer v) { this.packageParty = v; }
+    public void setPackageLead(boolean v) { this.packageLead = v; }
+    public void setGuestName(String v) { this.guestName = v; }
     public void setPromoCode(String promoCode) { this.promoCode = promoCode; }
     public void setResourceTypeId(Long resourceTypeId) { this.resourceTypeId = resourceTypeId; }
     public void setIsClass(boolean isClass) { this.isClass = isClass; }
@@ -353,6 +375,14 @@ public class Appointment {
     public String getPreferredLocale() { return preferredLocale; }
     public java.util.UUID getSeriesId() { return seriesId; }
     public java.util.UUID getVisitId() { return visitId; }
+    public Long getPackageServiceId() { return packageServiceId; }
+    public Integer getPackageStep() { return packageStep; }
+    public Integer getPackageParty() { return packageParty; }
+    public boolean isPackageLead() { return packageLead; }
+    public String getGuestName() { return guestName; }
+    /** True for a segment of a package visit; the calendar badges and links these by visitId. */
+    @com.fasterxml.jackson.annotation.JsonProperty("isPackage")
+    public boolean isPackageSegment() { return packageServiceId != null; }
     public String getPromoCode() { return promoCode; }
     public Long getResourceTypeId() { return resourceTypeId; }
     @com.fasterxml.jackson.annotation.JsonProperty("isClass")

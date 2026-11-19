@@ -51,6 +51,8 @@ public class WhatsAppReminderService {
                         + " FROM appointments a LEFT JOIN staff st ON st.id = a.staff_id"
                         + " WHERE a.business_id = ? AND a.appointment_date = ?"
                         + " AND a.status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED')"
+                        // FG-W3-01: one message per package visit (its lead segment).
+                        + " AND (a.package_service_id IS NULL OR a.package_lead)"
                         + " ORDER BY a.start_time, a.client_name",
                 businessId, day)) {
             String phone = e164Digits((String) a.get("client_phone"));
