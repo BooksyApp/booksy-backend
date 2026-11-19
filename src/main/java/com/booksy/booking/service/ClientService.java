@@ -132,8 +132,9 @@ public class ClientService {
                 "UPDATE clients SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name), "
                 + "email = COALESCE(?, email), phone = COALESCE(?, phone), notes = COALESCE(?, notes), "
                 + "patch_test_date = COALESCE(?, patch_test_date), "
+                + "vip = COALESCE(?, vip), "
                 + "updated_at = NOW() WHERE id = ? AND status <> 'DELETED'",
-                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), req.patchTestDate(), id);
+                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), req.patchTestDate(), req.vip(), id);
         if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
         return getById(id);
     }
@@ -230,6 +231,16 @@ public class ClientService {
         }
     }
 
+    /** FG-W4-03: the salon marked this client VIP, so online booking may skip its minimum notice. */
+    public boolean isVipClient(long businessId, String email) {
+        String e = email == null ? "" : email.trim();
+        if (e.isEmpty()) return false;
+        Boolean vip = jdbc.queryForObject(
+                "SELECT COALESCE(BOOL_OR(vip), FALSE) FROM clients WHERE business_id = ? AND status <> 'DELETED' "
+                + "AND LOWER(email) = LOWER(?)", Boolean.class, businessId, e);
+        return Boolean.TRUE.equals(vip);
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
     // #153: the appointment-derived client DTO lives in BusinessClientDirectory.toDto
 
@@ -250,6 +261,7 @@ public class ClientService {
         dto.put("country", row.get("country"));
         dto.put("notes", row.get("notes"));
         dto.put("patchTestDate", row.get("patch_test_date") == null ? null : row.get("patch_test_date").toString());
+        dto.put("vip", Boolean.TRUE.equals(row.get("vip")));
         dto.put("avatarUrl", row.get("avatar_url"));
         dto.put("preferredLanguage", row.get("preferred_language"));
         dto.put("preferredContactMethod", row.get("preferred_contact_method"));

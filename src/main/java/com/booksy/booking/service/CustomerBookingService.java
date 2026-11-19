@@ -485,7 +485,7 @@ public class CustomerBookingService {
         return taken;
     }
 
-    private void requireOfferedSlot(Appointment appt, String holderKey) {
+    private void requireOfferedSlot(Appointment appt, String holderKey, boolean vip) {
         if (appt.getAppointmentDate() == null || appt.getStartTime() == null
                 || appt.getBusinessId() <= 0 || appt.getServiceId() <= 0) {
             return;
@@ -494,7 +494,7 @@ public class CustomerBookingService {
         com.booksy.booking.dto.DailySlots offered;
         try {
             offered = availability.calculateDailySlots((int) appt.getBusinessId(),
-                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff, 0, holderKey);
+                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff, 0, holderKey, vip);
         } catch (Exception e) {
             // Cannot tell — do not turn our own failure into a refused booking.
             log.warn("Slot check failed for business {}: {}", appt.getBusinessId(), e.toString());
@@ -550,7 +550,7 @@ public class CustomerBookingService {
      * was accepted anyway. A salon that set "no bookings inside 2 hours" was still getting
      * them.
      */
-    private void requireWithinBookingWindow(Long businessId, java.time.LocalDateTime start) {
+    private void requireWithinBookingWindow(Long businessId, java.time.LocalDateTime start, boolean vip) {
         if (businessId == null || start == null) return;
         try {
             Map<String, Object> row = jdbcTemplate.queryForMap(
@@ -565,7 +565,7 @@ public class CustomerBookingService {
 
             if (noticeRaw != null) {
                 long notice = ((Number) noticeRaw).longValue();
-                if (notice > 0 && start.isBefore(now.plusMinutes(notice))) {
+                if (notice > 0 && !vip && start.isBefore(now.plusMinutes(notice))) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             notice >= 60
                                     ? "This salon needs at least " + (notice / 60) + " hours' notice."
@@ -655,13 +655,14 @@ public class CustomerBookingService {
             promoApi.discountFor(req.businessId(), code, java.math.BigDecimal.ZERO);
             appt.setPromoCode(code);
         }
+        boolean vip = clientService.isVipClient(appt.getBusinessId(), email);   // FG-W4-03: VIP skips minimum notice
         if (req.appointmentDate() != null) {
             appt.setAppointmentDate(TimeParsing.parseDate(req.appointmentDate(), "appointmentDate"));
         }
         if (req.startTime() != null) {
             appt.setStartTime(TimeParsing.parseTime(req.startTime(), "startTime"));
             requireWithinBookingWindow(req.businessId(),
-                    java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()));
+                    java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()), vip);
         }
         if (req.endTime() != null) {
             appt.setEndTime(TimeParsing.parseTime(req.endTime(), "endTime"));
@@ -1078,7 +1079,7 @@ public class CustomerBookingService {
         // very slots the apps show, so the two cannot disagree. A multi-service visit's
         // later items start where the previous one ends and are placed by createCart.
         if (visitId == null) {
-            requireOfferedSlot(appt, req.holderKey());
+            requireOfferedSlot(appt, req.holderKey(), vip);
         }
 
         Appointment saved;
@@ -1369,7 +1370,7 @@ public class CustomerBookingService {
             probe.setStaffId(appt.getStaffId());
             probe.setAppointmentDate(newDate);
             probe.setStartTime(newStart);
-            requireOfferedSlot(probe, null);
+            requireOfferedSlot(probe, null, clientService.isVipClient(appt.getBusinessId(), email));
         }
 
         // Conflict check — exclude THIS appointment so moving within its own window is fine.

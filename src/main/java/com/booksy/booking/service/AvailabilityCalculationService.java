@@ -177,6 +177,16 @@ public class AvailabilityCalculationService {
      */
     public DailySlots calculateDailySlots(
             int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey) {
+        return calculateDailySlots(studioId, serviceId, date, staffId, extraMinutes, holderKey, false);
+    }
+
+    /**
+     * As above. {@code skipNotice} (FG-W4-03, VIP clients) drops the salon's minimum notice and
+     * nothing else: opening hours, the booking window and existing bookings still apply.
+     */
+    public DailySlots calculateDailySlots(
+            int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey,
+            boolean skipNotice) {
         int extra = Math.max(0, extraMinutes);
         if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
             return DailySlots.empty(serviceId, date.toString(), 60);
@@ -276,7 +286,7 @@ public class AvailabilityCalculationService {
         // tomorrow before 10:00 too. It used to be checked for today alone, so those
         // times were offered and then refused at the last step.
         java.time.LocalDateTime earliest =
-                java.time.LocalDateTime.now(zone).plusMinutes(minNoticeMinutes(studioId));
+                java.time.LocalDateTime.now(zone).plusMinutes(skipNotice ? 0 : minNoticeMinutes(studioId));
         if (date.isBefore(earliest.toLocalDate())) {
             slots.clear();
         } else if (date.equals(earliest.toLocalDate())) {

@@ -5,12 +5,14 @@ import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import com.booksy.booking.dto.DailySlots;
 import com.booksy.booking.dto.ServiceAvailability;
 import com.booksy.booking.service.AvailabilityCache;
 import com.booksy.booking.service.AvailabilityCalculationService;
+import com.booksy.booking.service.ClientService;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
 
@@ -23,6 +25,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class PublicAvailabilityController {
 
     private final AvailabilityCalculationService availabilityService;
+    private final ClientService clientService;
     // Read paths only: answers keyed by the salon's availability version (V134). Booking
     // itself re-checks live data (requireOfferedSlot + the guarded insert).
     private final AvailabilityCache availabilityCache;
@@ -121,13 +124,19 @@ public class PublicAvailabilityController {
             @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Integer staffId,
             @RequestParam(defaultValue = "0") int extraMinutes,
             // UX-2: the browser's hold key — its own slot hold shows as free, others' as busy.
-            @RequestParam(required = false) String holderKey) {
+            @RequestParam(required = false) String holderKey,
+            Authentication auth) {
 
         LocalDate day = LocalDate.parse(date);
         int extra = Math.max(0, Math.min(extraMinutes, 720));
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
-            return ResponseEntity.ok(availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey));
+            // FG-W4-03: a VIP client (the salon's own flag) may book inside the minimum notice.
+            boolean vip = auth != null && auth.isAuthenticated()
+                    && clientService.isVipClient(studioId, auth.getName());
+            return ResponseEntity.ok(vip
+                    ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, true)
+                    : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey));
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));
