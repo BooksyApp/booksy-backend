@@ -462,8 +462,18 @@ public class PlatformAdminController {
     }
 
     @GetMapping("/audit")
-    public List<Map<String, Object>> audit() {
-        return admin.auditLog();
+    public List<Map<String, Object>> audit(@RequestParam(required = false) String actor,
+                                           @RequestParam(required = false) String action,
+                                           @RequestParam(required = false) String q,
+                                           @RequestParam(required = false) Integer days,
+                                           @RequestParam(defaultValue = "300") int limit) {
+        return admin.auditLog(actor, action, q, days, limit);
+    }
+
+    /** GDPR right of access for one account: what booqi holds about them, as one JSON download. */
+    @GetMapping("/users/{id}/export")
+    public Map<String, Object> exportUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id) {
+        return admin.exportUserData(actor(auth), id);
     }
 
     // ----- customers -----

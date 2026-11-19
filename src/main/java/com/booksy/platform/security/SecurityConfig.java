@@ -143,6 +143,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/public/geo").permitAll()
                 // v1 pricing cards for /for-business; visible plans only. Lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/pricing").permitAll()
+                // Operator-edited site content (banners, FAQ, legal, SEO). Lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/content").permitAll()
                 // Search panel lookups (suggest while typing, city list). Lock-step with PublicRoutes.
                 .requestMatchers(HttpMethod.GET, "/api/public/search/suggest", "/api/public/cities").permitAll()
 

@@ -346,6 +346,14 @@ public class PlatformAdminService {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "Support email is not a valid address");
             }
+            // Store links are opened by the apps' "update" button: https only, never javascript:.
+            if (key.equals("app.ios_url") || key.equals("app.android_url")) {
+                value = value.trim();
+                if (!value.isEmpty() && !value.matches("^https://[^\\s<>\"']+$")) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST, "Store link must start with https://");
+                }
+            }
             // FG-B-01: tracker ids are pasted into script URLs on the public site; only the
             // exact shape Meta / Google issue is accepted, so an id can never carry markup.
             if (key.equals("analytics.meta_pixel_id") || key.equals("analytics.ga_measurement_id")) {
@@ -654,9 +662,69 @@ public class PlatformAdminService {
     // ----- audit -----
 
     public List<Map<String, Object>> auditLog() {
-        return jdbc.queryForList(
-                "SELECT actor_email, action, target_type, target_id, detail, created_at "
-                + "FROM admin_audit ORDER BY created_at DESC LIMIT 300");
+        return auditLog(null, null, null, null, 300);
+    }
+
+    /** The trail, newest first, narrowed by actor / action prefix / free text / days back. */
+    public List<Map<String, Object>> auditLog(String actor, String action, String q, Integer days, int limit) {
+        StringBuilder sql = new StringBuilder("SELECT actor_email, action, target_type, target_id, detail, created_at "
+                + "FROM admin_audit WHERE 1=1");
+        List<Object> args = new java.util.ArrayList<>();
+        if (actor != null && !actor.isBlank()) {
+            sql.append(" AND LOWER(actor_email) = LOWER(?)");
+            args.add(actor.trim());
+        }
+        if (action != null && !action.isBlank()) {
+            sql.append(" AND action LIKE ?");
+            args.add(action.trim().replace("%", "").replace("_", "\\_") + "%");
+        }
+        if (q != null && !q.isBlank()) {
+            sql.append(" AND (LOWER(detail) LIKE ? OR LOWER(target_id) LIKE ? OR LOWER(action) LIKE ?)");
+            String like = "%" + q.trim().toLowerCase().replace("%", "") + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (days != null && days > 0) {
+            sql.append(" AND created_at >= NOW() - (? * INTERVAL '1 day')");
+            args.add(Math.min(days, 3650));
+        }
+        sql.append(" ORDER BY created_at DESC LIMIT ").append(Math.max(1, Math.min(limit, 1000)));
+        return jdbc.queryForList(sql.toString(), args.toArray());
+    }
+
+    /**
+     * Everything tied to one account, for a data-access request. No password hash, no tokens.
+     * Reading personal data is itself written to the audit trail.
+     */
+    public Map<String, Object> exportUserData(String actor, long userId) {
+        List<Map<String, Object>> users = jdbc.queryForList(
+                "SELECT email, first_name, last_name, phone, role, is_active, email_verified, created_at "
+                + "FROM users WHERE id = ?", userId);
+        if (users.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND, "User not found");
+        }
+        Map<String, Object> account = users.get(0);
+        String email = String.valueOf(account.get("email"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("account", account);
+        out.put("clientRecords", jdbc.queryForList(
+                "SELECT b.name AS salon, c.first_name, c.last_name, c.email, c.phone, c.birthday, c.gender, c.address, "
+                + "c.city, c.country, c.allow_marketing_emails, c.allow_sms_notifications, c.status, c.created_at "
+                + "FROM clients c LEFT JOIN businesses b ON b.id = c.business_id "
+                + "WHERE LOWER(c.email) = LOWER(?) ORDER BY c.created_at", email));
+        out.put("appointments", jdbc.queryForList(
+                "SELECT b.name AS salon, a.appointment_date, a.start_time, a.service_name, a.status, "
+                + "a.payment_status, a.price, a.created_at FROM appointments a "
+                + "JOIN clients c ON c.id = a.client_id LEFT JOIN businesses b ON b.id = a.business_id "
+                + "WHERE LOWER(c.email) = LOWER(?) ORDER BY a.appointment_date DESC LIMIT 2000", email));
+        out.put("reviews", jdbc.queryForList(
+                "SELECT b.name AS salon, r.rating, r.comment, r.created_at FROM reviews r "
+                + "LEFT JOIN businesses b ON b.id = r.business_id WHERE r.user_id = ? ORDER BY r.created_at", userId));
+        out.put("exportedAt", java.time.Instant.now().toString());
+        audit(actor, "user.export", "user", String.valueOf(userId), "Data-access export");
+        return out;
     }
 
     /** Never lets a failed write to the log fail the action it was recording. */

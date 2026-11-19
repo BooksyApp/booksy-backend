@@ -79,6 +79,11 @@ public class PlatformSettingsController {
         out.put("appMaintenance", "true".equalsIgnoreCase(settings.getOrDefault("app.maintenance", "false")));
         out.put("appMaintenanceMessage", settings.getOrDefault("app.maintenance_message", ""));
         out.put("minAppVersion", settings.getOrDefault("app.min_version", ""));
+        // Soft "update available" (the minimum above is the hard stop) and where to get it.
+        out.put("latestAppVersion", settings.getOrDefault("app.latest_version", "").trim());
+        out.put("appStoreUrls", Map.of(
+                "ios", settings.getOrDefault("app.ios_url", "").trim(),
+                "android", settings.getOrDefault("app.android_url", "").trim()));
         out.put("webMaintenance", "true".equalsIgnoreCase(settings.getOrDefault("web.maintenance", "false")));
         out.put("webMaintenanceMessage", settings.getOrDefault("web.maintenance_message", ""));
         out.put("announcement", settings.getOrDefault("announcement", ""));
