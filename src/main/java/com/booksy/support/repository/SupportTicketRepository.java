@@ -84,7 +84,7 @@ public class SupportTicketRepository {
                                      boolean internal) {
         return jdbc.queryForObject(
                 "INSERT INTO support_messages (ticket_id, author_type, author_id, author_name, body, internal) "
-                + "VALUES (?,?,?,?,?,?) RETURNING id, ticket_id, author_type, author_id, author_name, body, internal, created_at",
+                + "VALUES (?,?,?,?,?,?) RETURNING id, public_id, ticket_id, author_type, author_id, author_name, body, internal, created_at",
                 MESSAGE, ticketId, type.name(), authorId, authorName, body, internal);
     }
 
