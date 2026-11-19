@@ -40,7 +40,7 @@ public class RevenuePlanService {
         Map<String, Object> actuals = new HashMap<>();
         for (Map<String, Object> r : jdbc.queryForList(
                 "SELECT to_char(appointment_date, 'YYYY-MM') AS \"month\", COALESCE(SUM(price), 0) AS \"actual\" "
-                + "FROM appointments WHERE business_id = ? AND appointment_date >= ? AND appointment_date < ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date >= ? AND appointment_date < ? "
                 + "AND status <> 'CANCELLED' GROUP BY 1", businessId, from, to)) {
             actuals.put((String) r.get("month"), r.get("actual"));
         }

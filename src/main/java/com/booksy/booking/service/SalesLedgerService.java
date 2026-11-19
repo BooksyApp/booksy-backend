@@ -63,7 +63,7 @@ public class SalesLedgerService {
                         + "  (SELECT i.number FROM invoices i WHERE i.sale_id = s.id AND i.business_id = s.business_id "
                         + "     AND i.status = 'ISSUED' ORDER BY i.id DESC LIMIT 1) AS invoice_number, "
                         + "  (SELECT string_agg(si.service_name, ', ' ORDER BY si.id) FROM sale_items si WHERE si.sale_id = s.id) AS items "
-                        + "FROM sales s LEFT JOIN staff st ON st.id = s.staff_id AND st.business_id = s.business_id "
+                        + "FROM salon_sales s LEFT JOIN staff st ON st.id = s.staff_id AND st.business_id = s.business_id "
                         + "WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? "
                         + "  AND (?::bigint IS NULL OR s.staff_id = ?::bigint) "
                         + "  AND (?::text IS NULL OR LOWER(COALESCE(s.client_name, '')) LIKE ?::text OR LOWER(COALESCE(s.bill_number, '')) LIKE ?::text) "
@@ -129,6 +129,12 @@ public class SalesLedgerService {
         totals.put("tips", r2(tips));
         totals.put("count", count);
         totals.put("byMethod", methods);
+        // FG-W5-02: what chair renters took in the same period. Not part of the salon's takings above.
+        totals.put("renterRevenue", r2(num(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)), 0) FROM renter_sales s "
+                        + "WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? "
+                        + "AND s.status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
+                java.math.BigDecimal.class, businessId, start, end))));
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("period", Map.of("start", start.toString(), "end", end.toString()));

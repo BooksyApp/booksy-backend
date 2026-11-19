@@ -101,13 +101,13 @@ public class ExpenseService {
         // same money off twice (staging: 20 taken, P&L said -10). Takings are every sale that
         // was actually rung up; refunds are those of such sales (a cancelled sale nets to 0).
         BigDecimal takings = nz(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(total), 0) FROM sales "
+                "SELECT COALESCE(SUM(total), 0) FROM salon_sales "
                 + "WHERE business_id = ? AND sale_date BETWEEN ? AND ? "
                 + "AND status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
                 BigDecimal.class, businessId, from, to));
 
         BigDecimal refunds = nz(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(r.amount), 0) FROM refunds r JOIN sales s ON s.id = r.sale_id "
+                "SELECT COALESCE(SUM(r.amount), 0) FROM refunds r JOIN salon_sales s ON s.id = r.sale_id "
                 + "WHERE r.business_id = ? AND r.created_at::date BETWEEN ? AND ? AND r.status = 'COMPLETED' "
                 + "AND s.status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
                 BigDecimal.class, businessId, from, to));
@@ -127,6 +127,16 @@ public class ExpenseService {
         BigDecimal revenue = takings.subtract(refunds);
         BigDecimal costs = otherCosts.add(wagesFromPayroll);
 
+        // FG-W5-02: what chair renters took, net of their refunds. Not in the salon's revenue.
+        out.put("renterRevenue", nz(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(total), 0) FROM renter_sales "
+                + "WHERE business_id = ? AND sale_date BETWEEN ? AND ? "
+                + "AND status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
+                BigDecimal.class, businessId, from, to)).subtract(nz(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(r.amount), 0) FROM refunds r JOIN renter_sales s ON s.id = r.sale_id "
+                + "WHERE r.business_id = ? AND r.created_at::date BETWEEN ? AND ? AND r.status = 'COMPLETED' "
+                + "AND s.status IN ('COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED')",
+                BigDecimal.class, businessId, from, to))));
         out.put("revenue", revenue);
         out.put("takings", takings);
         out.put("refunds", refunds);
@@ -172,6 +182,7 @@ public class ExpenseService {
             r.put("takings", pl.get("takings"));
             r.put("refunds", pl.get("refunds"));
             r.put("revenue", revenue);
+            r.put("renterRevenue", pl.get("renterRevenue"));
             r.put("wages", pl.get("wages"));
             r.put("expenses", pl.get("otherCosts"));
             r.put("commission", commission);
@@ -186,6 +197,7 @@ public class ExpenseService {
         LocalDate first = last.minusMonths(n - 1);
         Map<String, Object> totals = new LinkedHashMap<>();
         totals.put("revenue", sum[0]);
+        totals.put("renterRevenue", rows.stream().map(x -> (BigDecimal) x.get("renterRevenue")).reduce(BigDecimal.ZERO, BigDecimal::add));
         totals.put("refunds", sum[4]);
         totals.put("expenses", sum[1]);
         totals.put("wages", sum[2]);

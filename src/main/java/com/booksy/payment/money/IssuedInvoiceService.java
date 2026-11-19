@@ -249,7 +249,8 @@ public class IssuedInvoiceService {
         LocalDate end = to != null ? to : LocalDate.now();
         LocalDate start = from != null ? from : end.withDayOfYear(1);
         if (start.isAfter(end)) start = end;
-        String where = "FROM invoices WHERE business_id = ? AND issued_on BETWEEN ? AND ? AND status = 'ISSUED' ";
+        String where = "FROM invoices WHERE business_id = ? AND issued_on BETWEEN ? AND ? AND status = 'ISSUED' "
+                + "AND NOT EXISTS (SELECT 1 FROM renter_sales rs WHERE rs.id = invoices.sale_id) "; // FG-W5-02: a renter's sales are not the salon's tax base
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("period", Map.of("start", start.toString(), "end", end.toString()));
         out.put("totals", jdbc.queryForMap("SELECT COUNT(*) AS count, COALESCE(SUM(net_amount), 0) AS net, "

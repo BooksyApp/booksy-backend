@@ -65,15 +65,15 @@ public class AnalyticsService {
         // Revenue tab, from the same sales, said 882.50. Both now read completed sales by
         // the day they were made.
         final String periodTotalsSql =
-            "SELECT (SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)),0) FROM sales s WHERE s.business_id = a0.bid "
+            "SELECT (SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)),0) FROM salon_sales s WHERE s.business_id = a0.bid "
             + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS total_revenue, "
-            + "     (SELECT COALESCE(AVG(s.total - COALESCE(s.tip_amount, 0)),0) FROM sales s WHERE s.business_id = a0.bid "
+            + "     (SELECT COALESCE(AVG(s.total - COALESCE(s.tip_amount, 0)),0) FROM salon_sales s WHERE s.business_id = a0.bid "
             + "        AND s.sale_date BETWEEN a0.d1 AND a0.d2 AND s.status = 'COMPLETED') AS average_ticket, "
             + "     COUNT(DISTINCT a.id) FILTER (WHERE " + VisitCounting.ONCE_A + ") AS total_bookings, "
             + "     COUNT(DISTINCT LOWER(COALESCE(a.client_email, a.client_name, ''))) "
             + "       FILTER (WHERE COALESCE(a.client_email, a.client_name) IS NOT NULL) AS new_clients "
             + "FROM (SELECT ?::bigint AS bid, ?::date AS d1, ?::date AS d2) a0 "
-            + "LEFT JOIN appointments a ON a.business_id = a0.bid AND a.appointment_date BETWEEN a0.d1 AND a0.d2 "
+            + "LEFT JOIN salon_appointments a ON a.business_id = a0.bid AND a.appointment_date BETWEEN a0.d1 AND a0.d2 "
             + "     AND a.status != 'CANCELLED' "
             + "GROUP BY a0.bid, a0.d1, a0.d2";
 
@@ -83,7 +83,7 @@ public class AnalyticsService {
         // Daily revenue for the period
         List<Map<String, Object>> daily = jdbc.queryForList(
                 "SELECT appointment_date AS date, COALESCE(SUM(price),0) AS revenue, " + VisitCounting.COUNT + " AS bookings " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
 
@@ -91,7 +91,7 @@ public class AnalyticsService {
         List<Map<String, Object>> topServices = jdbc.queryForList(
                 "SELECT service_id AS \"serviceId\", COALESCE(service_name, 'Unknown') AS \"serviceName\", " +
                 "COUNT(*) AS bookings, COALESCE(SUM(price),0) AS revenue, 0 AS growth " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND service_id > 0 " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND service_id > 0 " +
                 "GROUP BY service_id, service_name ORDER BY bookings DESC LIMIT 10",
                 businessId, start, end);
 
@@ -99,7 +99,7 @@ public class AnalyticsService {
         List<Map<String, Object>> topStaff = jdbc.queryForList(
                 "SELECT a.staff_id AS \"staffId\", COALESCE(s.name, CAST(a.staff_id AS TEXT)) AS \"staffName\", " +
                 "COUNT(*) AS bookings, COALESCE(SUM(a.price),0) AS revenue, 0 AS growth, COALESCE(AVG(a.price),0) AS \"averageTicket\" " +
-                "FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id " +
+                "FROM salon_appointments a LEFT JOIN staff s ON s.id = a.staff_id " +
                 "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED' AND a.staff_id > 0 " +
                 "GROUP BY a.staff_id, s.name ORDER BY bookings DESC LIMIT 10",
                 businessId, start, end);
@@ -154,7 +154,7 @@ public class AnalyticsService {
         // Revenue is sales.total less the tip: the tip is the stylist's money (reported on
         // its own under Money → Tips), so counting it here overstated what the salon earned.
         // Keyed on sale_date rather than appointment_date — the day the money arrived.
-        String salesWindow = "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status = 'COMPLETED' ";
+        String salesWindow = "FROM salon_sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status = 'COMPLETED' ";
 
         // Per-DAY figures have to aggregate by day first. The old query averaged the
         // price of individual appointments and called the result avg_daily_revenue.
@@ -208,19 +208,19 @@ public class AnalyticsService {
                 VisitCounting.countWhere("status = 'CONFIRMED' OR status = 'COMPLETED'") + " AS confirmed, " +
                 VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancelled, " +
                 VisitCounting.countWhere("status = 'NO_SHOW'") + " AS no_show " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
                 businessId, start, end);
 
         List<Map<String, Object>> byDow = jdbc.queryForList(
                 "SELECT TO_CHAR(appointment_date, 'Day') AS \"dayOfWeek\", " + VisitCounting.COUNT + " AS bookings, 0.0 AS percentage " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY TO_CHAR(appointment_date, 'Day'), EXTRACT(DOW FROM appointment_date) " +
                 "ORDER BY EXTRACT(DOW FROM appointment_date)",
                 businessId, start, end);
 
         List<Map<String, Object>> byHour = jdbc.queryForList(
                 "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings, 0.0 AS percentage " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY hour ORDER BY hour",
                 businessId, start, end);
 
@@ -229,7 +229,7 @@ public class AnalyticsService {
                 VisitCounting.countWhere("status = 'CONFIRMED' OR status = 'COMPLETED'") + " AS confirmed, " +
                 VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancelled, " +
                 VisitCounting.countWhere("status = 'NO_SHOW'") + " AS \"noShow\" " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
 
@@ -274,7 +274,7 @@ public class AnalyticsService {
             "WITH k AS (SELECT COALESCE('e:' || NULLIF(LOWER(TRIM(a.client_email)), ''), "
             + "'p:' || NULLIF(regexp_replace(COALESCE(a.client_phone, ''), '[^0-9]', '', 'g'), ''), "
             + "'n:' || NULLIF(LOWER(TRIM(a.client_name)), '')) AS ck, a.id, a.created_at, a.booking_source "
-            + "FROM appointments a WHERE a.business_id = ? AND a.status <> 'CANCELLED'), "
+            + "FROM salon_appointments a WHERE a.business_id = ? AND a.status <> 'CANCELLED'), "
             + "firsts AS (SELECT DISTINCT ON (ck) ck, booking_source, created_at FROM k WHERE ck IS NOT NULL "
             + "ORDER BY ck, created_at, id) "
             + "SELECT (SELECT COUNT(*) FROM firsts WHERE booking_source = 'web_marketplace') AS booqi_all, "
@@ -307,7 +307,7 @@ public class AnalyticsService {
         // #175: distinct clients seen in [start, end].
         long total = toLong(jdbc.queryForObject(
                 "SELECT COUNT(DISTINCT COALESCE(LOWER(client_email), LOWER(client_name))) " +
-                "FROM appointments WHERE business_id = ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND status != 'CANCELLED' " +
                 "AND appointment_date BETWEEN ? AND ? AND COALESCE(client_email, client_name) IS NOT NULL",
                 Long.class, businessId, start, end));
 
@@ -317,11 +317,11 @@ public class AnalyticsService {
         // could never match and returningClients was always 0.
         long returningBase = toLong(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM (" +
-                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) AS k FROM appointments " +
+                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) AS k FROM salon_appointments " +
                 "  WHERE business_id = ? AND status != 'CANCELLED' AND appointment_date BETWEEN ? AND ? " +
                 "    AND COALESCE(client_email, client_name) IS NOT NULL " +
                 "  INTERSECT " +
-                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) FROM appointments " +
+                "  SELECT COALESCE(LOWER(client_email), LOWER(client_name)) FROM salon_appointments " +
                 "  WHERE business_id = ? AND status != 'CANCELLED' AND appointment_date < ? " +
                 "    AND COALESCE(client_email, client_name) IS NOT NULL" +
                 ") t",
@@ -334,13 +334,13 @@ public class AnalyticsService {
                 // a real number of days instead of the constant 0 it used to be.
                 "SELECT MAX(COALESCE(client_id, 0)) AS \"clientId\", MAX(client_name) AS \"clientName\", "
                 + "COUNT(*) AS \"totalBookings\", "
-                + "COALESCE(SUM(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM sales s WHERE s.appointment_id = appointments.id), price)) "
+                + "COALESCE(SUM(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM salon_sales s WHERE s.appointment_id = salon_appointments.id), price)) "
                 + "  FILTER (WHERE status = 'COMPLETED'), 0) AS \"totalSpent\", "
                 + "COALESCE(CURRENT_DATE - MAX(appointment_date) FILTER (WHERE status = 'COMPLETED' "
                 + "  AND appointment_date <= CURRENT_DATE), 0) AS \"lastVisitDaysAgo\", "
-                + "COALESCE(AVG(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM sales s WHERE s.appointment_id = appointments.id), price)) "
+                + "COALESCE(AVG(COALESCE((SELECT SUM(s.total - COALESCE(s.tip_amount, 0)) FROM salon_sales s WHERE s.appointment_id = salon_appointments.id), price)) "
                 + "  FILTER (WHERE status = 'COMPLETED'), 0) AS \"averageTicket\" " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND client_name IS NOT NULL " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND client_name IS NOT NULL " +
                 "GROUP BY COALESCE('c:' || NULLIF(client_id, 0)::text, 'e:' || LOWER(NULLIF(TRIM(client_email), '')), "
                 + "'p:' || NULLIF(TRIM(client_phone), ''), 'n:' || LOWER(client_name)) "
                 + "ORDER BY \"totalSpent\" DESC LIMIT 10",
@@ -375,7 +375,7 @@ public class AnalyticsService {
                 "SELECT service_id AS \"serviceId\", COALESCE(service_name,'Unknown') AS \"serviceName\", '' AS \"categoryName\", " +
                 "COUNT(*) AS bookings, COALESCE(SUM(price),0) AS revenue, COALESCE(AVG(price),0) AS \"averagePrice\", " +
                 "0 AS \"averageDuration\", COUNT(*) AS \"popularityScore\", 0.0 AS \"revenuePercentage\" " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND service_id > 0 " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' AND service_id > 0 " +
                 "GROUP BY service_id, service_name ORDER BY bookings DESC",
                 businessId, start, end);
 
@@ -403,7 +403,7 @@ public class AnalyticsService {
                 + "COUNT(*) FILTER (WHERE a.status = 'COMPLETED') AS completed, "
                 + "COUNT(*) FILTER (WHERE a.status = 'NO_SHOW') AS \"noShow\", "
                 + "COALESCE(SUM(a.price) FILTER (WHERE a.status <> 'CANCELLED'), 0) AS revenue "
-                + "FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
+                + "FROM salon_appointments a LEFT JOIN staff s ON s.id = a.staff_id "
                 + "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.staff_id IS NOT NULL "
                 + "GROUP BY a.staff_id, s.name ORDER BY revenue DESC",
                 businessId, start, end);
@@ -429,7 +429,7 @@ public class AnalyticsService {
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT appointment_date AS date, COUNT(*) AS cancellations " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status = 'CANCELLED' AND " + VisitCounting.ONCE + " " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status = 'CANCELLED' AND " + VisitCounting.ONCE + " " +
                 "GROUP BY appointment_date ORDER BY appointment_date",
                 businessId, start, end);
         return Map.of("cancellationsByDay", rows, "totalCancellations", rows.stream().mapToLong(r -> toLong(r.get("cancellations"))).sum());
@@ -440,7 +440,7 @@ public class AnalyticsService {
         LocalDate end = resolveEnd(endDate);
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY hour ORDER BY bookings DESC",
                 businessId, start, end);
         return Map.of("peakHours", rows);
@@ -454,7 +454,7 @@ public class AnalyticsService {
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE cnt >= 2) AS returning FROM ("
                 + "  SELECT COALESCE(NULLIF(lower(client_email), ''), NULLIF(client_phone, ''), client_name) AS k, COUNT(*) AS cnt "
-                + "  FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "  FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "  AND status <> 'CANCELLED' AND COALESCE(client_email, client_phone, client_name) IS NOT NULL "
                 + "  GROUP BY k) t",
                 businessId, start, end);
@@ -471,7 +471,7 @@ public class AnalyticsService {
         LocalDate start = resolveStart(startDate);
         LocalDate end = resolveEnd(endDate);
         Map<String, Object> totals = jdbc.queryForMap(
-                "SELECT COALESCE(SUM(price),0) AS revenue FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED'",
+                "SELECT COALESCE(SUM(price),0) AS revenue FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED'",
                 businessId, start, end);
         return Map.of("totalRevenue", totals.get("revenue"), "estimatedProfit", totals.get("revenue"), "profitMargin", 0);
     }
@@ -482,7 +482,7 @@ public class AnalyticsService {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT COALESCE(payment_method, 'UNKNOWN') AS method, COUNT(*) AS transactions, "
                 + "COALESCE(SUM(total - COALESCE(tip_amount, 0)), 0) AS revenue "
-                + "FROM sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status <> 'CANCELLED' "
+                + "FROM salon_sales WHERE business_id = ? AND sale_date BETWEEN ? AND ? AND status <> 'CANCELLED' "
                 + "GROUP BY payment_method ORDER BY revenue DESC",
                 businessId, start, end);
         double totalRevenue = rows.stream().mapToDouble(r -> toDouble(r.get("revenue"))).sum();
@@ -505,7 +505,7 @@ public class AnalyticsService {
                 VisitCounting.COUNT + " AS bookings, COALESCE(SUM(price), 0) AS revenue, " +
                 VisitCounting.countWhere("status = 'NO_SHOW'") + " AS no_shows, " +
                 VisitCounting.countWhere("status = 'CANCELLED'") + " AS cancellations " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "GROUP BY TO_CHAR(appointment_date, 'YYYY-MM') ORDER BY period",
                 businessId, start, end);
         return Map.of("seasonal", rows);
@@ -522,7 +522,7 @@ public class AnalyticsService {
                 "ROUND(AVG(CASE WHEN a.start_time IS NOT NULL AND a.end_time IS NOT NULL " +
                 "THEN EXTRACT(EPOCH FROM (a.end_time::time - a.start_time::time)) / 60 END), 1) AS \"averageDurationMinutes\", " +
                 "ROUND(AVG(a.price), 2) AS \"averageTicket\" " +
-                "FROM appointments a LEFT JOIN services s ON s.id = a.service_id " +
+                "FROM salon_appointments a LEFT JOIN services s ON s.id = a.service_id " +
                 "LEFT JOIN categories cat ON cat.id = s.category_id " +
                 "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED' AND a.service_id > 0 " +
                 "GROUP BY s.id, s.name, cat.name ORDER BY bookings DESC",
@@ -540,7 +540,7 @@ public class AnalyticsService {
                 "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " + VisitCounting.COUNT + " AS bookings, " +
                 "COALESCE(SUM(price), 0) AS revenue, " +
                 "ROUND(AVG(price), 2) AS avg_ticket " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "AND status != 'CANCELLED' AND start_time IS NOT NULL " +
                 "GROUP BY EXTRACT(HOUR FROM start_time) ORDER BY bookings DESC",
                 businessId, start, end);
@@ -556,7 +556,7 @@ public class AnalyticsService {
         // - organic: bookings that came through public studio listings
         // Since we cannot distinguish, return total with note.
         long total = toLong(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "SELECT COUNT(*) FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "AND status != 'CANCELLED'",
                 Long.class, businessId, start, end));
         return Map.of("acquisitionChannels", List.of(
@@ -574,7 +574,7 @@ public class AnalyticsService {
                 "COUNT(DISTINCT a.service_id) AS serviceCount, " +
                 "COUNT(*) AS bookings, COALESCE(SUM(a.price), 0) AS revenue, " +
                 "ROUND(COALESCE(SUM(a.price), 0) * 100.0 / NULLIF(SUM(SUM(a.price)) OVER (), 0), 1) AS \"revenuePercentage\" " +
-                "FROM appointments a LEFT JOIN services s ON s.id = a.service_id " +
+                "FROM salon_appointments a LEFT JOIN services s ON s.id = a.service_id " +
                 "LEFT JOIN categories cat ON cat.id = s.category_id " +
                 "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status != 'CANCELLED' AND a.service_id > 0 " +
                 "GROUP BY cat.name ORDER BY revenue DESC",
@@ -588,7 +588,7 @@ public class AnalyticsService {
         // Simple linear trend: average daily revenue over the period, projected forward 30 days.
         List<Map<String, Object>> daily = jdbc.queryForList(
                 "SELECT appointment_date AS date, COALESCE(SUM(price), 0) AS revenue " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? AND status != 'CANCELLED' " +
                 "GROUP BY appointment_date ORDER BY date",
                 businessId, start, end);
         double totalRevenue = 0;
@@ -616,7 +616,7 @@ public class AnalyticsService {
                 "SELECT COALESCE(ROUND(AVG(appointment_date - created_at::date), 1), 0) AS avg_lead_days, " +
                 "COALESCE(MIN(appointment_date - created_at::date), 0) AS min_lead_days, " +
                 "COALESCE(MAX(appointment_date - created_at::date), 0) AS max_lead_days " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "AND status <> 'CANCELLED' AND created_at IS NOT NULL " +
                 "AND appointment_date >= created_at::date",
                 businessId, start, end);
@@ -633,7 +633,7 @@ public class AnalyticsService {
                 "SELECT EXTRACT(HOUR FROM start_time)::int AS hour, " +
                 "COALESCE(SUM(price), 0) AS revenue, COUNT(*) AS bookings, " +
                 "ROUND(AVG(price), 2) AS avgTicket " +
-                "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
+                "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? " +
                 "AND status != 'CANCELLED' AND start_time IS NOT NULL " +
                 "GROUP BY EXTRACT(HOUR FROM start_time) ORDER BY hour",
                 businessId, start, end);
@@ -696,7 +696,7 @@ public class AnalyticsService {
                 + "COALESCE(SUM(list_price - price) FILTER (WHERE list_price IS NOT NULL), 0) AS given_away, "
                 + "COALESCE(SUM(price) FILTER (WHERE list_price IS NOT NULL), 0) AS discounted_revenue, "
                 + "COALESCE(SUM(price), 0) AS revenue "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "AND status <> 'CANCELLED'",
                 businessId, start, end));
 
@@ -705,7 +705,7 @@ public class AnalyticsService {
                 + "COUNT(*) FILTER (WHERE list_price IS NOT NULL) AS discounted_bookings, "
                 + "COALESCE(SUM(list_price - price) FILTER (WHERE list_price IS NOT NULL), 0) AS given_away, "
                 + "COALESCE(SUM(price), 0) AS revenue "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "AND status <> 'CANCELLED' GROUP BY 1 ORDER BY 1",
                 businessId, start, end));
 
@@ -715,7 +715,7 @@ public class AnalyticsService {
                 + "COALESCE(SUM(a.list_price - a.price), 0) AS given_away, "
                 + "COALESCE(SUM(a.price), 0) AS revenue, "
                 + "ROUND(AVG(100.0 * (a.list_price - a.price) / NULLIF(a.list_price, 0)), 1) AS average_percent "
-                + "FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
                 + "AND a.status <> 'CANCELLED' AND a.list_price IS NOT NULL "
                 + "GROUP BY 1 ORDER BY given_away DESC LIMIT 20",
                 businessId, start, end));
@@ -725,14 +725,14 @@ public class AnalyticsService {
         out.put("newClients", firstRow(
                 "WITH first_visit AS ("
                 + "  SELECT LOWER(client_email) AS email, MIN(appointment_date) AS started "
-                + "  FROM appointments WHERE business_id = ? AND client_email IS NOT NULL "
+                + "  FROM salon_appointments WHERE business_id = ? AND client_email IS NOT NULL "
                 + "  AND status <> 'CANCELLED' GROUP BY LOWER(client_email)"
                 + ") "
                 + "SELECT COUNT(*) FILTER (WHERE a.list_price IS NOT NULL "
                 + "        AND date_trunc('month', a.appointment_date) = date_trunc('month', f.started)) AS on_offer, "
                 + "COUNT(*) FILTER (WHERE date_trunc('month', a.appointment_date) = date_trunc('month', f.started)) "
                 + "        AS all_first_visits "
-                + "FROM appointments a JOIN first_visit f ON f.email = LOWER(a.client_email) "
+                + "FROM salon_appointments a JOIN first_visit f ON f.email = LOWER(a.client_email) "
                 + "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED'",
                 businessId, businessId, start, end));
 
@@ -763,7 +763,7 @@ public class AnalyticsService {
                 + "COALESCE(SUM(price) FILTER (WHERE status IN ('NO_SHOW', 'CANCELLED')), 0) AS lost_revenue, "
                 + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded, "
                 + "COUNT(*) FILTER (WHERE cancellation_fee IS NOT NULL) AS fees_count "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ?",
                 businessId, start, end));
 
         out.put("byMonth", rows(
@@ -771,7 +771,7 @@ public class AnalyticsService {
                 + "COUNT(*) FILTER (WHERE status = 'NO_SHOW') AS no_shows, "
                 + "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancellations, "
                 + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "GROUP BY 1 ORDER BY 1",
                 businessId, start, end));
 
@@ -783,7 +783,7 @@ public class AnalyticsService {
                 + "COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancellations, "
                 + "COALESCE(SUM(cancellation_fee), 0) AS fees_recorded, "
                 + "MAX(appointment_date) AS latest "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "AND status IN ('NO_SHOW', 'CANCELLED') "
                 + "GROUP BY 1, 2 HAVING COUNT(*) FILTER (WHERE status = 'NO_SHOW') >= 2 "
                 + "ORDER BY no_shows DESC LIMIT 20",
@@ -792,7 +792,7 @@ public class AnalyticsService {
         out.put("recent", rows(
                 "SELECT public_id AS id, appointment_date, start_time, status, service_name, client_name, "
                 + "price, cancellation_fee "
-                + "FROM appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
+                + "FROM salon_appointments WHERE business_id = ? AND appointment_date BETWEEN ? AND ? "
                 + "AND status IN ('NO_SHOW', 'CANCELLED') "
                 + "ORDER BY appointment_date DESC, start_time DESC LIMIT 25",
                 businessId, start, end));

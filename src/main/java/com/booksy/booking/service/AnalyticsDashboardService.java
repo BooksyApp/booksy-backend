@@ -83,6 +83,11 @@ public class AnalyticsDashboardService {
         out.put("period", Map.of("start", start.toString(), "end", end.toString()));
         out.put("previousPeriod", Map.of("start", prevStart.toString(), "end", prevEnd.toString()));
         out.put("kpis", kpis);
+        // FG-W5-02: chair renters' takings, shown on their own; every figure above leaves them out.
+        out.put("renterRevenue", round2(num(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)), 0) FROM renter_sales s "
+                        + "WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? AND s.status = 'COMPLETED'",
+                java.math.BigDecimal.class, businessId, start, end))));
         out.put("sources", cur.get("sources"));
         out.put("previousSources", prev.get("sources"));
         out.put("revenueTrend", revenueTrend(businessId, start, end, prevStart, prevEnd));
@@ -100,7 +105,7 @@ public class AnalyticsDashboardService {
 
         Map<String, Object> money = jdbc.queryForMap(
                 "SELECT COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)), 0) AS revenue, COUNT(*) AS sales "
-                        + "FROM sales s WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? AND s.status = 'COMPLETED'",
+                        + "FROM salon_sales s WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? AND s.status = 'COMPLETED'",
                 businessId, start, end);
         double revenue = num(money.get("revenue"));
         long sales = whole(money.get("sales"));
@@ -123,7 +128,7 @@ public class AnalyticsDashboardService {
                         + "WHEN a.booking_source IN ('web', 'web_link', 'qr') THEN 'link' "
                         + "WHEN a.booking_source IN ('api', 'import') THEN 'other' "
                         + "ELSE 'hub' END AS source, COUNT(*) AS bookings "
-                        + "FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                        + "FROM salon_appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
                         + "AND a.status <> 'CANCELLED' AND " + VisitCounting.ONCE_A + " GROUP BY 1",
                 businessId, start, end);
         Map<String, Long> bySource = new LinkedHashMap<>();
@@ -142,9 +147,9 @@ public class AnalyticsDashboardService {
 
         // Clients seen, and how many had been here before (looked up LOOKBACK_DAYS back).
         Map<String, Object> cl = jdbc.queryForMap(
-                "WITH inp AS (SELECT DISTINCT " + CLIENT_KEY + " AS ck FROM appointments a "
+                "WITH inp AS (SELECT DISTINCT " + CLIENT_KEY + " AS ck FROM salon_appointments a "
                         + "  WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED'), "
-                        + "before AS (SELECT DISTINCT " + CLIENT_KEY + " AS ck FROM appointments a "
+                        + "before AS (SELECT DISTINCT " + CLIENT_KEY + " AS ck FROM salon_appointments a "
                         + "  WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED') "
                         + "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE ck IN (SELECT ck FROM before WHERE ck IS NOT NULL)) AS returning "
                         + "FROM inp WHERE ck IS NOT NULL",
@@ -159,7 +164,7 @@ public class AnalyticsDashboardService {
         // next visit within REBOOK_WINDOW_DAYS of it.
         Map<String, Object> rb = jdbc.queryForMap(
                 "WITH k AS (SELECT a.id, a.appointment_date, a.created_at, a.status, " + CLIENT_KEY + " AS ck, "
-                        + "  (" + VisitCounting.ONCE_A + ") AS once FROM appointments a "
+                        + "  (" + VisitCounting.ONCE_A + ") AS once FROM salon_appointments a "
                         + "  WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED') "
                         + "SELECT COUNT(*) AS done, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM k n WHERE n.ck = v.ck "
                         + "  AND n.appointment_date > v.appointment_date AND n.created_at IS NOT NULL "
@@ -180,7 +185,7 @@ public class AnalyticsDashboardService {
                         + "booked AS (SELECT a.staff_id, SUM(EXTRACT(EPOCH FROM (a.end_time - a.start_time)) / 60) AS minutes, "
                         + "  COUNT(*) FILTER (WHERE " + VisitCounting.ONCE_A + ") AS visits, "
                         + "  COALESCE(SUM(a.price), 0) AS revenue "
-                        + "  FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                        + "  FROM salon_appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
                         + "  AND a.status <> 'CANCELLED' AND a.staff_id > 0 GROUP BY a.staff_id) "
                         + "SELECT st.name, COALESCE(av.minutes, 0) AS available, COALESCE(bk.minutes, 0) AS booked, "
                         + "  COALESCE(bk.visits, 0) AS visits, COALESCE(bk.revenue, 0) AS revenue "
@@ -216,7 +221,7 @@ public class AnalyticsDashboardService {
         Map<LocalDate, Double> byDay = new HashMap<>();
         for (Map<String, Object> r : jdbc.queryForList(
                 "SELECT s.sale_date::date AS day, COALESCE(SUM(s.total - COALESCE(s.tip_amount, 0)), 0) AS revenue "
-                        + "FROM sales s WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? AND s.status = 'COMPLETED' "
+                        + "FROM salon_sales s WHERE s.business_id = ? AND s.sale_date BETWEEN ? AND ? AND s.status = 'COMPLETED' "
                         + "GROUP BY 1",
                 businessId, prevStart, end)) {
             Object d = r.get("day");
@@ -240,7 +245,7 @@ public class AnalyticsDashboardService {
     List<Map<String, Object>> topServices(int businessId, LocalDate start, LocalDate end) {
         return jdbc.queryForList(
                 "SELECT COALESCE(a.service_name, 'Unknown') AS name, COUNT(*) AS bookings, COALESCE(SUM(a.price), 0) AS revenue "
-                        + "FROM appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                        + "FROM salon_appointments a WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
                         + "AND a.status <> 'CANCELLED' AND a.service_id > 0 "
                         + "GROUP BY COALESCE(a.service_name, 'Unknown') ORDER BY revenue DESC, bookings DESC LIMIT 8",
                 businessId, start, end);
@@ -250,7 +255,7 @@ public class AnalyticsDashboardService {
     List<Map<String, Object>> heatmap(int businessId, LocalDate start, LocalDate end) {
         return jdbc.queryForList(
                 "SELECT EXTRACT(ISODOW FROM a.appointment_date)::int AS dow, EXTRACT(HOUR FROM a.start_time)::int AS hour, "
-                        + "COUNT(*) AS bookings FROM appointments a WHERE a.business_id = ? "
+                        + "COUNT(*) AS bookings FROM salon_appointments a WHERE a.business_id = ? "
                         + "AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED' AND " + VisitCounting.ONCE_A + " "
                         + "GROUP BY 1, 2 ORDER BY 1, 2",
                 businessId, start, end);
@@ -264,7 +269,7 @@ public class AnalyticsDashboardService {
     List<Map<String, Object>> cohorts(int businessId, LocalDate end) {
         LocalDate firstMonth = end.withDayOfMonth(1).minusMonths(COHORT_MONTHS - 1);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "WITH v AS (SELECT " + CLIENT_KEY + " AS ck, a.appointment_date AS day FROM appointments a "
+                "WITH v AS (SELECT " + CLIENT_KEY + " AS ck, a.appointment_date AS day FROM salon_appointments a "
                         + "  WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? AND a.status <> 'CANCELLED' "
                         + "  AND a.appointment_date <= CURRENT_DATE), "
                         + "f AS (SELECT ck, date_trunc('month', MIN(day))::date AS cohort FROM v WHERE ck IS NOT NULL GROUP BY ck), "

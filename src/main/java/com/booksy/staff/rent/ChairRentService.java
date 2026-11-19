@@ -64,8 +64,8 @@ public class ChairRentService {
         if (req == null || req.renter() == null) throw bad("renter is required");
         if (!req.renter()) {
             if (existing != null) {
-                jdbc.update("UPDATE chair_rentals SET active = FALSE WHERE business_id = ? AND staff_id = ?",
-                        businessId, staffId);
+                jdbc.update("UPDATE chair_rentals SET active = FALSE, ended_on = ? WHERE business_id = ? AND staff_id = ?",
+                        LocalDate.now(SALON_ZONE), businessId, staffId);
             }
             return ledger(businessId, staffId, LocalDate.now(SALON_ZONE));
         }
@@ -83,7 +83,7 @@ public class ChairRentService {
                 "INSERT INTO chair_rentals (business_id, staff_id, period, amount, due_day, starts_on, active) "
                 + "VALUES (?, ?, ?, ?, ?, ?, TRUE) "
                 + "ON CONFLICT (staff_id) DO UPDATE SET period = EXCLUDED.period, amount = EXCLUDED.amount, "
-                + "due_day = EXCLUDED.due_day, starts_on = EXCLUDED.starts_on, active = TRUE",
+                + "due_day = EXCLUDED.due_day, starts_on = EXCLUDED.starts_on, active = TRUE, ended_on = NULL",
                 businessId, staffId, period, req.amount(), req.dueDay(), startsOn);
         return ledger(businessId, staffId, LocalDate.now(SALON_ZONE));
     }
