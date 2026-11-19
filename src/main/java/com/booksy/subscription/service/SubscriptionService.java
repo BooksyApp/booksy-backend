@@ -22,6 +22,7 @@ import com.booksy.platform.payments.billing.BillingCustomers;
 import com.booksy.platform.payments.billing.BillingEvent;
 import com.booksy.platform.payments.billing.BillingProvider;
 import com.booksy.platform.payments.billing.BillingProviderException;
+import com.booksy.platform.pricing.SalonPriceOverrides;
 import com.booksy.subscription.dto.SubscriptionStatusDto;
 import com.booksy.subscription.model.BusinessSubscription;
 import com.booksy.subscription.repository.BusinessSubscriptionRepository;
@@ -80,7 +81,9 @@ public class SubscriptionService {
         String country = countryOf(businessId);
         Map<String, Object> plan = plans.activeByPublicId(planPublicId, country);
         long planId = ((Number) plan.get("id")).longValue();
-        BigDecimal price = (BigDecimal) plan.get("monthly_price");
+        // The salon's own price for this plan if admin set one, else the country default.
+        SalonPriceOverrides.Price effective = plans.priceFor(businessId, plan);
+        BigDecimal price = effective.amount();
         Optional<BusinessSubscription> existing = repository.findByBusinessId(businessId);
         boolean live = existing.map(s -> s.getStripeSubscriptionId() != null
                 && !"CANCELLED".equals(s.getStatus())).orElse(false);
@@ -104,10 +107,6 @@ public class SubscriptionService {
             return Map.of("action", "FREE_ACTIVATED");
         }
 
-        String priceId = (String) plan.get("provider_price_id");
-        if (priceId == null || priceId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This plan is not available for purchase yet");
-        }
         if (!provider.enabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
         }
@@ -116,7 +115,8 @@ public class SubscriptionService {
                 BusinessSubscription s = existing.get();
                 BigDecimal currentPrice = currentMonthlyPrice(s);
                 boolean upgrade = price.compareTo(currentPrice) > 0;
-                provider.changeSubscriptionPrice(s.getStripeSubscriptionId(), priceId, upgrade);
+                provider.changeSubscriptionPrice(s.getStripeSubscriptionId(), recurring(plan, effective), upgrade,
+                        planMetadata(businessId, plan));
                 s.setPlanKey((String) plan.get("plan_key"));
                 s.setPlanId(planId);
                 s.setCancelAtPeriodEnd(false);
@@ -128,13 +128,11 @@ public class SubscriptionService {
             boolean firstTime = existing.map(s -> s.getStripeSubscriptionId() == null).orElse(true);
             int trialDays = firstTime ? ((Number) plan.get("trial_days")).intValue() : 0;
             BillingProvider.CheckoutLink link = provider.createSubscriptionCheckout(
-                    new BillingProvider.SubscriptionCheckout(customerId, priceId, trialDays,
+                    new BillingProvider.SubscriptionCheckout(customerId, recurring(plan, effective), trialDays,
                             com.booksy.platform.web.RedirectUrlValidator.withParam(
                                     successUrl == null ? "" : successUrl, "session_id={CHECKOUT_SESSION_ID}"),
                             cancelUrl == null ? "" : cancelUrl,
-                            Map.of("businessId", String.valueOf(businessId),
-                                    "planId", String.valueOf(plan.get("public_id")),
-                                    "planKey", String.valueOf(plan.get("plan_key")))));
+                            planMetadata(businessId, plan)));
             return Map.of("action", "CHECKOUT", "checkoutUrl", link.url());
         } catch (BillingProviderException ex) {
             log.error("Billing provider error for business {}: {}", businessId, ex.getMessage());
@@ -172,10 +170,49 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "No active subscription"));
     }
 
+    /** What this salon pays now for the plan it is on (override or default); zero when it has none. */
     private BigDecimal currentMonthlyPrice(BusinessSubscription s) {
         if (s.getPlanId() == null) return BigDecimal.ZERO;
-        List<BigDecimal> p = jdbc.queryForList("SELECT monthly_price FROM billing_plans WHERE id = ?", BigDecimal.class, s.getPlanId());
-        return p.isEmpty() ? BigDecimal.ZERO : p.get(0);
+        List<Map<String, Object>> p = jdbc.queryForList("SELECT * FROM billing_plans WHERE id = ?", s.getPlanId());
+        return p.isEmpty() ? BigDecimal.ZERO : plans.priceFor(s.getBusinessId(), p.get(0)).amount();
+    }
+
+    private static BillingProvider.RecurringPrice recurring(Map<String, Object> plan, SalonPriceOverrides.Price price) {
+        String name = plan.get("name_en") != null ? (String) plan.get("name_en") : (String) plan.get("name_az");
+        return new BillingProvider.RecurringPrice("booqi " + name + " (" + plan.get("country_code") + ")",
+                price.amount(), price.currency());
+    }
+
+    private static Map<String, String> planMetadata(long businessId, Map<String, Object> plan) {
+        return Map.of("businessId", String.valueOf(businessId), "planId", String.valueOf(plan.get("public_id")),
+                "planKey", String.valueOf(plan.get("plan_key")));
+    }
+
+    /**
+     * Admin changed this salon's price for {@code planId}: put the new amount on its live
+     * subscription. {@code applyNow} true prorates the difference immediately; false keeps the
+     * current period as billed and bills the new amount from the next invoice.
+     *
+     * @return APPLIED_NOW, FROM_NEXT_PERIOD, or NO_SUBSCRIPTION when there is nothing live to change
+     */
+    @Transactional
+    public String reapplyPrice(long businessId, long planId, boolean applyNow) {
+        Optional<BusinessSubscription> sub = repository.findByBusinessId(businessId)
+                .filter(s -> s.getStripeSubscriptionId() != null && !"CANCELLED".equals(s.getStatus())
+                        && s.getPlanId() != null && s.getPlanId() == planId);
+        if (sub.isEmpty()) return "NO_SUBSCRIPTION";
+        Map<String, Object> plan = plans.planRowById(planId);
+        SalonPriceOverrides.Price eff = plans.priceFor(businessId, plan);
+        if (eff.amount().signum() == 0) return "NO_SUBSCRIPTION";   // a free price cancels via the plan chooser, not here
+        if (!provider.enabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
+        try {
+            provider.changeSubscriptionPrice(sub.get().getStripeSubscriptionId(), recurring(plan, eff), applyNow,
+                    planMetadata(businessId, plan));
+        } catch (BillingProviderException ex) {
+            log.error("Billing provider error re-pricing business {}: {}", businessId, ex.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Billing provider error");
+        }
+        return applyNow ? "APPLIED_NOW" : "FROM_NEXT_PERIOD";
     }
 
     String countryOf(long businessId) {
@@ -295,11 +332,6 @@ public class SubscriptionService {
     }
 
     private Map<String, Object> resolvePlan(BillingEvent.SubscriptionData d) {
-        if (d.priceId() != null) {
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT id, plan_key FROM billing_plans WHERE provider_price_id = ?", d.priceId());
-            if (!rows.isEmpty()) return rows.get(0);
-        }
         String planPublic = d.metadata().get("planId");
         if (planPublic != null) {
             try {

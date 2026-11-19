@@ -61,4 +61,11 @@ public interface PromotionApi {
 
     /** Removes admin-granted free placement; paid promotion is untouched. */
     void revokeFreePromotion(long businessId);
+
+    /**
+     * Starts paid placement for {@code days} that an admin custom charge has just been paid for
+     * ({@code amount}/{@code currency} are what was paid). Call once per payment.
+     */
+    void startPaidCustomPromotion(long businessId, int days, java.math.BigDecimal amount, String currency,
+                                  String paymentRef);
 }

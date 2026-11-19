@@ -123,7 +123,7 @@ class SubscriptionStateMachineTest extends BillingTestBase {
     }
 
     @Test
-    void planIsResolvedFromThePriceAndCancelAtPeriodEndIsTracked() {
+    void planIsResolvedFromTheCheckoutMetadataAndCancelAtPeriodEndIsTracked() {
         long biz = salon("Sm Four", "AZ", "AZN");
         Map<String, Object> b = new HashMap<>();
         b.put("country", "AZ");
@@ -132,11 +132,13 @@ class SubscriptionStateMachineTest extends BillingTestBase {
         b.put("monthlyPrice", "59");
         b.put("currency", "EUR");
         Map<String, Object> plan = plans.create(b);
-        String priceId = jdbc.queryForObject("SELECT provider_price_id FROM billing_plans WHERE public_id = ?",
-                String.class, UUID.fromString((String) plan.get("id")));
         String subId = "sub_" + UUID.randomUUID();
 
-        webhook.process(subEvent(evt(), Kind.SUBSCRIPTION_UPSERT, sub(subId, "ACTIVE", biz, priceId, true)));
+        // The provider holds no price list: the plan travels in the subscription metadata set at checkout.
+        BillingEvent.SubscriptionData d = new BillingEvent.SubscriptionData(subId, "cus_" + biz, "price_auto", "ACTIVE",
+                Instant.now().plusSeconds(86400L * 30), null, true,
+                Map.of("businessId", String.valueOf(biz), "planId", (String) plan.get("id")));
+        webhook.process(subEvent(evt(), Kind.SUBSCRIPTION_UPSERT, d));
 
         Map<String, Object> r = row(biz);
         assertThat(r.get("plan_key")).isEqualTo(b.get("planKey"));

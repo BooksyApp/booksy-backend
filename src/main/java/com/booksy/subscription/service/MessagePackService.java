@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.booksy.platform.payments.billing.BillingCustomers;
 import com.booksy.platform.payments.billing.BillingProvider;
 import com.booksy.platform.payments.billing.BillingProviderException;
+import com.booksy.platform.pricing.SalonPriceOverrides;
 import com.booksy.subscription.api.BillingPurchaseApi;
 
 /**
@@ -35,6 +36,7 @@ public class MessagePackService implements BillingPurchaseApi {
     private final JdbcTemplate jdbc;
     private final BillingProvider provider;
     private final BillingCustomers customers;
+    private final SalonPriceOverrides overrides;
 
     public List<Map<String, Object>> packsFor(String country) {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -44,6 +46,29 @@ public class MessagePackService implements BillingPurchaseApi {
             out.add(CatalogViews.pack(r));
         }
         return out;
+    }
+
+    /** Packs on sale for this salon: price/currency are what it pays (override or default). */
+    public List<Map<String, Object>> packsForSalon(long businessId, String country) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(
+                "SELECT * FROM message_packs WHERE country_code = ? AND active ORDER BY channel, sort_order, quantity",
+                country == null ? "" : country.toUpperCase())) {
+            Map<String, Object> m = CatalogViews.pack(r);
+            SalonPriceOverrides.Price p = packPrice(businessId, r);
+            m.put("price", p.amount());
+            m.put("currency", p.currency());
+            m.put("overridden", p.overridden());
+            m.put("defaultPrice", p.defaultAmount());
+            m.put("defaultCurrency", p.defaultCurrency());
+            out.add(m);
+        }
+        return out;
+    }
+
+    SalonPriceOverrides.Price packPrice(long businessId, Map<String, Object> packRow) {
+        return overrides.effective(businessId, SalonPriceOverrides.Kind.MESSAGE_PACK,
+                ((Number) packRow.get("id")).longValue(), (BigDecimal) packRow.get("price"), (String) packRow.get("currency"));
     }
 
     public Map<String, Object> balances(long businessId) {
@@ -86,8 +111,9 @@ public class MessagePackService implements BillingPurchaseApi {
         Map<String, Object> pack = packs.get(0);
         if (!provider.enabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
 
-        BigDecimal price = (BigDecimal) pack.get("price");
-        String currency = (String) pack.get("currency");
+        SalonPriceOverrides.Price effective = packPrice(businessId, pack);
+        BigDecimal price = effective.amount();
+        String currency = effective.currency();
         Map<String, Object> row = jdbc.queryForMap(
                 "INSERT INTO message_pack_purchases (business_id, pack_id, channel, quantity, amount, currency) "
                 + "VALUES (?,?,?,?,?,?) RETURNING id, public_id",

@@ -29,17 +29,21 @@ public interface BillingProvider {
 
     record CustomerSpec(String email, String name, Map<String, String> metadata) {}
 
-    // ----- catalogue (plans) -----
+    // ----- amounts -----
 
-    String createProduct(String name, Map<String, String> metadata, String idempotencyKey);
+    /**
+     * What the provider will actually be asked to charge for {@code amount} {@code currency}. The
+     * default is the amount as is. A provider that cannot bill a currency (Stripe has no AZN)
+     * converts here, and says so, so the admin can show both figures. Domain records never change.
+     *
+     * @throws BillingProviderException when a needed conversion rate is not configured
+     */
+    default ChargeAmount chargeAmount(BigDecimal amount, String currency) {
+        return new ChargeAmount(amount, currency, false, null);
+    }
 
-    void renameProduct(String productId, String name);
-
-    /** A recurring monthly price. Prices are immutable at most providers: a change is a new price. */
-    String createMonthlyPrice(String productId, BigDecimal amount, String currency,
-                              Map<String, String> metadata, String idempotencyKey);
-
-    void archivePrice(String priceId);
+    /** {@code converted} true means this is a test-provider-only conversion from the record's currency. */
+    record ChargeAmount(BigDecimal amount, String currency, boolean converted, BigDecimal rate) {}
 
     // ----- checkout -----
 
@@ -49,11 +53,14 @@ public interface BillingProvider {
 
     record CheckoutLink(String sessionId, String url) {}
 
+    /** A monthly amount passed inline at checkout / update time; the provider keeps no price list. */
+    record RecurringPrice(String name, BigDecimal amount, String currency) {}
+
     /**
      * @param trialDays 0 for none; with a trial no card is required up front
      * @param metadata  copied onto the subscription itself so its events can be tied to a salon
      */
-    record SubscriptionCheckout(String customerId, String priceId, int trialDays,
+    record SubscriptionCheckout(String customerId, RecurringPrice price, int trialDays,
                                 String successUrl, String cancelUrl, Map<String, String> metadata) {}
 
     /** One line, charged now. {@code metadata} comes back on the checkout-completed event. */
@@ -62,7 +69,13 @@ public interface BillingProvider {
 
     // ----- subscriptions -----
 
-    SubscriptionInfo changeSubscriptionPrice(String subscriptionId, String newPriceId, boolean prorate);
+    /**
+     * Puts a new inline monthly amount on the subscription. {@code prorate} true charges/credits the
+     * difference now ("apply now"); false leaves this period as billed and uses the new amount from
+     * the next invoice ("from next period"). {@code metadata} is merged onto the subscription.
+     */
+    SubscriptionInfo changeSubscriptionPrice(String subscriptionId, RecurringPrice price, boolean prorate,
+                                             Map<String, String> metadata);
 
     /** @param atPeriodEnd true keeps the plan until the paid period ends. */
     SubscriptionInfo cancelSubscription(String subscriptionId, boolean atPeriodEnd);

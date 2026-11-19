@@ -68,4 +68,10 @@ public class PromotionApiImpl implements PromotionApi {
     public void revokeFreePromotion(long businessId) {
         promotions.revokeFree(businessId);
     }
+
+    @Override
+    public void startPaidCustomPromotion(long businessId, int days, java.math.BigDecimal amount, String currency,
+                                         String paymentRef) {
+        promotions.startPaidCustom(businessId, days, amount, currency, paymentRef);
+    }
 }

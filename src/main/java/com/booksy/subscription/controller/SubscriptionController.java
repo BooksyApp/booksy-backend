@@ -25,6 +25,7 @@ import com.booksy.subscription.service.BillingInvoiceService;
 import com.booksy.subscription.service.BillingOverviewService;
 import com.booksy.subscription.service.BillingPlanService;
 import com.booksy.subscription.service.CommissionStatementService;
+import com.booksy.subscription.service.CustomChargeService;
 import com.booksy.subscription.service.MessagePackService;
 import com.booksy.subscription.service.SubscriptionService;
 import com.booksy.subscription.service.SubscriptionWebhookService;
@@ -49,6 +50,7 @@ public class SubscriptionController {
     private final BillingPlanService plans;
     private final CommissionStatementService commissions;
     private final MessagePackService messagePacks;
+    private final CustomChargeService customCharges;
     private final RedirectUrlValidator redirectUrls;
     private final JdbcTemplate jdbc;
 
@@ -137,7 +139,7 @@ public class SubscriptionController {
         String country = jdbc.queryForObject("SELECT country_code FROM businesses WHERE id = ?", String.class, businessId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("balances", messagePacks.balances(businessId));
-        out.put("packs", messagePacks.packsFor(country));
+        out.put("packs", messagePacks.packsForSalon(businessId, country));
         out.put("purchases", messagePacks.purchases(businessId));
         return out;
     }
@@ -146,6 +148,22 @@ public class SubscriptionController {
     public Map<String, Object> purchase(@PathVariable Long businessId, @RequestBody Map<String, Object> body) {
         return messagePacks.startPurchase(businessId, uuid(body.get("packId")),
                 redirectUrls.sanitizeForHub(str(body.get("successUrl"))), redirectUrls.sanitizeForHub(str(body.get("cancelUrl"))));
+    }
+
+    // ----- custom charges raised by ops ("Ödənilməli") -----
+
+    @GetMapping("/api/businesses/{businessId}/billing/charges")
+    public List<Map<String, Object>> charges(@PathVariable Long businessId) {
+        return customCharges.pendingForSalon(businessId);
+    }
+
+    /** Pay one pending charge of this salon; a charge of another salon is a 404. */
+    @PostMapping("/api/businesses/{businessId}/billing/charges/{chargeId}/pay")
+    public Map<String, Object> payCharge(@PathVariable Long businessId, @PathVariable String chargeId,
+                                         @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        return customCharges.startPayment(businessId, uuid(chargeId),
+                str(b.get("successUrl")), str(b.get("cancelUrl")));
     }
 
     // ----- webhook -----

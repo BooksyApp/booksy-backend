@@ -14,8 +14,6 @@ import com.stripe.exception.StripeException;
 import com.stripe.model.Customer;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceItem;
-import com.stripe.model.Price;
-import com.stripe.model.Product;
 import com.stripe.model.Refund;
 import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
@@ -41,6 +39,7 @@ public class StripeBillingProvider implements BillingProvider {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final StripeGate gate;
+    private final TestProviderFx fx;
 
     /** Billing's own on/off (default on); the Stripe keys themselves come from {@link StripeGate}. */
     @Value("${stripe.billing.enabled:true}")
@@ -92,54 +91,18 @@ public class StripeBillingProvider implements BillingProvider {
         }
     }
 
-    @Override
-    public String createProduct(String name, Map<String, String> metadata, String idempotencyKey) {
-        require();
-        try {
-            Map<String, Object> p = new HashMap<>();
-            p.put("name", name);
-            if (metadata != null) p.put("metadata", metadata);
-            return Product.create(p, opts(idempotencyKey)).getId();
-        } catch (StripeException e) {
-            throw wrap(e);
-        }
-    }
+    // ----- amounts (test-provider-only conversion) -----
+
+    /** Currencies the Stripe account cannot bill; converted to EUR at the admin-set rate. */
+    private static final java.util.Set<String> UNSUPPORTED = java.util.Set.of("AZN");
 
     @Override
-    public void renameProduct(String productId, String name) {
-        require();
-        try {
-            Product.retrieve(productId).update(Map.of("name", name));
-        } catch (StripeException e) {
-            throw wrap(e);
-        }
-    }
-
-    @Override
-    public String createMonthlyPrice(String productId, BigDecimal amount, String currency,
-                                     Map<String, String> metadata, String idempotencyKey) {
-        require();
-        try {
-            Map<String, Object> p = new HashMap<>();
-            p.put("product", productId);
-            p.put("currency", currency.toLowerCase());
-            p.put("unit_amount", minor(amount));
-            p.put("recurring", Map.of("interval", "month"));
-            if (metadata != null) p.put("metadata", metadata);
-            return Price.create(p, opts(idempotencyKey)).getId();
-        } catch (StripeException e) {
-            throw wrap(e);
-        }
-    }
-
-    @Override
-    public void archivePrice(String priceId) {
-        require();
-        try {
-            Price.retrieve(priceId).update(Map.of("active", false));
-        } catch (StripeException e) {
-            throw wrap(e);
-        }
+    public ChargeAmount chargeAmount(BigDecimal amount, String currency) {
+        String cur = currency == null ? "" : currency.toUpperCase();
+        if (!UNSUPPORTED.contains(cur)) return new ChargeAmount(amount, cur, false, null);
+        BigDecimal rate = fx.aznToEur();
+        if (rate == null) throw new BillingProviderException("AZN to EUR rate is not set (admin Settings)");
+        return new ChargeAmount(amount.multiply(rate).setScale(2, RoundingMode.HALF_UP), "EUR", true, rate);
     }
 
     @Override
@@ -151,7 +114,7 @@ public class StripeBillingProvider implements BillingProvider {
             p.put("customer", r.customerId());
             p.put("success_url", r.successUrl());
             p.put("cancel_url", r.cancelUrl());
-            p.put("line_items", java.util.List.of(Map.of("price", r.priceId(), "quantity", 1)));
+            p.put("line_items", java.util.List.of(Map.of("price_data", recurring(r.price(), null), "quantity", 1)));
             Map<String, Object> sub = new HashMap<>();
             if (r.metadata() != null) sub.put("metadata", r.metadata());
             if (r.trialDays() > 0) {
@@ -180,8 +143,9 @@ public class StripeBillingProvider implements BillingProvider {
             p.put("cancel_url", r.cancelUrl());
             Map<String, Object> product = Map.of("name", r.description());
             Map<String, Object> priceData = new LinkedHashMap<>();
-            priceData.put("currency", r.currency().toLowerCase());
-            priceData.put("unit_amount", minor(r.amount()));
+            ChargeAmount c = chargeAmount(r.amount(), r.currency());
+            priceData.put("currency", c.currency().toLowerCase());
+            priceData.put("unit_amount", minor(c.amount()));
             priceData.put("product_data", product);
             p.put("line_items", java.util.List.of(Map.of("price_data", priceData, "quantity", 1)));
             if (r.metadata() != null) p.put("metadata", r.metadata());
@@ -192,16 +156,33 @@ public class StripeBillingProvider implements BillingProvider {
         }
     }
 
+    /** Inline recurring price_data; {@code productId} is only needed when updating an existing item. */
+    private Map<String, Object> recurring(RecurringPrice price, String productId) {
+        ChargeAmount c = chargeAmount(price.amount(), price.currency());
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("currency", c.currency().toLowerCase());
+        d.put("unit_amount", minor(c.amount()));
+        d.put("recurring", Map.of("interval", "month"));
+        if (productId != null) d.put("product", productId);
+        else d.put("product_data", Map.of("name", price.name()));
+        return d;
+    }
+
     @Override
-    public SubscriptionInfo changeSubscriptionPrice(String subscriptionId, String newPriceId, boolean prorate) {
+    public SubscriptionInfo changeSubscriptionPrice(String subscriptionId, RecurringPrice price, boolean prorate,
+                                                    Map<String, String> metadata) {
         require();
         try {
             Subscription current = Subscription.retrieve(subscriptionId);
-            String itemId = current.getItems().getData().get(0).getId();
+            com.stripe.model.SubscriptionItem item = current.getItems().getData().get(0);
+            // price_data on an update needs a product id: reuse the one Checkout created for this
+            // subscription, so nothing is created or maintained in the Stripe catalogue by hand.
+            String productId = item.getPrice().getProduct();
             Map<String, Object> p = new HashMap<>();
-            p.put("items", java.util.List.of(Map.of("id", itemId, "price", newPriceId)));
+            p.put("items", java.util.List.of(Map.of("id", item.getId(), "price_data", recurring(price, productId))));
             p.put("proration_behavior", prorate ? "create_prorations" : "none");
             p.put("cancel_at_period_end", false);
+            if (metadata != null && !metadata.isEmpty()) p.put("metadata", metadata);
             Subscription s = current.update(p);
             return new SubscriptionInfo(s.getId(), s.getStatus(), Boolean.TRUE.equals(s.getCancelAtPeriodEnd()));
         } catch (StripeException e) {
@@ -239,8 +220,9 @@ public class StripeBillingProvider implements BillingProvider {
         try {
             Map<String, Object> p = new HashMap<>();
             p.put("customer", customerId);
-            p.put("amount", minor(amount));
-            p.put("currency", currency.toLowerCase());
+            ChargeAmount c = chargeAmount(amount, currency);
+            p.put("amount", minor(c.amount()));
+            p.put("currency", c.currency().toLowerCase());
             p.put("description", description);
             if (metadata != null) p.put("metadata", metadata);
             return InvoiceItem.create(p, opts(idempotencyKey)).getId();
@@ -256,7 +238,7 @@ public class StripeBillingProvider implements BillingProvider {
         try {
             Map<String, Object> p = new HashMap<>();
             p.put("customer", customerId);
-            p.put("currency", currency.toLowerCase());
+            p.put("currency", chargeAmount(BigDecimal.ONE, currency).currency().toLowerCase());
             p.put("collection_method", "send_invoice");
             p.put("days_until_due", daysUntilDue);
             p.put("pending_invoice_items_behavior", "include");
@@ -281,9 +263,10 @@ public class StripeBillingProvider implements BillingProvider {
         require();
         try {
             // Negative amount = credit to the customer.
+            ChargeAmount c = chargeAmount(amount, currency);
             CustomerBalanceTransactionCreateParams params = CustomerBalanceTransactionCreateParams.builder()
-                    .setAmount(-minor(amount))
-                    .setCurrency(currency.toLowerCase())
+                    .setAmount(-minor(c.amount()))
+                    .setCurrency(c.currency().toLowerCase())
                     .setDescription(description)
                     .build();
             return new com.stripe.StripeClient(gate.settings().secretKey()).customers().balanceTransactions()

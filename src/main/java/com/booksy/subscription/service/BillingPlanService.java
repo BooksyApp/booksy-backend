@@ -17,13 +17,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.platform.payments.billing.BillingProvider;
+import com.booksy.platform.pricing.SalonPriceOverrides;
 
 /**
- * Subscription plans, priced per country by the ops admin, and their mirror in the payment
- * provider (one Product per plan+country, one Price per price/currency).
- *
- * <p>{@link #sync} is idempotent: nothing is created for what the provider already has. A price
- * change creates a new provider Price (they are immutable) and archives the old one.
+ * Subscription plans, priced per country by the ops admin. The payment provider holds no copy:
+ * the amount is passed inline whenever someone is charged. A salon can have its own price for a
+ * plan ({@link SalonPriceOverrides}); {@link #priceFor} is the one place that resolves it.
  */
 @Service
 @RequiredArgsConstructor
@@ -34,6 +33,7 @@ public class BillingPlanService {
 
     private final JdbcTemplate jdbc;
     private final BillingProvider provider;
+    private final SalonPriceOverrides overrides;
 
     // ----- admin -----
 
@@ -64,12 +64,12 @@ public class BillingPlanService {
                 decimal(body, "monthlyPrice"), str(body, "currency").toUpperCase(), intOr(body, "trialDays", 0),
                 nullableInt(body, "maxStaff"), featuresJson(body), bool(body, "active", true),
                 intOr(body, "sortOrder", 0), provider.id());
-        return syncAndView(publicId);
+        return view(publicId);
     }
 
     public Map<String, Object> update(UUID publicId, Map<String, Object> body) {
         Map<String, Object> cur = row(publicId);
-        // country and key are identity; changing them would orphan the provider Product.
+        // country and key are identity.
         validate(body);
         jdbc.update("UPDATE billing_plans SET name_az = COALESCE(?, name_az), name_en = ?, name_ru = ?, "
                 + "monthly_price = COALESCE(?, monthly_price), currency = COALESCE(?, currency), "
@@ -85,71 +85,11 @@ public class BillingPlanService {
                 body.containsKey("active") ? bool(body, "active", true) : null,
                 body.containsKey("sortOrder") ? intOr(body, "sortOrder", 0) : null,
                 ((Number) cur.get("id")).longValue());
-        return syncAndView(publicId);
+        return view(publicId);
     }
 
-    public Map<String, Object> syncAndView(UUID publicId) {
-        Map<String, Object> r = row(publicId);
-        sync(((Number) r.get("id")).longValue());
+    private Map<String, Object> view(UUID publicId) {
         return view(row(publicId), true);
-    }
-
-    /**
-     * Brings the provider Product/Price in line with the plan. Safe to run any number of times.
-     * Failures are recorded on the plan ({@code sync_error}) rather than thrown: an admin saving a
-     * plan must not lose the save because the provider is down or rejects a currency.
-     */
-    public void sync(long planId) {
-        Map<String, Object> p = jdbc.queryForMap("SELECT * FROM billing_plans WHERE id = ?", planId);
-        BigDecimal price = (BigDecimal) p.get("monthly_price");
-        String currency = (String) p.get("currency");
-        boolean free = price.signum() == 0;
-        if (free || !provider.enabled()) {
-            // A free plan never needs a provider object; a disabled provider is "not synced yet".
-            jdbc.update("UPDATE billing_plans SET sync_error = ? WHERE id = ?",
-                    free ? null : "Payment provider is not configured", planId);
-            return;
-        }
-        try {
-            String productId = (String) p.get("provider_product_id");
-            String name = (String) p.get("name_en") != null ? (String) p.get("name_en") : (String) p.get("name_az");
-            String label = "booqi " + name + " (" + p.get("country_code") + ")";
-            if (productId == null) {
-                productId = provider.createProduct(label,
-                        Map.of("planId", String.valueOf(p.get("public_id")), "country", String.valueOf(p.get("country_code")),
-                                "planKey", String.valueOf(p.get("plan_key"))),
-                        "plan-product-" + p.get("public_id"));
-                jdbc.update("UPDATE billing_plans SET provider_product_id = ? WHERE id = ?", productId, planId);
-            } else {
-                provider.renameProduct(productId, label);
-            }
-            String priceId = (String) p.get("provider_price_id");
-            BigDecimal syncedAmount = (BigDecimal) p.get("provider_price_amount");
-            String syncedCurrency = (String) p.get("provider_price_currency");
-            boolean priceCurrent = priceId != null && syncedAmount != null
-                    && syncedAmount.compareTo(price) == 0 && currency.equals(syncedCurrency);
-            if (!priceCurrent) {
-                String newPriceId = provider.createMonthlyPrice(productId, price, currency,
-                        Map.of("planId", String.valueOf(p.get("public_id"))),
-                        "plan-price-" + p.get("public_id") + "-" + price.toPlainString() + "-" + currency
-                                + "-after-" + (priceId == null ? "none" : priceId));
-                jdbc.update("UPDATE billing_plans SET provider_price_id = ?, provider_price_amount = ?, "
-                        + "provider_price_currency = ? WHERE id = ?", newPriceId, price, currency, planId);
-                if (priceId != null && !priceId.equals(newPriceId)) {
-                    try {
-                        provider.archivePrice(priceId);
-                    } catch (RuntimeException e) {
-                        log.warn("Could not archive old price {}: {}", priceId, e.getMessage());
-                    }
-                }
-            }
-            jdbc.update("UPDATE billing_plans SET synced_at = NOW(), sync_error = NULL WHERE id = ?", planId);
-        } catch (RuntimeException e) {
-            log.warn("Plan {} sync failed: {}", planId, e.getMessage());
-            String msg = e.getMessage() == null ? "sync failed" : e.getMessage();
-            jdbc.update("UPDATE billing_plans SET sync_error = ? WHERE id = ?",
-                    msg.substring(0, Math.min(500, msg.length())), planId);
-        }
     }
 
     // ----- salon-facing -----
@@ -163,6 +103,41 @@ public class BillingPlanService {
             out.add(view(r, false));
         }
         return out;
+    }
+
+    /** Active plans with the price this salon pays (its override, else the country default). */
+    public List<Map<String, Object>> activeForSalon(long businessId, String country) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(
+                "SELECT * FROM billing_plans WHERE country_code = ? AND active ORDER BY sort_order, id",
+                country == null ? "" : country.toUpperCase())) {
+            out.add(viewForSalon(r, businessId));
+        }
+        return out;
+    }
+
+    /** A plan row as the salon sees it: monthlyPrice/currency are effective, the default rides along. */
+    public Map<String, Object> viewForSalon(Map<String, Object> r, long businessId) {
+        Map<String, Object> m = view(r, false);
+        SalonPriceOverrides.Price p = priceFor(businessId, r);
+        m.put("monthlyPrice", p.amount());
+        m.put("currency", p.currency());
+        m.put("overridden", p.overridden());
+        m.put("defaultPrice", p.defaultAmount());
+        m.put("defaultCurrency", p.defaultCurrency());
+        return m;
+    }
+
+    /** Override-or-default monthly price of a billing_plans row for one salon. */
+    public SalonPriceOverrides.Price priceFor(long businessId, Map<String, Object> planRow) {
+        return overrides.effective(businessId, SalonPriceOverrides.Kind.PLAN, ((Number) planRow.get("id")).longValue(),
+                (BigDecimal) planRow.get("monthly_price"), (String) planRow.get("currency"));
+    }
+
+    public Map<String, Object> planRowById(long planId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM billing_plans WHERE id = ?", planId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Plan not found");
+        return rows.get(0);
     }
 
     public Map<String, Object> activeByPublicId(UUID publicId, String country) {
@@ -190,12 +165,6 @@ public class BillingPlanService {
         m.put("features", parseJson(r.get("features")));
         m.put("active", r.get("active"));
         m.put("sortOrder", r.get("sort_order"));
-        if (admin) {
-            m.put("synced", r.get("provider_price_id") != null
-                    || ((BigDecimal) r.get("monthly_price")).signum() == 0);
-            m.put("syncError", r.get("sync_error"));
-            m.put("syncedAt", r.get("synced_at") == null ? null : r.get("synced_at").toString());
-        }
         return m;
     }
 

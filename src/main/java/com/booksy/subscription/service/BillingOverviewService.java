@@ -25,6 +25,7 @@ public class BillingOverviewService {
     private final SubscriptionService subscriptions;
     private final BillingPlanService plans;
     private final MessagePackService packs;
+    private final CustomChargeService customCharges;
     private final PricingService pricing;
 
     /** Everything the hub billing page needs; scoped to one salon by the caller's tenant check. */
@@ -42,10 +43,11 @@ public class BillingOverviewService {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT p.* FROM business_subscriptions s JOIN billing_plans p ON p.id = s.plan_id WHERE s.business_id = ?",
                 businessId);
-        if (!rows.isEmpty()) currentPlan = plans.view(rows.get(0), false);
+        if (!rows.isEmpty()) currentPlan = plans.viewForSalon(rows.get(0), businessId);
         out.put("plan", currentPlan);
-        out.put("plans", plans.activeForCountry(country));
-        out.put("nextInvoice", nextInvoice(businessId, sub, rows.isEmpty() ? null : rows.get(0)));
+        out.put("plans", plans.activeForSalon(businessId, country));
+        out.put("nextInvoice", nextInvoice(businessId, sub, currentPlan));
+        out.put("pendingCharges", customCharges.pendingForSalon(businessId));
         out.put("messageBalances", packs.balances(businessId));
         out.put("commissionPct", pricing.commissionPct(country));
         return out;
@@ -55,7 +57,7 @@ public class BillingOverviewService {
         String status = String.valueOf(sub.get("status"));
         if (plan == null || !List.of("ACTIVE", "TRIALING", "PAST_DUE").contains(status)) return null;
         if (Boolean.TRUE.equals(sub.get("cancelAtPeriodEnd"))) return null;
-        BigDecimal price = (BigDecimal) plan.get("monthly_price");
+        BigDecimal price = (BigDecimal) plan.get("monthlyPrice");   // effective: override or default
         if (price.signum() == 0) return null;
         Object date = "TRIALING".equals(status) && sub.get("trialEnd") != null ? sub.get("trialEnd") : sub.get("currentPeriodEnd");
         if (date == null) return null;
@@ -82,13 +84,15 @@ public class BillingOverviewService {
         List<Object> args = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
                 "SELECT b.public_id, b.name, b.country_code, s.status, s.plan_key, s.cancel_at_period_end, "
-                + "s.current_period_end, s.grace_until, p.monthly_price, p.currency AS plan_currency, p.name_en, p.name_az, "
+                + "s.current_period_end, s.grace_until, COALESCE(o.amount, p.monthly_price) AS monthly_price, "
+                + "COALESCE(o.currency, p.currency) AS plan_currency, o.amount IS NOT NULL AS price_overridden, p.name_en, p.name_az, "
                 + "COALESCE((SELECT SUM(i.amount_due) FROM billing_invoices i WHERE i.business_id = b.id "
                 + "  AND i.status = 'OPEN' AND i.attempt_count > 0), 0) AS overdue, "
                 + "(SELECT i.currency FROM billing_invoices i WHERE i.business_id = b.id AND i.status = 'OPEN' "
                 + "  AND i.attempt_count > 0 LIMIT 1) AS overdue_currency "
                 + "FROM businesses b LEFT JOIN business_subscriptions s ON s.business_id = b.id "
-                + "LEFT JOIN billing_plans p ON p.id = s.plan_id WHERE 1 = 1 ");
+                + "LEFT JOIN billing_plans p ON p.id = s.plan_id "
+                + "LEFT JOIN salon_price_overrides o ON o.business_id = b.id AND o.kind = 'PLAN' AND o.ref_id = p.id WHERE 1 = 1 ");
         if (country != null && !country.isBlank()) {
             sql.append("AND b.country_code = ? ");
             args.add(country.toUpperCase());
@@ -125,6 +129,7 @@ public class BillingOverviewService {
             m.put("graceUntil", r.get("grace_until") == null ? null : r.get("grace_until").toString());
             m.put("mrr", paying && price != null ? price : BigDecimal.ZERO);
             m.put("currency", r.get("plan_currency"));
+            m.put("priceOverridden", r.get("price_overridden"));
             m.put("overdue", r.get("overdue"));
             m.put("overdueCurrency", r.get("overdue_currency"));
             out.add(m);
@@ -136,9 +141,11 @@ public class BillingOverviewService {
     public Map<String, Object> adminSummary() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("mrr", jdbc.queryForList(
-                "SELECT p.currency, SUM(p.monthly_price) AS amount, COUNT(*) AS salons FROM business_subscriptions s "
-                + "JOIN billing_plans p ON p.id = s.plan_id WHERE s.status IN ('ACTIVE', 'PAST_DUE') AND p.monthly_price > 0 "
-                + "GROUP BY p.currency ORDER BY p.currency"));
+                "SELECT COALESCE(o.currency, p.currency) AS currency, SUM(COALESCE(o.amount, p.monthly_price)) AS amount, "
+                + "COUNT(*) AS salons FROM business_subscriptions s JOIN billing_plans p ON p.id = s.plan_id "
+                + "LEFT JOIN salon_price_overrides o ON o.business_id = s.business_id AND o.kind = 'PLAN' AND o.ref_id = p.id "
+                + "WHERE s.status IN ('ACTIVE', 'PAST_DUE') AND COALESCE(o.amount, p.monthly_price) > 0 "
+                + "GROUP BY 1 ORDER BY 1"));
         out.put("overdue", jdbc.queryForList(
                 "SELECT currency, SUM(amount_due) AS amount, COUNT(DISTINCT business_id) AS salons FROM billing_invoices "
                 + "WHERE status = 'OPEN' AND attempt_count > 0 GROUP BY currency ORDER BY currency"));

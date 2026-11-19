@@ -55,6 +55,7 @@ public class PromotionService {
     private final com.booksy.platform.payments.billing.BillingProvider billing;
     private final com.booksy.platform.payments.billing.BillingCustomers billingCustomers;
     private final com.booksy.platform.web.RedirectUrlValidator redirectUrls;
+    private final com.booksy.platform.pricing.SalonPriceOverrides overrides;
 
     /** Surfaces a promotion can be shown on. Anything else is rejected rather than counted. */
     private static final List<String> SURFACES = List.of("home", "list", "search");
@@ -152,26 +153,33 @@ public class PromotionService {
 
         Map<String, Object> forecast = forecast(country, rate);
         out.putAll(forecast);
-        out.put("packages", packagesFor(country));
+        out.put("packages", packagesFor(businessId, country));
         return out;
     }
 
     /** The fixed-price packages the back office sells in this country, each with its own forecast. */
-    public List<Map<String, Object>> packagesFor(String country) {
+    public List<Map<String, Object>> packagesFor(long businessId, String country) {
         List<Map<String, Object>> out = new ArrayList<>();
         if (country == null) return out;
         for (Map<String, Object> r : jdbc.queryForList(
-                "SELECT public_id, name_az, name_en, name_ru, days, price, currency FROM promotion_packages "
+                "SELECT id, public_id, name_az, name_en, name_ru, days, price, currency FROM promotion_packages "
                 + "WHERE country_code = ? AND active ORDER BY sort_order, days", country)) {
+            // The salon's own price if admin set one for this package, else the country default.
+            com.booksy.platform.pricing.SalonPriceOverrides.Price eff = overrides.effective(businessId,
+                    com.booksy.platform.pricing.SalonPriceOverrides.Kind.PROMO_PACKAGE,
+                    ((Number) r.get("id")).longValue(), (BigDecimal) r.get("price"), (String) r.get("currency"));
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", String.valueOf(r.get("public_id")));
             m.put("nameAz", r.get("name_az"));
             m.put("nameEn", r.get("name_en"));
             m.put("nameRu", r.get("name_ru"));
             m.put("days", r.get("days"));
-            m.put("price", r.get("price"));
-            m.put("currency", r.get("currency"));
-            m.putAll(forecast(country, dailyRate((BigDecimal) r.get("price"), ((Number) r.get("days")).intValue())));
+            m.put("price", eff.amount());
+            m.put("currency", eff.currency());
+            m.put("overridden", eff.overridden());
+            m.put("defaultPrice", eff.defaultAmount());
+            m.put("defaultCurrency", eff.defaultCurrency());
+            m.putAll(forecast(country, dailyRate(eff.amount(), ((Number) r.get("days")).intValue())));
             out.add(m);
         }
         return out;
@@ -244,7 +252,10 @@ public class PromotionService {
         }
         Map<String, Object> pkg = pkgs.get(0);
         int days = ((Number) pkg.get("days")).intValue();
-        BigDecimal price = (BigDecimal) pkg.get("price");
+        com.booksy.platform.pricing.SalonPriceOverrides.Price eff = overrides.effective(businessId,
+                com.booksy.platform.pricing.SalonPriceOverrides.Kind.PROMO_PACKAGE,
+                ((Number) pkg.get("id")).longValue(), (BigDecimal) pkg.get("price"), (String) pkg.get("currency"));
+        BigDecimal price = eff.amount();
         LocalDateTime from = LocalDateTime.now();
         LocalDateTime to = from.plusDays(days);
         Long id = jdbc.queryForObject(
@@ -252,12 +263,12 @@ public class PromotionService {
                 + "daily_budget, days, amount, currency, status, created_by, package_id, source) "
                 + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', ?, ?, 'PAID') RETURNING id",
                 Long.class, businessId, country, from, to, dailyRate(price, days), days, price,
-                pkg.get("currency"), actor, pkg.get("id"));
+                eff.currency(), actor, pkg.get("id"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", id);
         out.put("days", days);
         out.put("amount", price);
-        out.put("currency", pkg.get("currency"));
+        out.put("currency", eff.currency());
         out.put("startsAt", from);
         out.put("endsAt", to);
         out.put("status", "PENDING");
@@ -292,6 +303,23 @@ public class PromotionService {
         refreshFeaturedUntil(businessId);
         syncPromotedFlag(businessId);
         log.info("Promotion {} activated for business {}", promotionId, businessId);
+    }
+
+    /**
+     * Placement bought through an admin custom charge (an agreed amount and number of days, no
+     * package). Recorded as a PAID promotion for what was actually paid, and started now.
+     * Idempotency is the caller's: it calls this only for the call that flipped the charge to PAID.
+     */
+    @Transactional
+    public void startPaidCustom(long businessId, int days, BigDecimal amount, String currency, String paymentRef) {
+        String country = countryOf(businessId);
+        LocalDateTime from = LocalDateTime.now();
+        Long id = jdbc.queryForObject(
+                "INSERT INTO salon_promotions (business_id, country_code, starts_at, ends_at, "
+                + "daily_budget, days, amount, currency, status, created_by, source) "
+                + "VALUES (?,?,?,?,?,?,?,?, 'PENDING', 'custom-charge', 'PAID') RETURNING id",
+                Long.class, businessId, country, from, from.plusDays(days), dailyRate(amount, days), days, amount, currency);
+        activate(id, paymentRef);
     }
 
     /**

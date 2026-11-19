@@ -65,17 +65,6 @@ class SubscriptionServiceTest extends BillingTestBase {
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not available");
     }
 
-    @Test
-    void aPlanThatIsNotSyncedYetCannotBeBought() {
-        provider.enabled = false;
-        UUID unsynced = plan("AZ", "29", 0);
-        provider.enabled = true;
-        long biz = salon("Ss Four", "AZ", "AZN");
-
-        assertThatThrownBy(() -> subscriptions.choosePlan(biz, unsynced, null, null))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not available for purchase");
-    }
-
     private long subscribed(String name, UUID planId) {
         long biz = salon(name, "AZ", "AZN");
         Long id = jdbc.queryForObject("SELECT id FROM billing_plans WHERE public_id = ?", Long.class, planId);

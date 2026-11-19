@@ -25,13 +25,15 @@ class StripeBillingProviderTest {
             + "\"metadata\":{\"businessId\":\"7\"},\"items\":{\"data\":[{\"price\":{\"id\":\"price_1\"},\"current_period_end\":1900000000}]}}}}";
 
     private StripeGate gate;
+    private TestProviderFx fx;
     private StripeBillingProvider provider;
 
     @BeforeEach
     void setUp() {
         gate = mock(StripeGate.class);
+        fx = mock(TestProviderFx.class);
         when(gate.isStripeEnabled()).thenReturn(true);
-        provider = new StripeBillingProvider(gate);
+        provider = new StripeBillingProvider(gate, fx);
         ReflectionTestUtils.setField(provider, "billingFlag", true);
         ReflectionTestUtils.setField(provider, "envWebhookSecret", "");
     }
@@ -127,5 +129,34 @@ class StripeBillingProviderTest {
         assertThat(StripeBillingProvider.minor(new java.math.BigDecimal("29.00"))).isEqualTo(2900L);
         assertThat(StripeBillingProvider.minor(new java.math.BigDecimal("0.10"))).isEqualTo(10L);
         assertThat(StripeBillingProvider.minor(new java.math.BigDecimal("19.995"))).isEqualTo(2000L);
+    }
+
+    @Test
+    void aznIsConvertedToEurAtTheAdminRateAndFlaggedAsATestConversion() {
+        when(fx.aznToEur()).thenReturn(new java.math.BigDecimal("0.5200"));
+
+        BillingProvider.ChargeAmount c = provider.chargeAmount(new java.math.BigDecimal("30.00"), "AZN");
+
+        assertThat(c.currency()).isEqualTo("EUR");
+        assertThat(c.amount()).isEqualByComparingTo("15.60");
+        assertThat(c.converted()).isTrue();
+        assertThat(c.rate()).isEqualByComparingTo("0.52");
+    }
+
+    @Test
+    void aStripeCurrencyIsNotTouched() {
+        BillingProvider.ChargeAmount c = provider.chargeAmount(new java.math.BigDecimal("29.00"), "eur");
+
+        assertThat(c.amount()).isEqualByComparingTo("29.00");
+        assertThat(c.currency()).isEqualTo("EUR");
+        assertThat(c.converted()).isFalse();
+    }
+
+    @Test
+    void aznWithoutARateRefusesInsteadOfGuessing() {
+        when(fx.aznToEur()).thenReturn(null);
+
+        assertThatThrownBy(() -> provider.chargeAmount(new java.math.BigDecimal("30"), "AZN"))
+                .isInstanceOf(BillingProviderException.class).hasMessageContaining("rate");
     }
 }

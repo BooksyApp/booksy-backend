@@ -18,6 +18,12 @@ public class FakeBillingProvider implements BillingProvider {
 
     public boolean enabled = true;
     public final List<String> calls = new ArrayList<>();
+    /** Everything the domain handed the provider inline, so tests can assert the exact amount. */
+    public final List<OneOffCheckout> oneOffs = new ArrayList<>();
+    public final List<SubscriptionCheckout> subscriptionCheckouts = new ArrayList<>();
+    public final List<PriceChange> priceChanges = new ArrayList<>();
+
+    public record PriceChange(String subscriptionId, RecurringPrice price, boolean prorate, Map<String, String> metadata) {}
     private final Map<String, String> byKey = new HashMap<>();
     private final AtomicInteger seq = new AtomicInteger();
 
@@ -27,6 +33,9 @@ public class FakeBillingProvider implements BillingProvider {
 
     public void reset() {
         calls.clear();
+        oneOffs.clear();
+        subscriptionCheckouts.clear();
+        priceChanges.clear();
         byKey.clear();
         enabled = true;
     }
@@ -42,13 +51,9 @@ public class FakeBillingProvider implements BillingProvider {
     @Override public String id() { return "stripe"; }
     @Override public boolean enabled() { return enabled; }
     @Override public String createCustomer(CustomerSpec spec, String key) { return create("cus", key); }
-    @Override public String createProduct(String name, Map<String, String> metadata, String key) { return create("prod", key); }
-    @Override public void renameProduct(String productId, String name) { calls.add("rename"); }
-    @Override public String createMonthlyPrice(String productId, BigDecimal amount, String currency, Map<String, String> m, String key) { return create("price", key); }
-    @Override public void archivePrice(String priceId) { calls.add("archive"); }
-    @Override public CheckoutLink createSubscriptionCheckout(SubscriptionCheckout r) { return new CheckoutLink("cs_sub_" + seq.incrementAndGet(), "https://pay.test/sub"); }
-    @Override public CheckoutLink createOneOffCheckout(OneOffCheckout r) { return new CheckoutLink("cs_" + seq.incrementAndGet(), "https://pay.test/one"); }
-    @Override public SubscriptionInfo changeSubscriptionPrice(String id, String price, boolean prorate) { calls.add("change"); return new SubscriptionInfo(id, "active", false); }
+    @Override public CheckoutLink createSubscriptionCheckout(SubscriptionCheckout r) { subscriptionCheckouts.add(r); return new CheckoutLink("cs_sub_" + seq.incrementAndGet(), "https://pay.test/sub"); }
+    @Override public CheckoutLink createOneOffCheckout(OneOffCheckout r) { oneOffs.add(r); return new CheckoutLink("cs_" + seq.incrementAndGet(), "https://pay.test/one"); }
+    @Override public SubscriptionInfo changeSubscriptionPrice(String id, RecurringPrice price, boolean prorate, Map<String, String> metadata) { calls.add("change"); priceChanges.add(new PriceChange(id, price, prorate, metadata)); return new SubscriptionInfo(id, "active", false); }
     @Override public SubscriptionInfo cancelSubscription(String id, boolean atEnd) { calls.add("cancel"); return new SubscriptionInfo(id, "active", atEnd); }
     @Override public SubscriptionInfo resumeSubscription(String id) { calls.add("resume"); return new SubscriptionInfo(id, "active", false); }
     @Override public String createInvoiceItem(String customer, BigDecimal amount, String currency, String description, Map<String, String> m, String key) { return create("ii", key); }

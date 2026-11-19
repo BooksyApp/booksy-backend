@@ -26,6 +26,7 @@ public class SubscriptionWebhookService {
     private final SubscriptionService subscriptions;
     private final BillingInvoiceService invoices;
     private final MessagePackService messagePacks;
+    private final CustomChargeService customCharges;
     private final PromotionApi promotions;
     private final ReferralCreditService referralCredits;
     private final com.booksy.subscription.repository.BusinessSubscriptionRepository subscriptionRepo;
@@ -86,6 +87,7 @@ public class SubscriptionWebhookService {
     private void checkoutCompleted(BillingEvent.CheckoutData c) {
         String type = c.metadata().get("paymentType");
         if (messagePacks.onCheckoutCompleted(type, c.metadata(), c.sessionId(), c.paymentRef())) return;
+        if (customCharges.onCheckoutCompleted(type, c.metadata(), c.sessionId(), c.paymentRef())) return;
         if ("promotion".equals(type) && c.metadata().get("promotionId") != null) {
             try {
                 promotions.activatePaidPromotion(Long.parseLong(c.metadata().get("promotionId")), c.paymentRef());

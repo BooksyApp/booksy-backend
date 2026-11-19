@@ -27,7 +27,7 @@ class SubscriptionWebhookServiceTest {
         when(svc.verify(any(), org.mockito.ArgumentMatchers.eq("good"))).thenReturn(ev);
         when(svc.process(ev)).thenReturn("received");
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new SubscriptionController(
-                mock(SubscriptionService.class), svc, null, null, null, null, null, null, null)).build();
+                mock(SubscriptionService.class), svc, null, null, null, null, null, null, null, null)).build();
 
         mvc.perform(MockMvcRequestBuilders.post("/api/subscriptions/webhook")
                 .contentType(MediaType.APPLICATION_JSON).content("{}").header("Stripe-Signature", "bad"))

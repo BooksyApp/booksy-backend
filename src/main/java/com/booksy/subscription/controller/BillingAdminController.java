@@ -17,11 +17,15 @@ import org.springframework.web.server.ResponseStatusException;
 import com.booksy.growth.api.PromotionApi;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.PublicIdKind;
+import com.booksy.platform.payments.billing.TestProviderFx;
 import com.booksy.platform.pricing.PricingService;
+import com.booksy.platform.pricing.SalonPriceOverrides;
 import com.booksy.subscription.service.BillingCatalogService;
 import com.booksy.subscription.service.BillingOverviewService;
 import com.booksy.subscription.service.BillingPlanService;
 import com.booksy.subscription.service.CommissionStatementService;
+import com.booksy.subscription.service.CustomChargeService;
+import com.booksy.subscription.service.SalonPricingAdminService;
 
 /**
  * Ops admin, Billing area: per-country plans, promotion packages, message packs and commission %,
@@ -40,6 +44,9 @@ public class BillingAdminController {
     private final CommissionStatementService commissions;
     private final PricingService pricing;
     private final PromotionApi promotions;
+    private final SalonPricingAdminService salonPricing;
+    private final CustomChargeService customCharges;
+    private final TestProviderFx fx;
     private final JdbcTemplate jdbc;
 
     // ----- plans -----
@@ -60,14 +67,6 @@ public class BillingAdminController {
     public Map<String, Object> updatePlan(Authentication auth, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
         Map<String, Object> out = plans.update(id, body);
         audit(auth, "billing.plan.update", "plan", id.toString(), null);
-        return out;
-    }
-
-    /** Re-run the provider sync (idempotent). */
-    @PostMapping("/plans/{id}/sync")
-    public Map<String, Object> syncPlan(Authentication auth, @PathVariable UUID id) {
-        Map<String, Object> out = plans.syncAndView(id);
-        audit(auth, "billing.plan.sync", "plan", id.toString(), null);
         return out;
     }
 
@@ -146,23 +145,51 @@ public class BillingAdminController {
 
     @GetMapping("/settings")
     public Map<String, Object> settings() {
-        return Map.of("graceDays", graceDays());
+        return settingsView();
+    }
+
+    private Map<String, Object> settingsView() {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("graceDays", graceDays());
+        // Test-provider only: Stripe cannot bill AZN, so the Stripe provider converts at this rate.
+        m.put("aznEurRate", fx.aznToEur());
+        return m;
     }
 
     @PutMapping("/settings")
     public Map<String, Object> saveSettings(Authentication auth, @RequestBody Map<String, Object> body) {
-        int days;
-        try {
-            days = Integer.parseInt(String.valueOf(body.get("graceDays")));
-        } catch (NumberFormatException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "graceDays must be a whole number 0..60");
+        if (body.containsKey("graceDays")) {
+            int days;
+            try {
+                days = Integer.parseInt(String.valueOf(body.get("graceDays")));
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "graceDays must be a whole number 0..60");
+            }
+            if (days < 0 || days > 60) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "graceDays must be 0..60");
+            saveSetting("billing.grace_days", String.valueOf(days), auth);
+            audit(auth, "billing.settings.update", "settings", "billing.grace_days", String.valueOf(days));
         }
-        if (days < 0 || days > 60) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "graceDays must be 0..60");
-        jdbc.update("INSERT INTO platform_settings (key, value, updated_by) VALUES ('billing.grace_days', ?, ?) "
+        if (body.containsKey("aznEurRate")) {
+            BigDecimal rate;
+            try {
+                rate = new BigDecimal(String.valueOf(body.get("aznEurRate"))).setScale(4, java.math.RoundingMode.HALF_UP);
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "aznEurRate must be a number");
+            }
+            if (rate.compareTo(new BigDecimal("0.01")) < 0 || rate.compareTo(new BigDecimal("100")) > 0)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "aznEurRate must be between 0.01 and 100");
+            BigDecimal old = fx.aznToEur();
+            saveSetting(TestProviderFx.KEY, rate.toPlainString(), auth);
+            audit(auth, "billing.fxrate.update", "settings", TestProviderFx.KEY,
+                    (old == null ? "unset" : old.toPlainString()) + " -> " + rate.toPlainString() + " (test provider only)");
+        }
+        return settingsView();
+    }
+
+    private void saveSetting(String key, String value, Authentication auth) {
+        jdbc.update("INSERT INTO platform_settings (key, value, updated_by) VALUES (?, ?, ?) "
                 + "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
-                String.valueOf(days), actor(auth));
-        audit(auth, "billing.settings.update", "settings", "billing.grace_days", String.valueOf(days));
-        return Map.of("graceDays", days);
+                key, value, actor(auth));
     }
 
     private int graceDays() {
@@ -204,6 +231,115 @@ public class BillingAdminController {
         var r = commissions.runForMonth(month);
         audit(auth, "billing.commission.run", "month", month.toString(), r.statementsCreated() + " created");
         return Map.of("created", r.statementsCreated(), "invoiced", r.invoiced());
+    }
+
+    // ----- per-salon prices and one-off charges -----
+
+    /** Prices this salon pays: country default, its override, and what the provider will bill. */
+    @GetMapping("/salons/{id}/pricing")
+    public Map<String, Object> salonPricing(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(salonPricing.pricing(id));
+        out.put("charges", customCharges.listForSalon(id));
+        return out;
+    }
+
+    /**
+     * Body: kind (PLAN | PROMO_PACKAGE | MESSAGE_PACK), refId (catalogue row), amount, currency, and for a
+     * plan applyMode NOW | NEXT_PERIOD (how a live subscription picks up the new amount).
+     */
+    @PutMapping("/salons/{id}/pricing")
+    public Map<String, Object> setSalonPrice(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                             @RequestBody Map<String, Object> body) {
+        return changePrice(auth, id, body, true);
+    }
+
+    /** Back to the country default. Same body as PUT without amount/currency. */
+    @PostMapping("/salons/{id}/pricing/clear")
+    public Map<String, Object> clearSalonPrice(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                               @RequestBody Map<String, Object> body) {
+        return changePrice(auth, id, body, false);
+    }
+
+    private Map<String, Object> changePrice(Authentication auth, long id, Map<String, Object> body, boolean set) {
+        SalonPriceOverrides.Kind kind;
+        UUID ref;
+        try {
+            kind = SalonPriceOverrides.Kind.valueOf(String.valueOf(body.get("kind")).toUpperCase());
+            ref = UUID.fromString(String.valueOf(body.get("refId")));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "kind and refId are required");
+        }
+        BigDecimal amount = null;
+        String currency = null;
+        if (set) {
+            try {
+                amount = new BigDecimal(String.valueOf(body.get("amount")));
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be a number");
+            }
+            currency = body.get("currency") == null ? null : String.valueOf(body.get("currency"));
+        }
+        boolean applyNow = "NOW".equalsIgnoreCase(String.valueOf(body.getOrDefault("applyMode", "NEXT_PERIOD")));
+        Map<String, Object> r = salonPricing.setOverride(id, kind, ref, amount, currency, applyNow, actor(auth));
+        audit(auth, set ? "billing.price.set" : "billing.price.clear", "business", String.valueOf(id),
+                r.get("detail") + (kind == SalonPriceOverrides.Kind.PLAN ? " mode=" + (applyNow ? "NOW" : "NEXT_PERIOD") : ""));
+        return Map.of("subscription", r.get("subscription"));
+    }
+
+    @PostMapping("/salons/{id}/charges")
+    public Map<String, Object> createCharge(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                            @RequestBody Map<String, Object> body) {
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(String.valueOf(body.get("amount")));
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amount must be a number");
+        }
+        Integer days = null;
+        if (body.get("promotionDays") != null && !String.valueOf(body.get("promotionDays")).isBlank()) {
+            try {
+                days = Integer.parseInt(String.valueOf(body.get("promotionDays")));
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "promotionDays must be a whole number");
+            }
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>(customCharges.create(id,
+                body.get("description") == null ? null : String.valueOf(body.get("description")),
+                amount, body.get("currency") == null ? null : String.valueOf(body.get("currency")), days, actor(auth)));
+        audit(auth, "billing.charge.create", "business", String.valueOf(id),
+                out.get("description") + " " + out.get("amount") + " " + out.get("currency")
+                        + (days == null ? "" : " +" + days + "d promotion"));
+        if (Boolean.parseBoolean(String.valueOf(body.get("sendEmail")))) {
+            boolean sent = customCharges.email(id, UUID.fromString((String) out.get("id")));
+            out.put("emailed", sent);
+            audit(auth, "billing.charge.email", "business", String.valueOf(id), String.valueOf(out.get("id")));
+        }
+        return out;
+    }
+
+    @PostMapping("/salons/{id}/charges/{chargeId}/cancel")
+    public ResponseEntity<Void> cancelCharge(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                             @PathVariable UUID chargeId) {
+        if (!customCharges.cancel(id, chargeId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No pending charge");
+        audit(auth, "billing.charge.cancel", "business", String.valueOf(id), chargeId.toString());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/salons/{id}/charges/{chargeId}/email")
+    public Map<String, Object> emailCharge(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                           @PathVariable UUID chargeId) {
+        boolean sent = customCharges.email(id, chargeId);
+        audit(auth, "billing.charge.email", "business", String.valueOf(id), chargeId.toString());
+        return Map.of("emailed", sent);
+    }
+
+    /** A fresh payment link (Checkout, amount inline) to copy and send by hand. */
+    @PostMapping("/salons/{id}/charges/{chargeId}/link")
+    public Map<String, Object> chargeLink(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                          @PathVariable UUID chargeId) {
+        Map<String, Object> out = customCharges.startPayment(id, chargeId, null, null);
+        audit(auth, "billing.charge.link", "business", String.valueOf(id), chargeId.toString());
+        return out;
     }
 
     // ----- free promotion grant -----
