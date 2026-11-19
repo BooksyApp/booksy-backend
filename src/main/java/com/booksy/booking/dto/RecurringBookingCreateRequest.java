@@ -30,12 +30,14 @@ public record RecurringBookingCreateRequest(
         @Size(max = 1000) String notes,
         @Size(max = 16) String paymentPreference,
         @Size(max = 32) String giftCardCode,
-        @Size(max = 32) String source) {  // R02: see CustomerBookingCreateRequest.source
+        @Size(max = 32) String source,  // R02: see CustomerBookingCreateRequest.source
+        /** FG-W3-02: where a mobile (at-home) service is delivered; required when the service is mobile. */
+        @Size(max = 500) String clientAddress) {
 
     public RecurringBookingCreateRequest(Long businessId, Long serviceId, Integer staffId, String clientName,
             String appointmentDate, String startTime, String endTime, List<Long> addonIds, String locale,
             String recurrence, String notes, String paymentPreference, String giftCardCode) {
         this(businessId, serviceId, staffId, clientName, appointmentDate, startTime, endTime, addonIds, locale,
-                recurrence, notes, paymentPreference, giftCardCode, null);
+                recurrence, notes, paymentPreference, giftCardCode, null, null);
     }
 }

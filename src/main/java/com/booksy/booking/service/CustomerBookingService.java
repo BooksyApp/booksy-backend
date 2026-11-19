@@ -404,7 +404,7 @@ public class CustomerBookingService {
                     req.businessId(), req.serviceId(), req.staffId(), req.clientName(),
                     occurrenceDate.toString(), req.startTime(), req.endTime(), req.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(), null, null, null, null,
-                    req.source(), null);
+                    req.source(), req.clientAddress());
             try {
                 created.add(createOccurrence(email, occurrenceReq, seriesId, null));
             } catch (ResponseStatusException e) {
@@ -495,7 +495,7 @@ public class CustomerBookingService {
                     req.businessId(), item.serviceId(), item.staffId(), req.clientName(),
                     req.appointmentDate(), nextStart.toString(), null, item.addonIds(), req.locale(),
                     null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
-                    req.holdId(), req.holderKey(), null, item.answers(), req.source(), null);
+                    req.holdId(), req.holderKey(), null, item.answers(), req.source(), req.clientAddress());
             Map<String, Object> result;
             try {
                 result = createOccurrence(email, occurrenceReq, null, visitId);
