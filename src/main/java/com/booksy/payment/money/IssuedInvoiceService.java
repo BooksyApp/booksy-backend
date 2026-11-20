@@ -143,6 +143,12 @@ public class IssuedInvoiceService {
                 Map<String, Object> brand = jdbc.queryForMap(
                         "SELECT receipt_footer, brand_color FROM businesses WHERE id = ?", bid.longValue());
                 out.put("receipt_footer", brand.get("receipt_footer"));
+                // UI2-HUBB-076: the print shows the salon's address and VÖEN; empty (not absent) when unset.
+                Map<String, Object> legal = jdbc.queryForMap(
+                        "SELECT COALESCE(NULLIF(TRIM(legal_address), ''), NULLIF(TRIM(address), ''), '') AS a, "
+                        + "COALESCE(tax_number, '') AS t FROM businesses WHERE id = ?", bid.longValue());
+                out.put("salon_address", legal.get("a"));
+                out.put("salon_voen", legal.get("t"));
                 out.put("brand_color", brand.get("brand_color"));
             } catch (Exception ignored) {
                 // Branding is decoration: an invoice without it is still a valid invoice.
