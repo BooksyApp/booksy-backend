@@ -370,7 +370,10 @@ public class PaymentConfirmationService {
                     + "unit_price, total_price, duration, notes, covered_by, membership_id, gift_card_amount, "
                     + "appointment_id) "
                     + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    saleId, toIntOrNull(item.get("serviceId")),
+                    // A product line carries its shelf item in productId, not serviceId. Without
+                    // it the line lost its product, so a refund could not put the stock back.
+                    saleId, toIntOrNull(item.get("serviceId") != null || !"PRODUCT".equalsIgnoreCase(String.valueOf(item.get("serviceType")))
+                            ? item.get("serviceId") : item.get("productId")),
                     item.get("serviceName"), item.getOrDefault("serviceType", "SERVICE"),
                     qty, unitPrice, totalPrice,
                     item.get("duration"), item.get("notes"),
