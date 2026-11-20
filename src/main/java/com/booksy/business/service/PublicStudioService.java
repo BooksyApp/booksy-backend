@@ -294,15 +294,39 @@ public class PublicStudioService {
             //
             // A closing time before the opening time is a shift that runs past midnight,
             // which is how a late salon records Friday night; both halves of it count.
-            sql.append(" AND EXISTS (SELECT 1 FROM business_hours h"
+            // UI2-WEBA-004: "today" and "now" are the market's (Asia/Baku), not the database
+            // server's, and a closure day (business_hours_exceptions) beats the weekly row; an
+            // exception with custom hours replaces them for that day.
+            java.time.ZonedDateTime nowBaku = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Baku"));
+            java.time.LocalDate todayBaku = nowBaku.toLocalDate();
+            java.time.LocalTime timeBaku = nowBaku.toLocalTime();
+            String dayName = todayBaku.getDayOfWeek().name();
+            sql.append(" AND (CASE"
+                    + " WHEN EXISTS (SELECT 1 FROM business_hours_exceptions x WHERE x.business_id = b.id"
+                    + "   AND ?::date BETWEEN x.start_date AND x.end_date AND x.is_closed) THEN FALSE"
+                    + " WHEN EXISTS (SELECT 1 FROM business_hours_exceptions x WHERE x.business_id = b.id"
+                    + "   AND ?::date BETWEEN x.start_date AND x.end_date AND NOT x.is_closed"
+                    + "   AND x.open_time IS NOT NULL AND x.close_time IS NOT NULL)"
+                    + "   THEN EXISTS (SELECT 1 FROM business_hours_exceptions x WHERE x.business_id = b.id"
+                    + "     AND ?::date BETWEEN x.start_date AND x.end_date AND NOT x.is_closed"
+                    + "     AND ?::time BETWEEN x.open_time AND x.close_time)"
+                    + " ELSE EXISTS (SELECT 1 FROM business_hours h"
                     + "   WHERE h.business_id = b.id"
                     + "     AND COALESCE(h.is_enabled, TRUE)"
                     + "     AND h.start_time IS NOT NULL AND h.end_time IS NOT NULL"
-                    + "     AND UPPER(h.day_of_week) = TRIM(UPPER(TO_CHAR(NOW(), 'DAY')))"
+                    + "     AND UPPER(TRIM(h.day_of_week)) = ?"
                     + "     AND ((h.start_time <= h.end_time"
-                    + "           AND LOCALTIME BETWEEN h.start_time AND h.end_time)"
+                    + "           AND ?::time BETWEEN h.start_time AND h.end_time)"
                     + "          OR (h.start_time > h.end_time"
-                    + "              AND (LOCALTIME >= h.start_time OR LOCALTIME <= h.end_time))))");
+                    + "              AND (?::time >= h.start_time OR ?::time <= h.end_time)))) END)");
+            args.add(todayBaku.toString());
+            args.add(todayBaku.toString());
+            args.add(todayBaku.toString());
+            args.add(timeBaku.toString());
+            args.add(dayName);
+            args.add(timeBaku.toString());
+            args.add(timeBaku.toString());
+            args.add(timeBaku.toString());
         }
         if (minLat != null) {
             sql.append(" AND b.latitude >= ?");

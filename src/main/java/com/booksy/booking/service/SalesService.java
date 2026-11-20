@@ -144,6 +144,9 @@ public class SalesService {
             built.put("refundStatus", refunded.signum() <= 0 ? "NONE"
                     : refunded.compareTo(total) >= 0 ? "REFUNDED" : "PARTIALLY_REFUNDED");
             built.put("refunds", refunds);
+            // UI2-HUBB-036: the tenders (cash, points, gift card...) so the receipt can show them.
+            built.put("payments", jdbc.queryForList(
+                    "SELECT method, amount, reference FROM sale_payments WHERE sale_id = ? AND amount > 0 ORDER BY id", id));
             return built;
         }
 
