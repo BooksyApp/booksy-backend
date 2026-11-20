@@ -500,17 +500,23 @@ public class BookingAppointmentService {
 
     private boolean visitBelongsElsewhere(java.util.UUID visitId, long businessId, Integer clientId, String clientEmail,
                                           String clientName, String clientPhone, boolean sameClient) {
+        // The hub sends a typed name/phone, never a client id: the first service of a visit makes
+        // the server resolve (or create) the client record and store its id, so the next service
+        // arrives without an id while its rows already carry one. Comparing ids then split every
+        // multi-service visit of a typed client ("Unknown visit", whole visit rolled back).
+        // With no id in the request, the client is told apart by email, then by name + phone.
+        boolean byId = clientId != null;
         String sql = "SELECT EXISTS (SELECT 1 FROM appointments WHERE visit_id = ? AND (business_id <> ?"
-                + (sameClient ? " OR COALESCE(client_id, -1) <> COALESCE(?, -1)"
+                + (sameClient ? (byId ? " OR COALESCE(client_id, -1) <> COALESCE(?, -1)" : "")
                         + " OR LOWER(COALESCE(client_email, '')) <> LOWER(COALESCE(?, ''))"
-                        + " OR (client_id IS NULL AND COALESCE(client_email, '') = ''"
+                        + " OR (" + (byId ? "client_id IS NULL AND " : "") + "COALESCE(client_email, '') = ''"
                         + " AND (LOWER(TRIM(COALESCE(client_name, ''))) <> LOWER(TRIM(COALESCE(?, '')))"
                         + " OR TRIM(COALESCE(client_phone, '')) <> TRIM(COALESCE(?, ''))))" : "")
                 + "))";
-        Object[] args = sameClient
-                ? new Object[] {visitId, businessId, clientId, clientEmail == null ? null : clientEmail.trim(),
-                        clientName, clientPhone}
-                : new Object[] {visitId, businessId};
+        String email = clientEmail == null ? null : clientEmail.trim();
+        Object[] args = !sameClient ? new Object[] {visitId, businessId}
+                : byId ? new Object[] {visitId, businessId, clientId, email, clientName, clientPhone}
+                : new Object[] {visitId, businessId, email, clientName, clientPhone};
         return Boolean.TRUE.equals(jdbc.queryForObject(sql, Boolean.class, args));
     }
 
