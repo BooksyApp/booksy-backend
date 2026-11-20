@@ -47,7 +47,19 @@ public class PublicStudioController {
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String country,
             @RequestParam(required = false) String city,
-            @RequestParam(required = false) String tod) {
+            @RequestParam(required = false) String tod,
+            // UI2-WEBA-004: the web's URL uses ?open=1 and ?time=evening|HH:mm — accept them as aliases.
+            @RequestParam(required = false) String open,
+            @RequestParam(required = false) String time) {
+        if (open != null && ("1".equals(open) || "true".equalsIgnoreCase(open))) openNow = true;
+        if (time != null && !time.isBlank()) {
+            String t = time.trim().toLowerCase(java.util.Locale.ROOT);
+            if (t.matches("morning|afternoon|evening")) {
+                if (tod == null || tod.isBlank()) tod = t;
+            } else if (from == null || from.isBlank()) {
+                from = time.trim();
+            }
+        }
         java.time.LocalDate day = null;
         java.time.LocalTime fromTime = null;
         java.time.LocalTime toTime = null;

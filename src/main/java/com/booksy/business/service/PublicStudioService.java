@@ -259,7 +259,8 @@ public class PublicStudioService {
             args.add(country.trim().toUpperCase());
         }
         if (city != null && !city.isBlank()) {
-            sql.append(" AND lower(b.city) = lower(?)");
+            // "Baku" and "Bakı" are the same city: fold the Azerbaijani letters on both sides.
+            sql.append(" AND translate(lower(b.city), 'ıəöüşçğ', 'ieouscg') = translate(lower(?), 'ıəöüşçğ', 'ieouscg')");
             args.add(city.trim());
         }
 
