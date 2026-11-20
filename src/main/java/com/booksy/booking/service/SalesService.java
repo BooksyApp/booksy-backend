@@ -131,6 +131,19 @@ public class SalesService {
             if (linked != null && !linked.isEmpty()) {
                 built.put("appointmentIds", linked.stream().map(bookingRefs::publicIdOf).toList());
             }
+            // UI2-HUBB-029: a partial refund must be visible on the detail, not only in the refund dialog.
+            List<Map<String, Object>> refunds = jdbc.queryForList(
+                    "SELECT amount, method, reason, created_at FROM sale_refunds WHERE sale_id = ? ORDER BY created_at DESC, id DESC", id);
+            java.math.BigDecimal refunded = refunds.stream().map(r -> r.get("amount"))
+                    .filter(java.util.Objects::nonNull)
+                    .map(a -> new java.math.BigDecimal(a.toString()))
+                    .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+            Object totalObj = built.get("total");
+            java.math.BigDecimal total = totalObj == null ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(totalObj.toString());
+            built.put("refundedAmount", refunded);
+            built.put("refundStatus", refunded.signum() <= 0 ? "NONE"
+                    : refunded.compareTo(total) >= 0 ? "REFUNDED" : "PARTIALLY_REFUNDED");
+            built.put("refunds", refunds);
             return built;
         }
 
