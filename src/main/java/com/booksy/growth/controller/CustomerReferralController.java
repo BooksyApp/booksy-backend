@@ -134,6 +134,12 @@ public class CustomerReferralController {
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account not found");
         }
+        // A CLIENT_REFERRAL code's owner_id is the owning client: nobody refers themselves.
+        Object owner = referralCode.get("ownerId");
+        if ("CLIENT_REFERRAL".equals(referralCode.get("type")) && owner instanceof Number n
+                && n.longValue() == clientId) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot use your own referral code.");
+        }
 
         Map<String, Object> use = new HashMap<>();
         use.put("code", referralCode.get("code"));
