@@ -525,6 +525,12 @@ public class AuthService {
             String email, String firstName, String lastName, String phone, String preferredLocale) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        // UI2-WEBB-018: columns are VARCHAR(100)/(50); too long is a 400, not a DB conflict (409)
+        if ((firstName != null && firstName.trim().length() > 100)
+                || (lastName != null && lastName.trim().length() > 100)
+                || (phone != null && phone.trim().length() > 50)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name or phone is too long");
+        }
         if (firstName != null && !firstName.isBlank()) user.setFirstName(firstName.trim());
         if (lastName != null && !lastName.isBlank()) user.setLastName(lastName.trim());
         if (phone != null) user.setPhone(phone.isBlank() ? null : phone.trim());
