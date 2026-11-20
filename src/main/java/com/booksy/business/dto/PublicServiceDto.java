@@ -35,5 +35,7 @@ public record PublicServiceDto(
         /** FG-W3-02: travel fee for a mobile service, or null. */
         java.math.BigDecimal travelFee,
         /** FG-W3-02: where a mobile service is offered (free text), or null. */
-        String serviceArea
+        String serviceArea,
+        /** FIXED or FROM (minimum price); the public site shows FROM as "from X". */
+        String priceType
 ) {}

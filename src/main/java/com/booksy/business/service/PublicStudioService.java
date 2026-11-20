@@ -752,7 +752,7 @@ public class PublicStudioService {
                         + "     THEN s.discount_percent END AS active_discount, "
                         + "s.discount_ends_on, COALESCE(s.mobile_service, false) AS mobile_service, "
                         + "COALESCE(s.virtual_appointment, false) AS virtual_appointment, "
-                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area "
+                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
@@ -785,7 +785,8 @@ public class PublicStudioService {
                             parseQuestions(rs.getString("client_questions")),
                             rs.getString("message_to_client"),
                             rs.getBigDecimal("travel_fee"),
-                            rs.getString("service_area"));
+                            rs.getString("service_area"),
+                            rs.getString("price_type"));
                 },
                 studioId);
     }
