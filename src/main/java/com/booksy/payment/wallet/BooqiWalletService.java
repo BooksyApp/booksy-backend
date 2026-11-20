@@ -99,6 +99,24 @@ public class BooqiWalletService implements WalletApi {
         return Map.of("url", s.url());
     }
 
+    /**
+     * The customer is back from the payment page: ask the provider whether it was paid and credit
+     * once if so. Same effect as the webhook, which may be late or not configured; whichever
+     * arrives first credits, the other is a no-op.
+     */
+    @Transactional
+    public Map<String, Object> confirmTopup(String email, String providerRef) {
+        long wallet = ledger.walletOf(userId(email));
+        List<Map<String, Object>> t = jdbc.queryForList("SELECT id FROM booqi_wallet_topups WHERE wallet_id = ? "
+                + "AND provider_ref = ?", wallet, providerRef);
+        if (t.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        WalletTopupProvider.Verified v = provider.verify(providerRef);
+        if (v.paid() && String.valueOf(t.get(0).get("id")).equals(v.topupRef())) {
+            onTopupPaid(providerRef, v.topupRef(), v.amount());
+        }
+        return view(email);
+    }
+
     @Override
     @Transactional
     public void onTopupPaid(String providerRef, String topupRef, BigDecimal amountPaid) {

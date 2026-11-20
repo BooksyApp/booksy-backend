@@ -64,6 +64,15 @@ public class BooqiWalletController {
                 redirects.sanitize(body.successUrl()), redirects.sanitize(body.cancelUrl()));
     }
 
+    public record ConfirmBody(String sessionId) {}
+
+    /** After the payment page: verify with the provider and credit once. */
+    @PostMapping("/api/customer/booqi-balance/topup/confirm")
+    public Map<String, Object> confirm(Authentication auth, @RequestBody ConfirmBody body) {
+        flag.require();
+        return wallets.confirmTopup(email(auth), body.sessionId());
+    }
+
     @PostMapping("/api/customer/booqi-balance/pay-code")
     public Map<String, Object> payCode(Authentication auth) {
         flag.require();

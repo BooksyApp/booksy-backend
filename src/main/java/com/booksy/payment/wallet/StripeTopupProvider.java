@@ -34,6 +34,20 @@ public class StripeTopupProvider implements WalletTopupProvider {
     }
 
     @Override
+    public Verified verify(String providerRef) {
+        stripe.requireStripe();
+        stripe.settings();
+        try {
+            Session s = Session.retrieve(providerRef);
+            return new Verified(s.getMetadata() == null ? null : s.getMetadata().get("topupRef"),
+                    java.math.BigDecimal.valueOf(s.getAmountTotal() == null ? 0 : s.getAmountTotal(), 2),
+                    "paid".equals(s.getPaymentStatus()));
+        } catch (StripeException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Payment provider error");
+        }
+    }
+
+    @Override
     public Started start(Request r) {
         stripe.requireStripe();
         String secret = stripe.settings().secretKey();

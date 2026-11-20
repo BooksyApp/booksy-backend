@@ -14,7 +14,12 @@ public interface WalletTopupProvider {
     /** {@code providerRef} identifies the payment at the provider; {@code url} is where the customer pays. */
     record Started(String providerRef, String url) {}
 
+    /** What the provider itself says about a payment: asked server-side, never taken from the browser. */
+    record Verified(String topupRef, BigDecimal amount, boolean paid) {}
+
     String name();
+
+    Verified verify(String providerRef);
 
     Started start(Request request);
 }
