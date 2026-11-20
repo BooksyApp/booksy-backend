@@ -93,6 +93,14 @@ public class ServiceCatalogController {
         return catalogService.getPublicServicesByBusiness(studioId);
     }
 
+    /** GET /api/public/studios/{studioId}/addons — the extras a customer can add to a booking */
+    @GetMapping("/api/public/studios/{studioId}/addons")
+    @IdsOut(PublicIdKind.ADDON)
+    public List<AddonDto> getPublicAddonsForStudio(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long studioId) {
+        return catalogService.getAddonsByBusiness(studioId).stream()
+                .filter(a -> !Boolean.FALSE.equals(a.isVisible())).toList();
+    }
+
     /** GET /api/public/salons/{salonId}/services — customer app fallback path */
     @GetMapping("/api/public/salons/{salonId}/services")
     public List<ServiceDto> getPublicServicesForSalon(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long salonId) {

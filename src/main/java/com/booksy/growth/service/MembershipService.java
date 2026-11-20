@@ -36,6 +36,16 @@ public class MembershipService {
                 businessId);
     }
 
+    /** The active plans for a salon's public page. */
+    public List<Map<String, Object>> publicList(long businessId) {
+        return jdbc.queryForList(
+                "SELECT m.id, m.name, m.description, m.price, m.billing_period_months AS \"billingPeriodMonths\", "
+                + "m.discount_percent AS \"discountPercent\", m.included_sessions AS \"includedSessions\", "
+                + "m.service_id AS \"serviceId\", s.name AS \"serviceName\" FROM memberships m "
+                + "LEFT JOIN services s ON s.id = m.service_id WHERE m.business_id = ? AND m.active = true "
+                + "ORDER BY m.price", businessId);
+    }
+
     @Transactional
     public Map<String, Object> create(long businessId, Map<String, Object> body) {
         String name = str(body.get("name"));

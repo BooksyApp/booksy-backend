@@ -666,7 +666,7 @@ public class PaymentConfirmationService {
         // earned when the card is spent on a service); a mixed bill still earns.
         boolean onlyStoredValue = !items.isEmpty() && items.stream().allMatch(it -> {
             BigDecimal ga = MoneyUtils.toBigDecimalOrNull(it.get("giftCardAmount"));
-            return toLongOrNull(it.get("membershipId")) != null || (ga != null && ga.signum() > 0);
+            return toLongOrNull(it.get("membershipId")) != null || toLongOrNull(it.get("packageId")) != null || (ga != null && ga.signum() > 0);
         });
         if (earner != null && earner > 0 && !onlyStoredValue) {
             try {
@@ -704,6 +704,14 @@ public class PaymentConfirmationService {
                             "Pick the client before selling a membership");
                 }
                 storedValue.enrolInMembership(clientIdForBenefits, membershipId);
+            }
+            Long packageId = toLongOrNull(item.get("packageId"));
+            if (packageId != null) {
+                if (clientIdForBenefits == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Pick the client before selling a package");
+                }
+                storedValue.sellPackage(businessId, clientIdForBenefits, packageId);
             }
             BigDecimal cardAmount = MoneyUtils.toBigDecimalOrNull(item.get("giftCardAmount"));
             if (cardAmount != null && cardAmount.signum() > 0) {

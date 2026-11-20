@@ -38,6 +38,9 @@ public interface StoredValueApi {
      */
     Optional<Integer> consumeMembershipBenefit(long clientId, Long serviceId);
 
+    /** Sells a prepaid package at the till: the client gets its full session count. Returns the client_package id. */
+    long sellPackage(long businessId, long clientId, long packageId);
+
     /** Enrols a client in a membership sold at the till. Returns the client_membership id. */
     long enrolInMembership(long clientId, long membershipId);
 

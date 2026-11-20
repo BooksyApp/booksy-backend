@@ -29,9 +29,10 @@ public class PackageService {
     @Transactional
     public Map<String, Object> createPackage(long businessId, ServicePackageRequest req) {
         Long id = jdbc.queryForObject(
-                "INSERT INTO service_packages (business_id, name, service_id, sessions_total, price, active) "
-                + "VALUES (?, ?, ?, ?, ?, COALESCE(?, true)) RETURNING id",
-                Long.class, businessId, req.name(), req.serviceId(), req.sessionsTotal(), req.price(), req.active());
+                "INSERT INTO service_packages (business_id, name, service_id, sessions_total, price, active, "
+                + "description, valid_days) VALUES (?, ?, ?, ?, ?, COALESCE(?, true), ?, ?) RETURNING id",
+                Long.class, businessId, req.name(), req.serviceId(), req.sessionsTotal(), req.price(), req.active(),
+                req.description(), req.validDays());
         return jdbc.queryForMap("SELECT * FROM service_packages WHERE id = ?", id);
     }
 
@@ -39,6 +40,24 @@ public class PackageService {
     public List<Map<String, Object>> listPackages(long businessId) {
         return jdbc.queryForList(
                 "SELECT * FROM service_packages WHERE business_id = ? ORDER BY created_at DESC", businessId);
+    }
+
+    /** Retire (or bring back) a package: owned sessions stay usable, it just stops being sold. */
+    @Transactional
+    public void setActive(long businessId, long packageId, boolean active) {
+        int n = jdbc.update("UPDATE service_packages SET active = ? WHERE id = ? AND business_id = ?",
+                active, packageId, businessId);
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Package not found");
+    }
+
+    /** What a salon sells, for its public page: active packages with the service they cover. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> publicList(long businessId) {
+        return jdbc.queryForList(
+                "SELECT sp.id, sp.name, sp.description, sp.price, sp.sessions_total AS \"sessionsTotal\", "
+                + "sp.valid_days AS \"validDays\", sp.service_id AS \"serviceId\", s.name AS \"serviceName\" "
+                + "FROM service_packages sp LEFT JOIN services s ON s.id = sp.service_id "
+                + "WHERE sp.business_id = ? AND sp.active = true ORDER BY sp.price", businessId);
     }
 
     /** A client buys a package — records a client_packages row with a full session count. */
@@ -60,15 +79,17 @@ public class PackageService {
         }
         int sessions = ((Number) pkg.get("sessions_total")).intValue();
         Long id = jdbc.queryForObject(
-                "INSERT INTO client_packages (client_id, package_id, sessions_remaining) VALUES (?, ?, ?) RETURNING id",
-                Long.class, clientId, packageId, sessions);
+                "INSERT INTO client_packages (client_id, package_id, sessions_remaining, expires_at) "
+                + "VALUES (?, ?, ?, CASE WHEN ?::int IS NULL THEN NULL ELSE now() + (?::int * interval '1 day') END) "
+                + "RETURNING id",
+                Long.class, clientId, packageId, sessions, pkg.get("valid_days"), pkg.get("valid_days"));
         return jdbc.queryForMap("SELECT * FROM client_packages WHERE id = ?", id);
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listForClient(long clientId) {
         return jdbc.queryForList(
-                "SELECT cp.*, sp.name AS package_name, sp.service_id "
+                "SELECT cp.*, sp.name AS package_name, sp.service_id, sp.sessions_total "
                 + "FROM client_packages cp JOIN service_packages sp ON sp.id = cp.package_id "
                 + "WHERE cp.client_id = ? ORDER BY cp.purchased_at DESC", clientId);
     }

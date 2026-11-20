@@ -17,5 +17,11 @@ public record ServicePackageRequest(
         @Positive @IdOf(PublicIdKind.SERVICE) Long serviceId,
         @NotNull @Positive Integer sessionsTotal,
         @NotNull @PositiveOrZero BigDecimal price,
-        Boolean active
-) {}
+        Boolean active,
+        @Size(max = 500) String description,
+        @Positive Integer validDays
+) {
+    public ServicePackageRequest(String name, Long serviceId, Integer sessionsTotal, BigDecimal price, Boolean active) {
+        this(name, serviceId, sessionsTotal, price, active, null, null);
+    }
+}

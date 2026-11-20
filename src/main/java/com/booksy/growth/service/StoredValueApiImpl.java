@@ -39,6 +39,11 @@ public class StoredValueApiImpl implements StoredValueApi {
     }
 
     @Override
+    public long sellPackage(long businessId, long clientId, long packageId) {
+        return ((Number) packages.buy(businessId, clientId, packageId).get("id")).longValue();
+    }
+
+    @Override
     public long enrolInMembership(long clientId, long membershipId) {
         return memberships.enrol(clientId, membershipId);
     }

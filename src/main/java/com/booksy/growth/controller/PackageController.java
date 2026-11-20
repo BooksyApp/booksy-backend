@@ -45,6 +45,14 @@ public class PackageController {
         return packages.listPackages(businessId);
     }
 
+    /** Retire or restore a package (body {"active": false}); sessions already sold stay usable. */
+    @PostMapping("/business/{businessId}/{id}/active")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setActive(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE_PACKAGE) long id,
+                          @RequestBody Map<String, Object> body) {
+        packages.setActive(businessId, id, !Boolean.FALSE.equals(body.get("active")));
+    }
+
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_PACKAGE)
     @PostMapping("/business/{businessId}/buy")
     @ResponseStatus(HttpStatus.CREATED)

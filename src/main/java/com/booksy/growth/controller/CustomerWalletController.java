@@ -86,7 +86,7 @@ public class CustomerWalletController {
 
             for (Map<String, Object> p : safeList(
                     "SELECT cp.id, cp.sessions_remaining, cp.purchased_at, "
-                    + "sp.name AS package_name, sp.sessions_total "
+                    + "cp.expires_at, sp.name AS package_name, sp.sessions_total "
                     + "FROM client_packages cp JOIN service_packages sp ON sp.id = cp.package_id "
                     + "WHERE cp.client_id = ? AND cp.sessions_remaining > 0 "
                     + "ORDER BY cp.purchased_at DESC", clientId)) {
@@ -98,6 +98,7 @@ public class CustomerWalletController {
                 row.put("sessionsRemaining", p.get("sessions_remaining"));
                 row.put("sessionsTotal", p.get("sessions_total"));
                 row.put("purchasedAt", str(p.get("purchased_at")));
+                row.put("expiresAt", str(p.get("expires_at")));
                 packages.add(row);
             }
         }
