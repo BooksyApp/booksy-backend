@@ -61,6 +61,7 @@ class WalletLedgerTest {
     @Autowired BooqiWalletService wallets;
     @Autowired BooqiWalletController controller;
     @Autowired SettlementService settlement;
+    @Autowired WalletAdminController admin;
 
     private static final String EMAIL = "wallet-test@test.invalid";
     private long walletId;
@@ -203,9 +204,54 @@ class WalletLedgerTest {
     }
 
     @Test
+    void adminAdjustmentNeedsReasonIsAuditedAndCannotGoNegative() {
+        var auth = adminAuth();
+        assertThatThrownBy(() -> admin.adjust(auth, new WalletAdminController.AdjustBody(EMAIL, new BigDecimal("5"), " ")))
+                .hasMessageContaining("reason");
+        assertThatThrownBy(() -> admin.adjust(auth, new WalletAdminController.AdjustBody(EMAIL, new BigDecimal("-5"), "too much")))
+                .hasMessageContaining("Insufficient");
+        admin.adjust(auth, new WalletAdminController.AdjustBody(EMAIL, new BigDecimal("7.50"), "goodwill credit"));
+        assertThat(ledger.balance(walletId)).isEqualByComparingTo("7.50");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_audit WHERE action = 'wallet.adjust' AND actor_email = 'admin@test.invalid' "
+                + "AND detail LIKE '%goodwill credit%'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT type || reason FROM wallet_transactions WHERE wallet_id = ?", String.class, walletId))
+                .isEqualTo("ADJUSTMENTgoodwill credit");
+    }
+
+    @Test
+    void payablesListPerSalonAndPayoutFlipsToPaid() {
+        var auth = adminAuth();
+        fund("30.00");
+        String code = (String) wallets.newPayCode(EMAIL).get("code");
+        var charge = wallets.chargeByCode(9801L, code, new BigDecimal("30.00"), "sale-p");
+        wallets.attachSale(charge.txnId(), 779L);
+        var rows = admin.payables();
+        assertThat(rows).hasSize(1);
+        assertThat((BigDecimal) rows.get(0).get("pending")).isEqualByComparingTo("30.00");
+        String ref = (String) rows.get(0).get("business_ref");
+        admin.pay(auth, ref, new WalletAdminController.PayBody("bank 77"));
+        assertThat((BigDecimal) admin.payables().get(0).get("paid_total")).isEqualByComparingTo("30.00");
+        assertThatThrownBy(() -> admin.pay(auth, ref, null)).hasMessageContaining("Nothing to pay out");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_audit WHERE action = 'wallet.payout'", Integer.class)).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
     void settingDefaultsToOff() {
         // the migration seeds the switch off; this test flips it on in setup, so read the seed row's contract
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM platform_settings WHERE key = 'wallet.enabled'", Integer.class)).isEqualTo(1);
+    }
+
+    /** The admin routes sit behind hasRole('ADMIN'); the method security needs a real context. */
+    private static TestingAuthenticationToken adminAuth() {
+        var a = new TestingAuthenticationToken("admin@test.invalid", "x", "ROLE_ADMIN");
+        a.setAuthenticated(true);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(a);
+        return a;
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearContext() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     private static void assertNotFound(org.assertj.core.api.ThrowableAssert.ThrowingCallable c) {
