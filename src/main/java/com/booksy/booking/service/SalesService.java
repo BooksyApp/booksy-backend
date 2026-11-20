@@ -445,8 +445,13 @@ public class SalesService {
         if (settled.isEmpty() && finalAppointmentIdForSale != null) settled.add(finalAppointmentIdForSale);
         for (Long apptId : settled) {
             try {
-                jdbc.update("UPDATE appointments SET payment_status = 'PAID', updated_at = NOW() WHERE id = ?",
-                    apptId);
+                // qa-fix: a paid visit IS a finished visit. Nothing ever moved a booked appointment to
+                // COMPLETED, so reviews ("only a completed appointment can be reviewed") and the review
+                // prompt could never fire for a real booking. The state machine allows
+                // PENDING/CONFIRMED -> COMPLETED; cancelled / no-show rows are left alone.
+                jdbc.update("UPDATE appointments SET payment_status = 'PAID', "
+                    + "status = CASE WHEN status IN ('PENDING','CONFIRMED') THEN 'COMPLETED' ELSE status END, "
+                    + "updated_at = NOW() WHERE id = ?", apptId);
             } catch (Exception ignored) { /* Non-fatal — appointment may not exist or be linked */ }
         }
         if (visitIds.size() > 1) {
