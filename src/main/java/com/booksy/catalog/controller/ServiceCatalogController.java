@@ -87,6 +87,27 @@ public class ServiceCatalogController {
         return catalogService.getServicesByBusiness(businessId);
     }
 
+    @GetMapping("/api/services/business/{businessId}/archived")
+    public List<ServiceDto> getArchivedServices(@PathVariable Long businessId) {
+        return catalogService.getArchivedServices(businessId);
+    }
+
+    @PutMapping("/api/services/{id}/business/{businessId}/restore")
+    public ServiceDto restoreService(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id, @PathVariable Long businessId) {
+        return catalogService.restoreService(id, businessId);
+    }
+
+    @GetMapping("/api/services/{id}/business/{businessId}/can-delete")
+    public Map<String, Boolean> canDelete(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id, @PathVariable Long businessId) {
+        return Map.of("canDelete", catalogService.canDeletePermanently(id, businessId));
+    }
+
+    @DeleteMapping("/api/services/{id}/business/{businessId}/permanent")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteServicePermanently(@PathVariable @IdOf(PublicIdKind.SERVICE) Long id, @PathVariable Long businessId) {
+        catalogService.deleteServicePermanently(id, businessId);
+    }
+
     /** GET /api/public/studios/{studioId}/services — customer app public endpoint */
     @GetMapping("/api/public/studios/{studioId}/services")
     public List<ServiceDto> getPublicServicesForStudio(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long studioId) {

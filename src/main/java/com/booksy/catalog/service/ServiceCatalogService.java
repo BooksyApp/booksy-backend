@@ -226,6 +226,60 @@ public class ServiceCatalogService {
         serviceRepository.save(entity);
     }
 
+    /** UI2-HUBA-006: the archived (soft-deleted) services of a business, for the hub's archive filter. */
+    @Transactional(readOnly = true)
+    public List<ServiceDto> getArchivedServices(Long businessId) {
+        return toDtos(serviceRepository.findByBusinessIdAndIsActiveFalse(businessId));
+    }
+
+    /** Bring an archived service back. Rejected if an active service already uses the same name. */
+    @Transactional
+    public ServiceDto restoreService(Long id, Long businessId) {
+        ServiceEntity entity = ownedService(id, businessId);
+        requireUniqueServiceName(businessId, entity.getName(), id);
+        entity.setIsActive(true);
+        return toDto(serviceRepository.save(entity));
+    }
+
+    /** True when the service appears on any appointment or sale line (history must stay intact). */
+    private boolean hasHistory(Long id) {
+        Integer n = jdbc.queryForObject(
+            "SELECT (SELECT COUNT(*) FROM appointments WHERE service_id = ? OR package_service_id = ?)"
+                + " + (SELECT COUNT(*) FROM sale_items WHERE service_id = ?)", Integer.class, id, id, id);
+        return n != null && n > 0;
+    }
+
+    /** Hard delete: only for a service that was never booked or sold; otherwise 409 (archive instead). */
+    @Transactional
+    public void deleteServicePermanently(Long id, Long businessId) {
+        ServiceEntity entity = ownedService(id, businessId);
+        if (hasHistory(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "SERVICE_HAS_HISTORY");
+        }
+        try {
+            serviceRepository.delete(entity);
+            serviceRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "SERVICE_HAS_HISTORY");
+        }
+    }
+
+    /** Whether a service can be hard-deleted (drives the hub's confirm dialog). */
+    @Transactional(readOnly = true)
+    public boolean canDeletePermanently(Long id, Long businessId) {
+        ownedService(id, businessId);
+        return !hasHistory(id);
+    }
+
+    private ServiceEntity ownedService(Long id, Long businessId) {
+        ServiceEntity entity = serviceRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service not found: " + id));
+        if (!businessId.equals(entity.getBusinessId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your service");
+        }
+        return entity;
+    }
+
     @Transactional
     /** #275: reject a create/rename that collides with another active service's name in the business. */
     private void requireUniqueServiceName(Long businessId, String name, Long excludeId) {
