@@ -33,7 +33,8 @@ public class StaffService {
     /**
      * Fetch a single active staff member by ID, including their working hours.
      */
-    @Transactional(readOnly = true)
+    // noRollbackFor: StaffDirectoryApiImpl.findStaff swallows the 404; it must not poison the caller's tx.
+    @Transactional(readOnly = true, noRollbackFor = ResponseStatusException.class)
     public StaffDto getById(Long id) {
         log.debug("Fetching staff with id={}", id);
         Staff staff = staffRepository.findByIdAndIsActiveTrue(id)
