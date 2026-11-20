@@ -153,7 +153,8 @@ public class RotaController {
     }
 
     @PutMapping("/payroll/{runId}/lines/{lineId}")
-    @IdsOut(PublicIdKind.PAYROLL_LINE)
+    // Returns the whole run (like approve/paid), so its own id is a run id and its lines nest.
+    @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})
     public Map<String, Object> adjustLine(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId,
                                           @PathVariable @IdOf(PublicIdKind.PAYROLL_LINE) long lineId, @RequestBody AdjustRequest body) {
         return payroll.adjust(businessId, runId, lineId, body.amount(), body.note());
