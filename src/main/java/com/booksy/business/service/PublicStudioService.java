@@ -594,7 +594,26 @@ public class PublicStudioService {
                 jdbcTemplate.queryForList("SELECT brand_color FROM businesses WHERE id = ?", String.class, studioId)
                         .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null),
                 ilk100LiveOf(List.of(row.id())).contains(row.id()) ? "live" : null,
-                healthSafetyOf(studioId), healthSafetyNoteOf(studioId)));
+                healthSafetyOf(studioId), healthSafetyNoteOf(studioId),
+                closuresOf(studioId)));
+    }
+
+    /** UI2-HUBA-038: closures and custom-hours days that have not ended yet; empty on any lookup failure. */
+    private List<PublicStudioDetailDto.Closure> closuresOf(long studioId) {
+        try {
+            return jdbcTemplate.query(
+                    "SELECT start_date, end_date, is_closed, open_time, close_time FROM business_hours_exceptions "
+                            + "WHERE business_id = ? AND end_date >= CURRENT_DATE ORDER BY start_date LIMIT 60",
+                    (rs, i) -> new PublicStudioDetailDto.Closure(
+                            rs.getDate("start_date").toString(), rs.getDate("end_date").toString(),
+                            rs.getBoolean("is_closed"),
+                            rs.getTime("open_time") == null ? null : rs.getTime("open_time").toString().substring(0, 5),
+                            rs.getTime("close_time") == null ? null : rs.getTime("close_time").toString().substring(0, 5)),
+                    studioId);
+        } catch (org.springframework.dao.DataAccessException e) {
+            log.debug("Closures lookup skipped: {}", e.toString());
+            return List.of();
+        }
     }
 
     /**

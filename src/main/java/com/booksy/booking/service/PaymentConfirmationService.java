@@ -662,7 +662,13 @@ public class PaymentConfirmationService {
         // money (points spent on this bill earn nothing), once the sale is real.
         Long earner = clientIdForBenefits != null ? Long.valueOf(clientIdForBenefits)
                 : linkedClientId(toIntOrNull(body.get("appointmentId")), businessId);
-        if (earner != null && earner > 0) {
+        // UI2-WEBB-039: selling a gift card / membership earns no points and no stamp (the money is
+        // earned when the card is spent on a service); a mixed bill still earns.
+        boolean onlyStoredValue = !items.isEmpty() && items.stream().allMatch(it -> {
+            BigDecimal ga = MoneyUtils.toBigDecimalOrNull(it.get("giftCardAmount"));
+            return toLongOrNull(it.get("membershipId")) != null || (ga != null && ga.signum() > 0);
+        });
+        if (earner != null && earner > 0 && !onlyStoredValue) {
             try {
                 long earned = loyaltyApi.earnForSale(businessId, earner, tendered.subtract(paidInPoints), saleId,
                         toIntOrNull(body.get("appointmentId")) == null ? null
@@ -680,7 +686,7 @@ public class PaymentConfirmationService {
         // The stamp card: this visit counts, and it counts once, after the sale is real — and
         // only when something was paid. The free visit a card gave used to stamp the card
         // again, so it paid out a third of the next reward on its own.
-        if (clientIdForBenefits != null && tendered.signum() > 0) {
+        if (clientIdForBenefits != null && tendered.signum() > 0 && !onlyStoredValue) {
             try {
                 loyaltyApi.recordVisit(businessId, clientIdForBenefits);
             } catch (Exception e) {

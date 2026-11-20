@@ -67,5 +67,10 @@ public record PublicStudioDetailDto(
         /** FG-W3-08: ticked health and safety practices (HealthSafety codes). */
         List<String> healthSafety,
         /** FG-W3-08: the salon's own note on health and safety, or null. */
-        String healthSafetyNote
-) {}
+        String healthSafetyNote,
+        /** UI2-HUBA-038: upcoming closures / custom-hours days (business_hours_exceptions), so the page can say "closed". */
+        List<Closure> closures
+) {
+    /** One exception: a closed range, or (closed=false) custom open/close times on those dates. */
+    public record Closure(String startDate, String endDate, boolean closed, String openTime, String closeTime) {}
+}
