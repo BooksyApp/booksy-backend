@@ -227,6 +227,11 @@ public class BusinessService {
     }
 
     public Map<String, Object> updateBusiness(Long id, BusinessUpdateRequest req) {
+        // UI2-HUBA-013: a salon must keep at least one payment method for the till
+        if (req.acceptedPaymentMethods() != null
+                && req.acceptedPaymentMethods().replace(",", "").isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one payment method is required");
+        }
         // A category, when sent, must be a real one (blank would silently keep the old value
         // through COALESCE, so it is refused instead). Absent = unchanged.
         String category = null;
