@@ -58,6 +58,14 @@ public class ShopOrderService {
     private final ProductApi products;
     private final PlatformMessageApi messages;
 
+
+    private com.booksy.payment.api.SettlementApi settlementApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSettlementApi(com.booksy.payment.api.SettlementApi settlementApi) {
+        this.settlementApi = settlementApi;
+    }
+
     public ShopOrderService(JdbcTemplate jdbc, PaymentService payments, ClientBalanceService balances,
                             ClientService clients, RedirectUrlValidator redirects, ProductApi products,
                             PlatformMessageApi messages) {
@@ -242,6 +250,12 @@ public class ShopOrderService {
         }
         jdbc.update("UPDATE shop_orders SET status = 'PAID', paid_at = NOW(), stripe_payment_intent = COALESCE(?, stripe_payment_intent) "
                 + "WHERE id = ? AND status = 'PENDING_PAYMENT'", intent, orderId);
+        // Only the card part went to booqi (a wallet part is the salon's own client credit): booqi owes it
+        // to the salon minus commission. Idempotent on the order.
+        if (settlementApi != null) {
+            Long business = jdbc.queryForObject("SELECT business_id FROM shop_orders WHERE id = ?", Long.class, orderId);
+            settlementApi.recordOnlinePayment(business, null, intent, "shop:" + publicId, card);
+        }
         notifyPaid(orderId);
     }
 

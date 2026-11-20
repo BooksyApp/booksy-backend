@@ -1,4 +1,4 @@
-package com.booksy.payment.wallet;
+package com.booksy.platform.settlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.booksy.booking.service.PaymentService;
 import com.booksy.booking.service.PaymentWebhookService;
+import com.booksy.payment.wallet.SettlementService;
 
 /**
  * Online payments: booqi collects, then owes the salon gross minus commission. Commission math and
@@ -55,6 +56,9 @@ class OnlineCommissionTest {
     @Autowired SettlementService settlement;
     @Autowired PaymentWebhookService webhook;
     @Autowired PaymentService payments;
+    @Autowired com.booksy.booking.service.OnlinePurchaseWebhook purchases;
+    @Autowired com.booksy.booking.service.ShopOrderService shop;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper mapper;
     @Autowired com.booksy.booking.service.PaymentConfirmationService confirmation;
 
     private static final long SALON = 9811;
@@ -211,5 +215,55 @@ class OnlineCommissionTest {
         Map<String, Object> out = confirmation.confirmPayment(body, "k-salon-" + System.nanoTime());
         assertThat(out.get("saleId")).isNotNull();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM settlement_items WHERE business_id = ?", Integer.class, SALON)).isZero();
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode session(String type, String key, String id, String intent, long cents) throws Exception {
+        return mapper.readTree("{\"id\":\"cs_" + id + "\",\"payment_status\":\"paid\",\"payment_intent\":\"" + intent
+                + "\",\"amount_total\":" + cents + ",\"metadata\":{\"paymentType\":\"" + type + "\",\"" + key + "\":\"" + id + "\"}}");
+    }
+
+    @Test
+    void giftCardPaidOnlineBooksPayableOnceAndRefundOffsetsIt() throws Exception {
+        String id = java.util.UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO gift_card_orders (public_id, business_id, buyer_email, amount, currency, recipient_name, recipient_email) "
+                + "VALUES (?::uuid, ?, 'b@test.invalid', 60.00, 'AZN', 'Friend', 'f@test.invalid')", id, SALON);
+        var ev = session("giftcard", "giftCardOrderId", id, "pi_gift", 6000);
+        purchases.handle("checkout.session.completed", ev);
+        purchases.handle("checkout.session.completed", ev);                                   // redelivery
+        purchases.handle("checkout.session.async_payment_succeeded", ev);                     // another event, same order
+        Map<String, Object> r = only("PAYMENT");
+        assertThat(bd(r.get("gross_amount"))).isEqualTo(new BigDecimal("60.00"));
+        assertThat(bd(r.get("commission_amount"))).isEqualTo(new BigDecimal("6.00"));
+        assertThat(bd(r.get("net_amount"))).isEqualTo(new BigDecimal("54.00"));
+        assertThat(r.get("payment_ref")).isEqualTo("gift:" + id);
+
+        payments.refund("pi_gift", new BigDecimal("30.00"), "half back", "k-gift");
+        Map<String, Object> rf = only("REFUND");
+        assertThat(bd(rf.get("gross_amount"))).isEqualTo(new BigDecimal("-30.00"));
+        assertThat(bd(rf.get("commission_amount"))).isEqualTo(new BigDecimal("-3.00"));
+        assertThat(jdbc.queryForObject("SELECT SUM(net_amount) FROM settlement_items WHERE business_id = ?", BigDecimal.class, SALON))
+                .isEqualByComparingTo("27.00");
+    }
+
+    @Test
+    void shopOrderPaidOnlineBooksOnlyTheCardPartAndCancelOffsetsIt() throws Exception {
+        String id = java.util.UUID.randomUUID().toString();
+        // total 50 = 10 salon credit (wallet) + 40 by card: only the 40 reached booqi
+        jdbc.update("INSERT INTO shop_orders (public_id, business_id, buyer_email, total, wallet_amount, card_amount, currency, status) "
+                + "VALUES (?::uuid, ?, 'b@test.invalid', 50.00, 10.00, 40.00, 'AZN', 'PENDING_PAYMENT')", id, SALON);
+        var ev = session("shop_order", "shopOrderId", id, "pi_shop", 4000);
+        purchases.handle("checkout.session.completed", ev);
+        purchases.handle("checkout.session.completed", ev);
+        Map<String, Object> r = only("PAYMENT");
+        assertThat(bd(r.get("gross_amount"))).isEqualTo(new BigDecimal("40.00"));
+        assertThat(bd(r.get("commission_amount"))).isEqualTo(new BigDecimal("4.00"));
+        assertThat(bd(r.get("net_amount"))).isEqualTo(new BigDecimal("36.00"));
+        assertThat(r.get("payment_ref")).isEqualTo("shop:" + id);
+
+        shop.cancel(SALON, java.util.UUID.fromString(id));                                    // refunds the card part
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(net_amount),0) FROM settlement_items WHERE business_id = ?",
+                BigDecimal.class, SALON)).isEqualByComparingTo("0");
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(commission_amount),0) FROM settlement_items WHERE business_id = ?",
+                BigDecimal.class, SALON)).isEqualByComparingTo("0");
     }
 }

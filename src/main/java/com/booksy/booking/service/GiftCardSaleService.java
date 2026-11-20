@@ -43,6 +43,14 @@ public class GiftCardSaleService {
     private final StoredValueApi storedValue;
     private final PlatformMessageApi messages;
 
+
+    private com.booksy.payment.api.SettlementApi settlementApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSettlementApi(com.booksy.payment.api.SettlementApi settlementApi) {
+        this.settlementApi = settlementApi;
+    }
+
     public GiftCardSaleService(JdbcTemplate jdbc, PaymentService payments, OnlineSalesSettingsService settings,
                                RedirectUrlValidator redirects, StoredValueApi storedValue, PlatformMessageApi messages) {
         this.jdbc = jdbc;
@@ -124,6 +132,11 @@ public class GiftCardSaleService {
         long businessId = ((Number) o.get("business_id")).longValue();
         BigDecimal amount = (BigDecimal) o.get("amount");
         String recipientEmail = (String) o.get("recipient_email");
+        // The card was paid to booqi: booqi owes the salon that amount minus commission (idempotent on the order).
+        if (settlementApi != null) {
+            settlementApi.recordOnlinePayment(businessId, null, object.path("payment_intent").asText(null),
+                    "gift:" + publicId, amount);
+        }
         long cardId = storedValue.issueOnlineGiftCard(businessId, amount, recipientEmail, orderId);
         jdbc.update("UPDATE gift_card_orders SET gift_card_id = ? WHERE id = ?", cardId, orderId);
         String salon = jdbc.queryForObject("SELECT name FROM businesses WHERE id = ?", String.class, businessId);

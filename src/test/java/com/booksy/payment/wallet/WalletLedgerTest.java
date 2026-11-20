@@ -172,7 +172,7 @@ class WalletLedgerTest {
 
     @Test
     void payoutBatchMarksPaidWithCommission() {
-        jdbc.update("UPDATE platform_settings SET value = '10' WHERE key = 'wallet.commission_percent'");
+        jdbc.update("UPDATE platform_settings SET value = '10' WHERE key = 'platform.commission_percent'");
         try {
             fund("100.00");
             String code = (String) wallets.newPayCode(EMAIL).get("code");
@@ -186,7 +186,7 @@ class WalletLedgerTest {
             wallets.refundSale(778L, new BigDecimal("10.00"), "r1");
             assertThat(settlement.pending(9801)).isEqualByComparingTo("-9.00");
         } finally {
-            jdbc.update("UPDATE platform_settings SET value = '0' WHERE key = 'wallet.commission_percent'");
+            jdbc.update("UPDATE platform_settings SET value = '0' WHERE key = 'platform.commission_percent'");
         }
     }
 
