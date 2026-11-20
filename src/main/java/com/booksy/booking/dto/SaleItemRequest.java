@@ -16,5 +16,18 @@ public record SaleItemRequest(
         Integer quantity,
         BigDecimal unitPrice,
         @Size(max = 50) String duration,
-        String notes
-) {}
+        String notes,
+        // A PRODUCT line names the shelf item here (the hub sends productId, never a serviceId).
+        // serviceId is a SERVICE-kind public id, so a product id there is rejected as 404.
+        @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.PRODUCT) Integer productId
+) {
+    public SaleItemRequest(Integer serviceId, String serviceName, String serviceType, Integer quantity,
+                           BigDecimal unitPrice, String duration, String notes) {
+        this(serviceId, serviceName, serviceType, quantity, unitPrice, duration, notes, null);
+    }
+
+    /** The catalogue id this line carries: the product for a PRODUCT line, else the service. */
+    public Integer catalogId() {
+        return "PRODUCT".equalsIgnoreCase(serviceType) && productId != null ? productId : serviceId;
+    }
+}

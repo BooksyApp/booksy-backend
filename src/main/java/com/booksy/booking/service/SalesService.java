@@ -149,6 +149,15 @@ public class SalesService {
     // ── create ───────────────────────────────────────────────────────────
 
     @Transactional
+    private java.time.ZoneId salonZone(long businessId) {
+        try {
+            String tz = jdbc.queryForObject("SELECT timezone FROM businesses WHERE id = ?", String.class, businessId);
+            return tz == null || tz.isBlank() ? java.time.ZoneOffset.UTC : java.time.ZoneId.of(tz);
+        } catch (Exception e) {
+            return java.time.ZoneOffset.UTC;
+        }
+    }
+
     public Map<String, Object> create(SaleRequest req, String idemKey) {
         // #160: a retry with the same Idempotency-Key returns the already-created sale.
         var replay = idempotency.lookup("sale", idemKey);
@@ -158,9 +167,12 @@ public class SalesService {
         if (businessId <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
 
         LocalDateTime now = LocalDateTime.now();
-        String saleDate = req.saleDate() != null ? req.saleDate() : LocalDate.now().toString();
+        // The till's wall clock is the salon's, not the server's (UTC): a sale rung up at 01:00 in
+        // Baku belongs to that Baku day, and reports bucket it by this date/hour.
+        java.time.ZoneId salonZone = salonZone(businessId);
+        String saleDate = req.saleDate() != null ? req.saleDate() : LocalDate.now(salonZone).toString();
         String saleTime = req.saleTime() != null ? req.saleTime()
-                : LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"));
+                : LocalTime.now(salonZone).format(DateTimeFormatter.ofPattern("HH:mm"));
 
         // Compute totals from items
         List<SaleItemRequest> items = req.items() != null ? req.items() : List.of();
@@ -372,11 +384,11 @@ public class SalesService {
                 // Per line, because a salon selling treatments at one rate and retail at
                 // another has to show both on the same invoice.
                 BigDecimal lineRate = taxService.rateForService(taxProfile, item.serviceId() == null
-                        ? null : item.serviceId().longValue());
+                        ? null : item.serviceId().longValue());   // a product line has no service id: default rate
                 TaxService.TaxSplit lineTax = TaxService.split(
                         totalPrice, lineRate, taxProfile.pricesIncludeTax());
                 itemRows.add(new Object[]{
-                        saleId, toIntOrNull(item.serviceId()),
+                        saleId, toIntOrNull(item.catalogId()),
                         item.serviceName(), item.serviceType() != null ? item.serviceType() : "SERVICE",
                         qty, unitPrice, totalPrice,
                         item.duration(), item.notes(),
@@ -393,8 +405,8 @@ public class SalesService {
             // Decrement real stock through the published module boundary; a failure here
             // must never fail the checkout itself (see ProductApiImpl).
             for (SaleItemRequest item : items) {
-                if ("PRODUCT".equalsIgnoreCase(item.serviceType()) && item.serviceId() != null) {
-                    productApi.decrementStock(item.serviceId(), Math.max(1, toInt(item.quantity())));
+                if ("PRODUCT".equalsIgnoreCase(item.serviceType()) && item.catalogId() != null) {
+                    productApi.decrementStock(item.catalogId(), Math.max(1, toInt(item.quantity())));
                 }
             }
 
