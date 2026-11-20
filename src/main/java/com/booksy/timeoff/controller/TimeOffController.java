@@ -74,16 +74,16 @@ public class TimeOffController {
     @PutMapping("/{id}/approve")
     public TimeOffItemDto approve(
             @PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id,
-            @RequestParam(defaultValue = "0") Long approvedBy) {
-        return timeOffService.approve(id, approvedBy);
+            @RequestParam(required = false) @IdOf(PublicIdKind.BUSINESS) Long approvedBy) {
+        return timeOffService.approve(id, approvedBy == null ? 0L : approvedBy);
     }
 
     /** POST /api/time-off/{id}/approve — alias for PUT (frontend compatibility) */
     @PostMapping("/{id}/approve")
     public TimeOffItemDto approvePost(
             @PathVariable @IdOf(PublicIdKind.TIME_OFF) Long id,
-            @RequestParam(defaultValue = "0") Long approvedBy) {
-        return timeOffService.approve(id, approvedBy);
+            @RequestParam(required = false) @IdOf(PublicIdKind.BUSINESS) Long approvedBy) {
+        return timeOffService.approve(id, approvedBy == null ? 0L : approvedBy);
     }
 
     @DeleteMapping("/{id}")
