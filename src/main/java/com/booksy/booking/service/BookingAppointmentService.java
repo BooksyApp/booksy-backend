@@ -60,7 +60,7 @@ public class BookingAppointmentService {
         // card at booking (V114). The calendar read neither, so a gift-card booking showed
         // "Paying with: At the salon" and the till asked for the full price.
         + "override_applied, override_reason, override_by, override_by_name, override_at, "
-        + "payment_preference, gift_card_code, promo_code, visit_id, package_service_id, package_step, package_party, package_lead, guest_name, client_answers, cancelled_by, cancellation_note, "
+        + "payment_preference, gift_card_code, promo_code, visit_id, series_id, package_service_id, package_step, package_party, package_lead, guest_name, client_answers, cancelled_by, cancellation_note, "
         + "(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
         + " WHERE p.appointment_id = appointments.id AND p.refunded_at IS NULL "
         + " AND p.settled_sale_id IS NULL) AS prepaid_amount, "
@@ -126,6 +126,7 @@ public class BookingAppointmentService {
             a.setPromoCode(rs.getString("promo_code"));
             // Services booked together in one visit: the calendar groups them on this.
             a.setVisitId(rs.getObject("visit_id", java.util.UUID.class));
+            a.setSeriesId(rs.getObject("series_id", java.util.UUID.class));
             a.setPackageServiceId(rs.getObject("package_service_id", Long.class));
             a.setPackageStep(rs.getObject("package_step", Integer.class));
             a.setPackageParty(rs.getObject("package_party", Integer.class));
@@ -364,6 +365,7 @@ public class BookingAppointmentService {
             args.add(override == null ? null : override.userId()); args.add(override == null ? null : override.userName());
             args.add(override == null ? null : Timestamp.valueOf(override.at()));
             args.add(a.getVisitId()); // H-01: null unless one service of a multi-service visit
+            args.add(a.getSeriesId()); // recurring series, else null
             String guard = "";
             if (override == null) {
                 guard = "WHERE NOT EXISTS ("
@@ -377,8 +379,8 @@ public class BookingAppointmentService {
                 "INSERT INTO appointments (business_id, staff_id, client_id, service_id, appointment_date, start_time, end_time, "
                 + "status, payment_status, created_at, updated_at, service_name, client_name, client_phone, client_email, price, "
                 + "color, notes, idempotency_key, override_applied, override_reason, override_by, override_by_name, override_at, "
-                + "visit_id, booking_source) "
-                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hub' "
+                + "visit_id, series_id, booking_source) "
+                + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hub' "
                 + guard + "RETURNING id",
                 Number.class, args.toArray());
         } catch (EmptyResultDataAccessException e) {
@@ -526,6 +528,13 @@ public class BookingAppointmentService {
                 "SELECT a.id, a.status, a.payment_status, a.start_time, a.end_time, a.price, a.service_name "
                 + "FROM appointments a WHERE a.visit_id = ? AND a.id <> ? ORDER BY a.start_time, a.id",
                 visitId, excludingId);
+    }
+
+    /** The not-yet-cancelled, not-yet-past occurrences of a series in this salon (ids + dates). */
+    public List<java.util.Map<String, Object>> remainingInSeries(long businessId, java.util.UUID seriesId, java.time.LocalDate onOrAfter) {
+        return jdbc.queryForList("SELECT id, appointment_date, start_time, status, payment_status FROM appointments "
+                + "WHERE series_id = ? AND business_id = ? AND status <> 'CANCELLED' AND appointment_date >= ? "
+                + "ORDER BY appointment_date, start_time", seriesId, businessId, onOrAfter);
     }
 
     /** The salon cancelled it: record who, when, and the message it gave the customer (<= 500). */

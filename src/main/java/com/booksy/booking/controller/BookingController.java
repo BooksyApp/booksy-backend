@@ -205,6 +205,7 @@ public class BookingController {
         }
 
         Appointment created = toAppointment(0L, request);
+        created.setSeriesId(request.seriesId());
         // #251/#273: the service must exist for this business and be active — a foreign or
         // deactivated serviceId is a 422, never a silent fallback to the client's price.
         ServiceSnapshot snapshot = appointments.serviceSnapshot(created.getBusinessId(), created.getServiceId());
@@ -532,6 +533,59 @@ public class BookingController {
         }
     }
 
+    /**
+     * Recurring booking, step 1: every date's schedule conflicts, before anything is saved.
+     * {@code conflicts} is empty for a date that is free.
+     */
+    @PostMapping("/series-preview")
+    public Map<String, Object> previewSeries(@jakarta.validation.Valid @RequestBody SeriesPreviewRequest body) {
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (LocalDate d : body.dates()) {
+            BookingRequest r = new BookingRequest(body.businessId(), body.staffId(), null, body.serviceId(), d,
+                    body.startTime(), body.endTime(), null, null, null, null, null, null, null, null, null, null, null);
+            List<BookingConflict> c = collectConflicts(r, null);
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("date", d.toString());
+            row.put("conflicts", c);
+            rows.add(row);
+        }
+        return Map.of("dates", rows);
+    }
+
+    /** Cancel every not-yet-happened occurrence of a series (paid ones are left; refund them first). */
+    @PostMapping("/series/{seriesId}/cancel")
+    @Transactional
+    public Map<String, Object> cancelSeries(@PathVariable java.util.UUID seriesId,
+                                            @org.springframework.web.bind.annotation.RequestParam("businessId") long businessId,
+                                            @RequestBody(required = false) Map<String, Object> body) {
+        Object typed = body == null ? null : body.get("reason");
+        String note = typed == null ? null : String.valueOf(typed);
+        LocalDateTime now = com.booksy.booking.service.SalonClock.nowAt(jdbc, (int) businessId);
+        int cancelled = 0, skipped = 0;
+        for (Map<String, Object> o : appointments.remainingInSeries(businessId, seriesId, now.toLocalDate())) {
+            long id = ((Number) o.get("id")).longValue();
+            String st = String.valueOf(o.get("status"));
+            if ("COMPLETED".equals(st) || "PAID".equalsIgnoreCase(String.valueOf(o.get("payment_status")))) { skipped++; continue; }
+            Appointment existing = appointments.findById(id);
+            if (existing == null) continue;
+            String[] contact = appointments.contactDetails(id);
+            appointments.markCancelledBySalon(id, note);
+            existing.setStatus("CANCELLED");
+            publishAppointmentUpdate(existing);
+            afterCommitNewTx(() -> waitlist.onSlotFreed(existing.getBusinessId(), existing.getServiceId(),
+                    existing.getAppointmentDate(), existing.getStaffId(), existing.getStartTime()));
+            if (contact != null && contact[0] != null && !contact[0].isBlank()) {
+                final String said = note == null || note.isBlank() ? null : note.trim();
+                afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
+                        id, contact[0], existing.getClientName(), contact[1], existing.getServiceName(), null, null,
+                        existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
+                        existing.getPrice(), existing.getPreferredLocale(), said)));
+            }
+            cancelled++;
+        }
+        return Map.of("cancelled", cancelled, "skipped", skipped);
+    }
+
     /** FG-W3-01: the package's own name for a message about a package visit; the service name otherwise. */
     private String packageDisplayName(Appointment a) {
         if (a.getPackageServiceId() == null) return a.getServiceName();
@@ -685,7 +739,7 @@ public class BookingController {
             com.booksy.booking.service.PackagePlanner.Segment sg, java.util.UUID visitId) {
         return new BookingRequest(r.businessId(), (int) sg.staffId(), r.clientId(), (int) sg.serviceId(),
                 r.appointmentDate(), sg.start(), sg.end(), r.clientName(), r.clientPhone(), r.clientEmail(),
-                null, null, r.notes(), null, r.override(), visitId, visitId != null ? Boolean.TRUE : null);
+                null, null, r.notes(), null, r.override(), visitId, visitId != null ? Boolean.TRUE : null, null);
     }
 
     private void settleFee(long bookingId, String customerEmail, java.math.BigDecimal fee) {
@@ -894,7 +948,19 @@ public class BookingController {
             // same client-generated visitId, so it groups exactly like a web cart (#281).
             java.util.UUID visitId,
             // H-01: more services of this visit follow — hold the customer's confirmation.
-            Boolean visitPending
+            Boolean visitPending,
+            // Recurring booking: every occurrence the hub creates carries the same client-generated id.
+            java.util.UUID seriesId
+    ) {}
+
+    /** Body of {@code POST /api/bookings/series-preview}: one slot, checked on every date. */
+    public record SeriesPreviewRequest(
+            @jakarta.validation.constraints.Positive @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) int businessId,
+            @jakarta.validation.constraints.PositiveOrZero @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.STAFF) int staffId,
+            @jakarta.validation.constraints.Positive @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) int serviceId,
+            @jakarta.validation.constraints.NotNull LocalTime startTime,
+            @jakarta.validation.constraints.NotNull LocalTime endTime,
+            @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 52) List<LocalDate> dates
     ) {}
 
     /**
