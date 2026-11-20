@@ -17,6 +17,12 @@ public class OnlinePurchaseWebhook {
     private final GiftCardSaleService giftCards;
     private final WalletService wallet;
     private final ShopOrderService shop;
+    private com.booksy.payment.api.WalletApi booqiWallet;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setBooqiWallet(com.booksy.payment.api.WalletApi booqiWallet) {
+        this.booqiWallet = booqiWallet;
+    }
 
     public OnlinePurchaseWebhook(GiftCardSaleService giftCards, WalletService wallet, ShopOrderService shop) {
         this.giftCards = giftCards;
@@ -25,7 +31,8 @@ public class OnlinePurchaseWebhook {
     }
 
     static boolean isOnlinePurchase(String paymentType) {
-        return "giftcard".equals(paymentType) || "wallet_topup".equals(paymentType) || "shop_order".equals(paymentType);
+        return "giftcard".equals(paymentType) || "wallet_topup".equals(paymentType) || "shop_order".equals(paymentType)
+                || "booqi_wallet_topup".equals(paymentType);
     }
 
     /** @return true when the event belonged to one of the online products and was handled here */
@@ -41,6 +48,13 @@ public class OnlinePurchaseWebhook {
                 return true;
             }
             switch (type) {
+                case "booqi_wallet_topup" -> {
+                    if (booqiWallet != null) {
+                        booqiWallet.onTopupPaid(object.path("id").asText(null),
+                                object.path("metadata").path("topupRef").asText(null),
+                                java.math.BigDecimal.valueOf(object.path("amount_total").asLong(0), 2));
+                    }
+                }
                 case "giftcard" -> giftCards.onPaid(object);
                 case "wallet_topup" -> wallet.onPaid(object);
                 default -> shop.onPaid(object);

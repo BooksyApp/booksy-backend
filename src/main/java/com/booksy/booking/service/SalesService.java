@@ -174,7 +174,55 @@ public class SalesService {
         }
     }
 
+    private com.booksy.payment.api.WalletApi walletApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletApi(com.booksy.payment.api.WalletApi walletApi) {
+        this.walletApi = walletApi;
+    }
+
+    /**
+     * A till sale, possibly paid in part or in full from the customer's booqi wallet. The wallet is
+     * debited first (code check, balance check, payable to the salon), then the sale is recorded;
+     * if recording fails the debit is given back, so money never leaves a wallet without a sale.
+     */
     public Map<String, Object> create(SaleRequest req, String idemKey) {
+        List<SaleRequest.SalePaymentRequest> wallet = req.payments() == null ? List.of() : req.payments().stream()
+                .filter(t -> t.method() != null && "BOOQI_WALLET".equalsIgnoreCase(t.method())).toList();
+        if (wallet.isEmpty()) return createInner(req, idemKey);
+        var replay = idempotency.lookup("sale", idemKey);
+        if (replay.isPresent()) return getById(replay.get());
+        if (walletApi == null || !walletApi.isEnabled()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+        if (wallet.size() > 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "One booqi wallet payment per sale");
+        if (req.businessId() == null || req.businessId() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "businessId is required");
+        }
+        BigDecimal walletAmount = MoneyUtils.toBigDecimal(wallet.get(0).amount());
+        BigDecimal billTotal = (req.items() == null ? List.<SaleItemRequest>of() : req.items()).stream()
+                .map(i -> MoneyUtils.toBigDecimal(i.unitPrice()).multiply(BigDecimal.valueOf(Math.max(1, toInt(i.quantity())))))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .subtract(MoneyUtils.toBigDecimal(req.discountAmount())).add(MoneyUtils.toBigDecimal(req.tipAmount()));
+        if (walletAmount.signum() <= 0 || walletAmount.compareTo(billTotal.add(new BigDecimal("0.01"))) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wallet amount must be above 0 and not above the bill");
+        }
+        var charge = walletApi.chargeByCode(req.businessId(), wallet.get(0).reference(), walletAmount, idemKey);
+        Map<String, Object> created;
+        try {
+            created = createInner(req, idemKey);
+        } catch (RuntimeException e) {
+            walletApi.reverseCharge(charge.txnId(), "Sale could not be recorded");
+            throw e;
+        }
+        long saleId = ((Number) created.get("id")).longValue();
+        walletApi.attachSale(charge.txnId(), saleId);
+        // The code was single-use and is spent; keep the wallet transaction on the tender instead.
+        jdbc.update("UPDATE sale_payments SET reference = ? WHERE sale_id = ? AND method = 'BOOQI_WALLET'",
+                "WALLET:" + charge.txnId(), saleId);
+        created.put("walletCustomer", charge.customerName());
+        return created;
+    }
+
+    private Map<String, Object> createInner(SaleRequest req, String idemKey) {
         // #160: a retry with the same Idempotency-Key returns the already-created sale.
         var replay = idempotency.lookup("sale", idemKey);
         if (replay.isPresent()) return getById(replay.get());
@@ -500,6 +548,11 @@ public class SalesService {
         int salesRows = jdbc.update("UPDATE sales SET status = 'CANCELLED', updated_at = ? WHERE id = ?", now, id);
 
         if (salesRows > 0) {
+            // A voided sale paid from a booqi wallet gives the customer's money back to the wallet.
+            if (walletApi != null) {
+                java.math.BigDecimal back = walletApi.refundableOnSale(id);
+                if (back.signum() > 0) walletApi.refundSale(id, back, "cancel:" + id);
+            }
             // #242: a cancelled sale must reconcile the money — refund a linked paid
             // booking and cancel its commissions.
             java.util.LinkedHashSet<Long> toRevert = new java.util.LinkedHashSet<>();

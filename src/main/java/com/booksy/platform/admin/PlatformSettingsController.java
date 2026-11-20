@@ -98,6 +98,8 @@ public class PlatformSettingsController {
                 !"false".equalsIgnoreCase(settings.getOrDefault("signups.customers_open", "true")));
         out.put("businessSignupsOpen",
                 !"false".equalsIgnoreCase(settings.getOrDefault("signups.businesses_open", "true")));
+        // booqi-wide customer wallet: every client hides all wallet UI unless this is true.
+        out.put("walletEnabled", "true".equalsIgnoreCase(settings.getOrDefault("wallet.enabled", "false").trim()));
         out.put("defaultMap", Map.of(
                 "lat", Double.parseDouble(settings.getOrDefault("map.default_lat", "50.0614")),
                 "lng", Double.parseDouble(settings.getOrDefault("map.default_lng", "19.9366")),
@@ -162,6 +164,8 @@ public class PlatformSettingsController {
         } catch (Exception ignored) {
             // No flags table yet: every client falls back to its own defaults.
         }
+        // The wallet is opt-in: a client that cannot read this answer must show nothing of it.
+        resolved.put("booqi_wallet", "true".equalsIgnoreCase(settings.getOrDefault("wallet.enabled", "false").trim()));
         out.put("flags", resolved);
 
         return out;

@@ -55,6 +55,12 @@ public class PaymentConfirmationService {
     }
 
     private final ClientBalanceService clientBalances;
+    private com.booksy.payment.api.WalletApi walletApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletApi(com.booksy.payment.api.WalletApi walletApi) {
+        this.walletApi = walletApi;
+    }
 
     public PaymentConfirmationService(JdbcTemplate jdbc, CommissionApi commissionApi,
             WalkInAppointmentLinker appointmentLinker, com.booksy.growth.api.PromoApi promoApi,
@@ -513,6 +519,18 @@ public class PaymentConfirmationService {
                     clientBalances.spendCredit(businessId, clientIdForBenefits, amount, saleId, null);
                 }
                 reference = "Wallet";
+            } else if ("BOOQI_WALLET".equals(tMethod)) {
+                // The customer's booqi-wide wallet, authorised by the one-time code they showed. It is
+                // debited inside this transaction, so a failure later in the confirmation gives it back.
+                if (walletApi == null || !walletApi.isEnabled()) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
+                }
+                if (amount.signum() > 0) {
+                    com.booksy.payment.api.WalletApi.PosCharge charge = walletApi.chargeByCode(
+                            businessId, reference, amount, "pos-sale:" + saleId);
+                    walletApi.attachSale(charge.txnId(), saleId);
+                    reference = "WALLET:" + charge.txnId();
+                }
             } else if ("POINTS".equals(tMethod)) {
                 if (clientIdForBenefits == null) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

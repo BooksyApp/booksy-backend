@@ -58,6 +58,13 @@ public class SaleRefundService {
         this.audit = audit;
     }
 
+    private com.booksy.payment.api.WalletApi walletApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWalletApi(com.booksy.payment.api.WalletApi walletApi) {
+        this.walletApi = walletApi;
+    }
+
     /** What is left to refund on a sale, and whether it was paid online. */
     public Map<String, Object> summary(long saleId) {
         Map<String, Object> sale = loadSale(saleId);
@@ -150,6 +157,20 @@ public class SaleRefundService {
             throw bad("Refund " + amount + " is more than the " + refundable + " left to refund");
         }
 
+        // booqi wallet: whatever part of this sale was paid from a wallet goes back to that wallet
+        // (and the salon's payable is offset), whatever method the caller picked. The rest, if the
+        // bill was mixed, goes back by the chosen method.
+        BigDecimal walletPart = BigDecimal.ZERO;
+        if (walletApi != null && intent == null) {
+            BigDecimal can = walletApi.refundableOnSale(saleId);
+            if (can.signum() > 0) {
+                walletPart = walletApi.refundSale(saleId, amount.min(can),
+                        saleId + ":" + refunded.toPlainString() + ":" + amount.toPlainString());
+            }
+        }
+        BigDecimal otherPart = amount.subtract(walletPart);
+        if (walletPart.signum() > 0 && otherPart.signum() == 0) method = "BOOQI_WALLET";
+
         // Money first: if Stripe refuses, nothing below is recorded (the 502 rolls the transaction back).
         // The idempotency key makes a retried request after a timeout reuse the same Stripe refund.
         String stripeRefundId = intent == null ? null
@@ -170,15 +191,21 @@ public class SaleRefundService {
                 productApi.restoreStock(businessId, l.productId(), l.quantity());
             }
         }
-        jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?, ?, ?, ?)",
-                saleId, method, amount.negate(), "REFUND:" + refundId);
+        if (walletPart.signum() > 0) {
+            jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?, 'BOOQI_WALLET', ?, ?)",
+                    saleId, walletPart.negate(), "REFUND:" + refundId);
+        }
+        if (otherPart.signum() > 0) {
+            jdbc.update("INSERT INTO sale_payments (sale_id, method, amount, reference) VALUES (?, ?, ?, ?)",
+                    saleId, method, otherPart.negate(), "REFUND:" + refundId);
+        }
 
         if ("CASH".equals(method)) {
             // Cash handed back comes out of the open drawer, as a cash sale put it in.
-            writeCashOut(businessId, refundId, amount, actorStaffId);
+            writeCashOut(businessId, refundId, otherPart, actorStaffId);
         }
         if (giftCardCode != null) {
-            storedValue.refundGiftCard(businessId, giftCardCode, amount);
+            storedValue.refundGiftCard(businessId, giftCardCode, otherPart);
         }
         reverseCommissions(businessId, saleId, lines);
 
