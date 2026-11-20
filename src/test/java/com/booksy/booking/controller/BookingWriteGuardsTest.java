@@ -55,7 +55,7 @@ class BookingWriteGuardsTest {
     private static BookingController.BookingRequest req(int businessId, int serviceId, java.util.UUID visitId) {
         return new BookingController.BookingRequest(businessId, 0, null, serviceId,
                 LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
-                "A", null, null, null, null, null, null, null, visitId, null);
+                "A", null, null, null, null, null, null, null, visitId, null, null);
     }
 
     @Test
@@ -65,7 +65,7 @@ class BookingWriteGuardsTest {
                 .thenReturn(new ServiceSnapshot("Cut", java.math.BigDecimal.TEN));
         BookingController.BookingRequest first = new BookingController.BookingRequest(1, 0, null, 5,
                 LocalDate.now().plusDays(2), LocalTime.of(10, 0), LocalTime.of(11, 0),
-                "A", null, "a@x.test", null, null, null, null, null, visit, true);
+                "A", null, "a@x.test", null, null, null, null, null, visit, true, null);
         controller.createBooking(first, null, null);
         verify(notifications, org.mockito.Mockito.never()).bookingConfirmed(any());
         controller.createBooking(req(1, 5, visit), null, null);
