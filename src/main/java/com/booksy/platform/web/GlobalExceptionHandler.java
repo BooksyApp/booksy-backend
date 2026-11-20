@@ -45,6 +45,13 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @Slf4j
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(CodedStatusException.class)
+    public ProblemDetail handleCoded(CodedStatusException ex) {
+        ProblemDetail pd = handleResponseStatus(ex);
+        pd.setProperty("code", ex.getCode());
+        return pd;
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ProblemDetail handleResponseStatus(ResponseStatusException ex) {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());

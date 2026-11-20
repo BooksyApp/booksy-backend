@@ -251,16 +251,16 @@ public class StaffService {
             staffRepository.findFirstByBusinessIdAndEmailIgnoreCaseAndIsActiveTrue(businessId, email.trim())
                     .filter(s -> !s.getId().equals(excludeId))
                     .ifPresent(s -> {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT,
-                                "A staff member with this email already exists");
+                        throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                                "A staff member with this email already exists", "STAFF_EMAIL_EXISTS");
                     });
         }
         if (phone != null && !phone.isBlank()) {
             staffRepository.findFirstByBusinessIdAndPhoneAndIsActiveTrue(businessId, phone.trim())
                     .filter(s -> !s.getId().equals(excludeId))
                     .ifPresent(s -> {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT,
-                                "A staff member with this phone already exists");
+                        throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                                "A staff member with this phone already exists", "STAFF_PHONE_EXISTS");
                     });
         }
     }
