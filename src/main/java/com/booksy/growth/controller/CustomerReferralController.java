@@ -137,6 +137,9 @@ public class CustomerReferralController {
 
         Map<String, Object> use = new HashMap<>();
         use.put("code", referralCode.get("code"));
+        // SEC-21 made ReferralService.use() demand the caller's businessId; this path builds the
+        // map itself and never set it, so every customer redeem answered 400 "businessId is required".
+        use.put("businessId", businessId);
         use.put("userId", userId);
         use.put("referredClientId", clientId);
         return referrals.use(use);
