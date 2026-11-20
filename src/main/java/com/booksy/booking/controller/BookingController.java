@@ -255,7 +255,7 @@ public class BookingController {
         // Booking someone in ends their wait. Without this they stayed on the list and
         // were emailed "a slot opened" on every later cancellation — for an appointment
         // they already have.
-        afterCommit(() -> waitlist.closeForBooking(
+        afterCommitNewTx(() -> waitlist.closeForBooking(
                 created.getBusinessId(), request.clientEmail(), created.getServiceId()));
         return created;
     }
@@ -326,7 +326,7 @@ public class BookingController {
         if (!"CANCELLED".equals(oldStatus) && oldDate != null && oldStart != null
                 && (oldStaff != updated.getStaffId() || !oldDate.equals(updated.getAppointmentDate())
                         || !oldStart.equals(updated.getStartTime()))) {
-            afterCommit(() -> waitlist.onSlotFreed(existing.getBusinessId(), oldService, oldDate, oldStaff, oldStart));
+            afterCommitNewTx(() -> waitlist.onSlotFreed(existing.getBusinessId(), oldService, oldDate, oldStaff, oldStart));
         }
         if (override != null && !sameSlot) {
             auditOverride(updated, "PUT", "/api/bookings/" + bookingId, 200, conflicts, override);
@@ -335,6 +335,23 @@ public class BookingController {
         // Re-fetch so the response carries every field (clientPhone, paymentStatus, …).
         Appointment refreshed = appointments.findById(bookingId);
         publishAppointmentUpdate(refreshed != null ? refreshed : updated);
+
+        // qa-fix: a salon-side move (drag in the calendar / edit) used to tell the customer
+        // nothing, while the customer's own reschedule emails both sides.
+        boolean moved = oldDate != null && oldStart != null
+                && (!request.appointmentDate().equals(oldDate) || !request.startTime().equals(oldStart)
+                        || request.staffId() != oldStaff);
+        if (moved && !"CANCELLED".equals(oldStatus) && !"COMPLETED".equals(oldStatus)) {
+            String[] contact = appointments.contactDetails(bookingId);
+            Appointment after = refreshed != null ? refreshed : updated;
+            if (contact != null && contact[0] != null && !contact[0].isBlank()) {
+                afterCommit(() -> bookingNotifications.bookingRescheduled(new BookingNotification(
+                        bookingId, contact[0], after.getClientName(), contact[1],
+                        after.getServiceName(), null, null,
+                        after.getAppointmentDate(), after.getStartTime(), after.getEndTime(),
+                        after.getPrice(), after.getPreferredLocale())));
+            }
+        }
         return refreshed != null ? refreshed : updated;
     }
 
@@ -442,7 +459,7 @@ public class BookingController {
         appointments.markCancelledBySalon(bookingId, note);
         publishAppointmentUpdate(existing);
         // The salon's own cancellation frees the chair too: highlight / notify whoever is waiting for it.
-        afterCommit(() -> waitlist.onSlotFreed(existing.getBusinessId(), existing.getServiceId(),
+        afterCommitNewTx(() -> waitlist.onSlotFreed(existing.getBusinessId(), existing.getServiceId(),
                 existing.getAppointmentDate(), existing.getStaffId(), existing.getStartTime()));
 
         // FG-W6-02: "charge fee" ticked by the salon (off by default). The salon decided, so the fee is
@@ -803,6 +820,27 @@ public class BookingController {
      * #125: run {@code action} after the current transaction commits; if no transaction
      * is active (e.g. a read path), run it inline.
      */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager txManager;
+
+    /**
+     * qa-fix: work that writes (waitlist holds / status) must run in its OWN transaction when it is
+     * triggered from afterCommit — a REQUIRED method there joins the already-committed transaction,
+     * its writes are never committed, yet the email goes out (offer mailed, no hold, entry still WAITING).
+     */
+    private void afterCommitNewTx(Runnable action) {
+        afterCommit(() -> {
+            if (txManager == null) {
+                action.run();
+                return;
+            }
+            org.springframework.transaction.support.TransactionTemplate tt =
+                    new org.springframework.transaction.support.TransactionTemplate(txManager);
+            tt.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tt.executeWithoutResult(status -> action.run());
+        });
+    }
+
     private void afterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
