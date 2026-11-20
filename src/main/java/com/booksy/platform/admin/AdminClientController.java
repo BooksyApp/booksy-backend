@@ -9,11 +9,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -35,6 +37,51 @@ public class AdminClientController {
     public AdminClientController(JdbcTemplate jdbc, AuditLogService audit) {
         this.jdbc = jdbc;
         this.audit = audit;
+    }
+
+    private static final String SELECT = "SELECT c.id, c.business_id AS \"businessId\", b.name AS \"businessName\", c.first_name AS \"firstName\", "
+            + "c.last_name AS \"lastName\", c.email, c.phone, CAST(c.birthday AS text) AS birthday, c.notes, "
+            + "(SELECT COUNT(*) FROM appointments a WHERE a.client_id = c.id) AS appointments "
+            + "FROM clients c LEFT JOIN businesses b ON b.id = c.business_id ";
+
+    /** Search by name, phone or email across every salon (newest first, capped). */
+    @GetMapping
+    public List<Map<String, Object>> list(@RequestParam(required = false) String q, @RequestParam(defaultValue = "50") int limit) {
+        int cap = Math.max(1, Math.min(limit, 200));
+        String term = q == null ? "" : q.trim();
+        if (term.isEmpty()) return jdbc.queryForList(SELECT + "ORDER BY c.id DESC LIMIT ?", cap);
+        String like = "%" + term.toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        String digits = term.replaceAll("[^0-9]", "");
+        String phoneLike = "%" + (digits.isEmpty() ? "x" : digits) + "%";
+        return jdbc.queryForList(SELECT + "WHERE LOWER(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')) LIKE ? "
+                + "OR LOWER(COALESCE(c.email, '')) LIKE ? OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE ? "
+                + "ORDER BY c.id DESC LIMIT ?", like, like, phoneLike, cap);
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, Object> get(@PathVariable long id) {
+        requireClient(id);
+        return jdbc.queryForMap(SELECT + "WHERE c.id = ?", id);
+    }
+
+    /** What a merge would move: row counts per table for the duplicate, before anything is changed. */
+    @GetMapping("/merge-preview")
+    public Map<String, Object> mergePreview(@RequestParam long primaryId, @RequestParam long secondaryId) {
+        if (primaryId == secondaryId) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick two different clients");
+        Number bp = requireClient(primaryId), bs = requireClient(secondaryId);
+        if (bp.longValue() != bs.longValue()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clients belong to different salons");
+        }
+        List<String> tables = jdbc.queryForList("SELECT DISTINCT c.table_name FROM information_schema.columns c "
+                + "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' "
+                + "WHERE c.table_schema = current_schema() AND c.column_name = 'client_id' ORDER BY 1", String.class);
+        List<Map<String, Object>> moves = new ArrayList<>();
+        for (String table : tables) {
+            if (!table.matches("[a-z_0-9]+")) continue;
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE client_id = ?", Long.class, secondaryId);
+            if (n != null && n > 0) moves.add(Map.of("table", table, "rows", n));
+        }
+        return Map.of("primary", get(primaryId), "secondary", get(secondaryId), "moves", moves);
     }
 
     @PutMapping("/{id}")
