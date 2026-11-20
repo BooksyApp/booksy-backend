@@ -348,6 +348,14 @@ public class PlatformAdminService {
             // never touched — leaves the stored value alone.
             if (WRITE_ONLY_SETTINGS.contains(key) && !looksLikeCredential(key, value)) continue;
 
+            // The commission booqi keeps from online and wallet payments: a percentage from 0 to 100.
+            if (key.equals("platform.commission_percent") || key.equals("wallet.commission_percent")) {
+                value = value.trim().replace(',', '.');
+                if (!value.matches("^\\d{1,3}(\\.\\d{1,2})?$") || new java.math.BigDecimal(value).compareTo(new java.math.BigDecimal("100")) > 0) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST, "Commission must be a percentage from 0 to 100");
+                }
+            }
             // A-06: the support contact is printed on every legal page; refuse a broken one.
             if (key.equals("support.email") && !value.isBlank()
                     && !value.trim().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {

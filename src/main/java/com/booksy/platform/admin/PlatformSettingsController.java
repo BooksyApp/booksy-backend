@@ -166,6 +166,8 @@ public class PlatformSettingsController {
         }
         // The wallet is opt-in: a client that cannot read this answer must show nothing of it.
         resolved.put("booqi_wallet", "true".equalsIgnoreCase(settings.getOrDefault("wallet.enabled", "false").trim()));
+        // Money booqi collects for salons (online card payments, wallet) is owed to them: the payouts page exists while either is on.
+        resolved.put("booqi_payouts", (onlinePaymentsEnabled && stripe.isStripeEnabled()) || "true".equalsIgnoreCase(settings.getOrDefault("wallet.enabled", "false").trim()));
         out.put("flags", resolved);
 
         return out;

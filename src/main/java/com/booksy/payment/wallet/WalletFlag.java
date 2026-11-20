@@ -32,13 +32,24 @@ public class WalletFlag {
         if (!enabled()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found");
     }
 
+    /**
+     * The platform-wide commission on everything booqi pays out to salons: {@code
+     * platform.commission_percent}, falling back to the older {@code wallet.commission_percent},
+     * then 0. Out-of-range or unparsable values count as unset.
+     */
     public BigDecimal commissionPercent() {
+        BigDecimal p = percent("platform.commission_percent");
+        if (p == null) p = percent("wallet.commission_percent");
+        return p == null ? BigDecimal.ZERO.setScale(2) : p;
+    }
+
+    private BigDecimal percent(String key) {
         try {
-            BigDecimal p = new BigDecimal(setting("wallet.commission_percent"));
-            if (p.signum() < 0 || p.compareTo(new BigDecimal("100")) > 0) return BigDecimal.ZERO;
+            BigDecimal p = new BigDecimal(setting(key));
+            if (p.signum() < 0 || p.compareTo(new BigDecimal("100")) > 0) return null;
             return p.setScale(2, java.math.RoundingMode.HALF_UP);
         } catch (Exception e) {
-            return BigDecimal.ZERO.setScale(2);
+            return null;
         }
     }
 

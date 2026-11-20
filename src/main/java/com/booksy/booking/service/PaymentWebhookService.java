@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.growth.api.PromotionApi;
 import com.booksy.payment.api.CommissionApi;
+import com.booksy.payment.api.SettlementApi;
 import com.booksy.payment.api.StripeConnectApi;
 
 /**
@@ -251,6 +252,8 @@ public class PaymentWebhookService {
                                     + "AND (stripe_payment_intent IS NULL OR stripe_payment_intent = '')",
                                     paymentIntent, bookingId);
                         }
+                        // The deposit went to booqi: booqi owes it to the salon, minus commission.
+                        bookOnlinePayable(bookingId, paymentIntent, true);
                     } else {
                         log.info("Marked booking {} as PAID via Stripe webhook {}", bookingId, eventId);
                         // A booking that had a declined card and has now paid is no longer
@@ -274,6 +277,10 @@ public class PaymentWebhookService {
                                     + "is still correctly PAID) — Sales/Analytics/commissions will miss it "
                                     + "until reconciled", bookingId, e);
                         }
+                        // The payment went to booqi: booqi owes it to the salon, minus commission. Not
+                        // wrapped in a catch on purpose: a failed statement poisons this transaction
+                        // anyway, and a 500 makes Stripe redeliver so the payable is never lost.
+                        bookOnlinePayable(bookingId, paymentIntent, false);
                     }
                 }
             }
@@ -336,6 +343,35 @@ public class PaymentWebhookService {
             log.error("Error processing Stripe webhook {} — will 500 for redelivery", safeEventId(payload), ex);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Webhook processing failed");
         }
+    }
+
+    private SettlementApi settlementApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSettlementApi(SettlementApi settlementApi) {
+        this.settlementApi = settlementApi;
+    }
+
+    /**
+     * Books what booqi now owes the salon for an online payment it just collected (the webhook is
+     * the only caller, so only a Stripe-confirmed payment ever creates a payable). Keyed on the
+     * PaymentIntent and the booking, so a replayed event books nothing twice. Pay-at-salon
+     * bookings never get here.
+     */
+    private void bookOnlinePayable(long bookingId, String paymentIntent, boolean deposit) {
+        if (settlementApi == null) return;
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT business_id, price, deposit_amount FROM appointments WHERE id = ?", bookingId);
+        if (rows.isEmpty() || rows.get(0).get("business_id") == null) return;
+        Map<String, Object> a = rows.get(0);
+        Object amount = deposit ? a.get("deposit_amount") : a.get("price");
+        if (!(amount instanceof BigDecimal gross) || gross.signum() <= 0) return;
+        List<Long> sale = jdbc.queryForList("SELECT id FROM sales WHERE appointment_id = ? ORDER BY id DESC LIMIT 1",
+                Long.class, bookingId);
+        String ref = (deposit ? "dep:" : "pay:") + (paymentIntent == null || paymentIntent.isBlank() ? "appt" : paymentIntent)
+                + ":" + bookingId;
+        settlementApi.recordOnlinePayment(((Number) a.get("business_id")).longValue(),
+                deposit || sale.isEmpty() ? null : sale.get(0), paymentIntent, ref, gross);
     }
 
     /**

@@ -25,6 +25,9 @@ public class BooqiWalletController {
 
     public record TopupBody(BigDecimal amount, String successUrl, String cancelUrl) {}
 
+    @org.springframework.beans.factory.annotation.Value("${app.online-payments.enabled:false}")
+    private boolean onlinePaymentsEnabled;
+
     private final WalletFlag flag;
     private final BooqiWalletService wallets;
     private final SettlementService settlement;
@@ -82,7 +85,22 @@ public class BooqiWalletController {
     /** The salon's pending payout from booqi (Money section). Tenant filter scopes this path to the salon. */
     @GetMapping("/api/businesses/{businessId}/wallet/payouts")
     public Map<String, Object> salonPayouts(@PathVariable long businessId) {
-        flag.require();
+        requireWalletOrPayables(businessId);
         return settlement.forSalon(businessId);
+    }
+
+    /** The salon's takings split by where the money was collected (at the salon / online / wallet). */
+    @GetMapping("/api/businesses/{businessId}/wallet/revenue-split")
+    public Map<String, Object> revenueSplit(@PathVariable long businessId, @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        requireWalletOrPayables(businessId);
+        java.time.LocalDate end = to == null || to.isBlank() ? java.time.LocalDate.now() : java.time.LocalDate.parse(to);
+        java.time.LocalDate start = from == null || from.isBlank() ? end.minusDays(29) : java.time.LocalDate.parse(from);
+        return settlement.revenueSplit(businessId, start, end);
+    }
+
+    /** With the wallet off the page does not exist, unless online payments are on or already left money owed to the salon. */
+    private void requireWalletOrPayables(long businessId) {
+        if (!flag.enabled() && !onlinePaymentsEnabled && !settlement.hasItems(businessId)) flag.require();
     }
 }

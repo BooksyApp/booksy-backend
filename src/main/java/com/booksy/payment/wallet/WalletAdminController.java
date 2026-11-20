@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -31,6 +32,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class WalletAdminController {
 
     public record PayBody(String reference) {}
+
+    /** {@code percent} null clears the salon's override (back to the platform rate). */
+    public record CommissionBody(BigDecimal percent) {}
 
     public record AdjustBody(String email, BigDecimal amount, String reason) {}
 
@@ -57,11 +61,56 @@ public class WalletAdminController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("enabled", flag.enabled());
         out.put("commissionPercent", flag.commissionPercent());
+        out.put("platformCommissionPercent", flag.commissionPercent());
         out.put("walletCount", jdbc.queryForObject("SELECT COUNT(*) FROM booqi_wallets", Long.class));
         out.put("customerBalances", jdbc.queryForObject("SELECT COALESCE(SUM(balance), 0) FROM booqi_wallets", BigDecimal.class));
         out.put("pendingPayables", jdbc.queryForObject("SELECT COALESCE(SUM(net_amount), 0) FROM settlement_items "
                 + "WHERE status = 'PENDING'", BigDecimal.class));
         return out;
+    }
+
+    /** Every salon with its own commission override (if any) and the rate that applies today. */
+    @GetMapping("/commission/salons")
+    public List<Map<String, Object>> commissionSalons(@RequestParam(defaultValue = "") String q) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT public_id::text AS business_ref, name AS business_name, "
+                + "commission_percent_override AS override_percent FROM businesses "
+                + "WHERE ? = '' OR lower(name) LIKE lower(?) ORDER BY name LIMIT 300", q, "%" + q.trim() + "%");
+        BigDecimal platform = flag.commissionPercent();
+        for (Map<String, Object> r : rows) {
+            r.put("effective_percent", r.get("override_percent") != null ? r.get("override_percent") : platform);
+        }
+        return rows;
+    }
+
+    @PutMapping("/commission/salons/{businessRef}")
+    @Transactional
+    public Map<String, Object> setSalonCommission(Authentication auth, @PathVariable String businessRef, @RequestBody CommissionBody body) {
+        long id = business(businessRef);
+        BigDecimal p = body == null ? null : body.percent();
+        if (p != null && (p.signum() < 0 || p.compareTo(new BigDecimal("100")) > 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Commission must be between 0 and 100");
+        }
+        jdbc.update("UPDATE businesses SET commission_percent_override = ? WHERE id = ?",
+                p == null ? null : p.setScale(2, RoundingMode.HALF_UP), id);
+        try {
+            jdbc.update("INSERT INTO admin_audit (actor_email, action, target_type, target_id, detail) "
+                    + "VALUES (?, 'commission.override', 'business', ?, ?)", auth.getName(), String.valueOf(id),
+                    p == null ? "cleared" : p.toPlainString() + "%");
+        } catch (Exception ignored) {
+            // an audit write must never fail the change it records
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("override_percent", p);
+        out.put("effective_percent", settlement.percentFor(id));
+        return out;
+    }
+
+    /** booqi's own revenue: commissions kept, by month and by salon (default: this year to date). */
+    @GetMapping("/commission/revenue")
+    public Map<String, Object> commissionRevenue(@RequestParam(required = false) String from, @RequestParam(required = false) String to) {
+        java.time.LocalDate end = to == null || to.isBlank() ? java.time.LocalDate.now() : java.time.LocalDate.parse(to);
+        java.time.LocalDate start = from == null || from.isBlank() ? end.withDayOfYear(1) : java.time.LocalDate.parse(from);
+        return settlement.commissionRevenue(start, end);
     }
 
     @GetMapping("/payables")

@@ -214,6 +214,21 @@ public class PaymentService {
 
     /** As above, with a Stripe idempotency key so a retried request cannot refund twice. */
     public String refund(String paymentIntentId, BigDecimal amount, String reason, String idempotencyKey) {
+        String refundId = issueRefund(paymentIntentId, amount, reason, idempotencyKey);
+        // Every provider refund (booking, sale, deposit, cancellation fee) passes here, so this is the one
+        // place the salon's payable is offset. A no-op unless the intent was an online payment booqi owes on.
+        if (settlementApi != null) settlementApi.recordOnlineRefund(paymentIntentId, amount, refundId);
+        return refundId;
+    }
+
+    private com.booksy.payment.api.SettlementApi settlementApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSettlementApi(com.booksy.payment.api.SettlementApi settlementApi) {
+        this.settlementApi = settlementApi;
+    }
+
+    private String issueRefund(String paymentIntentId, BigDecimal amount, String reason, String idempotencyKey) {
         if (!stripe.isStripeEnabled() || paymentIntentId == null || paymentIntentId.isBlank()) {
             log.info("Stripe disabled / no intent — recording refund without a provider call (reason: {})", reason);
             return "mock-refund-" + System.currentTimeMillis();
