@@ -63,7 +63,8 @@ public class Appointment {
 
     @Column(name = "service_id")
     @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.SERVICE) // JSON: public UUID
-    private long serviceId;
+    // nullable column (legacy rows): a primitive made Hibernate throw on load, which poisoned the caller's tx
+    private Long serviceId;
 
     @Column(name = "appointment_date", nullable = false)   // #129
     private LocalDate appointmentDate;
@@ -347,7 +348,7 @@ public class Appointment {
         return staffId;
     }
     public Long getClientId() { return clientId; }
-    public long getServiceId() { return serviceId; }
+    public long getServiceId() { return serviceId == null ? 0L : serviceId; }
 
     public LocalDate getAppointmentDate() {
         return appointmentDate;
