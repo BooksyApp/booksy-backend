@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.booksy.booking.service.PeakPricing;
 import com.booksy.booking.service.PeakPricing.Rule;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * FG-W4-06: a service's peak-hour surcharge rules. Edited from the service form in the hub, with the
@@ -27,13 +29,13 @@ public class ServicePeakPricingController {
     }
 
     @GetMapping("/api/bookings/business/{businessId}/services/{serviceId}/peak-pricing")
-    public List<Rule> get(@PathVariable long businessId, @PathVariable long serviceId) {
+    public List<Rule> get(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId) {
         return PeakPricing.rules(jdbc, businessId, serviceId);
     }
 
     @PutMapping("/api/bookings/business/{businessId}/services/{serviceId}/peak-pricing")
     @Transactional
-    public List<Rule> replace(@PathVariable long businessId, @PathVariable long serviceId,
+    public List<Rule> replace(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId,
                               @RequestBody List<Rule> rules) {
         PeakPricing.replace(jdbc, businessId, serviceId, rules);
         return PeakPricing.rules(jdbc, businessId, serviceId);
