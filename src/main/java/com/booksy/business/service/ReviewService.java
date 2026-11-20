@@ -220,12 +220,40 @@ public class ReviewService {
         if (!ownedBy(r, callerEmail)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only change your own review");
         }
+        requireEditable(r);
         if (rating != null) r.setRating(rating);
         // Null leaves the comment alone; empty string clears it, so a customer can take
         // words back without losing the rating.
         if (comment != null) r.setComment(comment.isBlank() ? null : comment);
         // updatedAt is maintained by @PreUpdate on the entity.
         return toDto(reviewRepository.save(r));
+    }
+
+    /** A review can be changed or withdrawn by its author for this many days after it was left. */
+    static final int EDIT_WINDOW_DAYS = 30;
+
+    private static void requireEditable(Review r) {
+        if (r.getCreatedAt() != null
+                && r.getCreatedAt().isBefore(java.time.LocalDateTime.now().minusDays(EDIT_WINDOW_DAYS))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A review can only be changed or deleted within " + EDIT_WINDOW_DAYS + " days");
+        }
+    }
+
+    /**
+     * The author withdraws their review. Only the customer who wrote it, within 30 days; the
+     * salon (even its owner) can never delete one. The rating averages are computed live, so
+     * they follow. The salon's reply goes with the review it answered.
+     */
+    @Transactional
+    public void deleteMine(long reviewId, String callerEmail) {
+        Review r = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Review not found"));
+        if (!ownedBy(r, callerEmail)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only delete your own review");
+        }
+        requireEditable(r);
+        reviewRepository.delete(r);
     }
 
     /**

@@ -1,9 +1,12 @@
 package com.booksy.business.controller;
 
+import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,6 +34,7 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class BusinessReviewController {
 
     private final ReviewService reviews;
+    private final com.booksy.business.service.ReviewReportService reports;
 
     /** Post or clear the salon's public answer. A blank reply removes it. */
     @PutMapping("/{reviewId}/reply")
@@ -38,5 +42,22 @@ public class BusinessReviewController {
                            @RequestBody Map<String, Object> body) {
         Object reply = body.get("reply");
         return reviews.reply(businessId, reviewId, reply == null ? null : String.valueOf(reply));
+    }
+
+    /** The salon asks the platform to look at a review. It cannot hide or delete it itself. */
+    @com.booksy.platform.ids.api.IdsOut(value = PublicIdKind.REVIEW, skip = true)
+    @PostMapping("/{reviewId}/report")
+    public Map<String, Object> report(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.REVIEW) long reviewId,
+                                      @RequestBody Map<String, Object> body) {
+        return reports.open(businessId, reviewId,
+                body.get("reason") == null ? null : String.valueOf(body.get("reason")),
+                body.get("comment") == null ? null : String.valueOf(body.get("comment")));
+    }
+
+    /** Status of this salon's cases, newest per review. */
+    @com.booksy.platform.ids.api.IdsOut(value = PublicIdKind.REVIEW, skip = true)
+    @GetMapping("/reports")
+    public List<Map<String, Object>> reports(@PathVariable long businessId) {
+        return reports.forBusiness(businessId);
     }
 }

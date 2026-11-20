@@ -77,6 +77,16 @@ public class ReviewController {
                 auth.getName());
     }
 
+    /** The author withdraws their review (customer JWT only; hub tokens are refused by AppAudience). */
+    @DeleteMapping("/{reviewId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable @IdOf(PublicIdKind.REVIEW) long reviewId, Authentication auth) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        reviews.deleteMine(reviewId, auth.getName());
+    }
+
     @GetMapping("/business/{businessId}")
     public List<ReviewDto> byBusiness(@PathVariable Long businessId) {
         return reviews.getReviewsByBusinessId(businessId);

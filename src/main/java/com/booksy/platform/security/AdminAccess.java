@@ -48,7 +48,7 @@ public final class AdminAccess {
         if (OPERATOR.equals(lvl)) return read;
         if (SUPPORT.equals(lvl)) {
             if (read) return SUPPORT_HIDDEN.stream().noneMatch(h -> p.equals(h) || p.startsWith(h + "/"));
-            if (p.startsWith("/support/") || p.equals("/notes") || p.startsWith("/notes/")) return true;
+            if (p.startsWith("/support/") || p.equals("/review-reports") || p.startsWith("/review-reports/") || p.equals("/notes") || p.startsWith("/notes/")) return true;
             if (p.equals("/cases") || p.startsWith("/cases/")) {
                 return !p.endsWith("/clawback-referral") && !p.endsWith("/block-account");
             }
