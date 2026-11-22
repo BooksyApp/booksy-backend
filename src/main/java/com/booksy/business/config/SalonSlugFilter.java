@@ -40,6 +40,9 @@ public class SalonSlugFilter extends OncePerRequestFilter {
 
     private static final Pattern PUBLIC_SALON = Pattern.compile("^(/api/public/(?:studios|salons)/)([^/]+)(.*)$");
 
+    /** Collection routes under /salons that are not a salon reference (a real slug always ends in _code). */
+    private static final java.util.Set<String> RESERVED = java.util.Set.of("trending", "next-free-slots");
+
     private final SalonSlugs slugs;
     private final PublicIds publicIds;
 
@@ -53,7 +56,7 @@ public class SalonSlugFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String uri = request.getRequestURI();
         Matcher m = PUBLIC_SALON.matcher(uri);
-        if (!m.matches() || m.group(2).chars().allMatch(Character::isDigit)) {
+        if (!m.matches() || m.group(2).chars().allMatch(Character::isDigit) || RESERVED.contains(m.group(2))) {
             chain.doFilter(request, response);
             return;
         }
