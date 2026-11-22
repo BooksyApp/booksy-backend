@@ -644,7 +644,7 @@ public class PublicStudioService {
     private SalonDiscoveryService discovery;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    void setDiscovery(SalonDiscoveryService discovery) {
+    void setDiscovery(@org.springframework.context.annotation.Lazy SalonDiscoveryService discovery) {
         this.discovery = discovery;
     }
 
