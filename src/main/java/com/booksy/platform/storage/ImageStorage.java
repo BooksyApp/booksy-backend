@@ -112,6 +112,11 @@ public class ImageStorage {
         this.root = Paths.get(dir).toAbsolutePath().normalize();
     }
 
+    /** Folder for non-image media (story videos), next to the photos. */
+    public Path mediaDir(String sub) {
+        return root.resolve(sub).normalize();
+    }
+
     public Stored store(long ownerUserId, Purpose purpose, byte[] data) {
         return store(ownerUserId, purpose, data, true);
     }

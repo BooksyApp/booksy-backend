@@ -40,6 +40,20 @@ public class SalonLooksController {
         this.jdbc = jdbc;
     }
 
+    /** Whether new posts go public at once (post-moderation). Default false: posts wait for review. */
+    @GetMapping("/settings")
+    public Map<String, Object> settings(@PathVariable long businessId) {
+        return Map.of("autoPublish", looks.autoPublish(businessId));
+    }
+
+    public record Settings(Boolean autoPublish) {}
+
+    @PutMapping("/settings")
+    public Map<String, Object> setSettings(@PathVariable long businessId, @RequestBody Settings body) {
+        looks.setAutoPublish(businessId, body != null && Boolean.TRUE.equals(body.autoPublish()));
+        return Map.of("autoPublish", looks.autoPublish(businessId));
+    }
+
     @GetMapping
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return looks.listOwn(businessId);

@@ -30,6 +30,7 @@ public class LooksService {
     public static final String PENDING = "PENDING";
     public static final String APPROVED = "APPROVED";
     public static final String REJECTED = "REJECTED";
+    public static final String HIDDEN = "HIDDEN";
 
     static final int MAX_LOOKS_PER_SALON = 200;
     static final int CANDIDATES = 300;
@@ -309,9 +310,12 @@ public class LooksService {
         if (taken != null && taken > 0) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "That photo is already a look.");
         }
-        Long id = jdbc.queryForObject("INSERT INTO looks (business_id, upload_id, title, service_id, staff_id, price_from, tags, status)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING') RETURNING id", Long.class,
-                businessId, up, text(title, 120), serviceId, staffId, nonNegative(priceFrom), tagsOf(tags));
+        boolean auto = autoPublish(businessId);
+        Long id = jdbc.queryForObject("INSERT INTO looks (business_id, upload_id, title, service_id, staff_id, price_from, tags, status,"
+                + " reviewed_at, reviewed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + (auto ? "NOW(), 'auto'" : "NULL, NULL")
+                + ") RETURNING id", Long.class,
+                businessId, up, text(title, 120), serviceId, staffId, nonNegative(priceFrom), tagsOf(tags),
+                auto ? APPROVED : PENDING);
         return ownOne(businessId, id);
     }
 
@@ -321,10 +325,14 @@ public class LooksService {
                                       BigDecimal priceFrom, List<String> tags) {
         requireTag(businessId, staffId, serviceId);
         Long id = ownId(businessId, lookPublicId);
+        boolean auto = autoPublish(businessId);
+        // post-moderation: an edit stays public, but a look an admin hid or rejected never comes back by itself
         jdbc.update("UPDATE looks SET title = ?, staff_id = ?, service_id = ?, price_from = ?, tags = ?,"
-                + " status = 'PENDING', reviewed_at = NULL, reviewed_by = NULL, reject_note = NULL"
-                + " WHERE id = ? AND business_id = ?",
-                text(title, 120), staffId, serviceId, nonNegative(priceFrom), tagsOf(tags), id, businessId);
+                + " status = CASE WHEN ? AND status NOT IN ('HIDDEN', 'REJECTED') THEN 'APPROVED' ELSE 'PENDING' END,"
+                + " reviewed_at = CASE WHEN ? AND status NOT IN ('HIDDEN', 'REJECTED') THEN reviewed_at ELSE NULL END,"
+                + " reviewed_by = CASE WHEN ? AND status NOT IN ('HIDDEN', 'REJECTED') THEN reviewed_by ELSE NULL END,"
+                + " reject_note = NULL WHERE id = ? AND business_id = ?",
+                text(title, 120), staffId, serviceId, nonNegative(priceFrom), tagsOf(tags), auto, auto, auto, id, businessId);
         return ownOne(businessId, id);
     }
 
@@ -367,11 +375,58 @@ public class LooksService {
 
     public List<Map<String, Object>> adminList(String status) {
         String st = status == null || status.isBlank() ? PENDING : status.trim().toUpperCase(Locale.ROOT);
-        if (!List.of(PENDING, APPROVED, REJECTED).contains(st)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status must be PENDING, APPROVED or REJECTED");
+        if (!List.of(PENDING, APPROVED, REJECTED, HIDDEN, "REPORTED").contains(st)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "status must be PENDING, APPROVED, REJECTED, HIDDEN or REPORTED");
         }
-        return jdbc.query(SELECT + " WHERE l.status = ? ORDER BY l.created_at DESC, l.id DESC LIMIT 200",
-                (rs, i) -> map(rs, true).json(), st);
+        boolean reported = "REPORTED".equals(st);
+        List<Map<String, Object>> rows = jdbc.query(SELECT + (reported
+                ? " WHERE l.status = 'APPROVED' AND EXISTS (SELECT 1 FROM look_reports r WHERE r.look_id = l.id AND r.resolved_at IS NULL)"
+                : " WHERE l.status = ?") + " ORDER BY l.created_at DESC, l.id DESC LIMIT 200",
+                (rs, i) -> map(rs, true).json(), reported ? new Object[0] : new Object[] {st});
+        Map<String, Integer> counts = new java.util.HashMap<>();
+        jdbc.query("SELECT l.public_id, COUNT(*) FROM look_reports r JOIN looks l ON l.id = r.look_id"
+                + " WHERE r.resolved_at IS NULL GROUP BY l.public_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> counts.put(rs.getString(1), rs.getInt(2)));
+        for (Map<String, Object> m : rows) m.put("reportCount", counts.getOrDefault(String.valueOf(m.get("id")), 0));
+        return rows;
+    }
+
+    /** Admin takes a look off the public feed (post-moderation). Open reports on it are closed. */
+    @Transactional
+    public Map<String, Object> hide(UUID lookPublicId, String note, String adminEmail) {
+        int n = jdbc.update("UPDATE looks SET status = 'HIDDEN', reviewed_at = NOW(), reviewed_by = ?, reject_note = ?"
+                + " WHERE public_id = ?", adminEmail, text(note, 200), lookPublicId);
+        if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        resolveReports(lookPublicId);
+        return jdbc.query(SELECT + " WHERE l.public_id = ?", (rs, i) -> map(rs, true).json(), lookPublicId).get(0);
+    }
+
+    /** Admin looked at the reports and the look stays. */
+    @Transactional
+    public void resolveReports(UUID lookPublicId) {
+        jdbc.update("UPDATE look_reports SET resolved_at = NOW() WHERE resolved_at IS NULL"
+                + " AND look_id = (SELECT id FROM looks WHERE public_id = ?)", lookPublicId);
+    }
+
+    /** A customer flags an approved look. One report per customer per look. */
+    @Transactional
+    public void report(long userId, UUID lookPublicId, String reason) {
+        Long id = jdbc.query("SELECT id FROM looks WHERE public_id = ? AND status = 'APPROVED'",
+                rs -> rs.next() ? rs.getLong(1) : null, lookPublicId);
+        if (id == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        jdbc.update("INSERT INTO look_reports (look_id, user_id, reason) VALUES (?, ?, ?)"
+                + " ON CONFLICT (look_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, resolved_at = NULL",
+                id, userId, text(reason, 200));
+    }
+
+    public boolean autoPublish(long businessId) {
+        Boolean b = jdbc.queryForObject("SELECT looks_auto_publish FROM businesses WHERE id = ?", Boolean.class, businessId);
+        return Boolean.TRUE.equals(b);
+    }
+
+    public void setAutoPublish(long businessId, boolean on) {
+        jdbc.update("UPDATE businesses SET looks_auto_publish = ? WHERE id = ?", on, businessId);
     }
 
     @Transactional

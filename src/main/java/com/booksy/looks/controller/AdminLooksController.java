@@ -44,4 +44,17 @@ public class AdminLooksController {
     public Map<String, Object> reject(@PathVariable UUID id, @RequestBody(required = false) Reject body, Authentication auth) {
         return looks.review(id, false, body == null ? null : body.note(), auth == null ? "unknown" : auth.getName());
     }
+
+    /** Take a published look down (post-moderation). */
+    @PostMapping("/{id}/hide")
+    public Map<String, Object> hide(@PathVariable UUID id, @RequestBody(required = false) Reject body, Authentication auth) {
+        return looks.hide(id, body == null ? null : body.note(), auth == null ? "unknown" : auth.getName());
+    }
+
+    /** Reports reviewed, the look stays. */
+    @PostMapping("/{id}/dismiss-reports")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void dismiss(@PathVariable UUID id) {
+        looks.resolveReports(id);
+    }
 }

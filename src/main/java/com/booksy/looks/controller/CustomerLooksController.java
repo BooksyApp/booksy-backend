@@ -61,6 +61,14 @@ public class CustomerLooksController {
         looks.unlike(userId(auth), id);
     }
 
+    public record Report(String reason) {}
+
+    @PostMapping("/looks/{id}/report")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void report(Authentication auth, @PathVariable UUID id, @org.springframework.web.bind.annotation.RequestBody(required = false) Report body) {
+        looks.report(userId(auth), id, body == null ? null : body.reason());
+    }
+
     /** The stories rail with the caller's seen state. */
     @GetMapping("/stories")
     public java.util.List<Map<String, Object>> stories(Authentication auth, @RequestParam(required = false) Integer limit) {
