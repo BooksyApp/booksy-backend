@@ -150,7 +150,8 @@ public class SalonDiscoveryService {
                 + " (SELECT rp.upload_id FROM review_photos rp WHERE rp.review_id = r.id ORDER BY rp.position LIMIT 1) AS photo"
                 + " FROM reviews r JOIN businesses b ON b.id = r.business_id LEFT JOIN users u ON u.id = r.user_id"
                 + " LEFT JOIN staff st ON st.id = r.staff_id"
-                + " WHERE " + LISTED + " AND r.hidden = false AND r.rating >= 4 AND LENGTH(TRIM(r.comment)) >= 20"
+                + " WHERE " + LISTED + " AND b.cover_image_url IS NOT NULL AND EXISTS (SELECT 1 FROM business_photos bp WHERE bp.business_id = b.id)"
+                + " AND r.hidden = false AND r.rating >= 4 AND LENGTH(TRIM(r.comment)) >= 20"
                 + " ORDER BY b.id, r.created_at DESC",
                 (rs, i) -> {
                     Map<String, Object> m = new LinkedHashMap<>();

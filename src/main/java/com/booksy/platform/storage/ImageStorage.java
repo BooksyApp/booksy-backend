@@ -211,7 +211,7 @@ public class ImageStorage {
     }
 
     /** Widths a public photo may be requested at (?w=), so a card does not download the 2000 px original. */
-    public static final java.util.Set<Integer> VARIANT_WIDTHS = java.util.Set.of(320, 480, 640, 800, 1200, 1600);
+    public static final java.util.Set<Integer> VARIANT_WIDTHS = java.util.Set.of(320, 480, 640, 800, 900, 1200, 1600, 1800);
 
     /**
      * A width variant of a public photo, made on first request and kept next to the originals.
