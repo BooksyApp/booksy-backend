@@ -63,7 +63,8 @@ public class UploadController {
     @GetMapping("/api/public/uploads/{name}")
     public ResponseEntity<Resource> serve(@PathVariable String name,
             @RequestParam(value = "exp", required = false) Long exp,
-            @RequestParam(value = "sig", required = false) String sig) throws IOException {
+            @RequestParam(value = "sig", required = false) String sig,
+            @RequestParam(value = "w", required = false) Integer w) throws IOException {
         // W1-09: a client photo needs the short-lived signature only the salon's own API hands out.
         if (storage.isPrivate(name)) {
             if (!privateUploads.valid(name, exp, sig)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -76,7 +77,8 @@ public class UploadController {
                     .header("Referrer-Policy", "no-referrer")
                     .body(new FileSystemResource(file));
         }
-        Path file = storage.fileFor(name).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Path file = (w == null ? storage.fileFor(name) : storage.variantFor(name, w))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_JPEG)
                 .contentLength(Files.size(file))

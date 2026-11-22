@@ -205,6 +205,37 @@ public class ImageStorage {
         return idFromRef(u);
     }
 
+    /** Widths a public photo may be requested at (?w=), so a card does not download the 2000 px original. */
+    public static final java.util.Set<Integer> VARIANT_WIDTHS = java.util.Set.of(320, 480, 640, 800, 1200, 1600);
+
+    /**
+     * A width variant of a public photo, made on first request and kept next to the originals.
+     * Falls back to the original when the image is not wider than {@code w}.
+     */
+    public Optional<Path> variantFor(String name, int w) {
+        Optional<Path> orig = fileFor(name);
+        if (orig.isEmpty() || !VARIANT_WIDTHS.contains(w)) return orig;
+        UUID id = idFromName(name);
+        Path dir = root.resolve("variants").normalize();
+        Path out = dir.resolve(id + "_" + w + ".jpg");
+        try {
+            if (Files.isRegularFile(out)) return Optional.of(out);
+            BufferedImage src = ImageIO.read(orig.get().toFile());
+            if (src == null || src.getWidth() <= w) return orig;
+            BufferedImage small = scaled(src, w);
+            if (src.getHeight() > src.getWidth()) small = scaled(src, (int) Math.round(w * (double) src.getHeight() / src.getWidth()));
+            Files.createDirectories(dir);
+            Path tmp = dir.resolve(id + "_" + w + "." + UUID.randomUUID() + ".tmp");
+            try (OutputStream os = Files.newOutputStream(tmp)) {
+                writeJpeg(small, os);
+            }
+            Files.move(tmp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return Optional.of(out);
+        } catch (IOException | RuntimeException e) {
+            return orig;
+        }
+    }
+
     /** The file behind a public name ("<uuid>.jpg"), if it exists. */
     public Optional<Path> fileFor(String name) {
         UUID id = idFromName(name);

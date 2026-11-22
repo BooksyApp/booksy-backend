@@ -85,6 +85,22 @@ public class SalonDiscoveryService {
                 .limit(n).toList();
     }
 
+    /**
+     * Showcase order for search/home: salons with a cover first, then the most photos, the most reviews and the
+     * best rating. Salons without a cover or without photos are left out. Same objects as the studios list.
+     */
+    public List<PublicStudioDto> showcase(Integer limit) {
+        int n = limit == null ? 24 : Math.max(1, Math.min(limit, 60));
+        return studios.listStudios("", null, null, null, null, null).stream()
+                .filter(d -> d.coverImageUrl() != null && !d.coverImageUrl().isBlank()
+                        && d.photos() != null && !d.photos().isEmpty())
+                .sorted(Comparator.<PublicStudioDto>comparingInt(d -> d.photos().size()).reversed()
+                        .thenComparing(Comparator.<PublicStudioDto>comparingInt(PublicStudioDto::reviewCount).reversed())
+                        .thenComparing(Comparator.<PublicStudioDto>comparingDouble(
+                                d -> d.ratingAverage() == null ? 0 : d.ratingAverage()).reversed()))
+                .limit(n).toList();
+    }
+
     // ------------------------------------------------------------------ recommendations
 
     /**
@@ -119,6 +135,43 @@ public class SalonDiscoveryService {
 
     static String norm(String c) {
         return c == null ? "" : c.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    // ------------------------------------------------------------------ featured reviews
+
+    /**
+     * Good recent reviews (4-5 stars, a real sentence, not hidden) of listed salons, one per salon,
+     * for the home page. Names are first names only.
+     */
+    public List<Map<String, Object>> featuredReviews(Integer limit) {
+        int n = Math.max(1, Math.min(limit == null ? 6 : limit, 20));
+        return jdbc.query("SELECT DISTINCT ON (b.id) r.public_id AS rid, r.rating, r.comment, r.created_at, u.first_name,"
+                + " b.public_id AS bpid, b.name, b.public_code, b.city, b.cover_image_url, st.name AS staff_name,"
+                + " (SELECT rp.upload_id FROM review_photos rp WHERE rp.review_id = r.id ORDER BY rp.position LIMIT 1) AS photo"
+                + " FROM reviews r JOIN businesses b ON b.id = r.business_id LEFT JOIN users u ON u.id = r.user_id"
+                + " LEFT JOIN staff st ON st.id = r.staff_id"
+                + " WHERE " + LISTED + " AND r.hidden = false AND r.rating >= 4 AND LENGTH(TRIM(r.comment)) >= 20"
+                + " ORDER BY b.id, r.created_at DESC",
+                (rs, i) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getObject("rid", UUID.class) == null ? null : rs.getObject("rid", UUID.class).toString());
+                    m.put("rating", rs.getInt("rating"));
+                    m.put("comment", rs.getString("comment").trim());
+                    m.put("authorName", rs.getString("first_name"));
+                    m.put("createdAt", rs.getTimestamp("created_at").toLocalDateTime().toString());
+                    m.put("salonId", rs.getObject("bpid", UUID.class).toString());
+                    m.put("salonName", rs.getString("name"));
+                    String code = rs.getString("public_code");
+                    m.put("salonSlug", code == null ? null : com.booksy.business.api.SalonSlugs.slug(rs.getString("name"), code));
+                    m.put("salonCity", rs.getString("city"));
+                    m.put("salonCoverUrl", rs.getString("cover_image_url"));
+                    m.put("staffName", rs.getString("staff_name"));
+                    UUID ph = rs.getObject("photo", UUID.class);
+                    m.put("photoUrl", ph == null ? null : ImageStorage.urlOf(ph));
+                    return m;
+                }).stream()
+                .sorted((a, b) -> String.valueOf(b.get("createdAt")).compareTo(String.valueOf(a.get("createdAt"))))
+                .limit(n).toList();
     }
 
     // ------------------------------------------------------------------ gallery

@@ -62,6 +62,19 @@ public class SalonDiscoveryController {
         return discovery.trending(limit);
     }
 
+    /** Showcase order: cover + most photos, then most reviews, then best rating. Salons without photos are left out. */
+    @GetMapping("/api/public/salons/showcase")
+    @IdsOut(PublicIdKind.BUSINESS)
+    public List<PublicStudioDto> showcase(@RequestParam(required = false) Integer limit) {
+        return discovery.showcase(limit);
+    }
+
+    /** Home page "what customers say": one good recent review per listed salon. */
+    @GetMapping("/api/public/salons/featured-reviews")
+    public List<Map<String, Object>> featuredReviews(@RequestParam(required = false) Integer limit) {
+        return discovery.featuredReviews(limit);
+    }
+
     @GetMapping("/api/public/salons/{studioId}/gallery")
     public List<Map<String, Object>> gallery(@PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
             @RequestParam(required = false) String category) {
