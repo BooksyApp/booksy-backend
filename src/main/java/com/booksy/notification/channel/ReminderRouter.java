@@ -70,6 +70,12 @@ public class ReminderRouter {
     }
 
     public Outcome route(BookingNotificationEvent e, long businessId, String pushTitle, String pushBody) {
+        return route(e, businessId, pushTitle, pushBody, true, true, true);
+    }
+
+    /** The customer's own switches (email, push, sms) can take a channel out of the order. */
+    public Outcome route(BookingNotificationEvent e, long businessId, String pushTitle, String pushBody,
+                         boolean emailOk, boolean pushOk, boolean smsOk) {
         Long booking = e.bookingId();
         if (booking == null) return new Outcome(null, false);
         if (alreadySent(booking)) return new Outcome(null, true);
@@ -78,14 +84,14 @@ public class ReminderRouter {
             boolean ok = false;
             switch (channel) {
                 case "push" -> {
-                    why = pushUnavailable(e, businessId);
+                    why = pushOk ? pushUnavailable(e, businessId) : "customer_off";
                     if (why == null) {
                         for (var d : devices.findByOwnerEmailAndActiveTrue(e.clientEmail())) push.send(d.getToken(), pushTitle, pushBody);
                         ok = true;
                     }
                 }
                 case "whatsapp" -> {
-                    why = phoneChannelUnavailable(e, businessId, "whatsapp");
+                    why = smsOk ? phoneChannelUnavailable(e, businessId, "whatsapp") : "customer_off";
                     if (why == null && !whatsapp.available()) why = "not_configured";
                     if (why == null && whatsapp.balance(businessId) < 1) why = "no_balance";
                     if (why == null) {
@@ -95,7 +101,7 @@ public class ReminderRouter {
                     }
                 }
                 case "sms" -> {
-                    why = phoneChannelUnavailable(e, businessId, "sms");
+                    why = smsOk ? phoneChannelUnavailable(e, businessId, "sms") : "customer_off";
                     if (why == null && !sms.available()) why = "not_configured";
                     String text = MessageTemplates.sms(MessageTemplates.lang(e.locale()), params(e));
                     if (why == null && sms.balance(businessId) < MessageText.analyse(text).segments()) why = "no_balance";
@@ -106,7 +112,8 @@ public class ReminderRouter {
                     }
                 }
                 case "email" -> {
-                    if (e.clientEmail() == null || e.clientEmail().isBlank()) why = "no_email";
+                    if (!emailOk) why = "customer_off";
+                    else if (e.clientEmail() == null || e.clientEmail().isBlank()) why = "no_email";
                     else ok = true;
                 }
                 default -> why = "unknown";

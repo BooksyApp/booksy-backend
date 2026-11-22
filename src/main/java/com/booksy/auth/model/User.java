@@ -53,6 +53,9 @@ public class User {
 
     private String phone;
 
+    @Column(name = "photo_url")
+    private String photoUrl;
+
     // The language this customer wants to be written to in. Null means "never chose",
     // which is not the same as English: the notification falls back to the request locale
     // before it falls back to the default.

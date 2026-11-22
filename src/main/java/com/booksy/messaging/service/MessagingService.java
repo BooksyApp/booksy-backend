@@ -68,6 +68,24 @@ public class MessagingService {
         return out;
     }
 
+    public int customerUnread(long userId) {
+        requireCustomer(userId);
+        return repo.customerUnreadTotal(userId);
+    }
+
+    /** Marks one of the caller's own conversations read (404 for anyone else's), without loading it. */
+    @Transactional
+    public void customerMarkRead(long userId, UUID conversationId) {
+        Thread t = repo.customerThread(userId, conversationId).orElseThrow(() -> notFound("Conversation not found"));
+        repo.markRead(t.id(), MessagingRepository.SIDE_CUSTOMER);
+    }
+
+    @Transactional
+    public void customerMarkAllRead(long userId) {
+        requireCustomer(userId);
+        repo.markAllCustomerRead(userId);
+    }
+
     @Transactional
     public ConversationThread customerGet(long userId, UUID conversationId) {
         Thread t = repo.customerThread(userId, conversationId).orElseThrow(() -> notFound("Conversation not found"));

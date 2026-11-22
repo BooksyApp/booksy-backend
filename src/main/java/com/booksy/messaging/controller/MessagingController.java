@@ -48,6 +48,25 @@ public class MessagingController {
         return service.customerList(uid(userId));
     }
 
+    /** The badge: unread messages across the caller's own conversations. */
+    @GetMapping("/unread-count")
+    public java.util.Map<String, Integer> unread(@RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return java.util.Map.of("unread", service.customerUnread(uid(userId)));
+    }
+
+    @PostMapping("/read-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void readAll(@RequestHeader(value = "X-User-Id", required = false) String userId) {
+        service.customerMarkAllRead(uid(userId));
+    }
+
+    @PostMapping("/conversations/{conversationId}/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void read(@RequestHeader(value = "X-User-Id", required = false) String userId,
+                     @PathVariable String conversationId) {
+        service.customerMarkRead(uid(userId), uuid(conversationId));
+    }
+
     @GetMapping("/conversations/{conversationId}")
     public ConversationThread get(@RequestHeader(value = "X-User-Id", required = false) String userId,
                                   @PathVariable String conversationId) {

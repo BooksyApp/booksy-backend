@@ -82,6 +82,17 @@ public class MessagingRepository {
                         + "ORDER BY t.last_message_at DESC LIMIT 200", customerUserId);
     }
 
+    public int customerUnreadTotal(long customerUserId) {
+        Integer n = jdbc.queryForObject("SELECT COALESCE(SUM(customer_unread), 0) FROM message_threads "
+                + "WHERE customer_user_id = ? AND last_message_at IS NOT NULL", Integer.class, customerUserId);
+        return n == null ? 0 : n;
+    }
+
+    public int markAllCustomerRead(long customerUserId) {
+        return jdbc.update("UPDATE message_threads SET customer_unread = 0 WHERE customer_user_id = ? AND customer_unread <> 0",
+                customerUserId);
+    }
+
     public List<Map<String, Object>> salonConversations(long businessId) {
         return jdbc.queryForList(
                 "SELECT t.public_id, t.salon_unread AS unread, t.last_message_at, "

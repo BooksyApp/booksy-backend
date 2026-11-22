@@ -29,6 +29,12 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final com.booksy.platform.consent.UnsubscribeLinks unsubscribeLinks;
     private final MailBudgetService budget;
     private final com.booksy.notification.channel.SmsGateway smsGateway;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerNotificationPrefs customerPrefs;
+
+    private boolean customerOff(String email, String type) {
+        return customerPrefs != null && !customerPrefs.allows(email, type, "email");
+    }
 
     @Override
     public int broadcastEmail(List<String> recipientEmails, String subject, String body) {
@@ -135,6 +141,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     @Override
     public boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
         if (!deliverable(email)) return false;
+        if (!toSalon && customerOff(email, "MESSAGES")) return false;   // the customer's own switch
         return queue(email, "NEW_MESSAGE",
                 () -> templates.renderNewMessage(email.trim(), businessId, senderName, toSalon, conversationId));
     }
@@ -142,6 +149,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     @Override
     public boolean sendSalonCampaign(String email, Long businessId, String salonName, String subject, String body) {
         if (!deliverable(email)) return false;
+        if (customerOff(email, "SALON_NEWS")) return false;
         return queue(email, "MARKETING_CAMPAIGN",
                 () -> templates.renderSalonCampaign(email.trim(), businessId, salonName, subject, body));
     }

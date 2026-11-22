@@ -53,6 +53,8 @@ public class ImageStorage {
         STAFF_PORTFOLIO(1600, 400, 400, 0, 0, "A portfolio photo must be at least 400 × 400 px."),
         /** A salon's finished work for the public Looks feed. */
         LOOK(1600, 600, 600, 0, 0, "A look photo must be at least 600 × 600 px."),
+        /** A customer's own profile photo. */
+        AVATAR(512, 128, 128, 0.5, 2.0, "The profile photo must be at least 128 × 128 px."),
         CLIENT_PHOTO(1600, 0, 0, 0, 0, "");
 
         final int maxSide;

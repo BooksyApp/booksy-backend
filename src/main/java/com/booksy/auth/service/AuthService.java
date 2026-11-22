@@ -570,6 +570,7 @@ public class AuthService {
         m.put("phone", user.getPhone());
         m.put("role", user.getRole());
         m.put("preferredLocale", user.getPreferredLocale());
+        m.put("photoUrl", user.getPhotoUrl());
         return m;
     }
 

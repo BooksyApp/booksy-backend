@@ -135,7 +135,8 @@ public class MarketingAutomationService {
                 cycle = lastVisit.toString();
             }
             Boolean ok = jdbc.query(
-                    "SELECT (allow_marketing_emails IS TRUE AND email IS NOT NULL AND email <> '') FROM clients WHERE id = ?",
+                    "SELECT (allow_marketing_emails IS TRUE AND email IS NOT NULL AND email <> '' AND NOT EXISTS (SELECT 1 FROM customer_notification_prefs np "
+                    + "WHERE np.email = LOWER(clients.email) AND np.type = 'SALON_NEWS' AND np.channel = 'email' AND NOT np.enabled)) FROM clients WHERE id = ?",
                     rs -> rs.next() && rs.getBoolean(1), clientId);
             if (!Boolean.TRUE.equals(ok)) continue;
             int fresh = jdbc.update(

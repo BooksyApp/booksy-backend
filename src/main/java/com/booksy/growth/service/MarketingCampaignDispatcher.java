@@ -91,8 +91,10 @@ public class MarketingCampaignDispatcher {
     private List<Map<String, Object>> fetch(String filter, int limit) {
         return jdbc.queryForList(
                 "SELECT r.id, r.client_id, r.email, r.phone, c.channel, c.subject, c.body, b.name AS salon, b.id AS business_id, "
-                + "COALESCE(cl.allow_marketing_emails, FALSE) AS email_ok, "
-                + "COALESCE(cl.allow_sms_notifications, FALSE) AS sms_ok "
+                + "(COALESCE(cl.allow_marketing_emails, FALSE) AND NOT EXISTS (SELECT 1 FROM customer_notification_prefs np "
+                + "WHERE np.email = LOWER(r.email) AND np.type = 'SALON_NEWS' AND np.channel = 'email' AND NOT np.enabled)) AS email_ok, "
+                + "(COALESCE(cl.allow_sms_notifications, FALSE) AND NOT EXISTS (SELECT 1 FROM customer_notification_prefs np "
+                + "WHERE np.email = LOWER(r.email) AND np.type = 'SALON_NEWS' AND np.channel = 'sms' AND NOT np.enabled)) AS sms_ok "
                 + "FROM marketing_campaign_recipients r "
                 + "JOIN marketing_campaigns c ON c.id = r.campaign_id "
                 + "JOIN businesses b ON b.id = c.business_id "

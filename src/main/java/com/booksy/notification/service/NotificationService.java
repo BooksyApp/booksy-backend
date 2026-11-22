@@ -37,6 +37,23 @@ public class NotificationService {
     private com.booksy.notification.channel.ReminderRouter reminderRouter;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.notification.channel.SmsGateway smsGateway;
+    // The customer's own per-type, per-channel choices (/me/settings).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerNotificationPrefs customerPrefs;
+
+    /** Reminder and change messages are the customer's to switch off; confirmation and cancellation are not. */
+    private static String prefType(String eventType) {
+        if (eventType == null) return null;
+        return switch (eventType) {
+            case "BOOKING_REMINDER" -> "BOOKING_REMINDER";
+            case "BOOKING_UPDATED", "BOOKING_RESCHEDULED", "BOOKING_VISIT_CHANGED" -> "BOOKING_CHANGE";
+            default -> null;
+        };
+    }
+
+    private boolean customerAllows(String email, String type, String channel) {
+        return type == null || customerPrefs == null || customerPrefs.allows(email, type, channel);
+    }
 
     @Value("${notification.email.enabled:false}")  // #124: match application.yml
     private boolean emailEnabled;
@@ -204,6 +221,11 @@ public class NotificationService {
             return new NotificationResult(true, "Disabled by business settings");
         }
 
+        String prefType = prefType(event.eventType());
+        boolean prefEmail = customerAllows(event.clientEmail(), prefType, "email");
+        boolean prefPush = customerAllows(event.clientEmail(), prefType, "push");
+        boolean prefSms = customerAllows(event.clientEmail(), prefType, "sms");
+
         String subject;
         String body;
         switch (event.eventType() == null ? "" : event.eventType()) {
@@ -251,21 +273,26 @@ public class NotificationService {
         // #305/#287: push and SMS are separate channels from email — fire them
         // regardless of whether email is enabled/skipped.
         // Each channel also has the salon's own switch (Setup > Notifications).
+        if (!prefEmail && !prefPush && !prefSms) {
+            return new NotificationResult(true, "Switched off by the customer");
+        }
         if (reminderEvent && reminderRouter != null && settingsBusinessId != null) {
             // One reminder, on the first channel that works (push, WhatsApp, SMS, email by default).
-            var routed = reminderRouter.route(event, settingsBusinessId, subject, body);
+            var routed = reminderRouter.route(event, settingsBusinessId, subject, body, prefEmail, prefPush, prefSms);
             if (routed.duplicate()) return new NotificationResult(true, "Duplicate suppressed");
             if (routed.chosen() == null) return new NotificationResult(false, "No reminder channel available");
             if (!"email".equals(routed.chosen())) return new NotificationResult(true, "Reminder sent via " + routed.chosen());
             // email chosen: falls through to the usual queued email below
         } else {
-            if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push")) {
+            if (prefPush && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push"))) {
                 pushToDevices(event.clientEmail(), subject, body);
             }
-            if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms")) {
+            if (prefSms && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms"))) {
                 sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body, settingsBusinessId, event.bookingId());
             }
         }
+
+        if (!prefEmail) return new NotificationResult(true, "Email switched off by the customer");
 
         NotificationLog logEntry = new NotificationLog();
         logEntry.setBookingId(event.bookingId());
