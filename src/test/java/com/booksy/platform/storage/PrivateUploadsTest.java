@@ -51,7 +51,7 @@ class PrivateUploadsTest {
         when(storage.isPrivate(anyString())).thenReturn(true);
         when(storage.fileFor(anyString())).thenReturn(Optional.empty());
         UploadController ctl = new UploadController(storage, mock(JdbcTemplate.class), signer);
-        assertThatThrownBy(() -> ctl.serve(NAME, null, null))
+        assertThatThrownBy(() -> ctl.serve(NAME, null, null, null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
     }
 }

@@ -111,6 +111,10 @@ public class SalonDiscoveryService {
         int n = limit == null ? 12 : Math.max(1, Math.min(limit, 30));
         String k = kind == null ? "" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Baku"));
+        if (!k.equals("ilk100") && !k.equals("discount") && !k.equals("sponsored")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "kind must be ilk100, discount or sponsored");
+        }
         var all = studios.listStudios("", null, null, null, null, null).stream();
         return switch (k) {
             case "ilk100" -> all.filter(s -> "live".equals(s.ilk100Status())).limit(n).toList();
