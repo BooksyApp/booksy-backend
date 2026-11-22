@@ -49,7 +49,8 @@ public class LooksService {
             + "    AND (l.service_id IS NULL OR a.service_id = l.service_id)"
             + "    AND (l.staff_id IS NULL OR a.staff_id = l.staff_id)"
             + "    AND a.appointment_date >= CURRENT_DATE - 7 AND a.status <> 'CANCELLED') AS weekly,"
-            + " (SELECT COUNT(*) FROM saved_looks sl WHERE sl.look_id = l.id) AS saves"
+            + " (SELECT COUNT(*) FROM saved_looks sl WHERE sl.look_id = l.id) AS saves,"
+            + " (SELECT COUNT(*) FROM look_likes ll WHERE ll.look_id = l.id) AS likes"
             + " FROM looks l JOIN businesses b ON b.id = l.business_id"
             + " LEFT JOIN services s ON s.id = l.service_id LEFT JOIN staff st ON st.id = l.staff_id";
 
@@ -98,6 +99,7 @@ public class LooksService {
         int weekly = rs.getInt("weekly");
         m.put("weeklyBookings", weekly);
         m.put("saveCount", rs.getInt("saves"));
+        m.put("likeCount", rs.getInt("likes"));
         java.sql.Timestamp ts = rs.getTimestamp("created_at");
         m.put("createdAt", ts == null ? null : ts.toLocalDateTime().toString());
         if (withStatus) {
@@ -208,6 +210,8 @@ public class LooksService {
                     m.put("coverUrl", ImageStorage.urlOf(rs.getObject("cover", UUID.class)));
                     m.put("lookCount", rs.getInt("n"));
                     m.put("seenByMe", false);
+                    java.sql.Timestamp latest = rs.getTimestamp("latest");
+                    m.put("latestAt", latest == null ? null : latest.toLocalDateTime().toString());
                     return m;
                 });
     }
@@ -233,6 +237,46 @@ public class LooksService {
     public void unsave(long userId, UUID lookPublicId) {
         jdbc.update("DELETE FROM saved_looks WHERE user_id = ? AND look_id = (SELECT id FROM looks WHERE public_id = ?)",
                 userId, lookPublicId);
+    }
+
+    @Transactional
+    public void like(long userId, UUID lookPublicId) {
+        Long id = jdbc.query("SELECT l.id FROM looks l JOIN businesses b ON b.id = l.business_id"
+                + " WHERE l.public_id = ? AND l.status = 'APPROVED' AND " + LISTED,
+                rs -> rs.next() ? rs.getLong(1) : null, lookPublicId);
+        if (id == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        jdbc.update("INSERT INTO look_likes (user_id, look_id) VALUES (?, ?) ON CONFLICT DO NOTHING", userId, id);
+    }
+
+    @Transactional
+    public void unlike(long userId, UUID lookPublicId) {
+        jdbc.update("DELETE FROM look_likes WHERE user_id = ? AND look_id = (SELECT id FROM looks WHERE public_id = ?)",
+                userId, lookPublicId);
+    }
+
+    /** The stories rail for a signed-in customer: {@code seenByMe} is true once they opened the salon's newest look. */
+    public List<Map<String, Object>> storiesFor(long userId, Integer limit) {
+        List<Map<String, Object>> rows = stories(limit);
+        Map<UUID, java.sql.Timestamp> seen = new java.util.HashMap<>();
+        jdbc.query("SELECT b.public_id, ss.seen_at FROM story_seen ss JOIN businesses b ON b.id = ss.business_id"
+                + " WHERE ss.user_id = ?", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                        seen.put(rs.getObject(1, UUID.class), rs.getTimestamp(2)), userId);
+        for (Map<String, Object> r : rows) {
+            java.sql.Timestamp at = seen.get(UUID.fromString((String) r.get("salonId")));
+            String latest = (String) r.get("latestAt");
+            r.put("seenByMe", at != null && latest != null && !at.toLocalDateTime().isBefore(java.time.LocalDateTime.parse(latest)));
+        }
+        return rows;
+    }
+
+    /** Marks a salon's stories as seen now (no-op for an unlisted salon). */
+    @Transactional
+    public void markStoriesSeen(long userId, UUID salonPublicId) {
+        Long id = jdbc.query("SELECT b.id FROM businesses b WHERE b.public_id = ? AND " + LISTED,
+                rs -> rs.next() ? rs.getLong(1) : null, salonPublicId);
+        if (id == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        jdbc.update("INSERT INTO story_seen (user_id, business_id, seen_at) VALUES (?, ?, NOW())"
+                + " ON CONFLICT (user_id, business_id) DO UPDATE SET seen_at = NOW()", userId, id);
     }
 
     /** The caller's saved looks, newest save first. A look that is no longer public drops out. */

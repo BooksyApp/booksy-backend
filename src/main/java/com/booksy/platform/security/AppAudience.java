@@ -87,6 +87,8 @@ public final class AppAudience {
         if (under(path, "/api/public/promotions")) return ONLY_WEB;
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;
+        // The signed-in customer's own personalised reads (recommendations).
+        if (under(path, "/api/me")) return ONLY_WEB;
         // Customer side of salon messaging (the salon side lives under /api/businesses).
         if (under(path, "/api/messaging")) return ONLY_WEB;
         if (under(path, "/api/reviews")) {

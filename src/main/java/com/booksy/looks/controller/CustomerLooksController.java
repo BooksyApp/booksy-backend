@@ -49,6 +49,30 @@ public class CustomerLooksController {
         looks.unsave(userId(auth), id);
     }
 
+    @PostMapping("/looks/{id}/like")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void like(Authentication auth, @PathVariable UUID id) {
+        looks.like(userId(auth), id);
+    }
+
+    @DeleteMapping("/looks/{id}/like")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unlike(Authentication auth, @PathVariable UUID id) {
+        looks.unlike(userId(auth), id);
+    }
+
+    /** The stories rail with the caller's seen state. */
+    @GetMapping("/stories")
+    public java.util.List<Map<String, Object>> stories(Authentication auth, @RequestParam(required = false) Integer limit) {
+        return looks.storiesFor(userId(auth), limit);
+    }
+
+    @PostMapping("/stories/{salonId}/seen")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void storySeen(Authentication auth, @PathVariable UUID salonId) {
+        looks.markStoriesSeen(userId(auth), salonId);
+    }
+
     private long userId(Authentication auth) {
         Long id = jdbc.query("SELECT id FROM users WHERE LOWER(email) = LOWER(?)",
                 rs -> rs.next() ? rs.getLong(1) : null, auth == null ? "" : auth.getName());

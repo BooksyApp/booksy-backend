@@ -2527,6 +2527,66 @@ public class CustomerBookingService {
         return out;
     }
 
+    /**
+     * "When do I leave": minutes until the booking starts (salon-local clock) and, when the caller sends
+     * their position, the straight-line distance to the salon and a rough travel time (city average
+     * 25 km/h) with a leave-by time. Own booking only.
+     */
+    public Map<String, Object> eta(String email, Long id, Double lat, Double lng) {
+        Appointment appt = appointmentRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
+        }
+        if (appt.getAppointmentDate() == null || appt.getStartTime() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking has no start time");
+        }
+        java.time.LocalDateTime now = SalonClock.nowAt(jdbcTemplate, appt.getBusinessId());
+        java.time.LocalDateTime starts = java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime());
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("bookingId", appt.getId());
+        out.put("status", appt.getStatus());
+        out.put("startsAt", starts.toString());
+        out.put("minutesUntilStart", java.time.Duration.between(now, starts).toMinutes());
+        out.put("lateMinutes", appt.getLateMinutes());
+        List<Map<String, Object>> biz = jdbcTemplate.queryForList(
+                "SELECT name, address, latitude, longitude FROM businesses WHERE id = ?", appt.getBusinessId());
+        Double sLat = null;
+        Double sLng = null;
+        if (!biz.isEmpty()) {
+            out.put("salonName", biz.get(0).get("name"));
+            out.put("salonAddress", biz.get(0).get("address"));
+            sLat = biz.get(0).get("latitude") instanceof Number n ? n.doubleValue() : null;
+            sLng = biz.get(0).get("longitude") instanceof Number n ? n.doubleValue() : null;
+        }
+        out.put("salonLatitude", sLat);
+        out.put("salonLongitude", sLng);
+        out.put("distanceKm", null);
+        out.put("travelMinutes", null);
+        out.put("leaveBy", null);
+        if (lat != null && lng != null && sLat != null && sLng != null) {
+            double km = Math.round(haversineKm(lat, lng, sLat, sLng) * 10d) / 10d;
+            int travel = travelMinutes(km);
+            out.put("distanceKm", km);
+            out.put("travelMinutes", travel);
+            out.put("leaveBy", starts.minusMinutes(travel).toString());
+        }
+        return out;
+    }
+
+    static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 6371d * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    /** City average of 25 km/h, at least one minute. */
+    static int travelMinutes(double km) {
+        return Math.max(1, (int) Math.ceil(km / 25d * 60d));
+    }
+
     /** The customer's own words when they gave any; a reason code (e.g. CHANGE_OF_PLANS) is not shown. */
     private static String cancelTextOf(Appointment appt) {
         if (appt.getCancellationNote() != null && !appt.getCancellationNote().isBlank()) {

@@ -115,7 +115,7 @@ public class CustomerWalletController {
         // card someone gave them that was issued to a different address.
         out.put("giftCards", safeList(
                 "SELECT gc.code, gc.balance, gc.initial_amount, gc.status, gc.expires_at, gc.business_id, "
-                + "b.name AS business_name, b.currency FROM gift_cards gc "
+                + "b.name AS business_name, b.currency, b.cover_image_url AS salon_cover FROM gift_cards gc "
                 + "LEFT JOIN businesses b ON b.id = gc.business_id "
                 + "WHERE LOWER(gc.issued_to_email) = LOWER(?) AND gc.status = 'ACTIVE' "
                 + "ORDER BY gc.created_at DESC", email).stream().map(CustomerWalletController::card).toList());
@@ -130,6 +130,7 @@ public class CustomerWalletController {
         out.put("status", r.get("status"));
         out.put("expiresAt", str(r.get("expires_at")));
         out.put("businessName", r.get("business_name"));
+        out.put("salonCoverUrl", r.get("salon_cover"));
         // Which salon it is spent at — the booking screen offers only that salon's cards.
         out.put("businessId", r.get("business_id"));
         // A card is spent only at the salon that issued it, so it is worth that salon's money.
@@ -142,7 +143,7 @@ public class CustomerWalletController {
     public Map<String, Object> giftCard(Authentication auth, @PathVariable String code) {
         requireEmail(auth);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT gc.code, gc.initial_amount, gc.balance, gc.status, gc.expires_at, b.name AS business_name "
+                "SELECT gc.code, gc.initial_amount, gc.balance, gc.status, gc.expires_at, b.name AS business_name, b.cover_image_url AS salon_cover "
                 + "FROM gift_cards gc LEFT JOIN businesses b ON b.id = gc.business_id WHERE gc.code = ?",
                 code.trim().toUpperCase());
         if (rows.isEmpty()) {

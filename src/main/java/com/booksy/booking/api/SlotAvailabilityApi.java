@@ -25,6 +25,12 @@ public interface SlotAvailabilityApi {
     LocalDateTime nextFree(long businessId, long staffId, List<Long> serviceIds, int daysAhead);
 
     /**
+     * The next {@code count} free start times (salon-local wall clock, ascending, distinct) across
+     * {@code serviceIds} and any staff member within {@code daysAhead} days. Empty when none.
+     */
+    List<LocalDateTime> nextSlots(long businessId, List<Long> serviceIds, int count, int daysAhead);
+
+    /**
      * The salon's availability version (V134): changes whenever anything that decides its
      * free times changes. Callers caching derived answers put it in their key.
      */

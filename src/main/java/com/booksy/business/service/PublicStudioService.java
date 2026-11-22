@@ -626,7 +626,26 @@ public class PublicStudioService {
                         .stream().filter(c -> c != null && c.matches("^#[0-9A-Fa-f]{6}$")).findFirst().orElse(null),
                 ilk100LiveOf(List.of(row.id())).contains(row.id()) ? "live" : null,
                 healthSafetyOf(studioId), healthSafetyNoteOf(studioId),
-                closuresOf(studioId)));
+                closuresOf(studioId),
+                weekBookingsOf(studioId),
+                withNextFree && discovery != null ? discovery.nextFreeSlots(studioId, 3) : List.of()));
+    }
+
+    private int weekBookingsOf(long studioId) {
+        try {
+            Integer n = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointments WHERE business_id = ? "
+                    + "AND appointment_date >= CURRENT_DATE - 7 AND status <> 'CANCELLED'", Integer.class, studioId);
+            return n == null ? 0 : n;
+        } catch (org.springframework.dao.DataAccessException e) {
+            return 0;
+        }
+    }
+
+    private SalonDiscoveryService discovery;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDiscovery(SalonDiscoveryService discovery) {
+        this.discovery = discovery;
     }
 
     /** UI2-HUBA-038: closures and custom-hours days that have not ended yet; empty on any lookup failure. */
@@ -802,7 +821,12 @@ public class PublicStudioService {
                         + "     THEN s.discount_percent END AS active_discount, "
                         + "s.discount_ends_on, COALESCE(s.mobile_service, false) AS mobile_service, "
                         + "COALESCE(s.virtual_appointment, false) AS virtual_appointment, "
-                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type "
+                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type, "
+                        + "NULLIF(s.image_url, '') AS image_url, "
+                        + "(SELECT l.upload_id FROM looks l WHERE l.service_id = s.id AND l.status = 'APPROVED' "
+                        + "  ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS look_upload, "
+                        + "(SELECT COUNT(*) FROM appointments a WHERE a.service_id = s.id AND a.business_id = s.business_id "
+                        + "  AND a.appointment_date >= CURRENT_DATE - 30 AND a.status <> 'CANCELLED') AS booked_30d "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
@@ -836,9 +860,16 @@ public class PublicStudioService {
                             rs.getString("message_to_client"),
                             rs.getBigDecimal("travel_fee"),
                             rs.getString("service_area"),
-                            rs.getString("price_type"));
+                            rs.getString("price_type"),
+                            serviceImage(rs.getString("image_url"), rs.getObject("look_upload", java.util.UUID.class)),
+                            rs.getInt("booked_30d"));
                 },
                 studioId);
+    }
+
+    static String serviceImage(String imageUrl, java.util.UUID lookUpload) {
+        if (imageUrl != null && !imageUrl.isBlank()) return imageUrl;
+        return lookUpload == null ? null : com.booksy.platform.storage.ImageStorage.urlOf(lookUpload);
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -879,7 +910,8 @@ public class PublicStudioService {
                     return Optional.empty();
                 }
             }).orElse(null);
-            return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next, m.serviceTerms());
+            return new PublicStaffDto(m.id(), m.fullName(), m.role(), m.avatarUrl(), m.serviceIds(), next, m.serviceTerms(),
+                    m.rating(), m.reviewCount());
         }).toList();
     }
 
@@ -911,6 +943,18 @@ public class PublicStudioService {
                                 rs.getObject("price") == null ? null : rs.getBigDecimal("price").doubleValue(),
                                 rs.getObject("duration_minutes") == null ? null : rs.getInt("duration_minutes"))),
                 studioId);
+        // staff.rating: the average of the reviews that name this specialist (one query per salon).
+        Map<Long, Double[]> ratingByStaff = new java.util.HashMap<>();
+        try {
+            jdbcTemplate.query(
+                    "SELECT staff_id, AVG(rating), COUNT(*) FROM reviews WHERE business_id = ? AND staff_id IS NOT NULL "
+                            + "AND rating IS NOT NULL GROUP BY staff_id",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> ratingByStaff.put(rs.getLong(1),
+                            new Double[] {Math.round(rs.getDouble(2) * 10d) / 10d, (double) rs.getInt(3)}),
+                    studioId);
+        } catch (org.springframework.dao.DataAccessException e) {
+            // no ratings rather than no staff
+        }
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new PublicStaffDto(
@@ -920,7 +964,9 @@ public class PublicStudioService {
                         rs.getString("avatar_url"),
                         servicesByStaff.getOrDefault(rs.getLong("id"), List.of()),
                         null,
-                        termsByStaff.getOrDefault(rs.getLong("id"), List.of())),
+                        termsByStaff.getOrDefault(rs.getLong("id"), List.of()),
+                        ratingByStaff.containsKey(rs.getLong("id")) ? ratingByStaff.get(rs.getLong("id"))[0] : null,
+                        ratingByStaff.containsKey(rs.getLong("id")) ? ratingByStaff.get(rs.getLong("id"))[1].intValue() : 0),
                 studioId);
     }
 

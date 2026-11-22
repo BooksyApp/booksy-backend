@@ -53,6 +53,28 @@ public class SlotAvailabilityApiImpl implements SlotAvailabilityApi {
     }
 
     @Override
+    public List<LocalDateTime> nextSlots(long businessId, List<Long> serviceIds, int count, int daysAhead) {
+        if (serviceIds == null || serviceIds.isEmpty() || count < 1) return List.of();
+        java.util.TreeSet<LocalDateTime> found = new java.util.TreeSet<>();
+        LocalDate start = salonClock.today(businessId);
+        for (int d = 0; d < Math.max(1, daysAhead) && found.size() < count; d++) {
+            LocalDate day = start.plusDays(d);
+            int probed = 0;
+            for (Long sid : serviceIds) {
+                if (sid == null || probed++ >= MAX_SERVICES_PROBED) continue;
+                try {
+                    for (String hhmm : cache.dailySlots((int) businessId, sid.intValue(), day, null).getAvailableSlots()) {
+                        found.add(LocalDateTime.of(day, LocalTime.parse(hhmm)));
+                    }
+                } catch (Exception e) {
+                    log.debug("Next-slots probe failed business={} service={}: {}", businessId, sid, e.toString());
+                }
+            }
+        }
+        return found.stream().limit(count).toList();
+    }
+
+    @Override
     public LocalDateTime nextFree(long businessId, long staffId, List<Long> serviceIds, int daysAhead) {
         if (serviceIds == null || serviceIds.isEmpty()) return null;
         LocalDate start = salonClock.today(businessId);

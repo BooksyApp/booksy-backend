@@ -201,6 +201,17 @@ public class CustomerBookingController {
         return ResponseEntity.ok(customerBookings.markLate(auth.getName(), bookingRefs.resolve(id), body.minutes()));
     }
 
+    /** GET /api/customer/bookings/{id}/eta?lat=&lng= — minutes until start and, with a position, travel time and leave-by. */
+    @org.springframework.web.bind.annotation.GetMapping("/bookings/{id}/eta")
+    public ResponseEntity<Map<String, Object>> eta(Authentication auth, @PathVariable String id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Double lat,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Double lng) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(customerBookings.eta(auth.getName(), bookingRefs.resolve(id), lat, lng));
+    }
+
     public record LateRequest(Integer minutes) {}
 
     /** PUT /api/customer/bookings/{id} — reschedule the caller's own booking. */

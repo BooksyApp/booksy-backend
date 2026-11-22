@@ -22,7 +22,10 @@ public record PublicStaffDto(
          * FG-W2-02: only the services where this person has their own price and/or duration
          * (null = the service's own). Empty when they charge the service price everywhere.
          */
-        java.util.List<ServiceTerm> serviceTerms
+        java.util.List<ServiceTerm> serviceTerms,
+        /** Average of this specialist's review ratings (1 decimal), null when none. */
+        Double rating,
+        int reviewCount
 ) {
     public record ServiceTerm(Long serviceId, Double price, Integer durationMinutes) {}
 }

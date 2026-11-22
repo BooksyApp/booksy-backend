@@ -37,5 +37,9 @@ public record PublicServiceDto(
         /** FG-W3-02: where a mobile service is offered (free text), or null. */
         String serviceArea,
         /** FIXED or FROM (minimum price); the public site shows FROM as "from X". */
-        String priceType
+        String priceType,
+        /** The service photo (services.image_url), else the newest approved look of it; null when none. */
+        String photoUrl,
+        /** Bookings of this service in the last 30 days (not cancelled). */
+        int bookingCount30d
 ) {}

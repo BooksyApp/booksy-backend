@@ -69,7 +69,11 @@ public record PublicStudioDetailDto(
         /** FG-W3-08: the salon's own note on health and safety, or null. */
         String healthSafetyNote,
         /** UI2-HUBA-038: upcoming closures / custom-hours days (business_hours_exceptions), so the page can say "closed". */
-        List<Closure> closures
+        List<Closure> closures,
+        /** Bookings (not cancelled) in the last 7 days. */
+        int weekBookings,
+        /** The next 3 free start times (local ISO date-time), empty when none or not requested. */
+        List<String> nextFreeSlots
 ) {
     /** One exception: a closed range, or (closed=false) custom open/close times on those dates. */
     public record Closure(String startDate, String endDate, boolean closed, String openTime, String closeTime) {}

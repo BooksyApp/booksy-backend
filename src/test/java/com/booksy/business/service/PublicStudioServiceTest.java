@@ -92,7 +92,7 @@ class PublicStudioServiceTest {
         when(jdbc.query(startsWith("SELECT id, name, address"), any(RowMapper.class), (Object[]) any()))
                 .thenAnswer(inv -> List.of(((RowMapper<Object>) inv.getArgument(1)).mapRow(rs, 0)));
         when(jdbc.queryForList(contains("FROM services s")))
-                .thenReturn(List.of(Map.of("business_id", 7L, "price", 30d), Map.of("business_id", 7L, "price", 0d)));
+                .thenReturn(List.of(Map.of("id", 1L, "business_id", 7L, "price", 30d), Map.of("id", 2L, "business_id", 7L, "price", 0d)));
         when(jdbc.queryForList(contains("FROM staff")))
                 .thenReturn(List.of(Map.of("business_id", 7L)));
         when(reviews.hasReviews(7L)).thenReturn(true);
