@@ -60,7 +60,7 @@ public class BookingAppointmentService {
         // card at booking (V114). The calendar read neither, so a gift-card booking showed
         // "Paying with: At the salon" and the till asked for the full price.
         + "override_applied, override_reason, override_by, override_by_name, override_at, "
-        + "payment_preference, gift_card_code, promo_code, visit_id, series_id, package_service_id, package_step, package_party, package_lead, guest_name, client_answers, cancelled_by, cancellation_note, "
+        + "payment_preference, gift_card_code, promo_code, visit_id, series_id, package_service_id, package_step, package_party, package_lead, guest_name, client_answers, cancelled_by, cancellation_note, late_minutes, late_noted_at, "
         + "(SELECT COALESCE(SUM(p.amount), 0) FROM appointment_prepayments p "
         + " WHERE p.appointment_id = appointments.id AND p.refunded_at IS NULL "
         + " AND p.settled_sale_id IS NULL) AS prepaid_amount, "
@@ -135,6 +135,8 @@ public class BookingAppointmentService {
             a.setClientAnswers(rs.getString("client_answers"));
             a.setCancelledBy(rs.getString("cancelled_by"));
             a.setCancellationNote(rs.getString("cancellation_note"));
+            a.setLateMinutes(rs.getObject("late_minutes", Integer.class));
+            a.setLateNotedAt(rs.getObject("late_noted_at", java.time.LocalDateTime.class));
             a.setPrepaidAmount(rs.getBigDecimal("prepaid_amount"));
             a.setPointsDiscount(rs.getBigDecimal("points_discount"));
             a.setPaidAmount(rs.getBigDecimal("paid_amount"));

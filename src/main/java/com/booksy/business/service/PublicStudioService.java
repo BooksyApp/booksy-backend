@@ -436,7 +436,11 @@ public class PublicStudioService {
         Map<Long, String> logoById = logosOf(rows.stream().map(StudioRow::id).toList());
         Map<Long, String> zoneById = zonesOf(rows.stream().map(StudioRow::id).toList());
         java.util.Set<Long> ilk100Live = ilk100LiveOf(rows.stream().map(StudioRow::id).toList());
+        Map<Long, SalonCardExtras.Extras> extrasById = SalonCardExtras.load(jdbcTemplate,
+                rows.stream().map(StudioRow::id).toList(), allServices,
+                java.time.ZonedDateTime.now(SalonCardExtras.MARKET));
         return rows.stream().map(row -> {
+            SalonCardExtras.Extras extra = extrasById.getOrDefault(row.id(), SalonCardExtras.Extras.empty());
             List<Map<String, Object>> bizServices = servicesByBusiness.getOrDefault(row.id(), List.of());
             boolean hasTeam = !staffByBusiness.getOrDefault(row.id(), List.of()).isEmpty();
             boolean hasReviews = reviewService.hasReviews(row.id());
@@ -501,7 +505,9 @@ public class PublicStudioService {
                     CityLocator.cityOf(row.latitude(), row.longitude()),
                     zoneById.get(row.id()),
                     ilk100Live.contains(row.id()) ? "live" : null,
-                    promoTokens.get(row.id()));
+                    promoTokens.get(row.id()),
+                    extra.openNow(), extra.opensAt(), extra.opensOn(), extra.nextOpenAt(), extra.closesAt(),
+                    extra.topServices(), extra.photos(), extra.weeklyBookings());
         }).toList();
     }
 

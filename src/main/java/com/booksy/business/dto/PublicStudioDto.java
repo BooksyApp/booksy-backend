@@ -93,7 +93,25 @@ public record PublicStudioDto(
          * back when the card was viewable or tapped; serving it counts nothing.
          */
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        String promoToken
+        String promoToken,
+        /**
+         * Open at this moment, in Asia/Baku, from the weekly hours with closures and custom-hours days
+         * applied (new web / app cards: "Açıqdır · 21:00-dək").
+         */
+        boolean openNow,
+        /** "HH:mm" the salon next opens (when closed), else null. {@code opensOn} is its date, null when today. */
+        String opensAt,
+        String opensOn,
+        /** Local ISO date-time of the next opening (Asia/Baku), null when open or no opening in 7 days. */
+        String nextOpenAt,
+        /** "HH:mm" the salon closes today (when open), else null. */
+        String closesAt,
+        /** Up to 3 service names, the most booked in the last 30 days first. */
+        java.util.List<String> topServices,
+        /** Up to 3 photo URLs: the gallery, then approved looks. Empty when there are none. */
+        java.util.List<String> photos,
+        /** Bookings (not cancelled) in the last 7 days. */
+        int weeklyBookings
 ) {
     /** A service picked out because it matches the search text; price is what the customer pays. */
     public record MatchedService(String name, double price, int durationMinutes) {}

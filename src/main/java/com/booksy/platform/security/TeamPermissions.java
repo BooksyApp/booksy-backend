@@ -118,6 +118,8 @@ final class TeamPermissions {
             r(On.WRITE, "^/api/(staff|shifts|time-off)(/.*)?$", TeamPermission.TEAM),
             // FG-W2-29: a specialist's portfolio is part of the team's profiles.
             r(On.WRITE, "^/api/businesses/\\d+/staff/\\d+/portfolio(/.*)?$", TeamPermission.TEAM),
+            // Looks: the salon's public "works" feed, same permission as the portfolio.
+            r(On.WRITE, "^/api/businesses/\\d+/looks(/.*)?$", TeamPermission.TEAM),
             r(On.READ, "^/api/businesses/\\d+/roles(/.*)?$", TeamPermission.TEAM),
             // FG-W5-01: monthly targets per team member, set and read by owner and managers.
             r(On.ANY, "^/api/businesses/\\d+/staff-targets(/.*)?$", TeamPermission.TEAM),

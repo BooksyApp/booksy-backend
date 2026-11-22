@@ -182,6 +182,13 @@ public class Appointment {
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
+    /** "Running late": minutes the customer said they will be late by, and when they said so. */
+    @Column(name = "late_minutes")
+    private Integer lateMinutes;
+
+    @Column(name = "late_noted_at")
+    private LocalDateTime lateNotedAt;
+
     // #244: these columns have existed since V41 (deposit_amount DECIMAL NOT NULL
     // DEFAULT 0, deposit_paid BOOLEAN NOT NULL DEFAULT false) — the entity never had
     // Java fields for them, so nothing could ever read or write either one.
@@ -374,6 +381,10 @@ public class Appointment {
     public String getBookingSource() { return bookingSource; }
     public void setBookingSource(String bookingSource) { this.bookingSource = bookingSource; }
     public LocalDateTime getCancelledAt() { return cancelledAt; }
+    public Integer getLateMinutes() { return lateMinutes; }
+    public void setLateMinutes(Integer lateMinutes) { this.lateMinutes = lateMinutes; }
+    public LocalDateTime getLateNotedAt() { return lateNotedAt; }
+    public void setLateNotedAt(LocalDateTime lateNotedAt) { this.lateNotedAt = lateNotedAt; }
     public BigDecimal getDepositAmount() { return depositAmount; }
     public boolean isDepositPaid() { return depositPaid; }
     public LocalDateTime getDepositRequestedAt() { return depositRequestedAt; }

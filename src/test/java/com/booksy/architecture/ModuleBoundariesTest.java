@@ -39,7 +39,8 @@ public class ModuleBoundariesTest {
             "support",
             "messaging",
             "integration",
-            "reports"
+            "reports",
+            "looks"
     );
 
     @Test

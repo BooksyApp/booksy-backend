@@ -342,6 +342,7 @@ public class CustomerBookingService {
             // Who cancelled, and what they said: a salon's reason is for the customer to read.
             row.put("cancelledBy", a.getCancelledBy());
             row.put("cancellationNote", a.getCancellationNote());
+            row.put("lateMinutes", a.getLateMinutes());
             Map<String, Object> svcInfo = serviceInfo.get(a.getServiceId());
             row.put("messageToClient", svcInfo == null ? null : svcInfo.get("message_to_client"));
             row.put("mobileService", svcInfo != null && Boolean.TRUE.equals(svcInfo.get("mobile_service")));
@@ -2488,6 +2489,42 @@ public class CustomerBookingService {
         } else {
             send.run();
         }
+    }
+
+    /**
+     * "Running late": the customer tells the salon they will arrive {@code minutes} late. Stored on
+     * the booking (so the hub reads it) and sent to the salon as a SALON_LATE alert. Only the
+     * caller's own, still-standing booking, and only on its day: a note for next week is noise.
+     */
+    public Map<String, Object> markLate(String email, Long id, int minutes) {
+        if (minutes < 1 || minutes > 120) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "minutes must be between 1 and 120");
+        }
+        Appointment appt = appointmentRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+        if (appt.getClientEmail() == null || !appt.getClientEmail().equalsIgnoreCase(email)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This booking does not belong to you");
+        }
+        String st = appt.getStatus() == null ? "" : appt.getStatus().toUpperCase(java.util.Locale.ROOT);
+        if (st.equals("CANCELLED") || st.equals("COMPLETED") || st.equals("NO_SHOW")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This booking is not upcoming");
+        }
+        java.time.LocalDate today = SalonClock.nowAt(jdbcTemplate, appt.getBusinessId()).toLocalDate();
+        if (!today.equals(appt.getAppointmentDate())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You can tell the salon you are late on the day of the booking");
+        }
+        jdbcTemplate.update("UPDATE appointments SET late_minutes = ?, late_noted_at = NOW(), updated_at = NOW() WHERE id = ?",
+                minutes, id);
+        appt.setLateMinutes(minutes);
+        com.booksy.notification.api.SalonBookingAlert alert = new com.booksy.notification.api.SalonBookingAlert(
+                appt.getId(), appt.getBusinessId(), com.booksy.notification.api.SalonBookingAlert.LATE,
+                appt.getClientName(), appt.getServiceName(), appt.getStaffId(), appt.getAppointmentDate(),
+                appt.getStartTime(), appt.getEndTime(), appt.getPrice(), String.valueOf(minutes));
+        bookingNotifications.salonAlert(alert);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("id", appt.getId());
+        out.put("lateMinutes", minutes);
+        return out;
     }
 
     /** The customer's own words when they gave any; a reason code (e.g. CHANGE_OF_PLANS) is not shown. */

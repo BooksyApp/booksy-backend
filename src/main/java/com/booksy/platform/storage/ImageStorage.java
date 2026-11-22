@@ -51,6 +51,8 @@ public class ImageStorage {
         BUSINESS_PHOTO(2000, 800, 600, 0, 0, "A gallery photo must be at least 800 × 600 px."),
         /** FG-W2-29: a specialist's work, on their public "Works" gallery. */
         STAFF_PORTFOLIO(1600, 400, 400, 0, 0, "A portfolio photo must be at least 400 × 400 px."),
+        /** A salon's finished work for the public Looks feed. */
+        LOOK(1600, 600, 600, 0, 0, "A look photo must be at least 600 × 600 px."),
         CLIENT_PHOTO(1600, 0, 0, 0, 0, "");
 
         final int maxSide;

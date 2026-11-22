@@ -134,6 +134,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/basket/holds").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()
+                // Looks feed and the stories rail: approved content only. Lock-step with PublicRoutes.
+                .requestMatchers(HttpMethod.GET, "/api/public/looks", "/api/public/looks/*", "/api/public/stories").permitAll()
                 // FG-W4-02: the signed consent form (the token in the link is the only credential).
                 .requestMatchers(HttpMethod.GET, "/api/public/forms/*").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/forms/*/answers").permitAll()

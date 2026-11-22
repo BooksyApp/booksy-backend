@@ -69,6 +69,9 @@ public final class PublicRoutes {
                      || path.startsWith("/api/public/studios/")
                      // Uploaded photos shown on public pages (random-id file names).
                      || path.startsWith("/api/public/uploads/")
+                     // Looks feed and stories rail (approved content only).
+                     || path.equals("/api/public/looks") || path.startsWith("/api/public/looks/")
+                     || path.equals("/api/public/stories")
                      || path.startsWith("/api/public/forms/")
                      // FG-W6-04: what a payment link shows before the customer pays.
                      || path.startsWith("/api/public/pay/")

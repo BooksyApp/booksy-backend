@@ -27,4 +27,6 @@ public record SalonBookingAlert(
     public static final String NEW = "NEW";
     public static final String CANCELLED = "CANCELLED";
     public static final String RESCHEDULED = "RESCHEDULED";
+    /** The customer is running late; {@code cancelReason} carries the minutes. */
+    public static final String LATE = "LATE";
 }

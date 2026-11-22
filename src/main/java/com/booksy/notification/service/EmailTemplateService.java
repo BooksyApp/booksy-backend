@@ -1204,7 +1204,10 @@ public class EmailTemplateService {
         if (price != null && price.signum() > 0) {
             rows.add(new Row(m(lang, "salon.alert.label.price"), EmailLocale.money(price, currencyOf(f), lang)));
         }
-        if (a.cancelReason() != null && !a.cancelReason().isBlank()) {
+        if (com.booksy.notification.api.SalonBookingAlert.LATE.equals(a.kind())
+                && a.cancelReason() != null && !a.cancelReason().isBlank()) {
+            rows.add(new Row(m(lang, "salon.alert.label.late"), m(lang, "salon.alert.late.minutes", a.cancelReason().trim())));
+        } else if (a.cancelReason() != null && !a.cancelReason().isBlank()) {
             rows.add(new Row(m(lang, "salon.alert.label.reason"), a.cancelReason().trim()));
         }
         String url = panelUrl(a.businessId(), "/calendar" + (a.date() == null ? "" : "?date=" + a.date()));

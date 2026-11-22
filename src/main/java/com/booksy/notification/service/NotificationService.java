@@ -310,8 +310,10 @@ public class NotificationService {
         }
         boolean reschedule = com.booksy.notification.api.SalonBookingAlert.RESCHEDULED.equals(kind);
         boolean cancel = com.booksy.notification.api.SalonBookingAlert.CANCELLED.equals(kind);
-        boolean isNew = !reschedule && !cancel;
-        String visitId = reschedule ? null : visitIdOf(a.bookingId());
+        boolean late = com.booksy.notification.api.SalonBookingAlert.LATE.equals(kind);
+        boolean isNew = !reschedule && !cancel && !late;
+        // A late note is about this one booking and its minutes; never folded into a visit mail.
+        String visitId = reschedule || late ? null : visitIdOf(a.bookingId());
         if (visitId == null) {
             // Review R-2: a booking rolled back (deleted) or cancelled before this ran is no news.
             if (isNew && !bookingStillStands(a.bookingId())) return new NotificationResult(true, "Booking gone");
@@ -385,7 +387,7 @@ public class NotificationService {
                                                  String services, java.time.LocalTime start, java.time.LocalTime end,
                                                  java.math.BigDecimal price) {
         // A double trigger for the same new booking or cancellation; a second reschedule is real news.
-        if (!type.endsWith("RESCHEDULED") && dedupWindowMinutes > 0
+        if (!type.endsWith("RESCHEDULED") && !type.endsWith("LATE") && dedupWindowMinutes > 0
                 && logRepository.countRecentSent(a.bookingId(), type,
                         java.time.LocalDateTime.now().minusMinutes(dedupWindowMinutes)) > 0) {
             return new NotificationResult(true, "Duplicate suppressed");

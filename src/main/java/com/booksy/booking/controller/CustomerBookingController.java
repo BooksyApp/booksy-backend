@@ -188,6 +188,21 @@ public class CustomerBookingController {
                 body != null ? body.reason() : null, body != null ? body.note() : null));
     }
 
+    /** POST /api/customer/bookings/{id}/late {minutes} — "running late": tells the salon and stores the note. */
+    @PostMapping("/bookings/{id}/late")
+    public ResponseEntity<Map<String, Object>> runningLate(
+            Authentication auth, @PathVariable String id, @RequestBody LateRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (body == null || body.minutes() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "minutes is required");
+        }
+        return ResponseEntity.ok(customerBookings.markLate(auth.getName(), bookingRefs.resolve(id), body.minutes()));
+    }
+
+    public record LateRequest(Integer minutes) {}
+
     /** PUT /api/customer/bookings/{id} — reschedule the caller's own booking. */
     @PutMapping("/bookings/{id}")
     public ResponseEntity<Map<String, Object>> rescheduleMyBooking(
