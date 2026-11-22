@@ -62,6 +62,13 @@ public class SalonDiscoveryController {
         return discovery.trending(limit);
     }
 
+    /** Home campaign blocks, anonymous and read-only: kind = ilk100 | discount | sponsored. */
+    @GetMapping("/api/public/salons/campaigns")
+    @IdsOut(PublicIdKind.BUSINESS)
+    public List<PublicStudioDto> campaigns(@RequestParam String kind, @RequestParam(required = false) Integer limit) {
+        return discovery.campaigns(kind, limit);
+    }
+
     /** Showcase order: cover + most photos, then most reviews, then best rating. Salons without photos are left out. */
     @GetMapping("/api/public/salons/showcase")
     @IdsOut(PublicIdKind.BUSINESS)

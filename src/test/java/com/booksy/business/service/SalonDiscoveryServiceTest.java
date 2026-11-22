@@ -43,4 +43,17 @@ class SalonDiscoveryServiceTest {
         assertTrue(PublicStudioService.serviceImage(null, up).contains(up.toString()));
         assertNull(PublicStudioService.serviceImage(" ", null));
     }
+
+    @Test
+    void listedRuleHidesQaSalons() {
+        assertTrue(SalonDiscoveryService.LISTED.contains("NOT LIKE 'QA %'"));
+        assertTrue(PublicStudioService.LISTED_SALON.contains("NOT LIKE 'QA %'"));
+    }
+
+    @Test
+    void campaignsRejectsUnknownKind() {
+        var svc = new SalonDiscoveryService(null, null, null);
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> svc.campaigns("nope", null));
+    }
 }

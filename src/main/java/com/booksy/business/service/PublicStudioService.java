@@ -224,6 +224,7 @@ public class PublicStudioService {
             + " AND b.suspended_at IS NULL"
             // Test salons (QA, seed) are for the team, not for customers.
             + " AND NOT b.is_test"
+            + " AND b.name NOT LIKE 'QA %'"
             + " AND (b.country_code IS NULL OR EXISTS ("
             + "   SELECT 1 FROM supported_countries c"
             + "   WHERE c.code = b.country_code AND c.active = true))"
