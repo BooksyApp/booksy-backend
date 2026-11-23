@@ -27,7 +27,7 @@ public class LeadConfirmationRenderer {
     private static final Pattern TOKEN = Pattern.compile("\\{\\{(\\w+)}}");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
     /** One language only (Azerbaijani), whatever the applicant's form locale. Replace the two template files to restyle. */
-    static final String SUBJECT = "Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq";
+    static final String SUBJECT = "Adınız artıq kartdadır: İlk 20 müraciətiniz çatdı";
     private static final String TEMPLATE = "/email/lead-confirmation/email.az.";
 
     public Rendered render(SalonLead l) {

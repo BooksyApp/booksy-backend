@@ -34,9 +34,9 @@ class LeadConfirmationRendererTest {
         var out = r.render(lead("en", "Salon\r\nBcc: evil@x.com", "Ann"));
         assertFalse(out.text().contains("\r"));
         assertTrue(out.text().contains("Salon  Bcc: evil@x.com") || out.text().contains("Salon Bcc: evil@x.com"));
-        assertEquals("Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq", out.subject());
+        assertEquals("Adınız artıq kartdadır: İlk 20 müraciətiniz çatdı", out.subject());
         assertEquals(out.subject(), r.render(lead("ru", "S", "N")).subject());
-        assertEquals("Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq", r.render(lead("xx", "S", "N")).subject());
+        assertEquals("Adınız artıq kartdadır: İlk 20 müraciətiniz çatdı", r.render(lead("xx", "S", "N")).subject());
     }
 
     @Test

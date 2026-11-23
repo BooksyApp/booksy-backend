@@ -1,37 +1,48 @@
+Adınız artıq kartdadır: İlk 20 müraciətiniz çatdı
+
 Salam, {{contactName}}
 
-TƏQVIM DANIŞSIN, TELEFON BIR AZ DINCƏLSIN.
+ADINIZ ARTIQ KARTDADIR.
 
-{{salonName}} üçün müraciətiniz bizə çatdı. Təşəkkür edirik. Sizin kimi salonlarla booqi-ni birlikdə qurmaq istəyirik.
+{{salonName}} üçün müraciətiniz bizə çatdı. Təşəkkür edirik.
+booqi-ni ilk 20 salonla birlikdə qururuq və bu yolu sizin kimi salonlarla başlamaq istəyirik.
 
-booqi hazırda demo versiyadadır və biz ilk 20 salonla başlayırıq. Quraşdırmada yanınızda oluruq, sistemi sizə göstəririk. Qeydləriniz isə birbaşa komandaya çatır. Siz artıq bu söhbətdəsiniz.
-
-== Sonra nə olur ==
-1. Müraciətiniz bizdədir: Hər şey qaydasındadır. Sizdən başqa heç nə tələb olunmur.
-2. Biz e-poçtla sizinlə əlaqə saxlayırıq: Tezliklə yazırıq. Məktubu {{email}} qutusunda, lazım olsa spam qovluğunda axtarın.
-3. Demo görüşü: Sistemi sizə göstəririk və birlikdə quraq.
-
-== Göndərdiyiniz məlumatlar ({{submittedAt}}) ==
+booqi Founding Salon · İlk 20 · Demo
 Salon: {{salonName}}
-Əlaqə şəxsi: {{contactName}}
-E-poçt: {{email}}
-Telefon: {{phone}}
-Ünvan: {{address}}
-Səhv görürsünüz? Düzəliş varsa, bu məktuba cavab yazın.
+Müraciət: {{submittedAt}}
 
-== Demoda görəcəkləriniz ==
-- Təqvim: Ustalar üzrə gün bir baxışda.
-- «Gecikirəm»: Müştəri gecikəndə xəbər salona özü çatır.
-- Görünüşlər: İşlərinizin foto və story-ləri yeni müştərilərə yol göstərir.
+20 SALON. BİR KOMANDA. HƏR ADDIMDA YANINIZDA.
+booqi hazırda demo versiyadadır. Ona görə də ilk 20 salonla işi əl-ələ veririk:
+- Quraşdırma: sistemi qurarkən yanınızda oluruq.
+- Tanışlıq: booqi-ni sizə addım-addım göstəririk.
+- Sizin səsiniz: hər qeydiniz birbaşa komandaya çatır.
 
-Suallarınız var?
-Sadəcə bu məktuba cavab yazın.
-mailto:support@getbooqi.tech
+BİR GÜN BOOQİ İLƏ
+08:00  Gün ilk rezervlə başlayır.
+12:40  «Gecikirəm» zəngsiz gəlir.
+18:00  Təqvim dolub, telefon susub.
+23:00  Salon yatır, rezerv gəlir.
 
-Tezliklə görüşərik,
+BUNDAN SONRA
+01  Müraciətiniz bizdədir. İndi sizdən heç nə tələb olunmur.
+02  Sizə yazırıq. Komandamız {{email}} ünvanına yazacaq. Məktub görünməsə, spam qovluğuna da baxın.
+03  Birlikdə qururuq. booqi-ni sizə göstəririk və salonunuz üçün birlikdə quraşdırırıq.
+
+GÖNDƏRDİYİNİZ MƏLUMATLAR
+Salon:        {{salonName}}
+Əlaqə şəxsi:  {{contactName}}
+E-poçt:       {{email}}
+Telefon:      {{phone}}
+Ünvan:        {{address}}
+Səhv görsəniz, bu məktuba cavab yazın, düzəldək.
+
+Telefona bir az istirahət verək.
+Sualınız olsa, bu məktuba cavab yazın və ya support@getbooqi.tech ünvanına yazın.
+
+Sizi aramızda görməyə şadıq,
 booqi komandası
 
 --
 booqi hazırda demo versiyadadır. Funksiyalar və görünüş dəyişə bilər.
-Bu məktub {{email}} ünvanına, booqi-də müraciət etdiyiniz üçün göndərilib.
-(c) {{year}} booqi - support@getbooqi.tech
+Bu məktub {{email}} ünvanına, booqi-də «İlk 20» müraciəti etdiyiniz üçün göndərilib.
+© {{year}} booqi · support@getbooqi.tech
