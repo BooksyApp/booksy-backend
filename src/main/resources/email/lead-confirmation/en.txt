@@ -1,0 +1,14 @@
+Hello {{contactName}},
+
+Your application was received.
+
+The booqi team will contact you by email soon about a time for the demo meeting and how the system will be set up for your salon.
+
+{{salonName}}
+{{address}}
+{{email}} | {{phone}}
+{{submittedAt}}
+
+booqi team
+
+booqi (c) {{year}}

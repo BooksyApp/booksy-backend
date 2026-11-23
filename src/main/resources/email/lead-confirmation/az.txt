@@ -1,0 +1,14 @@
+Salam {{contactName}},
+
+Müraciətiniz qəbul olundu.
+
+booqi komandası tezliklə sizinlə e-poçtla əlaqə saxlayacaq: demo görüşü üçün vaxt və sistemin necə qurulacağı barədə.
+
+{{salonName}}
+{{address}}
+{{email}} | {{phone}}
+{{submittedAt}}
+
+booqi komandası
+
+booqi (c) {{year}}

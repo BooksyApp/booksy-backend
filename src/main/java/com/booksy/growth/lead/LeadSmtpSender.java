@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * Dedicated SMTP sender (Gmail by default) for the salon-lead emails only. It is deliberately NOT a
+ * Dedicated SMTP sender (Hostinger mailbox by default) for the salon-lead emails only. It is deliberately NOT a
  * Spring bean of type JavaMailSender: every other email keeps using the guarded notification pipeline.
  * Disabled or without credentials it reports "not ready" and callers skip with a warning.
  */
@@ -29,12 +29,12 @@ public class LeadSmtpSender {
     private final JavaMailSenderImpl sender;
 
     public LeadSmtpSender(@Value("${booqi.leads.smtp.enabled:false}") boolean enabled,
-                          @Value("${booqi.leads.smtp.host:smtp.gmail.com}") String host,
-                          @Value("${booqi.leads.smtp.port:587}") int port,
+                          @Value("${booqi.leads.smtp.host:smtp.hostinger.com}") String host,
+                          @Value("${booqi.leads.smtp.port:465}") int port,
                           @Value("${booqi.leads.smtp.username:}") String username,
                           @Value("${booqi.leads.smtp.password:}") String password,
-                          @Value("${booqi.leads.smtp.starttls:true}") boolean starttls,
-                          @Value("${booqi.leads.smtp.from-address:}") String fromAddress,
+                          @Value("${booqi.leads.smtp.ssl:true}") boolean ssl,
+                          @Value("${booqi.leads.smtp.from-address:support@getbooqi.tech}") String fromAddress,
                           @Value("${booqi.leads.smtp.from-name:booqi}") String fromName) {
         this.enabled = enabled;
         this.username = username == null ? "" : username.trim();
@@ -48,7 +48,10 @@ public class LeadSmtpSender {
         s.setDefaultEncoding(StandardCharsets.UTF_8.name());
         Properties p = s.getJavaMailProperties();
         p.put("mail.smtp.auth", "true");
-        p.put("mail.smtp.starttls.enable", String.valueOf(starttls));
+        // Implicit SSL (port 465) or STARTTLS (587). The JVM trust store verifies the server: no trust-all.
+        p.put("mail.smtp.ssl.enable", String.valueOf(ssl));
+        p.put("mail.smtp.starttls.enable", String.valueOf(!ssl));
+        p.put("mail.smtp.ssl.checkserveridentity", "true");
         p.put("mail.smtp.connectiontimeout", "5000");
         p.put("mail.smtp.timeout", "10000");
         p.put("mail.smtp.writetimeout", "10000");
@@ -69,13 +72,18 @@ public class LeadSmtpSender {
 
     /** Sends one message (text + simple HTML). Throws on failure; callers log and swallow. */
     public void send(String to, String subject, String body, String replyTo) throws Exception {
+        send(to, subject, body, html(body), replyTo);
+    }
+
+    /** Multipart/alternative: a plain-text part plus an HTML part. */
+    public void send(String to, String subject, String text, String htmlBody, String replyTo) throws Exception {
         MimeMessage msg = sender.createMimeMessage();
         MimeMessageHelper h = new MimeMessageHelper(msg, true, StandardCharsets.UTF_8.name());
         h.setFrom(new InternetAddress(fromAddress, fromName, StandardCharsets.UTF_8.name()));
         h.setTo(to);
         if (replyTo != null && !replyTo.isBlank()) h.setReplyTo(replyTo.trim());
-        h.setSubject(subject);
-        h.setText(body, html(body));
+        h.setSubject(subject.replaceAll("[\\r\\n]+", " "));
+        h.setText(text, htmlBody);
         sender.send(msg);
     }
 

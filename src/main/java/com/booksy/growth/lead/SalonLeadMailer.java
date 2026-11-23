@@ -21,11 +21,16 @@ public class SalonLeadMailer {
 
     private final LeadSmtpSender smtp;
     private final MessageSource messages;
+    private final LeadConfirmationRenderer confirmation;
 
     @Value("${booqi.leads.notify-to:}")
     private String notifyTo;
-    @Value("${booqi.leads.reply-to:}")
+    @Value("${booqi.leads.reply-to:support@getbooqi.tech}")
     private String replyTo;
+    private String replyTo() {
+        return replyTo == null || replyTo.isBlank() ? "support@getbooqi.tech" : replyTo.trim();
+    }
+
     @Value("${booqi.leads.admin-base-url:https://admin.getbooqi.tech/super-cloundo}")
     private String adminBase;
 
@@ -55,14 +60,12 @@ public class SalonLeadMailer {
     @Async
     public void autoReply(SalonLead l) {
         try {
-            Locale loc = Locale.forLanguageTag(l.locale());
-            String subject = messages.getMessage("lead.reply.subject", null, loc);
-            String body = messages.getMessage("lead.reply.body", new Object[] {l.contactName(), contact(loc)}, loc).strip();
             if (!smtp.ready()) {
                 log.warn("Salon lead {} stored; leads SMTP is disabled or has no credentials, auto-reply skipped", l.publicId());
                 return;
             }
-            smtp.send(l.email(), subject, body, replyTo);
+            var r = confirmation.render(l);
+            smtp.send(l.email(), r.subject(), r.text(), r.html(), replyTo());
         } catch (Exception e) {
             log.warn("Lead auto-reply failed: {}", e.toString());
         }
@@ -75,7 +78,7 @@ public class SalonLeadMailer {
                 log.warn("Salon lead {} follow-up skipped: leads SMTP is disabled or has no credentials", l.publicId());
                 return;
             }
-            smtp.send(l.email(), subject, body, replyTo);
+            smtp.send(l.email(), subject, body, replyTo());
         } catch (Exception e) {
             log.warn("Lead follow-up failed: {}", e.toString());
         }
@@ -92,11 +95,6 @@ public class SalonLeadMailer {
             log.warn("Lead test email failed: {}", e.toString());
             return "FAILED";
         }
-    }
-
-    private String contact(Locale loc) {
-        if (replyTo == null || replyTo.isBlank()) return "";
-        return messages.getMessage("lead.reply.contact", new Object[] {replyTo.trim()}, loc);
     }
 
     private static String nz(String s) {

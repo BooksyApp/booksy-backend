@@ -11,7 +11,7 @@ import com.booksy.platform.security.AdminAccess;
 class LeadSmtpSenderTest {
 
     private static LeadSmtpSender sender(boolean enabled, String user, String pass) {
-        return new LeadSmtpSender(enabled, "smtp.invalid", 587, user, pass, true, "", "booqi");
+        return new LeadSmtpSender(enabled, "smtp.invalid", 465, user, pass, true, "support@x.invalid", "booqi");
     }
 
     @Test
