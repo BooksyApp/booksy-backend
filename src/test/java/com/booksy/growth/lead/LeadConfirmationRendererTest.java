@@ -34,9 +34,9 @@ class LeadConfirmationRendererTest {
         var out = r.render(lead("en", "Salon\r\nBcc: evil@x.com", "Ann"));
         assertFalse(out.text().contains("\r"));
         assertTrue(out.text().contains("Salon  Bcc: evil@x.com") || out.text().contains("Salon Bcc: evil@x.com"));
-        assertEquals("Your application is received ✓ booqi", out.subject());
-        assertTrue(r.render(lead("ru", "S", "N")).subject().startsWith("Ваша заявка"));
-        assertEquals("Müraciətiniz qəbul olundu ✓ booqi", r.render(lead("xx", "S", "N")).subject());
+        assertEquals("Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq", out.subject());
+        assertEquals(out.subject(), r.render(lead("ru", "S", "N")).subject());
+        assertEquals("Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq", r.render(lead("xx", "S", "N")).subject());
     }
 
     @Test
@@ -47,5 +47,26 @@ class LeadConfirmationRendererTest {
         assertTrue(out.text().contains("2026"));
         assertEquals("a b", LeadConfirmationRenderer.clean("a\r\nb").replace("  ", " "));
         assertEquals("v", LeadConfirmationRenderer.fill("{{x}}", Map.of("x", "v"), true));
+    }
+
+    @Test
+    void hostileValuesInEveryLocale() {
+        for (String loc : new String[] {"az", "en", "ru"}) {
+            var out = r.render(lead(loc, "<script>x</script>\"q\"\r\nBcc: a@b", "<img src=x onerror=1>\n"));
+            assertFalse(out.html().contains("<script>x"), loc);
+            assertFalse(out.html().contains("<img src=x"), loc);
+            assertTrue(out.html().contains("&lt;script&gt;x&lt;/script&gt;&quot;q&quot;"), loc);
+            assertFalse(out.html().contains("{{") || out.text().contains("{{"), loc);
+            assertFalse(out.subject().contains("\r") || out.subject().contains("\n"), loc);
+            assertFalse(out.text().contains("\r") && out.text().contains("Bcc: a@b\r"), loc);
+        }
+    }
+
+    @Test
+    void emptyValuesBecomeDash() {
+        var l = new SalonLead(1, UUID.randomUUID(), "S", "", " ", "a@b.az", "", null, null, null, null, "az", "NEW",
+                null, null, null, Instant.now(), Instant.now(), Instant.now());
+        assertTrue(r.render(l).text().contains("Salam -,") || r.render(l).text().contains("-"));
+        assertEquals("-", LeadConfirmationRenderer.clean(" "));
     }
 }

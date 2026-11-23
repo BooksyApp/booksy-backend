@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SalonLeadAdminController {
 
     private final SalonLeadService service;
+    private final LeadConfirmationRenderer confirmation;
 
     public record UpdateRequest(String status, String adminNotes) {}
 
@@ -55,6 +56,12 @@ public class SalonLeadAdminController {
         boolean notesGiven = body.containsKey("adminNotes");
         String notes = body.get("adminNotes") instanceof String s ? s : null;
         return service.update(id, status, notes, notesGiven);
+    }
+
+    /** What the salon's confirmation email looks like for this lead (nothing is sent). */
+    @GetMapping("/{id}/confirmation-preview")
+    public LeadConfirmationRenderer.Rendered preview(@PathVariable UUID id) {
+        return confirmation.render(service.get(id));
     }
 
     @PostMapping("/{id}/send-invite-reply")

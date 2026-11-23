@@ -8,7 +8,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -16,7 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 /**
- * The salon's confirmation email: classpath templates {@code email/lead-confirmation/<locale>.html|.txt}
+ * The salon's confirmation email: classpath templates {@code email/lead-confirmation/email.az.html|.txt}
  * with {{tokens}}. Token values are untrusted user input: HTML-escaped in the HTML part, stripped of
  * control characters (CR/LF included) in the text part and the subject.
  */
@@ -25,16 +24,13 @@ public class LeadConfirmationRenderer {
 
     public record Rendered(String subject, String html, String text) {}
 
-    static final Set<String> LOCALES = Set.of("az", "en", "ru");
     private static final Pattern TOKEN = Pattern.compile("\\{\\{(\\w+)}}");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
-    private static final Map<String, String> SUBJECTS = Map.of(
-            "az", "Müraciətiniz qəbul olundu ✓ booqi",
-            "en", "Your application is received ✓ booqi",
-            "ru", "Ваша заявка принята ✓ booqi");
+    /** One language only (Azerbaijani), whatever the applicant's form locale. Replace the two template files to restyle. */
+    static final String SUBJECT = "Müraciətiniz qəbul olundu ✓ Tezliklə yazırıq";
+    private static final String TEMPLATE = "/email/lead-confirmation/email.az.";
 
     public Rendered render(SalonLead l) {
-        String loc = l.locale() != null && LOCALES.contains(l.locale()) ? l.locale() : "az";
         Map<String, String> values = new HashMap<>();
         values.put("salonName", l.salonName());
         values.put("contactName", l.contactName());
@@ -43,8 +39,8 @@ public class LeadConfirmationRenderer {
         values.put("address", l.address());
         ZonedDateTime when = (l.createdAt() == null ? java.time.Instant.now() : l.createdAt()).atZone(ZoneId.of("Asia/Baku"));
         values.put("submittedAt", WHEN.format(when));
-        values.put("year", String.valueOf(when.getYear()));
-        return new Rendered(SUBJECTS.get(loc), fill(load(loc, "html"), values, true), fill(load(loc, "txt"), values, false));
+        values.put("year", String.valueOf(ZonedDateTime.now(ZoneId.of("Asia/Baku")).getYear()));
+        return new Rendered(SUBJECT, fill(load("html"), values, true), fill(load("txt"), values, false));
     }
 
     static String fill(String template, Map<String, String> values, boolean html) {
@@ -60,12 +56,13 @@ public class LeadConfirmationRenderer {
 
     /** No control characters at all (CR/LF would allow header injection if a value reached a header). */
     static String clean(String v) {
-        return v == null ? "" : v.replaceAll("\\p{Cntrl}+", " ").strip();
+        String c = v == null ? "" : v.replaceAll("\\p{Cntrl}+", " ").strip();
+        return c.isEmpty() ? "-" : c;
     }
 
-    private static String load(String locale, String ext) {
-        try (InputStream in = LeadConfirmationRenderer.class.getResourceAsStream("/email/lead-confirmation/" + locale + "." + ext)) {
-            if (in == null) throw new IllegalStateException("Missing template " + locale + "." + ext);
+    private static String load(String ext) {
+        try (InputStream in = LeadConfirmationRenderer.class.getResourceAsStream(TEMPLATE + ext)) {
+            if (in == null) throw new IllegalStateException("Missing template email.az." + ext);
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException(e);
