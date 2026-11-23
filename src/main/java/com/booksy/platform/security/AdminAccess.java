@@ -45,7 +45,8 @@ public final class AdminAccess {
         String p = fullPath.startsWith(PREFIX) ? fullPath.substring(PREFIX.length()) : fullPath;
         boolean read = method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS");
         if (fullOnlyRead(p)) return false;
-        if (OPERATOR.equals(lvl)) return read;
+        // The salon-lead inbox is the one thing OPERATOR may also work (status, notes, follow-up).
+        if (OPERATOR.equals(lvl)) return read || p.equals("/salon-leads") || p.startsWith("/salon-leads/");
         if (SUPPORT.equals(lvl)) {
             if (read) return SUPPORT_HIDDEN.stream().noneMatch(h -> p.equals(h) || p.startsWith(h + "/"));
             if (p.startsWith("/support/") || p.equals("/review-reports") || p.startsWith("/review-reports/") || p.equals("/notes") || p.startsWith("/notes/")) return true;

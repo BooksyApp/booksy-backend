@@ -122,6 +122,7 @@ public class SecurityConfig {
                 // FG-B-07: the tracked link in a campaign message; the signed token is the credential.
                 .requestMatchers(HttpMethod.GET, "/api/public/campaign-click/*").permitAll()
                 // Support without an account: open a ticket, or read/reply by the signed email link.
+                .requestMatchers(HttpMethod.POST, "/api/public/salon-interest").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/support/tickets",
                         "/api/public/support/tickets/*/replies").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/support/tickets/*").permitAll()

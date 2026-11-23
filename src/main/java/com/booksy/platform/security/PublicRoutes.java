@@ -45,6 +45,8 @@ public final class PublicRoutes {
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/basket/slots"))
                      // Support without an account (the replies path is guarded by a signed token).
                      || path.equals("/api/public/support/tickets")
+                     // First-20 salon invite: anonymous interest form (honeypot + per-IP cap).
+                     || path.equals("/api/public/salon-interest")
                      || (path.startsWith("/api/public/support/tickets/") && path.endsWith("/replies"))
                      // A team member setting up the account a salon invited them to.
                      || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))
