@@ -121,7 +121,7 @@ jwt:
 cors:
   allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}"
   allowed-methods: "GET,POST,PUT,DELETE,OPTIONS,PATCH"
-  allowed-headers: "Content-Type,Authorization,X-Requested-With,X-Booqi-Viewer"
+  allowed-headers: "Content-Type,Authorization,X-Requested-With,X-Booqi-Viewer,X-Platform"
   allow-credentials: false
   max-age: 3600
 
@@ -253,7 +253,7 @@ management:
 logging:
   # [%X{requestId}] — the per-request correlation id set by RequestIdFilter (#73).
   pattern:
-    level: "%5p [${spring.application.name:booksy-backend},%X{requestId:-}]"
+    level: "%5p [${spring.application.name:booksy-backend},%X{requestId:-},%X{clientPlatform:-}]"
   level:
     com.booksy: INFO
     com.booksy.platform.security: INFO
