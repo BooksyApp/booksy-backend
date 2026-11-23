@@ -1,14 +1,11 @@
 package com.booksy.platform.api;
 
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
-
 /**
- * Read access to the {@link ClientPlatform} of the current request (set once per request by
- * the platform's ClientPlatformFilter). Returns {@link ClientPlatform#UNKNOWN} outside a request.
+ * Name of the request attribute that carries the {@link ClientPlatform} of the current request
+ * (set once per request by the platform's ClientPlatformFilter). The Spring-dependent reader lives in
+ * {@code com.booksy.platform.web.CurrentClientPlatform}; this package stays framework-free.
  *
- * SECURITY: informational only; the value is client-supplied and untrusted. Never use it for
- * authorization decisions.
+ * SECURITY: the value is informational only; client-supplied and untrusted.
  */
 public final class ClientPlatforms {
 
@@ -16,14 +13,5 @@ public final class ClientPlatforms {
     public static final String REQUEST_ATTRIBUTE = "booqi.clientPlatform";
 
     private ClientPlatforms() {
-    }
-
-    public static ClientPlatform current() {
-        RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
-        if (attrs == null) {
-            return ClientPlatform.UNKNOWN;
-        }
-        Object v = attrs.getAttribute(REQUEST_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
-        return v instanceof ClientPlatform p ? p : ClientPlatform.UNKNOWN;
     }
 }

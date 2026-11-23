@@ -1,6 +1,5 @@
 package com.booksy.growth.lead;
 
-import java.util.List;
 import java.util.Locale;
 
 import lombok.RequiredArgsConstructor;
@@ -10,7 +9,6 @@ import org.springframework.context.MessageSource;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
-import com.booksy.notification.api.PlatformMessageApi;
 
 /**
  * Lead emails through the platform-message contract (shared layout and log). Async, and a failure is
@@ -21,7 +19,7 @@ import com.booksy.notification.api.PlatformMessageApi;
 @Slf4j
 public class SalonLeadMailer {
 
-    private final PlatformMessageApi mail;
+    private final LeadSmtpSender smtp;
     private final MessageSource messages;
 
     @Value("${booqi.leads.notify-to:}")
@@ -44,7 +42,11 @@ public class SalonLeadMailer {
                 log.info("Salon lead {} received (booqi.leads.notify-to is empty, team email not sent)", l.publicId());
                 return;
             }
-            mail.broadcastEmail(List.of(notifyTo.trim()), subject, body);
+            if (!smtp.ready()) {
+                log.warn("Salon lead {} stored; leads SMTP is disabled or has no credentials, team email skipped", l.publicId());
+                return;
+            }
+            smtp.send(notifyTo.trim(), subject, body, null);
         } catch (Exception e) {
             log.warn("Lead team email failed: {}", e.toString());
         }
@@ -56,7 +58,11 @@ public class SalonLeadMailer {
             Locale loc = Locale.forLanguageTag(l.locale());
             String subject = messages.getMessage("lead.reply.subject", null, loc);
             String body = messages.getMessage("lead.reply.body", new Object[] {l.contactName(), contact(loc)}, loc).strip();
-            mail.broadcastEmail(List.of(l.email()), subject, body);
+            if (!smtp.ready()) {
+                log.warn("Salon lead {} stored; leads SMTP is disabled or has no credentials, auto-reply skipped", l.publicId());
+                return;
+            }
+            smtp.send(l.email(), subject, body, replyTo);
         } catch (Exception e) {
             log.warn("Lead auto-reply failed: {}", e.toString());
         }
@@ -65,10 +71,26 @@ public class SalonLeadMailer {
     @Async
     public void followUp(SalonLead l, String subject, String body) {
         try {
-            String tail = replyTo == null || replyTo.isBlank() ? "" : "\n\n" + replyTo.trim();
-            mail.broadcastEmail(List.of(l.email()), subject, body + tail);
+            if (!smtp.ready()) {
+                log.warn("Salon lead {} follow-up skipped: leads SMTP is disabled or has no credentials", l.publicId());
+                return;
+            }
+            smtp.send(l.email(), subject, body, replyTo);
         } catch (Exception e) {
             log.warn("Lead follow-up failed: {}", e.toString());
+        }
+    }
+
+    /** Admin test: sends a short mail to notify-to, synchronously so the admin sees the outcome. */
+    public String sendTest() {
+        if (notifyTo == null || notifyTo.isBlank()) return "NO_NOTIFY_TO";
+        if (!smtp.ready()) return "SMTP_NOT_READY";
+        try {
+            smtp.send(notifyTo.trim(), "booqi test email", "This is a test email from the booqi salon-requests inbox.", null);
+            return "SENT";
+        } catch (Exception e) {
+            log.warn("Lead test email failed: {}", e.toString());
+            return "FAILED";
         }
     }
 

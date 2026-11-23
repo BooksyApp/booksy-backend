@@ -126,6 +126,18 @@ public class SalonLeadService {
         return get(id);
     }
 
+    private final java.util.concurrent.atomic.AtomicLong lastTest = new java.util.concurrent.atomic.AtomicLong();
+
+    /** FULL-only (AdminAccess); one test per 30 seconds. */
+    public String sendTestEmail() {
+        long now = System.currentTimeMillis();
+        long prev = lastTest.get();
+        if (now - prev < 30_000 || !lastTest.compareAndSet(prev, now)) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Wait 30 seconds between test emails");
+        }
+        return mailer.sendTest();
+    }
+
     public void sendFollowUp(UUID id, String subject, String body) {
         SalonLead l = get(id);
         if (subject == null || subject.isBlank() || subject.length() > 200 || body == null || body.isBlank() || body.length() > 5000) {

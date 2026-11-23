@@ -34,6 +34,11 @@ public class SalonLeadAdminController {
         return service.list(status, q, page);
     }
 
+    @PostMapping("/test-email")
+    public Map<String, String> testEmail() {
+        return Map.of("status", service.sendTestEmail());
+    }
+
     @GetMapping("/new-count")
     public Map<String, Long> newCount() {
         return Map.of("count", service.countNew());

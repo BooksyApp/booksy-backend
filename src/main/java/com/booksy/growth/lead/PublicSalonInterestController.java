@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.booksy.platform.api.ClientPlatforms;
+import com.booksy.platform.web.CurrentClientPlatform;
 
 /** Anonymous interest form for the first-20 invite. Throttled by RateLimitFilter (AUTH tier) and per IP/hour. */
 @RestController
@@ -26,7 +26,7 @@ public class PublicSalonInterestController {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, String> submit(@Valid @RequestBody SalonInterestRequest body, HttpServletRequest http) {
-        service.submit(body, clientIp(http), ClientPlatforms.current().name());
+        service.submit(body, clientIp(http), CurrentClientPlatform.current().name());
         return Map.of("status", "RECEIVED");
     }
 
