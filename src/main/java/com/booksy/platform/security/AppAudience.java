@@ -1,6 +1,7 @@
 package com.booksy.platform.security;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import io.jsonwebtoken.Claims;
@@ -50,9 +51,27 @@ public final class AppAudience {
     public static String parse(String app) {
         if (app == null || app.isBlank()) return null;
         String a = app.trim().toLowerCase(Locale.ROOT);
-        if (!APPS.contains(a)) throw new IllegalArgumentException("Unknown app");
-        return a;
+        if (APPS.contains(a)) return a;
+        String canonical = CLIENT_APP_NAMES.get(a);
+        if (canonical == null) throw new IllegalArgumentException("Unknown app");
+        return canonical;
     }
+
+    /**
+     * Per-platform client app names (lower-cased) -> audience. The two typo spellings the founder
+     * first wrote are kept as silent aliases.
+     */
+    private static final Map<String, String> CLIENT_APP_NAMES = Map.ofEntries(
+            Map.entry("web_customer", WEB),
+            Map.entry("android_customer", WEB),
+            Map.entry("ios_customer", WEB),
+            Map.entry("andriod_customer", WEB),
+            Map.entry("ios_cutomer", WEB),
+            Map.entry("web_business", HUB),
+            Map.entry("android_business", HUB),
+            Map.entry("ios_business", HUB),
+            Map.entry("super_admin", ADMIN),
+            Map.entry("web_super_admin", ADMIN));
 
     /** The app this token was issued for: its aud entry, else (pre-change token) its role's app. */
     public static String of(Claims claims) {
