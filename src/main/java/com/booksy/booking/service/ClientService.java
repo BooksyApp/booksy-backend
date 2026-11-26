@@ -133,8 +133,11 @@ public class ClientService {
                 + "email = COALESCE(?, email), phone = COALESCE(?, phone), notes = COALESCE(?, notes), "
                 + "patch_test_date = COALESCE(?, patch_test_date), "
                 + "vip = COALESCE(?, vip), "
+                + "allow_marketing_emails = COALESCE(?, allow_marketing_emails), "
+                + "allow_sms_notifications = COALESCE(?, allow_sms_notifications), "
                 + "updated_at = NOW() WHERE id = ? AND status <> 'DELETED'",
-                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), req.patchTestDate(), req.vip(), id);
+                req.firstName(), req.lastName(), req.email(), req.phone(), req.notes(), req.patchTestDate(), req.vip(),
+                req.allowMarketingEmails(), req.allowSmsNotifications(), id);
         if (n == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found");
         return getById(id);
     }

@@ -15,6 +15,9 @@ public record ClientUpdateRequest(
         @Size(max = 50) String phone,
         @Size(max = 4000) String notes,
         LocalDate patchTestDate,
-        Boolean vip
+        Boolean vip,
+        // Consent the salon records on the client card. null = leave as it was. Create already took these; update silently dropped them.
+        Boolean allowMarketingEmails,
+        Boolean allowSmsNotifications
 ) {
 }
