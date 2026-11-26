@@ -65,7 +65,7 @@
         <dependency><groupId>io.jsonwebtoken</groupId><artifactId>jjwt-jackson</artifactId><version>${jjwt.version}</version><scope>runtime</scope></dependency>
 
         <!-- payments -->
-        <dependency><groupId>com.stripe</groupId><artifactId>stripe-java</artifactId><version>33.4.0</version></dependency>
+        <dependency><groupId>com.stripe</groupId><artifactId>stripe-java</artifactId><version>34.2.0</version></dependency>
 
         <!-- resilience: kept ONLY for genuinely remote calls (Stripe, SMTP).
              The five internal service-to-service circuit breakers are deleted. -->
