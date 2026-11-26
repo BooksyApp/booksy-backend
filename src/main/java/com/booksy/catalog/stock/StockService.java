@@ -121,6 +121,7 @@ public class StockService {
                 + "purchase_order_id, note, location_id) VALUES (?,?,?,?,?,?,?,?,?)",
                 businessId, productId, change, reason, saleId, appointmentId, purchaseOrderId, note, loc.id());
 
+        Integer before = loc.isDefault() ? stockOf(productId, businessId) : null;
         if (loc.isDefault()) {
             jdbc.update(
                     "UPDATE products SET quantity_on_hand = GREATEST(0, quantity_on_hand + ?), updated_at = NOW() "
@@ -134,12 +135,36 @@ public class StockService {
                     loc.id(), whole, productId, businessId, whole);
         }
 
+        if (before != null && salonPush != null) {
+            Integer after = stockOf(productId, businessId);
+            if (after != null && after < before) alertLow(businessId, productId, before, after);
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("productId", productId);
         out.put("change", change);
         out.put("reason", reason);
         out.put("locationId", loc.publicId());
         return out;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.api.SalonPushApi salonPush;
+
+    private Integer stockOf(long productId, long businessId) {
+        try {
+            List<Integer> r = jdbc.queryForList("SELECT quantity_on_hand FROM products WHERE id = ? AND business_id = ?", Integer.class, productId, businessId);
+            return r.isEmpty() ? null : r.get(0);
+        } catch (RuntimeException e) { return null; }
+    }
+
+    /** Low-stock push the moment the level is crossed. Never affects the movement. */
+    private void alertLow(long businessId, long productId, int before, int after) {
+        try {
+            List<Map<String, Object>> p = jdbc.queryForList("SELECT name, low_stock_threshold FROM products WHERE id = ? AND business_id = ?", productId, businessId);
+            if (p.isEmpty()) return;
+            int th = p.get(0).get("low_stock_threshold") instanceof Number n ? n.intValue() : 0;
+            salonPush.stockMoved(businessId, productId, String.valueOf(p.get(0).get("name")), before, after, th);
+        } catch (RuntimeException e) { /* best effort */ }
     }
 
     // ----- locations (FG-W5-05) -----

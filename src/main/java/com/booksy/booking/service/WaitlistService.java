@@ -34,6 +34,8 @@ public class WaitlistService {
     private final WaitlistEntryRepository repository;
     private final JdbcTemplate jdbc;
     private final BookingNotificationApi bookingNotifications;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.api.SalonPushApi salonPush;
 
     /** Live ping to the salon panel; optional so the service still builds without Spring in unit tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -82,6 +84,13 @@ public class WaitlistService {
         entry.setPreferredLocale(req.locale() == null || req.locale().isBlank() ? "" // unknown: salon country decides
                 : com.booksy.util.LocaleSupport.normalize(req.locale())); // #306
         WaitlistEntry saved = repository.save(entry);
+        if (salonPush != null) {
+            try {
+                salonPush.notifyTeam(req.businessId(), req.staffId(), com.booksy.notification.api.SalonPushApi.WAITLIST_NEW, "Gözləmə siyahısında yeni müştəri",
+                        java.util.stream.Stream.of(entry.getClientName(), String.valueOf(req.preferredDate())).filter(s -> s != null && !s.isBlank() && !"null".equals(s)).collect(java.util.stream.Collectors.joining(" · ")),
+                        java.util.Map.of("route", "/notifications"));
+            } catch (Exception e) { log.warn("Waitlist push failed: {}", e.toString()); }
+        }
         announceJoin(saved);
         return saved;
     }

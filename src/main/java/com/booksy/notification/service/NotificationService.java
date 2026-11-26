@@ -31,7 +31,9 @@ public class NotificationService {
     private final org.springframework.context.MessageSource messageSource;   // #306
     private final SmsNotificationSender smsSender;   // #287: the SMS channel, @Async
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;   // #287: allow_sms_notifications lookup
-    private final NotificationSettingsService notificationSettings;   // salon-hub Setup > Notifications
+    private final NotificationSettingsService notificationSettings;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SalonPushService salonPrefs;   // per-person e-mail switches; null in unit tests   // salon-hub Setup > Notifications
     // Reminders choose one channel in the salon's order; SMS goes through the gateway (balance, STOP, outbox).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.notification.channel.ReminderRouter reminderRouter;
@@ -437,7 +439,14 @@ public class NotificationService {
             log.warn("Salon alert recipients for business {} could not be read: {}", a.businessId(), ex.toString());
         }
         if (to.isEmpty()) return new NotificationResult(false, "No recipient email");
+        String prefType = switch (a.kind() == null ? "NEW" : a.kind()) {
+            case com.booksy.notification.api.SalonBookingAlert.CANCELLED -> com.booksy.notification.api.SalonPushApi.BOOKING_CANCELLED;
+            case com.booksy.notification.api.SalonBookingAlert.RESCHEDULED -> com.booksy.notification.api.SalonPushApi.BOOKING_RESCHEDULED;
+            case com.booksy.notification.api.SalonBookingAlert.LATE -> com.booksy.notification.api.SalonPushApi.BOOKING_LATE;
+            default -> com.booksy.notification.api.SalonPushApi.BOOKING_NEW;
+        };
         for (String email : to) {
+            if (salonPrefs != null && !salonPrefs.emailAllowed(email, prefType)) continue;   // switched off by this person
             EmailTemplateService.Rendered r = templateService.renderSalonAlert(email, a, services, start, end, price);
             NotificationLog logEntry = new NotificationLog();
             logEntry.setBookingId(a.bookingId());

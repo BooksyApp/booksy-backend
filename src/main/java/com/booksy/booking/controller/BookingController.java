@@ -73,6 +73,8 @@ public class BookingController {
     private final com.booksy.business.api.BusinessPolicyApi businessPolicyApi;
     private final com.booksy.booking.service.WaitlistService waitlist;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.api.SalonPushApi salonPush;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.booking.service.CustomerBookingService customerBookingService;   // moves a whole visit
     private final com.booksy.booking.api.BookingRefs bookingRefs;
     private final BookingOverridePolicy overridePolicy;
@@ -423,6 +425,12 @@ public class BookingController {
         BookingStateMachine.assertCanTransition(existing.getStatus(), "NO_SHOW");
         appointments.markStatus(bookingId, "NO_SHOW");
         existing.setStatus("NO_SHOW");
+        if (salonPush != null) {
+            try {
+                salonPush.notifyTeam(existing.getBusinessId(), existing.getStaffId(), com.booksy.notification.api.SalonPushApi.NO_SHOW, "Müştəri gəlmədi",
+                        String.valueOf(existing.getClientName()), java.util.Map.of("bookingId", String.valueOf(bookingId), "route", "/booking/" + bookingId));
+            } catch (Exception e) { /* push is best effort */ }
+        }
 
         // Zero hours before start: they are already past it. Only recorded when the salon
         // has a policy, and never over a fee that is already there.

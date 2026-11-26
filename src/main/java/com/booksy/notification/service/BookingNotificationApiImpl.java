@@ -20,6 +20,8 @@ import com.booksy.notification.dto.BookingNotificationEvent;
 public class BookingNotificationApiImpl implements BookingNotificationApi {
 
     private final NotificationService notificationService;
+    private final SalonPushService salonPush;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Override
     @Async
@@ -61,6 +63,7 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
     @Async
     public void paymentFailed(BookingNotification n) {
         send(n, "PAYMENT_FAILED");
+        pushPaymentFailed(n);
     }
 
     @Override
@@ -80,6 +83,44 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
             notificationService.sendSalonAlert(a);
         } catch (Exception ex) {
             log.warn("Salon alert ({}) for booking {} failed: {}", a.kind(), a.bookingId(), ex.toString());
+        }
+        pushSalonAlert(a);
+    }
+
+    /** The same event as a push + inbox entry for the owner and the booked specialist (Azerbaijani, the salon-facing language). */
+    private void pushSalonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+        try {
+            String kind = a.kind() == null ? com.booksy.notification.api.SalonBookingAlert.NEW : a.kind();
+            String type;
+            String title;
+            switch (kind) {
+                case com.booksy.notification.api.SalonBookingAlert.CANCELLED -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_CANCELLED; title = "Rezerv ləğv edildi"; }
+                case com.booksy.notification.api.SalonBookingAlert.RESCHEDULED -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_RESCHEDULED; title = "Rezervin vaxtı dəyişdi"; }
+                case com.booksy.notification.api.SalonBookingAlert.LATE -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_LATE; title = "Müştəri gecikir"; }
+                default -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_NEW; title = "Yeni rezerv"; }
+            }
+            String when = a.date() == null ? "" : a.date() + (a.start() == null ? "" : " " + a.start().toString().substring(0, 5));
+            String body = java.util.stream.Stream.of(a.clientName(), a.serviceName(), when).filter(s -> s != null && !s.isBlank())
+                    .collect(java.util.stream.Collectors.joining(" · "));
+            salonPush.notifyTeam(a.businessId(), a.staffId(), type, title, body,
+                    java.util.Map.of("bookingId", String.valueOf(a.bookingId()), "route", "/booking/" + a.bookingId()));
+        } catch (Exception ex) {
+            log.warn("Salon push for booking {} failed: {}", a.bookingId(), ex.toString());
+        }
+    }
+
+    private void pushPaymentFailed(BookingNotification n) {
+        try {
+            if (n.bookingId() == null) return;
+            java.util.List<java.util.Map<String, Object>> r = jdbc.queryForList("SELECT business_id, staff_id FROM appointments WHERE id = ?", n.bookingId());
+            if (r.isEmpty()) return;
+            long biz = ((Number) r.get(0).get("business_id")).longValue();
+            Long staff = r.get(0).get("staff_id") instanceof Number s ? s.longValue() : null;
+            salonPush.notifyTeam(biz, staff, com.booksy.notification.api.SalonPushApi.PAYMENT, "Ödəniş alınmadı",
+                    java.util.stream.Stream.of(n.clientName(), n.serviceName()).filter(s -> s != null && !s.isBlank()).collect(java.util.stream.Collectors.joining(" · ")),
+                    java.util.Map.of("bookingId", String.valueOf(n.bookingId()), "route", "/booking/" + n.bookingId()));
+        } catch (Exception ex) {
+            log.warn("Payment push for booking {} failed: {}", n.bookingId(), ex.toString());
         }
     }
 

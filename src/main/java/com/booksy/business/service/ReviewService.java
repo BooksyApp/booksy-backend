@@ -25,6 +25,8 @@ public class ReviewService {
     private final JdbcTemplate jdbc;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
     private final com.booksy.platform.storage.ImageStorage images;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.api.SalonPushApi salonPush;
 
     /** Most photos a customer can attach to one review. */
     static final int MAX_REVIEW_PHOTOS = 3;
@@ -164,6 +166,13 @@ public class ReviewService {
                 .comment(comment)
                 .build();
         review = reviewRepository.save(review);
+        if (salonPush != null) {
+            try {
+                salonPush.notifyTeam(businessId, resolvedStaff, com.booksy.notification.api.SalonPushApi.REVIEW_NEW, "Yeni rəy: " + "★".repeat(Math.max(1, Math.min(5, rating))),
+                        comment == null ? "" : (comment.length() > 140 ? comment.substring(0, 140) + "…" : comment),
+                        java.util.Map.of("route", "/section/reviews"));
+            } catch (Exception e) { log.warn("Review push failed: {}", e.toString()); }
+        }
         if (!photoIds.isEmpty()) {
             List<java.util.UUID> ids = photoIds;
             for (int i = 0; i < ids.size(); i++) {
