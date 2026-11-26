@@ -381,6 +381,22 @@ public class BookingController {
     }
 
     /**
+     * Mark a PENDING/CONFIRMED booking as COMPLETED without going through the till (business-app "Tamamlandı").
+     * Terminal; a booking that already took a payment is completed by the sale itself, so this only moves the status.
+     */
+    @PutMapping("/{bookingId}/complete")
+    @Transactional
+    public Appointment completeBooking(@PathVariable("bookingId") String bookingRef) {
+        long bookingId = bookingRefs.resolve(bookingRef);
+        Appointment existing = requireBooking(bookingId);
+        BookingStateMachine.assertCanTransition(existing.getStatus(), "COMPLETED");
+        appointments.markStatus(bookingId, "COMPLETED");
+        existing.setStatus("COMPLETED");
+        publishAppointmentUpdate(existing);
+        return existing;
+    }
+
+    /**
      * #270: mark a PENDING/CONFIRMED booking as NO_SHOW (client didn't turn up). Terminal.
      *
      * The salon's late-cancellation fee applies. A no-show is the latest possible
