@@ -145,6 +145,9 @@ public class BusinessClientDirectory {
     public List<Map<String, Object>> listForBusiness(long businessId, com.booksy.platform.web.PageBounds page) {
         Timestamp now = Timestamp.valueOf(LocalDateTime.now(zoneOf(businessId)));
         List<Map<String, Object>> out = new ArrayList<>();
+        // VIP flag (V171) so the mobile calendar can mark VIP clients without one request per booking.
+        java.util.Set<Long> vips = new java.util.HashSet<>(
+                jdbc.queryForList("SELECT id FROM clients WHERE business_id = ? AND vip", Long.class, businessId));
         for (Map<String, Object> row : jdbc.queryForList(LIST_SQL, businessId, businessId, now, now, now,
                 businessId, businessId, page.limit(), page.offset())) {
             // Contract: every row is a client record with an id (V155 links every booking to one).
@@ -154,7 +157,9 @@ public class BusinessClientDirectory {
                         businessId, row.get("client_key"));
                 continue;
             }
-            out.add(toDto(row, businessId));
+            Map<String, Object> dto = toDto(row, businessId);
+            dto.put("vip", vips.contains(n.longValue()));
+            out.add(dto);
         }
         return out;
     }
