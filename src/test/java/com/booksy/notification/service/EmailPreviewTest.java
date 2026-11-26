@@ -113,7 +113,7 @@ class EmailPreviewTest {
 
     private static void assertComplete(String html, String text) {
         assertThat(html).doesNotContain("{0}").doesNotContain("{1}").doesNotContain("{2}").doesNotContain("null")
-                .contains("brand/email-logo.png").contains("support@booqi.app").doesNotContain("Tone");
+                .contains("brand/email-logo.png").contains("support@getbooqi.tech").doesNotContain("Tone");
         assertThat(text).doesNotContain("{0}").doesNotContain("{1}");
     }
 

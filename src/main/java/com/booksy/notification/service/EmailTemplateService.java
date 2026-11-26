@@ -66,8 +66,8 @@ public class EmailTemplateService {
     private String hubUrl = "https://business.getbooqi.tech";
 
     /** Where people can write to us; shown in every footer. */
-    @org.springframework.beans.factory.annotation.Value("${notification.email.support-address:support@booqi.app}")
-    private String supportEmail = "support@booqi.app";
+    @org.springframework.beans.factory.annotation.Value("${notification.email.support-address:support@getbooqi.tech}")
+    private String supportEmail = "support@getbooqi.tech";
 
     /** The company's legal name and address for the footer; a placeholder until it is registered. */
     @org.springframework.beans.factory.annotation.Value("${notification.email.legal-address:booqi · [legal address]}")

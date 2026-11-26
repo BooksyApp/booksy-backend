@@ -185,7 +185,7 @@ public class WebPushService {
         String header = B64.encodeToString("{\"typ\":\"JWT\",\"alg\":\"ES256\"}".getBytes(StandardCharsets.UTF_8));
         String claims = B64.encodeToString(JSON.writeValueAsBytes(java.util.Map.of(
                 "aud", aud, "exp", Instant.now().plusSeconds(12 * 3600).getEpochSecond(),
-                "sub", "mailto:support@booqi.app")));
+                "sub", "mailto:support@getbooqi.tech")));
         Signature s = Signature.getInstance("SHA256withECDSAinP1363Format");
         s.initSign(key);
         s.update((header + "." + claims).getBytes(StandardCharsets.US_ASCII));

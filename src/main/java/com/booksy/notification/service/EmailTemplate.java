@@ -29,7 +29,7 @@ final class EmailTemplate {
     static String html(String subject, String text, String siteUrl) {
         return html(subject, text, siteUrl, "en", new EmailHtml.Footer(
                 "You are getting this because of your booqi account or a booking you made.",
-                "Questions? Write to", "support@booqi.app", "Email preferences", null, null, null), "Open");
+                "Questions? Write to", "support@getbooqi.tech", "Email preferences", null, null, null), "Open");
     }
 
     /** The same, in the recipient's language: {@code footer} and {@code openLabel} come translated. */
