@@ -17,4 +17,14 @@ public interface PlatformBookingApi {
      * @return false when there is no such booking
      */
     boolean cancelByPlatform(long bookingId, String reason);
+
+    /**
+     * The salon closed itself (its owner deleted the account): every still-open booking that
+     * has not started yet (PENDING or CONFIRMED, after "now" on the salon's clock) is
+     * cancelled one by one with the salon cancellation's side effects, recorded as
+     * {@code cancelled_by = 'SALON'} with the reason. Past bookings are left alone.
+     *
+     * @return how many bookings were cancelled
+     */
+    int cancelUpcomingForClosedSalon(long businessId, String reason);
 }

@@ -2,6 +2,7 @@ package com.booksy.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -50,6 +51,22 @@ class PlatformBookingApiImplTest {
         assertThat(s.getValue().kind()).isEqualTo(SalonBookingAlert.CANCELLED);
         assertThat(s.getValue().cancelReason()).isEqualTo("Salon closed");
         verify(ws).convertAndSend(eq("/topic/appointments/3"), any(Object.class));
+    }
+
+    @Test
+    void closedSalonCancelsEachUpcomingBookingAsTheSalon() {
+        when(jdbc.queryForList(anyString(), eq(Long.class), any(Object[].class))).thenReturn(java.util.List.of(7L, 8L));
+        when(appointments.contactDetails(anyLong())).thenReturn(new String[] {"c@example.com", null});
+        when(jdbc.update(anyString(), anyString(), anyLong())).thenReturn(1);
+        Appointment a = new Appointment();
+        a.setBusinessId(3L);
+        when(appointments.findById(anyLong())).thenReturn(a);
+
+        assertThat(api.cancelUpcomingForClosedSalon(3L, "Salon fəaliyyətini dayandırdı")).isEqualTo(2);
+
+        verify(jdbc, org.mockito.Mockito.times(2)).update(
+                org.mockito.ArgumentMatchers.contains("cancelled_by = 'SALON'"), eq("Salon fəaliyyətini dayandırdı"), anyLong());
+        verify(notifications, org.mockito.Mockito.times(2)).bookingCancelled(any());
     }
 
     @Test

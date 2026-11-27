@@ -112,9 +112,15 @@ public class AuthController {
         if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        accountDeletion.deleteCustomerAccount(auth.getName(), body == null ? null : body.get("password"));
-        return ResponseEntity.ok(Map.of("deleted", true,
-                "message", "Your account is closed. Past appointments stay with the salons that took them."));
+        AccountDeletionService.Result r =
+                accountDeletion.deleteAccount(auth.getName(), body == null ? null : body.get("password"));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("deleted", r.deleted());
+        out.put("businessesClosed", r.businessesClosed());
+        out.put("appointmentsCancelled", r.appointmentsCancelled());
+        if (r.billingNote() != null) out.put("billingNote", r.billingNote());
+        out.put("message", "Your account is closed. Past appointments stay with the salons that took them.");
+        return ResponseEntity.ok(out);
     }
 
     /**

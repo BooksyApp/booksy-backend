@@ -28,17 +28,47 @@ public class PlatformBookingApiImpl implements PlatformBookingApi {
     /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AppointmentTopics appointmentTopics;
+    /** LR-09: "upcoming" is measured on the salon's clock; null only in unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.business.api.BusinessBookingRulesApi bookingRules;
+
     private final BookingNotificationApi bookingNotifications;
     private final WaitlistService waitlistService;
 
     @Override
     @Transactional
     public boolean cancelByPlatform(long bookingId, String reason) {
+        return cancel(bookingId, reason, "PLATFORM");
+    }
+
+    @Override
+    @Transactional
+    public int cancelUpcomingForClosedSalon(long businessId, String reason) {
+        java.time.ZoneId zone = java.time.ZoneId.of("Asia/Baku");
+        try {
+            if (bookingRules != null) zone = bookingRules.zone(businessId);
+        } catch (Exception e) {
+            // The market's zone: a few hours' error decides only whether today's earlier slots count.
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(zone);
+        java.util.List<Long> ids = jdbc.queryForList("SELECT id FROM appointments WHERE business_id = ? "
+                + "AND status IN ('PENDING', 'CONFIRMED') "
+                + "AND (appointment_date > ? OR (appointment_date = ? AND start_time > ?)) ORDER BY id",
+                Long.class, businessId, now.toLocalDate(), now.toLocalDate(), now.toLocalTime());
+        int n = 0;
+        for (Long id : ids) {
+            if (cancel(id, reason, "SALON")) n++;
+        }
+        return n;
+    }
+
+    /** @param by a constant of this class ('PLATFORM' or 'SALON'), never caller input */
+    private boolean cancel(long bookingId, String reason, String by) {
         String said = reason == null || reason.isBlank()
                 ? null : reason.trim().substring(0, Math.min(reason.trim().length(), 500));
         String[] contact = appointments.contactDetails(bookingId);
         int n = jdbc.update("UPDATE appointments SET status = 'CANCELLED', cancelled_at = NOW(), "
-                + "cancelled_by = 'PLATFORM', cancellation_note = ?, updated_at = NOW() WHERE id = ?",
+                + "cancelled_by = '" + by + "', cancellation_note = ?, updated_at = NOW() WHERE id = ?",
                 said, bookingId);
         if (n == 0) {
             return false;
