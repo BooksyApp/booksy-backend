@@ -95,16 +95,14 @@ public class BusinessService {
         // Founder decision 2026-11-15: a salon always has a category.
         String category = resolveCategory(req.category(), true);
 
-        String fullAddress = req.address() != null && req.city() != null
-                ? req.address() + ", " + req.city() + (req.country() != null && !req.country().isBlank() ? ", " + req.country() : "")
-                : req.address();
+        String fullAddress = foldAddress(req.address(), req.city(), req.country());
 
         Optional<BusinessCountryResolver.Country> country =
                 countries.resolve(req.country(), req.latitude(), req.longitude());
 
         // Use RETURNING id — PostgreSQL native, avoids KeyHolder issues
         Long businessId = jdbc.queryForObject(
-                "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status, "
+                "INSERT INTO businesses (name, owner_id, category, address, city, latitude, longitude, phone, status, "
                         + "building_number, apartment_number, zip_code, country) " +
                         "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?) RETURNING id",
                 Long.class,
@@ -144,7 +142,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
+                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -158,7 +156,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
+                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         List<Map<String, Object>> out = new java.util.ArrayList<>();
         for (Map<String, Object> r : rows) {
@@ -171,7 +169,7 @@ public class BusinessService {
         // Salons this account works at as an invited team member, with the role the salon
         // gave them — the manager app opens these the same way, and limits by myRole.
         List<Map<String, Object>> team = jdbc.queryForList(
-                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, b.google_review_url, b.staff_assignment_mode, b.allow_parallel_services, b.building_number, b.apartment_number, b.zip_code, b.country, "
+                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.city, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, b.google_review_url, b.staff_assignment_mode, b.allow_parallel_services, b.building_number, b.apartment_number, b.zip_code, b.country, "
                         + "s.id AS my_staff_id, r.name AS my_role, r.is_owner AS my_is_owner, r.permissions AS my_permissions "
                         + "FROM staff s JOIN businesses b ON b.id = s.business_id "
                         + "LEFT JOIN business_roles r ON r.id = s.role_id "
@@ -252,11 +250,7 @@ public class BusinessService {
         // createBusiness() — only when an address is actually present in this request,
         // so a bare city/country with no address can't clobber a previously-set address
         // with just ", City, Country".
-        String fullAddress = req.address();
-        if (fullAddress != null && req.city() != null) {
-            fullAddress = fullAddress + ", " + req.city()
-                    + (req.country() != null && !req.country().isBlank() ? ", " + req.country() : "");
-        }
+        String fullAddress = foldAddress(req.address(), req.city(), req.country());
 
         jdbc.update(
                 "UPDATE businesses SET name=COALESCE(?,name), category=COALESCE(?,category), " +
@@ -400,7 +394,56 @@ public class BusinessService {
         dto.put("apartmentNumber", row.get("apartment_number"));
         dto.put("zipCode", row.get("zip_code"));
         dto.put("country", row.get("country"));
+        // The address column holds "street, city, country" (customer pages show it whole). The owner's form
+        // edits the parts, so it gets the city and the bare street back as well.
+        dto.put("city", row.get("city"));
+        dto.put("streetAddress", streetOf((String) row.get("address"), (String) row.get("city"), (String) row.get("country")));
         return dto;
+    }
+
+    /** Country words the address may end with (same list as the booqi_city_of SQL function). */
+    private static final java.util.Set<String> COUNTRY_WORDS = java.util.Set.of(
+            "azerbaijan", "azərbaycan", "azerbaycan", "азербайджан", "poland", "polska", "польша", "polşa");
+
+    private static java.util.List<String> parts(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (text == null) return out;
+        for (String p : text.split(",")) {
+            String t = p.trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    /**
+     * The street part of an address: trailing parts that are the city, the country or a known country word
+     * are dropped, so a form that sends back "street, city, country" does not grow on every save.
+     */
+    static String streetOf(String address, String city, String country) {
+        java.util.List<String> a = parts(address);
+        while (a.size() > 1) {
+            String last = a.get(a.size() - 1);
+            boolean tail = (city != null && last.equalsIgnoreCase(city.trim()))
+                    || (country != null && last.equalsIgnoreCase(country.trim()))
+                    || COUNTRY_WORDS.contains(last.toLowerCase(java.util.Locale.ROOT));
+            if (!tail) break;
+            a.remove(a.size() - 1);
+        }
+        return a.isEmpty() ? null : String.join(", ", a);
+    }
+
+    /** "street, city, country" with no empty and no repeated parts; null when no address was sent. */
+    static String foldAddress(String address, String city, String country) {
+        if (address == null) return null;
+        if (city == null || city.isBlank()) return address;
+        java.util.List<String> a = parts(streetOf(address, city, country));
+        a.add(city.trim());
+        if (country != null && !country.isBlank()) a.add(country.trim());
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String p : a) {
+            if (out.isEmpty() || !out.get(out.size() - 1).equalsIgnoreCase(p)) out.add(p);
+        }
+        return String.join(", ", out);
     }
 
     /**
