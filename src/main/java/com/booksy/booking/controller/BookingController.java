@@ -376,9 +376,18 @@ public class BookingController {
         long bookingId = bookingRefs.resolve(bookingRef);
         Appointment existing = requireBooking(bookingId);
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CONFIRMED"); // #187
+        final boolean wasPending = "PENDING".equalsIgnoreCase(existing.getStatus());
+        final String[] contact = wasPending ? appointments.contactDetails(bookingId) : null;
         appointments.markStatus(bookingId, "CONFIRMED");
         existing.setStatus("CONFIRMED");
         publishAppointmentUpdate(existing);
+        // Manual confirmation: the customer has been told "waiting for the salon"; now they hear it is confirmed.
+        if (wasPending && contact != null && contact[0] != null && !contact[0].isBlank()) {
+            afterCommit(() -> bookingNotifications.bookingConfirmed(new BookingNotification(
+                    bookingId, contact[0], existing.getClientName(), contact[1], existing.getServiceName(), null, null,
+                    existing.getAppointmentDate(), existing.getStartTime(), existing.getEndTime(),
+                    existing.getPrice(), existing.getPreferredLocale(), null)));
+        }
         return existing;
     }
 
@@ -480,6 +489,7 @@ public class BookingController {
         BookingStateMachine.assertCanTransition(existing.getStatus(), "CANCELLED"); // #187
 
         String[] contact = appointments.contactDetails(bookingId); // before the status flip
+        final boolean wasPendingRequest = "PENDING".equalsIgnoreCase(existing.getStatus()) && !"PAID".equals(existing.getPaymentStatus());
         existing.setStatus("CANCELLED");
         appointments.markCancelledBySalon(bookingId, note);
         publishAppointmentUpdate(existing);
@@ -531,7 +541,8 @@ public class BookingController {
                     : spanOf(existing, others, true);
             final java.time.LocalTime shownTo = existing.getPackageServiceId() == null ? existing.getEndTime()
                     : spanOf(existing, others, false);
-            afterCommit(() -> bookingNotifications.bookingCancelled(new BookingNotification(
+            afterCommit(() -> (wasPendingRequest ? (java.util.function.Consumer<BookingNotification>) bookingNotifications::bookingDeclined
+                    : (java.util.function.Consumer<BookingNotification>) bookingNotifications::bookingCancelled).accept(new BookingNotification(
                     bookingId, contact[0], existing.getClientName(), contact[1],
                     shownName, null, null,
                     existing.getAppointmentDate(), shownFrom, shownTo,

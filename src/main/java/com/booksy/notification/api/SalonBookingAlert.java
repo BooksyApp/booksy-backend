@@ -29,4 +29,6 @@ public record SalonBookingAlert(
     public static final String RESCHEDULED = "RESCHEDULED";
     /** The customer is running late; {@code cancelReason} carries the minutes. */
     public static final String LATE = "LATE";
+    /** A new online booking that waits for the salon's own confirmation (manual confirmation mode). */
+    public static final String PENDING = "PENDING";
 }

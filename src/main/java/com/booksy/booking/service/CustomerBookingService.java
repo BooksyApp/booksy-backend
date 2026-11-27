@@ -948,6 +948,19 @@ public class CustomerBookingService {
         }
     }
 
+    /** Setup > Online booking: "I confirm bookings myself" (businesses.require_confirmation). Fails to automatic. */
+    private boolean requiresManualConfirmation(Long businessId) {
+        if (businessId == null) return false;
+        try {
+            java.util.List<Boolean> rows = jdbcTemplate.queryForList(
+                    "SELECT require_confirmation FROM businesses WHERE id = ?", Boolean.class, businessId);
+            return !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+        } catch (Exception e) {
+            log.warn("Confirmation-mode lookup failed for business {}: {}", businessId, e.toString());
+            return false;
+        }
+    }
+
     private void requireOnlineBookingOpen(Long businessId) {
         if (businessId == null) return;
         try {
@@ -1096,6 +1109,11 @@ public class CustomerBookingService {
         // deleting its services — and a booking it never agreed to is worse than no
         // booking at all.
         requireOnlineBookingOpen(req.businessId());
+        // The salon approves online bookings by hand: the request waits at PENDING until it confirms or declines.
+        final boolean manualConfirm = requiresManualConfirmation(req.businessId());
+        if (manualConfirm) {
+            appt.setStatus("PENDING");
+        }
         // FG-W2-06: the salon blocked this client. Neutral wording: the client is not told why.
         if (req.businessId() != null && bookingEligibility.clientBlocked(req.businessId(), email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu salonda onlayn rezerv hazırda mümkün deyil");
@@ -1719,7 +1737,7 @@ public class CustomerBookingService {
         broadcast(saved); // push to the dashboard's live calendar (same topic admin bookings use)
         // Told what actually happened: "confirmed" on a booking that is one unpaid deposit
         // away from being cancelled is the message that generates the support email.
-        notifyCustomer(saved, saved.getStatus());
+        notifyCustomer(saved, manualConfirm && !heldForDeposit ? "REQUESTED" : saved.getStatus());
 
         // #272: record which addons were selected, with a price/duration SNAPSHOT — an
         // addon's price changing later must never retroactively change what this
@@ -2420,6 +2438,7 @@ public class CustomerBookingService {
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
+            case "REQUESTED" -> bookingNotifications.bookingPending(n);   // manual confirmation: "waiting for the salon"
             default -> bookingNotifications.bookingConfirmed(n);
         }
         alertSalon(appt, kind);
@@ -2454,6 +2473,7 @@ public class CustomerBookingService {
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);
+            case "REQUESTED" -> bookingNotifications.bookingPending(n);
             default -> bookingNotifications.bookingConfirmed(n);
         }
         alertSalon(lead, kind);
@@ -2471,6 +2491,7 @@ public class CustomerBookingService {
         String alertKind = switch (kind) {
             case "CANCELLED" -> com.booksy.notification.api.SalonBookingAlert.CANCELLED;
             case "RESCHEDULED" -> com.booksy.notification.api.SalonBookingAlert.RESCHEDULED;
+            case "REQUESTED" -> com.booksy.notification.api.SalonBookingAlert.PENDING;
             default -> com.booksy.notification.api.SalonBookingAlert.NEW;
         };
         com.booksy.notification.api.SalonBookingAlert alert = new com.booksy.notification.api.SalonBookingAlert(

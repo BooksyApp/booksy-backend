@@ -32,6 +32,8 @@ public class NotificationSettingsService implements NotificationSettingsApi {
             Map.entry("BOOKING_CONFIRMED", "email_confirmation"),
             Map.entry("BOOKING_REMINDER", "email_reminder"),
             Map.entry("BOOKING_CANCELLED", "email_cancellation"),
+            Map.entry("BOOKING_PENDING", "email_confirmation"),
+            Map.entry("BOOKING_DECLINED", "email_cancellation"),
             Map.entry("BOOKING_RESCHEDULED", "email_reschedule"),
             Map.entry("BOOKING_VISIT_CHANGED", "email_cancellation"),
             Map.entry("BOOKING_UPDATED", "email_reschedule"),

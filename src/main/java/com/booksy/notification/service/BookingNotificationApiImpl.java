@@ -31,6 +31,18 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
 
     @Override
     @Async
+    public void bookingPending(BookingNotification n) {
+        send(n, "BOOKING_PENDING");
+    }
+
+    @Override
+    @Async
+    public void bookingDeclined(BookingNotification n) {
+        send(n, "BOOKING_DECLINED");
+    }
+
+    @Override
+    @Async
     public void bookingCancelled(BookingNotification n) {
         send(n, "BOOKING_CANCELLED");
     }
@@ -96,6 +108,7 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
             switch (kind) {
                 case com.booksy.notification.api.SalonBookingAlert.CANCELLED -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_CANCELLED; title = "Rezerv ləğv edildi"; }
                 case com.booksy.notification.api.SalonBookingAlert.RESCHEDULED -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_RESCHEDULED; title = "Rezervin vaxtı dəyişdi"; }
+                case com.booksy.notification.api.SalonBookingAlert.PENDING -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_NEW; title = "Yeni rezerv təsdiq gözləyir"; }
                 case com.booksy.notification.api.SalonBookingAlert.LATE -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_LATE; title = "Müştəri gecikir"; }
                 default -> { type = com.booksy.notification.api.SalonPushApi.BOOKING_NEW; title = "Yeni rezerv"; }
             }
@@ -103,7 +116,8 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
             String body = java.util.stream.Stream.of(a.clientName(), a.serviceName(), when).filter(s -> s != null && !s.isBlank())
                     .collect(java.util.stream.Collectors.joining(" · "));
             salonPush.notifyTeam(a.businessId(), a.staffId(), type, title, body,
-                    java.util.Map.of("bookingId", String.valueOf(a.bookingId()), "route", "/booking/" + a.bookingId()));
+                    java.util.Map.of("bookingId", String.valueOf(a.bookingId()), "route", "/booking/" + a.bookingId(),
+                            "action", com.booksy.notification.api.SalonBookingAlert.PENDING.equals(kind) ? "confirm" : "view"));
         } catch (Exception ex) {
             log.warn("Salon push for booking {} failed: {}", a.bookingId(), ex.toString());
         }

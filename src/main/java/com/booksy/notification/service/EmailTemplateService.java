@@ -295,7 +295,7 @@ public class EmailTemplateService {
         return switch (type) {
             case "BOOKING_CONFIRMED" -> "CONFIRMATION";
             case "BOOKING_REMINDER" -> "REMINDER";
-            case "BOOKING_CANCELLED" -> "CANCELLATION";
+            case "BOOKING_CANCELLED", "BOOKING_DECLINED" -> "CANCELLATION";
             default -> null;
         };
     }
@@ -425,6 +425,32 @@ public class EmailTemplateService {
         String custom = customParagraph(e, "REMINDER");
         if (custom != null) body += "\n\n" + custom;
         return withBookingLink(body, e);
+    }
+
+    /** Manual confirmation: the request reached the salon, nothing is confirmed yet. */
+    public String bookingPendingSubject(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "booking.pending.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
+    }
+
+    public String bookingPendingBody(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "booking.pending.body", e.clientName(), e.serviceName(), e.appointmentDate(), e.startTime(), e.endTime());
+    }
+
+    /** The salon turned a pending request down; its reason, when given, rides in serviceMessage. */
+    public String bookingDeclinedSubject(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        return msg(l, "booking.declined.subject", e.serviceName(), subjectDate(e.appointmentDate(), l));
+    }
+
+    public String bookingDeclinedBody(BookingNotificationEvent e) {
+        Locale l = locale(e);
+        String body = msg(l, "booking.declined.body", e.clientName(), e.serviceName(), e.appointmentDate(), e.startTime(), e.endTime());
+        if (e.serviceMessage() != null && !e.serviceMessage().isBlank()) {
+            body += "\n\n" + msg(l, "booking.cancelled.salonNote", salonNameOf(e, l)) + "\n" + e.serviceMessage().trim();
+        }
+        return withRebookLink(body, e);
     }
 
     public String bookingCancelledSubject(BookingNotificationEvent e) {
@@ -710,6 +736,19 @@ public class EmailTemplateService {
                 button = "email.button.view";
                 withAnswers = true;
             }
+            case "BOOKING_PENDING" -> {
+                key = "pending";
+                button = "email.button.view";
+                withCalendar = false;
+            }
+            case "BOOKING_DECLINED" -> {
+                key = "declined";
+                button = "email.button.rebook";
+                buttonUrl = salonUrl(businessId);
+                struck = true;
+                withCalendar = false;
+                noteHeading = m(lang, "email.note.salonMessage");
+            }
             case "BOOKING_REMINDER" -> {
                 key = "reminder";
                 button = "email.button.view";
@@ -773,14 +812,14 @@ public class EmailTemplateService {
         doc.button(m(lang, button), buttonUrl);
         List<Link> links = new ArrayList<>();
         if (withCalendar && cal.googleUrl() != null) links.add(new Link(m(lang, "email.link.calendar"), cal.googleUrl()));
-        if (!"REVIEW_REQUEST".equals(type) && !"BOOKING_CANCELLED".equals(type)) {
+        if (!"REVIEW_REQUEST".equals(type) && !"BOOKING_CANCELLED".equals(type) && !"BOOKING_DECLINED".equals(type)) {
             links.add(new Link(m(lang, "email.link.directions"), directionsUrl(f)));
         }
         if ("REVIEW_REQUEST".equals(type)) {
             String again = rebookUrl(e.bookingId());
             if (again != null) links.add(new Link(m(lang, "email.button.rebook"), again));
         }
-        if (!manage(buttonUrl, manage) && !"BOOKING_CANCELLED".equals(type)) links.add(new Link(m(lang, "email.link.manage"), manage));
+        if (!manage(buttonUrl, manage) && !"BOOKING_CANCELLED".equals(type) && !"BOOKING_DECLINED".equals(type)) links.add(new Link(m(lang, "email.link.manage"), manage));
         doc.links(links);
         doc.footer(footer(lang, "email.footer.booking", salon, false, null));
         String ics = withCalendar && !"BOOKING_REMINDER".equals(type) ? cal.ics() : null;

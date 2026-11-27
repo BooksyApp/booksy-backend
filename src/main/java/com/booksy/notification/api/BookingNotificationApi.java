@@ -11,6 +11,12 @@ public interface BookingNotificationApi {
 
     void bookingConfirmed(BookingNotification notification);
 
+    /** The salon confirms bookings by hand: the customer is told the request reached the salon and waits for its answer. */
+    void bookingPending(BookingNotification notification);
+
+    /** The salon turned a still-pending request down (the note carries its reason, when it gave one). */
+    void bookingDeclined(BookingNotification notification);
+
     void bookingCancelled(BookingNotification notification);
 
     /** The salon cancelled one service of a multi-service visit; the rest of the visit stands. */

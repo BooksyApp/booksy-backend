@@ -86,7 +86,7 @@ public class NotificationService {
 
     /** Kinds of email that go once per visit, not once per service in it. */
     private static final java.util.Set<String> PER_VISIT =
-            java.util.Set.of("BOOKING_CONFIRMED", "BOOKING_REMINDER", "BOOKING_CANCELLED");
+            java.util.Set.of("BOOKING_CONFIRMED", "BOOKING_REMINDER", "BOOKING_CANCELLED", "BOOKING_PENDING", "BOOKING_DECLINED");
 
     private final java.util.concurrent.ConcurrentHashMap<String, Object> visitLocks =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -235,6 +235,14 @@ public class NotificationService {
                 subject = templateService.bookingCancelledSubject(event);
                 body = templateService.bookingCancelledBody(event);
             }
+            case "BOOKING_PENDING" -> {
+                subject = templateService.bookingPendingSubject(event);
+                body = templateService.bookingPendingBody(event);
+            }
+            case "BOOKING_DECLINED" -> {
+                subject = templateService.bookingDeclinedSubject(event);
+                body = templateService.bookingDeclinedBody(event);
+            }
             case "BOOKING_UPDATED" -> {
                 subject = templateService.bookingUpdatedSubject(event);
                 body = templateService.bookingUpdatedBody(event);
@@ -340,7 +348,7 @@ public class NotificationService {
         boolean reschedule = com.booksy.notification.api.SalonBookingAlert.RESCHEDULED.equals(kind);
         boolean cancel = com.booksy.notification.api.SalonBookingAlert.CANCELLED.equals(kind);
         boolean late = com.booksy.notification.api.SalonBookingAlert.LATE.equals(kind);
-        boolean isNew = !reschedule && !cancel && !late;
+        boolean isNew = !reschedule && !cancel && !late;   // PENDING (manual confirmation) reads as a new booking
         // A late note is about this one booking and its minutes; never folded into a visit mail.
         String visitId = reschedule || late ? null : visitIdOf(a.bookingId());
         if (visitId == null) {
