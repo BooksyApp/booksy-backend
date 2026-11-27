@@ -52,7 +52,7 @@ public class ImageStorage {
         /** FG-W2-29: a specialist's work, on their public "Works" gallery. */
         STAFF_PORTFOLIO(1600, 400, 400, 0, 0, "A portfolio photo must be at least 400 × 400 px."),
         /** A salon's finished work for the public Looks feed. */
-        LOOK(1600, 600, 600, 0, 0, "A look photo must be at least 600 × 600 px."),
+        LOOK(2048, 600, 600, 0, 0, "A look photo must be at least 600 × 600 px."),
         /** A customer's own profile photo. */
         AVATAR(512, 128, 128, 0.5, 2.0, "The profile photo must be at least 128 × 128 px."),
         CLIENT_PHOTO(1600, 0, 0, 0, 0, "");
@@ -342,7 +342,7 @@ public class ImageStorage {
         ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
         ImageWriteParam p = writer.getDefaultWriteParam();
         p.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-        p.setCompressionQuality(0.85f);
+        p.setCompressionQuality(0.9f);
         try (ImageOutputStream ios = ImageIO.createImageOutputStream(os)) {
             writer.setOutput(ios);
             writer.write(null, new IIOImage(img, null, null), p);
