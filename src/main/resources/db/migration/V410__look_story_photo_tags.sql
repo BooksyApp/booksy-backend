@@ -1,0 +1,2 @@
+ALTER TABLE looks ADD COLUMN IF NOT EXISTS photo_tags TEXT;
+ALTER TABLE salon_stories ADD COLUMN IF NOT EXISTS photo_tags TEXT;

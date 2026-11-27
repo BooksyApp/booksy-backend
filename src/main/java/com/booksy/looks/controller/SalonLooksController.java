@@ -60,14 +60,14 @@ public class SalonLooksController {
     }
 
     public record AddLook(String upload, String title, @IdOf(PublicIdKind.STAFF) Long staffId,
-            @IdOf(PublicIdKind.SERVICE) Long serviceId, BigDecimal priceFrom, List<String> tags) {}
+            @IdOf(PublicIdKind.SERVICE) Long serviceId, BigDecimal priceFrom, List<String> tags, String photoTags) {}
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> add(@PathVariable long businessId, @RequestBody AddLook body, Authentication auth) {
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing body");
         return looks.create(businessId, userId(auth), body.upload(), body.title(), body.staffId(), body.serviceId(),
-                body.priceFrom(), body.tags());
+                body.priceFrom(), body.tags(), body.photoTags());
     }
 
     public record EditLook(String title, @IdOf(PublicIdKind.STAFF) Long staffId,

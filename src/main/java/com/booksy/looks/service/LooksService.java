@@ -41,7 +41,7 @@ public class LooksService {
             + "   WHERE c.code = b.country_code AND c.active = true))";
 
     private static final String SELECT = "SELECT l.id AS l_id, l.public_id AS l_pid, l.title, l.upload_id, l.price_from,"
-            + " l.tags, l.created_at, l.status, l.reject_note,"
+            + " l.tags, l.photo_tags, l.created_at, l.status, l.reject_note,"
             + " b.id AS b_id, b.public_id AS b_pid, b.name AS b_name, b.public_code, b.city, b.currency, b.category,"
             + " b.latitude, b.longitude, b.logo_url,"
             + " s.public_id AS s_pid, s.name AS s_name, s.duration AS s_duration, s.price AS s_price,"
@@ -96,6 +96,7 @@ public class LooksService {
             for (String t : tags.split(",")) if (!t.isBlank()) tagList.add(t.trim());
         }
         m.put("tags", tagList);
+        m.put("photoTags", rs.getString("photo_tags"));
         m.put("category", rs.getString("category"));
         int weekly = rs.getInt("weekly");
         m.put("weeklyBookings", weekly);
@@ -298,7 +299,7 @@ public class LooksService {
 
     @Transactional
     public Map<String, Object> create(long businessId, long userId, String upload, String title, Long staffId,
-                                      Long serviceId, BigDecimal priceFrom, List<String> tags) {
+                                      Long serviceId, BigDecimal priceFrom, List<String> tags, String photoTags) {
         requireTag(businessId, staffId, serviceId);
         UUID up = images.requireOwned(userId, ImageStorage.Purpose.LOOK, List.of(upload == null ? "" : upload)).get(0);
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM looks WHERE business_id = ?", Integer.class, businessId);
@@ -311,10 +312,10 @@ public class LooksService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "That photo is already a look.");
         }
         boolean auto = autoPublish(businessId);
-        Long id = jdbc.queryForObject("INSERT INTO looks (business_id, upload_id, title, service_id, staff_id, price_from, tags, status,"
-                + " reviewed_at, reviewed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, " + (auto ? "NOW(), 'auto'" : "NULL, NULL")
+        Long id = jdbc.queryForObject("INSERT INTO looks (business_id, upload_id, title, service_id, staff_id, price_from, tags, photo_tags, status,"
+                + " reviewed_at, reviewed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, " + (auto ? "NOW(), 'auto'" : "NULL, NULL")
                 + ") RETURNING id", Long.class,
-                businessId, up, text(title, 120), serviceId, staffId, nonNegative(priceFrom), tagsOf(tags),
+                businessId, up, text(title, 120), serviceId, staffId, nonNegative(priceFrom), tagsOf(tags), cleanPhotoTags(photoTags),
                 auto ? APPROVED : PENDING);
         return ownOne(businessId, id);
     }
@@ -480,6 +481,11 @@ public class LooksService {
         if (s == null || s.isBlank()) return null;
         String t = s.trim();
         return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    /** Opaque client JSON of tag stickers: kept as is when it looks like a JSON array and is short, else dropped. */
+    static String cleanPhotoTags(String t) {
+        return t == null || t.length() > 2000 || !t.startsWith("[") ? null : t;
     }
 
     static String tagsOf(List<String> tags) {

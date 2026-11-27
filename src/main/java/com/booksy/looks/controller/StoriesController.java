@@ -46,22 +46,23 @@ public class StoriesController {
         return stories.listOwn(businessId);
     }
 
-    public record AddStory(String upload, String caption) {}
+    public record AddStory(String upload, String caption, String photoTags) {}
 
     /** A photo already uploaded with purpose LOOK: {upload, caption?}. */
     @PostMapping(value = "/api/businesses/{businessId}/stories", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> addPhoto(@PathVariable long businessId, @RequestBody AddStory body, Authentication auth) {
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing body");
-        return stories.createPhoto(businessId, userId(auth), body.upload(), body.caption());
+        return stories.createPhoto(businessId, userId(auth), body.upload(), body.caption(), body.photoTags());
     }
 
     /** A photo (JPEG/PNG) or short video (MP4/WebM, up to 25 MB) sent directly: multipart {file, caption?}. */
     @PostMapping(value = "/api/businesses/{businessId}/stories", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> addFile(@PathVariable long businessId, @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "caption", required = false) String caption, Authentication auth) throws IOException {
-        return stories.createFromBytes(businessId, userId(auth), file.getBytes(), caption);
+            @RequestParam(value = "caption", required = false) String caption,
+            @RequestParam(value = "photoTags", required = false) String photoTags, Authentication auth) throws IOException {
+        return stories.createFromBytes(businessId, userId(auth), file.getBytes(), caption, photoTags);
     }
 
     @DeleteMapping("/api/businesses/{businessId}/stories/{storyId}")

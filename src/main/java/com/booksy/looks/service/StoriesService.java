@@ -47,6 +47,7 @@ public class StoriesService {
         m.put("url", "VIDEO".equals(kind) ? MEDIA_PREFIX + rs.getString("video_name")
                 : ImageStorage.urlOf(rs.getObject("upload_id", UUID.class)));
         m.put("caption", rs.getString("caption"));
+        m.put("photoTags", rs.getString("photo_tags"));
         m.put("createdAt", rs.getTimestamp("created_at").toLocalDateTime().toString());
         m.put("expiresAt", rs.getTimestamp("expires_at").toLocalDateTime().toString());
         m.put(own ? "viewCount" : "seen", own ? (Object) rs.getInt("views") : (Object) (rs.getInt("seen") > 0));
@@ -56,24 +57,24 @@ public class StoriesService {
     // --------------------------------------------------------------- salon side
 
     public List<Map<String, Object>> listOwn(long businessId) {
-        return jdbc.query("SELECT s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.created_at, s.expires_at,"
+        return jdbc.query("SELECT s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.photo_tags, s.created_at, s.expires_at,"
                 + " (SELECT COUNT(*) FROM salon_story_views v WHERE v.story_id = s.id) AS views"
                 + " FROM salon_stories s WHERE s.business_id = ? AND " + ACTIVE + " ORDER BY s.created_at DESC",
                 (rs, i) -> item(rs, true), businessId);
     }
 
     @Transactional
-    public Map<String, Object> createPhoto(long businessId, long userId, String upload, String caption) {
+    public Map<String, Object> createPhoto(long businessId, long userId, String upload, String caption, String photoTags) {
         UUID up = images.requireOwned(userId, ImageStorage.Purpose.LOOK, List.of(upload == null ? "" : upload)).get(0);
-        return insert(businessId, "PHOTO", up, null, caption);
+        return insert(businessId, "PHOTO", up, null, caption, photoTags);
     }
 
     @Transactional
-    public Map<String, Object> createFromBytes(long businessId, long userId, byte[] data, String caption) {
+    public Map<String, Object> createFromBytes(long businessId, long userId, byte[] data, String caption, String photoTags) {
         if (data == null || data.length == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing file");
         if (isImage(data)) {
             ImageStorage.Stored s = images.store(userId, ImageStorage.Purpose.LOOK, data);
-            return insert(businessId, "PHOTO", s.id(), null, caption);
+            return insert(businessId, "PHOTO", s.id(), null, caption, photoTags);
         }
         if (data.length > MAX_VIDEO_BYTES) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "A story video can be up to 25 MB.");
@@ -88,10 +89,10 @@ public class StoriesService {
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "The video could not be saved.");
         }
-        return insert(businessId, "VIDEO", null, name, caption);
+        return insert(businessId, "VIDEO", null, name, caption, photoTags);
     }
 
-    private Map<String, Object> insert(long businessId, String kind, UUID upload, String video, String caption) {
+    private Map<String, Object> insert(long businessId, String kind, UUID upload, String video, String caption, String photoTags) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM salon_stories s WHERE s.business_id = ? AND " + ACTIVE,
                 Integer.class, businessId);
         if (n != null && n >= MAX_ACTIVE_PER_SALON) {
@@ -100,10 +101,10 @@ public class StoriesService {
         String cap = caption == null ? null : caption.trim();
         if (cap != null && cap.length() > 200) cap = cap.substring(0, 200);
         if (cap != null && cap.isEmpty()) cap = null;
-        UUID pid = jdbc.queryForObject("INSERT INTO salon_stories (business_id, kind, upload_id, video_name, caption, expires_at)"
-                + " VALUES (?, ?, ?, ?, ?, NOW() + INTERVAL '24 hours') RETURNING public_id", UUID.class,
-                businessId, kind, upload, video, cap);
-        return jdbc.query("SELECT s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.created_at, s.expires_at, 0 AS views"
+        UUID pid = jdbc.queryForObject("INSERT INTO salon_stories (business_id, kind, upload_id, video_name, caption, photo_tags, expires_at)"
+                + " VALUES (?, ?, ?, ?, ?, ?, NOW() + INTERVAL '24 hours') RETURNING public_id", UUID.class,
+                businessId, kind, upload, video, cap, LooksService.cleanPhotoTags(photoTags));
+        return jdbc.query("SELECT s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.photo_tags, s.created_at, s.expires_at, 0 AS views"
                 + " FROM salon_stories s WHERE s.public_id = ?", (rs, i) -> item(rs, true), pid).get(0);
     }
 
@@ -132,7 +133,7 @@ public class StoriesService {
         int n = limit == null ? 20 : Math.max(1, Math.min(limit, 50));
         Map<Long, Map<String, Object>> byBiz = new LinkedHashMap<>();
         jdbc.query("SELECT b.id AS bid, b.public_id AS bpid, b.name, b.public_code, b.logo_url, b.cover_image_url,"
-                + " s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.created_at, s.expires_at,"
+                + " s.public_id AS pid, s.kind, s.video_name, s.upload_id, s.caption, s.photo_tags, s.created_at, s.expires_at,"
                 + " (SELECT COUNT(*) FROM salon_story_views v WHERE v.story_id = s.id AND v.user_id = ?) AS seen"
                 + " FROM salon_stories s JOIN businesses b ON b.id = s.business_id"
                 + " WHERE " + ACTIVE + " AND " + LooksService.LISTED + " ORDER BY s.created_at ASC",
