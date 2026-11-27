@@ -136,6 +136,15 @@ class AnalyticsDashboardTenantTest {
     }
 
     @Test
+    void expectedRevenueCountsBookedUnpaidOnly() {
+        // Three live bookings of 50 and no payment on any of them: collected 100 comes from sales.
+        assertThat(kpi(dashboard.getDashboard(901, START, END, "UTC"), "expectedRevenue")).isEqualTo(150.0);
+        jdbc.update("UPDATE appointments SET payment_status = 'PAID' WHERE business_id = 901 AND appointment_date = ?", START.plusDays(1));
+        assertThat(kpi(dashboard.getDashboard(901, START, END, "UTC"), "expectedRevenue")).isEqualTo(100.0);
+        assertThat(kpi(dashboard.getDashboard(901, START, END, "UTC"), "revenue")).isEqualTo(100.0);
+    }
+
+    @Test
     void salonTwoDoesNotSeeSalonOne() {
         Map<String, Object> d = dashboard.getDashboard(902, START, END, "UTC");
         assertThat(kpi(d, "revenue")).isEqualTo(5000.0);

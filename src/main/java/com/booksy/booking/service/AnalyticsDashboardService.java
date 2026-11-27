@@ -74,7 +74,7 @@ public class AnalyticsDashboardService {
         Map<String, Object> prev = periodFigures(businessId, prevStart, prevEnd, timezone);
 
         Map<String, Object> kpis = new LinkedHashMap<>();
-        for (String k : List.of("revenue", "bookings", "averageTicket", "clients", "newClients", "returningClients",
+        for (String k : List.of("revenue", "expectedRevenue", "bookings", "averageTicket", "clients", "newClients", "returningClients",
                 "rebookingRate", "noShowRate", "cancellationRate", "utilization", "onlineShare")) {
             kpis.put(k, Map.of("value", cur.get(k), "previous", prev.get(k)));
         }
@@ -111,6 +111,15 @@ public class AnalyticsDashboardService {
         long sales = whole(money.get("sales"));
         m.put("revenue", round2(revenue));
         m.put("averageTicket", sales > 0 ? round2(revenue / sales) : 0.0);
+
+        // "revenue" above is money actually taken (a recorded sale). Bookings that are on the
+        // calendar but not paid yet (upcoming, or finished without a payment) are shown beside
+        // it as expectedRevenue, so a salon with a full diary never reads a flat 0.
+        m.put("expectedRevenue", round2(num(jdbc.queryForObject(
+                "SELECT COALESCE(SUM(a.price), 0) FROM salon_appointments a "
+                        + "WHERE a.business_id = ? AND a.appointment_date BETWEEN ? AND ? "
+                        + "AND a.status NOT IN ('CANCELLED', 'NO_SHOW') AND COALESCE(a.payment_status, 'PENDING') NOT IN ('PAID', 'REFUNDED', 'WAIVED')",
+                java.math.BigDecimal.class, businessId, start, end))));
 
         // Booked visits, cancellation and no-show rates: AnalyticsService.getBookings' own
         // query, so the dashboard and the Bookings report can never disagree.
