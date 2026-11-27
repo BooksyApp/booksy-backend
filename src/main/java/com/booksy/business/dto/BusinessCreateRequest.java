@@ -19,8 +19,26 @@ public record BusinessCreateRequest(
         @NotBlank @Size(max = 100) String category,
         @Size(max = 500) String address,
         @Size(max = 100) String city,
-        @Size(max = 100) String country,
+        @Size(max = 80) String country,
         @Size(max = 50) String phone,
         Double latitude,
-        Double longitude
-) {}
+        Double longitude,
+        @Size(max = 20) String buildingNumber,
+        @Size(max = 20) String apartmentNumber,
+        @Size(max = 20) String zipCode
+) {
+    public BusinessCreateRequest {
+        buildingNumber = blankToNull(buildingNumber);
+        apartmentNumber = blankToNull(apartmentNumber);
+        zipCode = blankToNull(zipCode);
+    }
+
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    /** Before the address parts existed. */
+    public BusinessCreateRequest(Long ownerId, String name, String category, String address, String city, String country, String phone, Double latitude, Double longitude) {
+        this(ownerId, name, category, address, city, country, phone, latitude, longitude, null, null, null);
+    }
+}

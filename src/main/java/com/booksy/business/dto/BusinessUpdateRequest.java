@@ -28,7 +28,7 @@ public record BusinessUpdateRequest(
         @Size(max = 100) String category,
         @Size(max = 500) String address,
         @Size(max = 100) String city,
-        @Size(max = 100) String country,
+        @Size(max = 80) String country,
         @Size(max = 50) String phone,
         @Size(max = 255) String website,
         @Size(max = 2000) String description,
@@ -78,10 +78,31 @@ public record BusinessUpdateRequest(
         /** How "no preference" bookings are handed out: FAIR_EARNINGS (default), ROUND_ROBIN or PRIORITY. */
         @jakarta.validation.constraints.Pattern(regexp = "FAIR_EARNINGS|ROUND_ROBIN|PRIORITY") String staffAssignmentMode,
         /** Two different masters may work on one customer at the same time. */
-        Boolean allowParallelServices
+        Boolean allowParallelServices,
+        /** Address parts shown by the Business app. null = untouched, '' = clear. */
+        @Size(max = 20) String buildingNumber,
+        @Size(max = 20) String apartmentNumber,
+        @Size(max = 20) String zipCode
 ) {
+    /** Trim; null stays null (untouched), blank becomes '' (clears the column). */
+    public BusinessUpdateRequest {
+        buildingNumber = trimKeepEmpty(buildingNumber);
+        apartmentNumber = trimKeepEmpty(apartmentNumber);
+        zipCode = trimKeepEmpty(zipCode);
+        country = trimKeepEmpty(country);
+    }
+
+    private static String trimKeepEmpty(String v) {
+        return v == null ? null : v.trim();
+    }
+
+    /** Before the address parts existed. */
+    public BusinessUpdateRequest(String name, String category, String address, String city, String country, String phone, String website, String description, Double latitude, Double longitude, BigDecimal depositPercent, Integer cancellationWindowHours, BigDecimal lateCancellationFee, String coverImageUrl, String currency, BigDecimal taxRate, String logoUrl, String brandColor, String receiptFooter, Boolean onlineBookingEnabled, Integer minBookingNoticeMinutes, Integer maxBookingDaysAhead, String acceptedPaymentMethods, String healthSafety, String healthSafetyNote, String staffAssignmentMode, Boolean allowParallelServices) {
+        this(name, category, address, city, country, phone, website, description, latitude, longitude, depositPercent, cancellationWindowHours, lateCancellationFee, coverImageUrl, currency, taxRate, logoUrl, brandColor, receiptFooter, onlineBookingEnabled, minBookingNoticeMinutes, maxBookingDaysAhead, acceptedPaymentMethods, healthSafety, healthSafetyNote, staffAssignmentMode, allowParallelServices, null, null, null);
+    }
+
     /** Before the assignment settings existed: callers that do not set them. */
     public BusinessUpdateRequest(String name, String category, String address, String city, String country, String phone, String website, String description, Double latitude, Double longitude, BigDecimal depositPercent, Integer cancellationWindowHours, BigDecimal lateCancellationFee, String coverImageUrl, String currency, BigDecimal taxRate, String logoUrl, String brandColor, String receiptFooter, Boolean onlineBookingEnabled, Integer minBookingNoticeMinutes, Integer maxBookingDaysAhead, String acceptedPaymentMethods, String healthSafety, String healthSafetyNote) {
-        this(name, category, address, city, country, phone, website, description, latitude, longitude, depositPercent, cancellationWindowHours, lateCancellationFee, coverImageUrl, currency, taxRate, logoUrl, brandColor, receiptFooter, onlineBookingEnabled, minBookingNoticeMinutes, maxBookingDaysAhead, acceptedPaymentMethods, healthSafety, healthSafetyNote, null, null);
+        this(name, category, address, city, country, phone, website, description, latitude, longitude, depositPercent, cancellationWindowHours, lateCancellationFee, coverImageUrl, currency, taxRate, logoUrl, brandColor, receiptFooter, onlineBookingEnabled, minBookingNoticeMinutes, maxBookingDaysAhead, acceptedPaymentMethods, healthSafety, healthSafetyNote, null, null, null, null, null);
     }
 }

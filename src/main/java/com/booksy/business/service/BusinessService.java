@@ -96,7 +96,7 @@ public class BusinessService {
         String category = resolveCategory(req.category(), true);
 
         String fullAddress = req.address() != null && req.city() != null
-                ? req.address() + ", " + req.city() + (req.country() != null ? ", " + req.country() : "")
+                ? req.address() + ", " + req.city() + (req.country() != null && !req.country().isBlank() ? ", " + req.country() : "")
                 : req.address();
 
         Optional<BusinessCountryResolver.Country> country =
@@ -104,10 +104,13 @@ public class BusinessService {
 
         // Use RETURNING id — PostgreSQL native, avoids KeyHolder issues
         Long businessId = jdbc.queryForObject(
-                "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE') RETURNING id",
+                "INSERT INTO businesses (name, owner_id, category, address, latitude, longitude, phone, status, "
+                        + "building_number, apartment_number, zip_code, country) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?) RETURNING id",
                 Long.class,
-                name, ownerId, category, fullAddress, req.latitude(), req.longitude(), req.phone());
+                name, ownerId, category, fullAddress, req.latitude(), req.longitude(), req.phone(),
+                req.buildingNumber(), req.apartmentNumber(), req.zipCode(),
+                req.country() == null || req.country().isBlank() ? null : req.country().trim());
 
         country.ifPresent(c -> applyCountry(businessId, c));
 
@@ -141,7 +144,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -155,7 +158,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services " +
+                "SELECT id, name, owner_id, category, address, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         List<Map<String, Object>> out = new java.util.ArrayList<>();
         for (Map<String, Object> r : rows) {
@@ -168,7 +171,7 @@ public class BusinessService {
         // Salons this account works at as an invited team member, with the role the salon
         // gave them — the manager app opens these the same way, and limits by myRole.
         List<Map<String, Object>> team = jdbc.queryForList(
-                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, b.google_review_url, b.staff_assignment_mode, b.allow_parallel_services, "
+                "SELECT b.id, b.name, b.owner_id, b.category, b.address, b.latitude, b.longitude, b.phone, b.website, b.description, b.status, b.currency, b.tax_rate, b.deposit_percent, b.cancellation_window_hours, b.late_cancellation_fee, b.cover_image_url, b.logo_url, b.brand_color, b.receipt_footer, b.health_safety, b.health_safety_note, b.online_booking_enabled, b.min_booking_notice_minutes, b.max_booking_days_ahead, b.accepted_payment_methods, b.created_at, b.public_code, b.public_id, b.timezone, b.google_review_url, b.staff_assignment_mode, b.allow_parallel_services, b.building_number, b.apartment_number, b.zip_code, b.country, "
                         + "s.id AS my_staff_id, r.name AS my_role, r.is_owner AS my_is_owner, r.permissions AS my_permissions "
                         + "FROM staff s JOIN businesses b ON b.id = s.business_id "
                         + "LEFT JOIN business_roles r ON r.id = s.role_id "
@@ -252,7 +255,7 @@ public class BusinessService {
         String fullAddress = req.address();
         if (fullAddress != null && req.city() != null) {
             fullAddress = fullAddress + ", " + req.city()
-                    + (req.country() != null ? ", " + req.country() : "");
+                    + (req.country() != null && !req.country().isBlank() ? ", " + req.country() : "");
         }
 
         jdbc.update(
@@ -281,7 +284,12 @@ public class BusinessService {
                         "staff_assignment_mode=COALESCE(?,staff_assignment_mode), " +
                         "allow_parallel_services=COALESCE(?,allow_parallel_services), " +
                         "health_safety=NULLIF(COALESCE(?,health_safety),''), " +
-                        "health_safety_note=NULLIF(COALESCE(?,health_safety_note),'') WHERE id=?",
+                        "health_safety_note=NULLIF(COALESCE(?,health_safety_note),''), " +
+                        // null = field absent (untouched); '' = clear; otherwise the trimmed value.
+                        "building_number=NULLIF(COALESCE(?,building_number),''), " +
+                        "apartment_number=NULLIF(COALESCE(?,apartment_number),''), " +
+                        "zip_code=NULLIF(COALESCE(?,zip_code),''), " +
+                        "country=NULLIF(COALESCE(?,country),'') WHERE id=?",
                 req.name(), category, fullAddress,
                 req.phone(), safeWebsite(req.website()), req.description(),
                 req.latitude(), req.longitude(),
@@ -291,7 +299,8 @@ public class BusinessService {
                 req.onlineBookingEnabled(), req.minBookingNoticeMinutes(),
                 req.maxBookingDaysAhead(), req.acceptedPaymentMethods(),
                 req.staffAssignmentMode(), req.allowParallelServices(),
-                HealthSafety.normalize(req.healthSafety()), req.healthSafetyNote(), id);
+                HealthSafety.normalize(req.healthSafety()), req.healthSafetyNote(),
+                req.buildingNumber(), req.apartmentNumber(), req.zipCode(), req.country(), id);
 
         country.ifPresent(c -> applyCountry(id, c));
 
@@ -387,6 +396,10 @@ public class BusinessService {
         dto.put("acceptedPaymentMethods", row.get("accepted_payment_methods"));
         dto.put("staffAssignmentMode", row.get("staff_assignment_mode"));
         dto.put("allowParallelServices", row.get("allow_parallel_services"));
+        dto.put("buildingNumber", row.get("building_number"));
+        dto.put("apartmentNumber", row.get("apartment_number"));
+        dto.put("zipCode", row.get("zip_code"));
+        dto.put("country", row.get("country"));
         return dto;
     }
 

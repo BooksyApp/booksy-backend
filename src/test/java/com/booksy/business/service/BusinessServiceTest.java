@@ -48,7 +48,7 @@ class BusinessServiceTest {
 
         // INSERT args: name, ownerId, category, fullAddress, latitude, longitude, phone
         verify(jdbc).queryForObject(contains("INSERT INTO businesses"), eq(Long.class),
-                eq("My Business"), eq(42L), eq("Barbershop"), eq("1 St, Baku, AZ"), eq(null), eq(null), eq("555"));
+                eq("My Business"), eq(42L), eq("Barbershop"), eq("1 St, Baku, AZ"), eq(null), eq(null), eq("555"), eq(null), eq(null), eq(null), eq("AZ"));
         // #113 backfill of users.business_id runs when an owner is resolved
         verify(jdbc).update(contains("UPDATE users SET business_id"), eq(5L), eq(42L));
     }
@@ -71,7 +71,7 @@ class BusinessServiceTest {
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq("New name"), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -82,7 +82,7 @@ class BusinessServiceTest {
         // fullAddress (3rd bind param) is assembled the same way createBusiness() does
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq("1 St, Baku, AZ"), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq("AZ"), eq(5L));
     }
 
     @Test
@@ -94,7 +94,7 @@ class BusinessServiceTest {
 
         verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq("AZ"), eq(5L));
     }
 
     @Test
@@ -104,7 +104,7 @@ class BusinessServiceTest {
 
         verify(jdbc).update(contains("latitude=COALESCE(?,latitude)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(40.4093), eq(49.8671), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
     }
 
     @Test
@@ -115,7 +115,35 @@ class BusinessServiceTest {
         verify(jdbc).update(contains("deposit_percent=COALESCE(?,deposit_percent)"),
                 eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null),
                 eq(new java.math.BigDecimal("20")), eq(24), eq(new java.math.BigDecimal("15.00")),
-                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+                eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(null), eq(5L));
+    }
+
+    @Test
+    void updateAddressPartsSetClearAndUntouched() {
+        var set = new BusinessUpdateRequest(null, null, null, null, "Azərbaycan", null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, " 12A ", "5", " AZ1000 ");
+        assertThat(set.buildingNumber()).isEqualTo("12A");
+        svc.updateBusiness(5L, set);
+        var clear = new BusinessUpdateRequest(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, "", "  ", "");
+        assertThat(clear.buildingNumber()).isEmpty();
+        svc.updateBusiness(5L, clear);
+        svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+
+        var binds = org.mockito.Mockito.mockingDetails(jdbc).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("update")
+                        && String.valueOf(inv.getRawArguments()[0]).contains("building_number=NULLIF"))
+                .map(inv -> (Object[]) inv.getRawArguments()[1])
+                .toList();
+        assertThat(binds).hasSize(3);
+        // last 5 binds: building, apartment, zip, country, id
+        assertThat(java.util.Arrays.asList(binds.get(0)).subList(binds.get(0).length - 5, binds.get(0).length - 1))
+                .containsExactly("12A", "5", "AZ1000", "Azərbaycan");
+        assertThat(java.util.Arrays.asList(binds.get(1)).subList(binds.get(1).length - 5, binds.get(1).length - 1))
+                .containsExactly("", "", "", null);
+        assertThat(java.util.Arrays.asList(binds.get(2)).subList(binds.get(2).length - 5, binds.get(2).length - 1))
+                .containsExactly(null, null, null, null);
     }
 
     @Test
