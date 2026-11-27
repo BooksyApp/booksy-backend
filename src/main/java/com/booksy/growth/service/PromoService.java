@@ -99,22 +99,30 @@ public class PromoService {
                     "SELECT * FROM promo_codes WHERE business_id = ? AND code = ?",
                     businessId, code == null ? "" : code.trim().toUpperCase());
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown promo code");
+            // A code is always one salon's own. Say so when it exists elsewhere, so the customer does
+            // not keep retyping a real code in the wrong salon; nothing about the other salon is told.
+            Integer elsewhere = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM promo_codes WHERE code = ? AND business_id <> ?",
+                    Integer.class, code == null ? "" : code.trim().toUpperCase(), businessId);
+            if (elsewhere != null && elsewhere > 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu promo kod bu salona aid deyil");
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Belə promo kod yoxdur");
         }
         if (enforce && !Boolean.TRUE.equals(row.get("active"))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code is not active");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu promo kod artıq aktiv deyil");
         }
         LocalDateTime now = LocalDateTime.now();
         if (enforce && ts(row.get("valid_from")) != null && now.isBefore(ts(row.get("valid_from")))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code is not valid yet");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu promo kodun vaxtı hələ başlamayıb");
         }
         if (enforce && ts(row.get("valid_to")) != null && now.isAfter(ts(row.get("valid_to")))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code has expired");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu promo kodun vaxtı bitib");
         }
         Integer maxUses = (Integer) row.get("max_uses");
         Integer uses = (Integer) row.get("uses");
         if (enforce && maxUses != null && uses != null && uses >= maxUses) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Promo code has been fully used");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu promo kod artıq tam istifadə olunub");
         }
         BigDecimal base = subtotal == null ? BigDecimal.ZERO : subtotal;
         BigDecimal value = (BigDecimal) row.get("value");
