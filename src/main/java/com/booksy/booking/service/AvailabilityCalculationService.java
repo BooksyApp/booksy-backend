@@ -417,16 +417,17 @@ public class AvailabilityCalculationService {
     }
 
     /**
-     * Statuses whose time is free again: a cancelled (or declined) booking and a no-show. Everything
-     * else (PENDING awaiting the salon's confirmation, CONFIRMED, COMPLETED) holds the staff member.
-     * The SQL twin is {@link #HOLDS_TIME_SQL}; the no_overlap_booking constraint (V409) agrees.
+     * Statuses whose time is free again: a cancelled (or declined) booking, a no-show and a completed
+     * visit (it can only be completed now or earlier, so whatever is left of its window is free).
+     * PENDING (awaiting the salon's confirmation) and CONFIRMED hold the staff member.
+     * The SQL twin is {@link #HOLDS_TIME_SQL}; the no_overlap_booking constraint (V411) agrees.
      */
     public static boolean releasesTime(String status) {
-        return status != null && ("CANCELLED".equalsIgnoreCase(status) || "NO_SHOW".equalsIgnoreCase(status));
+        return status != null && ("CANCELLED".equalsIgnoreCase(status) || "NO_SHOW".equalsIgnoreCase(status) || "COMPLETED".equalsIgnoreCase(status));
     }
 
     /** SQL predicate on {@code status}: the booking still holds its time (see {@link #releasesTime}). */
-    public static final String HOLDS_TIME_SQL = "status NOT IN ('CANCELLED', 'NO_SHOW')";
+    public static final String HOLDS_TIME_SQL = "status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED')";
 
     /** One staff member's day in engine terms: working window, blocked spans, busy spans. */
     private SlotEngine.StaffDay staffDay(int staffId, LocalDate date, BusinessHoursResponse businessHours,

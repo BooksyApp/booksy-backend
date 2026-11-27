@@ -662,7 +662,7 @@ public class WaitlistService {
                     rs -> rs.next() ? rs.getInt(1) : null, e.getServiceId());
             java.time.LocalTime end = e.getFreedStartTime().plusMinutes(dur == null || dur <= 0 ? 30 : dur);
             Long busy = jdbc.queryForObject("SELECT COUNT(*) FROM appointments WHERE business_id = ? AND staff_id = ? "
-                    + "AND appointment_date = ? AND status NOT IN ('CANCELLED','NO_SHOW') AND start_time < ? AND end_time > ?",
+                    + "AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND start_time < ? AND end_time > ?",
                     Long.class, e.getBusinessId(), e.getFreedStaffId(), java.sql.Date.valueOf(e.getFreedDate()),
                     java.sql.Time.valueOf(end), java.sql.Time.valueOf(e.getFreedStartTime()));
             return busy == null || busy == 0;

@@ -213,15 +213,16 @@ class AvailabilityExactnessTest {
     }
 
     @Test
-    void cancelledAndNoShowReleaseTheirTimePendingHoldsIt() {
+    void cancelledNoShowAndCompletedReleaseTheirTimePendingHoldsIt() {
         LocalDate tue = MON.plusDays(1);
         booked.add(new Appointment(200L, 5, 7, null, 2, tue, LocalTime.of(10, 0), LocalTime.of(10, 30), "NO_SHOW"));
         booked.add(new Appointment(201L, 5, 7, null, 2, tue, LocalTime.of(11, 0), LocalTime.of(11, 30), "CANCELLED"));
         booked.add(new Appointment(202L, 5, 7, null, 2, tue, LocalTime.of(12, 0), LocalTime.of(12, 30), "PENDING"));
         booked.add(new Appointment(203L, 5, 7, null, 2, tue, LocalTime.of(13, 0), LocalTime.of(13, 30), "COMPLETED"));
-        assertThat(slots(2, tue, 0)).contains("10:00", "11:00").doesNotContain("12:00", "13:00");
+        assertThat(slots(2, tue, 0)).contains("10:00", "11:00", "13:00").doesNotContain("12:00");
         assertThat(svc.explain(5, 2, tue, 7, 0, null, false, LocalTime.of(12, 0))).isEqualTo(Reason.SLOT_TAKEN);
         assertThat(AvailabilityCalculationService.releasesTime("no_show")).isTrue();
+        assertThat(AvailabilityCalculationService.releasesTime("COMPLETED")).isTrue();
         assertThat(AvailabilityCalculationService.releasesTime("CONFIRMED")).isFalse();
     }
 

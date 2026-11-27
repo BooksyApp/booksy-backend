@@ -283,7 +283,7 @@ public class BookingAppointmentService {
         StringBuilder sql = new StringBuilder(
                 "SELECT a.start_time, a.end_time, a.client_name, COALESCE(s.padding_before, 0) AS pb, COALESCE(s.padding_after, 0) AS pa "
                 + "FROM appointments a LEFT JOIN services s ON s.id = a.service_id "
-                + "WHERE a.staff_id = ? AND a.appointment_date = ? AND a.status NOT IN ('CANCELLED', 'NO_SHOW')");
+                + "WHERE a.staff_id = ? AND a.appointment_date = ? AND a.status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED')");
         List<Object> args = new ArrayList<>(List.of(staffId, date));
         if (excludeId != null) {
             sql.append(" AND a.id <> ?");
@@ -378,7 +378,7 @@ public class BookingAppointmentService {
                 guard = "WHERE NOT EXISTS ("
                     + "  SELECT 1 FROM appointments "
                     // #156: an unassigned booking (staff_id IS NULL) is not a real resource.
-                    + "  WHERE staff_id = ? AND staff_id IS NOT NULL AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') "
+                    + "  WHERE staff_id = ? AND staff_id IS NOT NULL AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') "
                     + "  AND start_time < ? AND end_time > ?) ";
                 args.add(staffIdParam); args.add(a.getAppointmentDate()); args.add(req.endTime()); args.add(req.startTime());
             }
@@ -444,7 +444,7 @@ public class BookingAppointmentService {
             if (override == null) {
                 guard = " AND NOT EXISTS ("
                     + "  SELECT 1 FROM appointments c WHERE c.staff_id = ? AND c.staff_id IS NOT NULL AND c.appointment_date = ? "
-                    + "  AND c.status NOT IN ('CANCELLED', 'NO_SHOW') AND c.id != ? AND c.start_time < ? AND c.end_time > ?)";
+                    + "  AND c.status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND c.id != ? AND c.start_time < ? AND c.end_time > ?)";
                 args.add(staffIdParam); args.add(a.getAppointmentDate()); args.add(bookingId);
                 args.add(Time.valueOf(req.endTime())); args.add(Time.valueOf(req.startTime()));
             }

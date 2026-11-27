@@ -1516,7 +1516,7 @@ public class CustomerBookingService {
                 // sibling rows of this same session from the overlap count.
                 Integer otherConflicts = jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? "
-                                + "AND status NOT IN ('CANCELLED', 'NO_SHOW') AND start_time < ? AND end_time > ? "
+                                + "AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND start_time < ? AND end_time > ? "
                                 + "AND NOT (service_id = ? AND start_time = ? AND end_time = ?)",
                         Integer.class,
                         appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime(),
@@ -1536,7 +1536,7 @@ public class CustomerBookingService {
                 }
             } else {
                 Integer conflicts = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') AND start_time < ? AND end_time > ?",
+                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND start_time < ? AND end_time > ?",
                         Integer.class,
                         appt.getStaffId(),
                         appt.getAppointmentDate(),
@@ -1549,7 +1549,7 @@ public class CustomerBookingService {
                     // Parallel clients: overlapping is fine while everyone it overlaps also
                     // allows it and the staff member is under this service's limit (0 = none).
                     Integer strict = jdbcTemplate.queryForObject(
-                            "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') "
+                            "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') "
                                     + "AND start_time < ? AND end_time > ? AND NOT allows_parallel",
                             Integer.class, appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime());
                     if ((strict != null && strict > 0) || (parallelClients > 0 && conflicts >= parallelClients)) {
@@ -2064,7 +2064,7 @@ public class CustomerBookingService {
         // Conflict check — exclude THIS appointment so moving within its own window is fine.
         if (appt.getStaffId() > 0 && newDate != null && newStart != null && newEnd != null) {
             Integer conflicts = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') AND id <> ? AND start_time < ? AND end_time > ?",
+                    "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND id <> ? AND start_time < ? AND end_time > ?",
                     Integer.class, appt.getStaffId(), newDate, id, newEnd, newStart);
             if (conflicts != null && conflicts > 0) {
                 throw slotTaken();
@@ -2418,7 +2418,7 @@ public class CustomerBookingService {
         Integer reserved = jdbcTemplate.queryForObject(
                 "SELECT COUNT(DISTINCT (staff_id, service_id, start_time, end_time)) FROM appointments "
                         + "WHERE resource_type_id = ? AND appointment_date = ? "
-                        + "AND status NOT IN ('CANCELLED', 'NO_SHOW') AND id <> ? AND start_time < ? AND end_time > ? "
+                        + "AND status NOT IN ('CANCELLED', 'NO_SHOW', 'COMPLETED') AND id <> ? AND start_time < ? AND end_time > ? "
                         + "AND NOT (staff_id = ? AND service_id = ? AND start_time = ? AND end_time = ?)",
                 Integer.class, resourceTypeId, date, excludeAppointmentId != null ? excludeAppointmentId : -1L, end,
                 start, staffId, serviceId, start, end);
