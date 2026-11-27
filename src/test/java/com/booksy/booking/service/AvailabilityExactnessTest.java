@@ -34,6 +34,7 @@ import com.booksy.hours.api.BusinessDayHours;
 import com.booksy.hours.api.BusinessHoursApi;
 import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
+import com.booksy.staff.api.TimeSpan;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
 
@@ -50,16 +51,18 @@ class AvailabilityExactnessTest {
     private final Map<String, Object> policy = new HashMap<>();
     private BusinessHoursApi hours;
     private TimeOffApi timeOff;
+    private StaffDirectoryApi staff;
+    private JdbcTemplate jdbc;
     private AvailabilityCalculationService svc;
 
     @BeforeEach
     void setUp() {
         ServiceCatalogApi catalog = mock(ServiceCatalogApi.class);
-        StaffDirectoryApi staff = mock(StaffDirectoryApi.class);
+        staff = mock(StaffDirectoryApi.class);
         hours = mock(BusinessHoursApi.class);
         timeOff = mock(TimeOffApi.class);
         AppointmentRepository appointments = mock(AppointmentRepository.class);
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        jdbc = mock(JdbcTemplate.class);
         svc = new AvailabilityCalculationService(catalog, staff, hours, timeOff, appointments, jdbc);
         svc.clock = Clock.fixed(Instant.parse("2030-01-07T06:00:00Z"), ZoneOffset.UTC);
 
@@ -175,5 +178,74 @@ class AvailabilityExactnessTest {
                 LocalTime.MIDNIGHT, Set.of(DayOfWeek.TUESDAY)));
         // staff works until 18:00 in this fixture: the salon's midnight close must not wrap or loop
         assertThat(slots(2, tue, 0)).endsWith("17:20");
+    }
+
+    private static TimeSpan span(String from, String to) {
+        return new TimeSpan(LocalTime.parse(from), LocalTime.parse(to));
+    }
+
+    @Test
+    void aShiftWrittenForTheDateReplacesTheWeeklyHoursSplitShiftIncluded() {
+        LocalDate tue = MON.plusDays(1);
+        // weekly 09:00-18:00, but Tuesday's rota says 10:00-12:00 and 14:00-16:00
+        when(staff.shiftsOn(7L, tue)).thenReturn(List.of(span("10:00", "12:00"), span("14:00", "16:00")));
+        List<String> s = slots(2, tue, 0);
+        assertThat(s).startsWith("10:00").contains("11:20", "14:00", "15:20")
+                .doesNotContain("09:00", "09:40", "11:40", "12:00", "13:40", "15:40", "16:00");
+        assertThat(svc.explain(5, 2, tue, 7, 0, null, false, LocalTime.of(9, 0))).isEqualTo(Reason.OUTSIDE_HOURS);
+        assertThat(svc.explain(5, 2, tue, 7, 0, null, false, LocalTime.of(12, 20))).isEqualTo(Reason.TIME_OFF);
+        // a shift on a day the weekly hours have off makes the staff member bookable (Wednesday is closed
+        // for the salon in this fixture, so open it)
+        LocalDate thu = MON.plusDays(3);
+        when(hours.hoursForDate(eq(5L), eq(thu))).thenReturn(new BusinessDayHours(5L, LocalTime.of(9, 0),
+                LocalTime.of(18, 0), Set.of(DayOfWeek.THURSDAY)));
+        assertThat(slots(2, thu, 0)).isEmpty();
+        when(staff.shiftsOn(7L, thu)).thenReturn(List.of(span("12:00", "13:00")));
+        assertThat(slots(2, thu, 0)).containsExactly("12:00", "12:20");
+    }
+
+    @Test
+    void recurringBlocksLikeLunchTakeTimeOutOfTheListAndTheCheck() {
+        LocalDate tue = MON.plusDays(1);
+        when(staff.blocksOn(7L, tue)).thenReturn(List.of(span("13:00", "14:00")));
+        assertThat(slots(2, tue, 0)).contains("12:20", "14:00").doesNotContain("12:40", "13:00", "13:40");
+        assertThat(svc.explain(5, 2, tue, 7, 0, null, false, LocalTime.of(12, 40))).isEqualTo(Reason.TIME_OFF);
+    }
+
+    @Test
+    void cancelledAndNoShowReleaseTheirTimePendingHoldsIt() {
+        LocalDate tue = MON.plusDays(1);
+        booked.add(new Appointment(200L, 5, 7, null, 2, tue, LocalTime.of(10, 0), LocalTime.of(10, 30), "NO_SHOW"));
+        booked.add(new Appointment(201L, 5, 7, null, 2, tue, LocalTime.of(11, 0), LocalTime.of(11, 30), "CANCELLED"));
+        booked.add(new Appointment(202L, 5, 7, null, 2, tue, LocalTime.of(12, 0), LocalTime.of(12, 30), "PENDING"));
+        booked.add(new Appointment(203L, 5, 7, null, 2, tue, LocalTime.of(13, 0), LocalTime.of(13, 30), "COMPLETED"));
+        assertThat(slots(2, tue, 0)).contains("10:00", "11:00").doesNotContain("12:00", "13:00");
+        assertThat(svc.explain(5, 2, tue, 7, 0, null, false, LocalTime.of(12, 0))).isEqualTo(Reason.SLOT_TAKEN);
+        assertThat(AvailabilityCalculationService.releasesTime("no_show")).isTrue();
+        assertThat(AvailabilityCalculationService.releasesTime("CONFIRMED")).isFalse();
+    }
+
+    @Test
+    void aVisitThatWouldEndAtMidnightIsNotOfferedBecauseItCannotBeStored() {
+        LocalDate tue = MON.plusDays(1);
+        when(hours.hoursForDate(eq(5L), any())).thenReturn(new BusinessDayHours(5L, LocalTime.of(9, 0),
+                LocalTime.MIDNIGHT, Set.of(DayOfWeek.TUESDAY)));
+        when(staff.shiftsOn(7L, tue)).thenReturn(List.of(span("20:00", "00:00")));
+        // 30-minute service: 23:20 would end 23:50 (fine); 23:40 would end 00:10 (next day)
+        assertThat(slots(2, tue, 0)).endsWith("23:20");
+        // 60-minute service: 23:00 would end exactly at 24:00, which LocalTime cannot store (create 422'd it)
+        assertThat(slots(1, tue, 0)).endsWith("22:40").doesNotContain("23:00");
+        assertThat(svc.explain(5, 1, tue, 7, 0, null, false, LocalTime.of(23, 0))).isEqualTo(Reason.OUTSIDE_HOURS);
+    }
+
+    @Test
+    void addOnIdsAreSummedLikeTheBooking() {
+        when(jdbc.queryForList(contains("FROM addons"), eq(Integer.class), eq(11L), eq(5))).thenReturn(List.of(15));
+        when(jdbc.queryForList(contains("FROM addons"), eq(Integer.class), eq(12L), eq(5))).thenReturn(List.of(10));
+        when(jdbc.queryForList(contains("FROM addons"), eq(Integer.class), eq(99L), eq(5))).thenReturn(List.of());
+        assertThat(svc.addonMinutes(5, List.of(11L, 12L, 99L))).isEqualTo(25);
+        assertThat(svc.addonMinutes(5, List.of())).isZero();
+        LocalDate tue = MON.plusDays(1);
+        assertThat(slots(2, tue, svc.addonMinutes(5, List.of(11L, 12L)))).contains("17:00").doesNotContain("17:20");
     }
 }

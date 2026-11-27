@@ -1216,7 +1216,12 @@ public class CustomerBookingService {
             requireWithinBookingWindow(req.businessId(),
                     java.time.LocalDateTime.of(appt.getAppointmentDate(), appt.getStartTime()), vip);
         }
-        if (req.endTime() != null) {
+        // The stored end is what blocks the stylist for everyone after this booking, so it must be the
+        // span the slot check validated: service (or this stylist's own) duration plus add-ons. The apps
+        // send an end computed from the base duration only, which stored a 60-minute visit for a stylist
+        // who takes 90 and left the last 30 minutes bookable. Only a visit's planned segments (package,
+        // basket: visitId set, end placed by the planner) keep the end they were given.
+        if (req.endTime() != null && visitId != null) {
             appt.setEndTime(TimeParsing.parseTime(req.endTime(), "endTime"));
         }
 
@@ -1436,63 +1441,13 @@ public class CustomerBookingService {
                 && appt.getAppointmentDate() != null
                 && appt.getStartTime() != null
                 && appt.getEndTime() != null) {
-            String weekday = appt.getAppointmentDate().getDayOfWeek().name(); // MONDAY..SUNDAY
             Integer chosen = null;
-            // FG-W2-02: "any specialist" — each candidate is judged on their OWN duration
-            // when the end was derived from the service's (an explicit end stays as given).
-            int baseMins = (serviceDuration != null && serviceDuration > 0) ? serviceDuration : 30;
-            String endExpr = endDerived
-                    ? "(CAST(? AS time) + (COALESCE(ssa.duration_minutes, ?) + ?) * interval '1 minute')"
-                    : "?";
-            Object[] endPart = endDerived
-                    ? new Object[] {appt.getStartTime(), baseMins, addonDurationMinutes}
-                    : new Object[] {appt.getEndTime()};
-            List<Object> autoArgs = new ArrayList<>();
-            autoArgs.add(appt.getServiceId());
-            autoArgs.add(weekday);
-            autoArgs.add(appt.getBusinessId());
-            autoArgs.add(appt.getStartTime());
-            autoArgs.addAll(java.util.Arrays.asList(endPart));
-            autoArgs.add(appt.getAppointmentDate());
-            autoArgs.addAll(java.util.Arrays.asList(endPart));
-            autoArgs.add(appt.getStartTime());
-            autoArgs.add(appt.getAppointmentDate());
-            autoArgs.add(req.holderKey() != null ? req.holderKey() : "");
-            autoArgs.addAll(java.util.Arrays.asList(endPart));
-            autoArgs.add(appt.getStartTime());
-            List<Long> candidateIds;
-            try {
-                candidateIds = jdbcTemplate.queryForList(
-                        "SELECT s.id FROM staff s "
-                                + "JOIN service_staff_assignments ssa ON ssa.staff_id = s.id AND ssa.service_id = ? "
-                                + "JOIN staff_working_hours wh ON wh.staff_id = s.id AND wh.day_of_week = ? AND wh.is_working = true "
-                                + "WHERE s.business_id = ? AND s.is_active = true "
-                                + "AND wh.start_time <= ? AND wh.end_time >= " + endExpr + " "
-                                + "AND NOT EXISTS (SELECT 1 FROM appointments c WHERE c.staff_id = s.id "
-                                + "  AND c.appointment_date = ? AND c.status <> 'CANCELLED' "
-                                + "  AND c.start_time < " + endExpr + " AND c.end_time > ?) "
-                                // UX-2: not somebody another customer is holding right now.
-                                + "AND NOT EXISTS (SELECT 1 FROM slot_holds h WHERE h.staff_id = s.id "
-                                + "  AND h.appointment_date = ? AND h.expires_at > now() AND h.holder_key <> ? "
-                                + "  AND h.start_time < " + endExpr + " AND h.end_time > ?) "
-                                + "ORDER BY s.id",
-                        Long.class,
-                        autoArgs.toArray());
-            } catch (EmptyResultDataAccessException e) {
-                candidateIds = new ArrayList<>();
-            }
-            candidateIds = new ArrayList<>(candidateIds);
-            candidateIds.removeAll(AUTO_EXCLUDED.get());   // a candidate that just lost a race (see createOccurrence)
-            if (!candidateIds.isEmpty()) {
-                // The salon's rule decides among the masters who are free (fair by earnings by default).
-                chosen = staffAssignment.rank(appt.getBusinessId(), appt.getAppointmentDate(), candidateIds)
-                        .get(0).intValue();
-            }
-            if (chosen == null && endDerived) {
-                // The slot list is the rule: a time it offers must be bookable. The SQL above knows
-                // nothing of group-class sessions, parallel clients, padding or part-day time off,
-                // so a "no preference" booking of a time the app showed free was refused here.
-                // Ask the same calculator, staff member by staff member (as a hold does).
+            {
+                // "Any staff" = exactly the staff the slot list offered this time for: the same calculator,
+                // staff member by staff member, each on their own duration (FG-W2-02), add-ons, padding,
+                // shifts, breaks and part-day time off. The SQL pre-pick that used to run first only knew
+                // weekly hours and raw overlaps, so it could choose somebody at lunch or inside a cleanup
+                // buffer and the booking was refused while a colleague was free.
                 String hhmm = String.format("%02d:%02d", appt.getStartTime().getHour(), appt.getStartTime().getMinute());
                 List<Long> calcOk = new ArrayList<>();
                 for (com.booksy.booking.dto.AvailableMaster m
@@ -1561,7 +1516,7 @@ public class CustomerBookingService {
                 // sibling rows of this same session from the overlap count.
                 Integer otherConflicts = jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? "
-                                + "AND status != 'CANCELLED' AND start_time < ? AND end_time > ? "
+                                + "AND status NOT IN ('CANCELLED', 'NO_SHOW') AND start_time < ? AND end_time > ? "
                                 + "AND NOT (service_id = ? AND start_time = ? AND end_time = ?)",
                         Integer.class,
                         appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime(),
@@ -1572,7 +1527,7 @@ public class CustomerBookingService {
                 int capacity = maxParticipants != null && maxParticipants > 0 ? maxParticipants : 1;
                 Integer enrolled = jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? "
-                                + "AND service_id = ? AND start_time = ? AND end_time = ? AND status != 'CANCELLED'",
+                                + "AND service_id = ? AND start_time = ? AND end_time = ? AND status NOT IN ('CANCELLED', 'NO_SHOW')",
                         Integer.class,
                         appt.getStaffId(), appt.getAppointmentDate(), appt.getServiceId(), appt.getStartTime(),
                         appt.getEndTime());
@@ -1581,7 +1536,7 @@ public class CustomerBookingService {
                 }
             } else {
                 Integer conflicts = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' AND start_time < ? AND end_time > ?",
+                        "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') AND start_time < ? AND end_time > ?",
                         Integer.class,
                         appt.getStaffId(),
                         appt.getAppointmentDate(),
@@ -1594,7 +1549,7 @@ public class CustomerBookingService {
                     // Parallel clients: overlapping is fine while everyone it overlaps also
                     // allows it and the staff member is under this service's limit (0 = none).
                     Integer strict = jdbcTemplate.queryForObject(
-                            "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' "
+                            "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') "
                                     + "AND start_time < ? AND end_time > ? AND NOT allows_parallel",
                             Integer.class, appt.getStaffId(), appt.getAppointmentDate(), appt.getEndTime(), appt.getStartTime());
                     if ((strict != null && strict > 0) || (parallelClients > 0 && conflicts >= parallelClients)) {
@@ -2025,26 +1980,60 @@ public class CustomerBookingService {
         LocalTime newEnd = appt.getEndTime();
         if (req.startTime() != null) {
             newStart = TimeParsing.parseTime(req.startTime(), "startTime");
-            // #189: if the start moves but no new end is given, shift the end by the
-            // same delta so the service duration is preserved.
-            if (req.endTime() == null && appt.getStartTime() != null && appt.getEndTime() != null) {
+            // #189: the booking keeps its own length (service or stylist duration plus add-ons). The app's
+            // endTime is ignored: it is computed from the base duration and stored a shorter visit than
+            // the one the slot check validated, leaving the rest of the stylist's time bookable.
+            if (appt.getStartTime() != null && appt.getEndTime() != null) {
                 long durationMin = ChronoUnit.MINUTES.between(appt.getStartTime(), appt.getEndTime());
                 newEnd = newStart.plusMinutes(durationMin);
             }
-        }
-        if (req.endTime() != null) {
-            newEnd = TimeParsing.parseTime(req.endTime(), "endTime");
         }
 
         // Reject rescheduling into the past, on the salon's clock (LR-09).
         if (newDate != null && newStart != null) {
             LocalDateTime when = LocalDateTime.of(newDate, newStart);
             if (when.isBefore(SalonClock.nowAt(jdbcTemplate, appt.getBusinessId()))) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST, "Cannot reschedule to a time in the past");
+                throw new com.booksy.platform.web.CodedStatusException(
+                        HttpStatus.BAD_REQUEST, "Cannot reschedule to a time in the past", "BELOW_LEAD_TIME");
             }
         }
 
+        // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
+        BookingStateMachine.assertCanTransition(appt.getStatus(), "CONFIRMED");
+
+        final LocalDate oldDate = appt.getAppointmentDate();
+        final LocalTime oldStart = appt.getStartTime();
+        final LocalDate toDate = newDate;
+        final LocalTime toStart = newStart;
+        final LocalTime toEnd = newEnd;
+        Appointment saved;
+        try {
+            // Lock, re-check and save in one transaction, like create: two moves (or a move and a new
+            // booking) into the same stylist's day are serialised, so the check cannot go stale.
+            saved = inTx(() -> {
+                lockStaffDay(jdbcTemplate, appt.getStaffId(), toDate);
+                checkRescheduleTarget(appt, email, toDate, toStart, toEnd);
+                appt.setAppointmentDate(toDate);
+                appt.setStartTime(toStart);
+                appt.setEndTime(toEnd);
+                appt.setStatus("CONFIRMED");
+                return appointmentRepository.save(appt);
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw slotTaken();
+        }
+        return afterReschedule(saved, email, oldDate, oldStart, newDate, newStart);
+    }
+
+    private static com.booksy.platform.web.CodedStatusException slotTaken() {
+        return new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                slotRefusal(com.booksy.booking.availability.SlotEngine.Reason.SLOT_TAKEN), "SLOT_TAKEN");
+    }
+
+    /** The reschedule target is a time the salon offers (the moved booking not blocking itself) and free. */
+    private void checkRescheduleTarget(Appointment appt, String email, LocalDate newDate, LocalTime newStart,
+                                       LocalTime newEnd) {
+        long id = appt.getId();
         // The new time has to be one the salon offers, exactly as for a new booking —
         // otherwise moving a booking to 03:00 or onto the stylist's day off went through.
         if (newDate != null && newStart != null) {
@@ -2075,10 +2064,10 @@ public class CustomerBookingService {
         // Conflict check — exclude THIS appointment so moving within its own window is fine.
         if (appt.getStaffId() > 0 && newDate != null && newStart != null && newEnd != null) {
             Integer conflicts = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status != 'CANCELLED' AND id <> ? AND start_time < ? AND end_time > ?",
+                    "SELECT COUNT(*) FROM appointments WHERE staff_id = ? AND appointment_date = ? AND status NOT IN ('CANCELLED', 'NO_SHOW') AND id <> ? AND start_time < ? AND end_time > ?",
                     Integer.class, appt.getStaffId(), newDate, id, newEnd, newStart);
             if (conflicts != null && conflicts > 0) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+                throw slotTaken();
             }
         }
         // #282: same resource-capacity guard as create(), excluding this appointment's
@@ -2087,22 +2076,10 @@ public class CustomerBookingService {
             assertResourceCapacityAvailable(
                     appt.getResourceTypeId(), appt.getStaffId(), appt.getServiceId(), newDate, newStart, newEnd, id);
         }
+    }
 
-        // #187: a CANCELLED or COMPLETED booking cannot be rescheduled back into life.
-        BookingStateMachine.assertCanTransition(appt.getStatus(), "CONFIRMED");
-
-        final LocalDate oldDate = appt.getAppointmentDate();
-        final LocalTime oldStart = appt.getStartTime();
-        appt.setAppointmentDate(newDate);
-        appt.setStartTime(newStart);
-        appt.setEndTime(newEnd);
-        appt.setStatus("CONFIRMED");
-        Appointment saved;
-        try {
-            saved = appointmentRepository.save(appt);
-        } catch (DataIntegrityViolationException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
-        }
+    private Map<String, Object> afterReschedule(Appointment saved, String email, LocalDate oldDate, LocalTime oldStart,
+                                                LocalDate newDate, LocalTime newStart) {
         log.info("Customer booking id={} rescheduled by {}", saved.getId(), com.booksy.platform.LogMask.email(email));
         broadcast(saved);
         notifyCustomer(saved, "RESCHEDULED"); // #266: a reschedule notice, not a fresh confirmation
@@ -2441,7 +2418,7 @@ public class CustomerBookingService {
         Integer reserved = jdbcTemplate.queryForObject(
                 "SELECT COUNT(DISTINCT (staff_id, service_id, start_time, end_time)) FROM appointments "
                         + "WHERE resource_type_id = ? AND appointment_date = ? "
-                        + "AND status != 'CANCELLED' AND id <> ? AND start_time < ? AND end_time > ? "
+                        + "AND status NOT IN ('CANCELLED', 'NO_SHOW') AND id <> ? AND start_time < ? AND end_time > ? "
                         + "AND NOT (staff_id = ? AND service_id = ? AND start_time = ? AND end_time = ?)",
                 Integer.class, resourceTypeId, date, excludeAppointmentId != null ? excludeAppointmentId : -1L, end,
                 start, staffId, serviceId, start, end);

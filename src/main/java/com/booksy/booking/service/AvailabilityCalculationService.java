@@ -24,6 +24,7 @@ import com.booksy.hours.api.BusinessDayHours;
 import com.booksy.hours.api.BusinessHoursApi;
 import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
+import com.booksy.staff.api.TimeSpan;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
 
@@ -208,7 +209,7 @@ public class AvailabilityCalculationService {
             Map<String, Integer> perSession = new HashMap<>();
             for (Appointment a : plan.appointments()) {
                 if (a.getServiceId() != serviceId || a.getStartTime() == null || !staffIds.contains(a.getStaffId())
-                        || (a.getStatus() != null && "CANCELLED".equalsIgnoreCase(a.getStatus()))) {
+                        || releasesTime(a.getStatus())) {
                     continue;
                 }
                 perSession.merge(a.getStaffId() + "@" + a.getStartTime(), 1, Integer::sum);
@@ -265,6 +266,27 @@ public class AvailabilityCalculationService {
     public SlotEngine.Grid grid(int studioId, LocalDate date) {
         BusinessHoursResponse bh = businessHours(studioId, date);
         return new SlotEngine.Grid(policy(studioId).step(), SlotEngine.startMinute(bh.getStartTime()));
+    }
+
+    /**
+     * Minutes the given add-ons add to a visit at this salon: the same rows the booking sums (active, this
+     * business), so the slot list and the create path agree. Unknown ids add nothing.
+     */
+    public int addonMinutes(int businessId, List<Long> addonIds) {
+        if (addonIds == null || addonIds.isEmpty() || jdbcTemplate == null) return 0;
+        int total = 0;
+        for (Long id : addonIds) {   // summed per id like the booking (a repeated id counts twice there too)
+            if (id == null) continue;
+            try {
+                List<Integer> d = jdbcTemplate.queryForList(
+                        "SELECT COALESCE(duration, 0) FROM addons WHERE id = ? AND business_id = ? AND is_active = true",
+                        Integer.class, id, businessId);
+                if (!d.isEmpty() && d.get(0) != null) total += Math.max(0, d.get(0));
+            } catch (Exception e) {
+                log.debug("Add-on {} lookup failed: {}", id, e.toString());
+            }
+        }
+        return total;
     }
 
     /** Cleanup buffer after a service, minutes (services.padding_after). */
@@ -394,22 +416,69 @@ public class AvailabilityCalculationService {
         return new DayPlan(base + extra, policy.step(), null, days, needs, grid, earliest, appointments);
     }
 
+    /**
+     * Statuses whose time is free again: a cancelled (or declined) booking and a no-show. Everything
+     * else (PENDING awaiting the salon's confirmation, CONFIRMED, COMPLETED) holds the staff member.
+     * The SQL twin is {@link #HOLDS_TIME_SQL}; the no_overlap_booking constraint (V409) agrees.
+     */
+    public static boolean releasesTime(String status) {
+        return status != null && ("CANCELLED".equalsIgnoreCase(status) || "NO_SHOW".equalsIgnoreCase(status));
+    }
+
+    /** SQL predicate on {@code status}: the booking still holds its time (see {@link #releasesTime}). */
+    public static final String HOLDS_TIME_SQL = "status NOT IN ('CANCELLED', 'NO_SHOW')";
+
     /** One staff member's day in engine terms: working window, blocked spans, busy spans. */
     private SlotEngine.StaffDay staffDay(int staffId, LocalDate date, BusinessHoursResponse businessHours,
             List<TimeOffPeriod> timeOffs, List<Appointment> appointments, Map<Long, int[]> padByService) {
         SlotEngine.Span work = null;
-        StaffResponse sd = getStaffDetailsSync(staffId);
-        DayOfWeek dow = date.getDayOfWeek();
-        if (sd != null && sd.isWorkingOn(dow)) {
-            LocalTime staffStart = sd.getWorkingStartTime(dow);
-            LocalTime staffEnd = sd.getWorkingEndTime(dow);
-            if (staffStart != null && staffEnd != null) {
-                int ws = Math.max(SlotEngine.startMinute(businessHours.getStartTime()), SlotEngine.startMinute(staffStart));
-                int we = Math.min(SlotEngine.endMinute(businessHours.getEndTime()), SlotEngine.endMinute(staffEnd));
-                if (ws < we) work = new SlotEngine.Span(ws, we);
+        List<SlotEngine.Span> blocked = new ArrayList<>();
+        // The staff member's own windows that day: shifts written for the date replace the weekly hours
+        // (same rule as the rota; several rows = a split shift), else the weekly hours for the weekday.
+        List<SlotEngine.Span> windows = new ArrayList<>();
+        List<TimeSpan> shifts = staffDirectoryApi.shiftsOn(staffId, date);
+        if (shifts != null && !shifts.isEmpty()) {
+            for (TimeSpan t : shifts) {
+                if (t.start() != null && t.end() != null) {
+                    windows.add(new SlotEngine.Span(SlotEngine.startMinute(t.start()),
+                            Math.max(SlotEngine.startMinute(t.start()), SlotEngine.endMinute(t.end()))));
+                }
+            }
+        } else {
+            StaffResponse sd = getStaffDetailsSync(staffId);
+            DayOfWeek dow = date.getDayOfWeek();
+            if (sd != null && sd.isWorkingOn(dow) && sd.getWorkingStartTime(dow) != null
+                    && sd.getWorkingEndTime(dow) != null) {
+                int s = SlotEngine.startMinute(sd.getWorkingStartTime(dow));
+                windows.add(new SlotEngine.Span(s, Math.max(s, SlotEngine.endMinute(sd.getWorkingEndTime(dow)))));
             }
         }
-        List<SlotEngine.Span> blocked = new ArrayList<>();
+        // Intersected with the salon's hours. An appointment is stored as LocalTime start/end on one date,
+        // so a visit ending at midnight (24:00) cannot be saved: the last client minute is 23:59.
+        int open = SlotEngine.startMinute(businessHours.getStartTime());
+        int close = Math.min(SlotEngine.endMinute(businessHours.getEndTime()), SlotEngine.DAY_MINUTES - 1);
+        windows.sort((a, b) -> Integer.compare(a.start(), b.start()));
+        int prevEnd = -1;
+        for (SlotEngine.Span w : windows) {
+            int ws = Math.max(open, w.start());
+            int we = Math.min(close, w.end());
+            if (ws >= we) continue;
+            if (work == null) {
+                work = new SlotEngine.Span(ws, we);
+            } else {
+                if (ws > prevEnd) blocked.add(new SlotEngine.Span(prevEnd, ws)); // the gap of a split shift
+                work = new SlotEngine.Span(work.start(), Math.max(work.end(), we));
+            }
+            prevEnd = Math.max(prevEnd, we);
+        }
+        // Recurring blocks (lunch, deliveries): the staff member's own and the salon-wide ones.
+        List<TimeSpan> recurring = staffDirectoryApi.blocksOn(staffId, date);
+        for (TimeSpan b : recurring == null ? List.<TimeSpan>of() : recurring) {
+            if (b.start() == null || b.end() == null) continue;
+            int s = SlotEngine.startMinute(b.start());
+            int e = SlotEngine.endMinute(b.end());
+            if (s < e) blocked.add(new SlotEngine.Span(s, e));
+        }
         for (TimeOffPeriod p : timeOffs == null ? List.<TimeOffPeriod>of() : timeOffs) {
             if (date.isBefore(p.startDate()) || date.isAfter(p.endDate())) continue;
             if (p.fullDay() || (p.start() == null && p.end() == null)) {
@@ -423,7 +492,7 @@ public class AvailabilityCalculationService {
         List<SlotEngine.Busy> busy = new ArrayList<>();
         for (Appointment a : appointments) {
             if (a.getStaffId() != staffId || !date.equals(a.getAppointmentDate())
-                    || a.getStatus() == null || "CANCELLED".equalsIgnoreCase(a.getStatus())
+                    || a.getStatus() == null || releasesTime(a.getStatus())
                     || a.getStartTime() == null || a.getEndTime() == null) {
                 continue;
             }
@@ -526,7 +595,7 @@ public class AvailabilityCalculationService {
         long bookedSlots = appointments.stream()
             .filter(apt -> apt.getStaffId() == staff.getId()
                     && date.equals(apt.getAppointmentDate())
-                    && apt.getStatus() != null && !"CANCELLED".equalsIgnoreCase(apt.getStatus()))
+                    && apt.getStatus() != null && !releasesTime(apt.getStatus()))
             .count();
 
         return Math.max(0, totalSlots - (int) bookedSlots);

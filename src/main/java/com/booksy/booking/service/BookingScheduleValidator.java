@@ -21,6 +21,7 @@ import com.booksy.hours.api.BusinessDayHours;
 import com.booksy.hours.api.BusinessHoursApi;
 import com.booksy.staff.api.StaffDirectoryApi;
 import com.booksy.staff.api.StaffInfo;
+import com.booksy.staff.api.TimeSpan;
 import com.booksy.timeoff.api.TimeOffApi;
 import com.booksy.timeoff.api.TimeOffPeriod;
 
@@ -103,7 +104,32 @@ public class BookingScheduleValidator {
 
         StaffInfo staff = staffId > 0 ? staffDirectoryApi.findStaff(staffId).orElse(null) : null;
         String staffName = staff != null && staff.name() != null ? staff.name() : "";
-        if (staff != null && staff.workStart() != null && !staff.workStart().isEmpty()) {
+        // Shifts written for this date replace the weekly hours (the rota's rule, and the slot engine's).
+        List<TimeSpan> shifts = staff != null ? staffDirectoryApi.shiftsOn(staffId, date) : List.of();
+        if (shifts != null && !shifts.isEmpty()) {
+            boolean inside = false;
+            for (TimeSpan sh : shifts) {
+                boolean endOk = sh.end() != null
+                        && (sh.end().equals(LocalTime.MIDNIGHT) || !end.isAfter(sh.end()));
+                if (sh.start() != null && !start.isBefore(sh.start()) && endOk) {
+                    inside = true;
+                    break;
+                }
+            }
+            if (!inside) {
+                TimeSpan around = null;   // the last shift starting at or before the requested start
+                for (TimeSpan sh : shifts) {
+                    if (sh.start() != null && !start.isBefore(sh.start())) around = sh;
+                }
+                boolean before = around == null;
+                LocalTime t = before ? shifts.get(0).start() : around.end();
+                out.add(BookingConflict.of("STAFF_OUTSIDE_SHIFT",
+                        before ? "Requested time is before the staff member's shift starts (" + t + ")"
+                                : "Requested time is after the staff member's shift ends (" + t + ")",
+                        Map.of("staff", staffName, "side", before ? "BEFORE_START" : "AFTER_END",
+                                "time", String.valueOf(t))));
+            }
+        } else if (staff != null && staff.workStart() != null && !staff.workStart().isEmpty()) {
             if (!staff.worksOn(dow)) {
                 out.add(BookingConflict.of("STAFF_NOT_WORKING",
                         "The selected staff member does not work on " + dow,
@@ -120,6 +146,21 @@ public class BookingScheduleValidator {
                     out.add(BookingConflict.of("STAFF_OUTSIDE_SHIFT",
                             "Requested time is after the staff member finishes work (" + we + ")",
                             Map.of("staff", staffName, "side", "AFTER_END", "time", we.toString())));
+                }
+            }
+        }
+
+        if (staff != null) {
+            // Recurring blocks (lunch, salon-wide blocks) take the time out of the slot list too.
+            List<TimeSpan> blocks = staffDirectoryApi.blocksOn(staffId, date);
+            for (TimeSpan b : blocks == null ? List.<TimeSpan>of() : blocks) {
+                boolean untilMidnight = LocalTime.MIDNIGHT.equals(b.end());
+                if (b.start() != null && b.end() != null && start.isBefore(untilMidnight ? LocalTime.MAX : b.end())
+                        && end.isAfter(b.start())) {
+                    out.add(BookingConflict.of("STAFF_TIME_OFF",
+                            "The selected staff member is blocked " + b.start() + "-" + b.end(),
+                            Map.of("staff", staffName, "start", b.start().toString(), "end", b.end().toString())));
+                    break;
                 }
             }
         }

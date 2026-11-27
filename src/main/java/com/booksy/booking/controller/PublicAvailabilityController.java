@@ -35,6 +35,30 @@ public class PublicAvailabilityController {
     private final CustomerBookingService customerBookingService;
     // A waiting client told "a slot opened" sees that held slot as free (see SlotHoldService.holderKeyFor).
     private final SlotHoldService slotHolds;
+    // Add-on ids arrive as public UUIDs (or plain numbers); a list param is not covered by @IdOf.
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
+
+    /**
+     * The minutes the selected add-ons add, computed here exactly as the booking does, so a listed time
+     * is one the booking accepts. Unknown or foreign ids count nothing (the booking itself 400s on them).
+     */
+    private int addonMinutes(int studioId, java.util.List<String> addonIds) {
+        if (addonIds == null || addonIds.isEmpty()) return 0;
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (String raw : addonIds) {
+            if (raw == null || raw.isBlank()) continue;
+            for (String part : raw.split(",")) {
+                com.booksy.platform.ids.api.IdRef ref = com.booksy.platform.ids.api.IdRef.parse(part.trim());
+                if (ref == null) continue;
+                if (ref.isUuid()) {
+                    publicIds.find(PublicIdKind.ADDON, ref.uuid()).ifPresent(ids::add);
+                } else {
+                    ids.add(ref.numeric());
+                }
+            }
+        }
+        return availabilityService.addonMinutes(studioId, ids);
+    }
 
     /** Coarse per-date availability over the next {@code daysAhead} days. */
     @GetMapping("/availability")
@@ -70,15 +94,19 @@ public class PublicAvailabilityController {
             @PathVariable @IdOf(PublicIdKind.BUSINESS) int studioId,
             @PathVariable @IdOf(PublicIdKind.SERVICE) int serviceId,
             @RequestParam String date,
-            @RequestParam(defaultValue = "14") int daysAhead) {
+            @RequestParam(defaultValue = "14") int daysAhead,
+            @RequestParam(defaultValue = "0") int extraMinutes,
+            @RequestParam(required = false) java.util.List<String> addonIds) {
 
         LocalDate day = LocalDate.parse(date);
         int horizon = Math.max(1, Math.min(daysAhead, 30));   // a scan, so bound it
         try {
+            // Same length as the slot list and the booking: the chain's extra minutes plus the add-ons.
+            int extra = Math.max(0, Math.min(extraMinutes + addonMinutes(studioId, addonIds), 720));
             return ResponseEntity.ok(availabilityCache.getOrCompute(studioId,
-                    "staff:" + serviceId + ":" + day + ":" + horizon,
+                    "staff:" + serviceId + ":" + day + ":" + horizon + ":" + extra,
                     new com.fasterxml.jackson.core.type.TypeReference<java.util.List<java.util.Map<String, Object>>>() {},
-                    () -> staffAvailability(studioId, serviceId, day, horizon)));
+                    () -> staffAvailability(studioId, serviceId, day, horizon, extra)));
         } catch (Exception e) {
             log.error("Staff availability failed studioId={} serviceId={} date={}: {}",
                     studioId, serviceId, date, e.toString());
@@ -89,7 +117,7 @@ public class PublicAvailabilityController {
     }
 
     private java.util.List<java.util.Map<String, Object>> staffAvailability(
-            int studioId, int serviceId, LocalDate day, int horizon) {
+            int studioId, int serviceId, LocalDate day, int horizon, int extra) {
         java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
         for (com.booksy.booking.dto.AvailableMaster member :
                 availabilityService.staffForService(studioId, serviceId)) {
@@ -99,7 +127,7 @@ public class PublicAvailabilityController {
             row.put("fullName", member.getName());
 
             java.util.List<String> today = availabilityService
-                    .calculateDailySlots(studioId, serviceId, day, staffId).getAvailableSlots();
+                    .calculateDailySlots(studioId, serviceId, day, staffId, extra).getAvailableSlots();
             row.put("available", !today.isEmpty());
             row.put("firstSlot", today.isEmpty() ? null : today.get(0));
             row.put("slotCount", today.size());
@@ -108,7 +136,7 @@ public class PublicAvailabilityController {
                 for (int i = 1; i <= horizon; i++) {
                     LocalDate next = day.plusDays(i);
                     java.util.List<String> slots = availabilityService
-                            .calculateDailySlots(studioId, serviceId, next, staffId).getAvailableSlots();
+                            .calculateDailySlots(studioId, serviceId, next, staffId, extra).getAvailableSlots();
                     if (!slots.isEmpty()) {
                         row.put("nextAvailableDate", next.toString());
                         row.put("nextAvailableTime", slots.get(0));
@@ -129,12 +157,15 @@ public class PublicAvailabilityController {
             @RequestParam String date,
             @RequestParam(required = false) @IdOf(PublicIdKind.STAFF) Integer staffId,
             @RequestParam(defaultValue = "0") int extraMinutes,
+            // The selected add-ons (public ids, repeated or comma-separated): their minutes are added here,
+            // so the app no longer has to fold them into extraMinutes itself.
+            @RequestParam(required = false) java.util.List<String> addonIds,
             // UX-2: the browser's hold key — its own slot hold shows as free, others' as busy.
             @RequestParam(required = false) String holderKey,
             Authentication auth) {
 
         LocalDate day = LocalDate.parse(date);
-        int extra = Math.max(0, Math.min(extraMinutes, 720));
+        int extra = Math.max(0, Math.min(extraMinutes + addonMinutes(studioId, addonIds), 720));
         if (auth != null && auth.isAuthenticated()) {
             holderKey = slotHolds.holderKeyFor(studioId, auth.getName(), holderKey);
         }

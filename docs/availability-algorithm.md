@@ -35,9 +35,9 @@ Not modelled: chairs/rooms. `resource_types` (V67) exists but the slot engine ne
 All arithmetic is in **integer minutes of the salon's local day** (0 = 00:00, 1440 = the midnight ending the day). All intervals are **half-open `[start, end)`**: `[10:00, 11:00)` and `[11:00, 11:30)` do not overlap. No floating point. The salon's day and "now" come from `businesses.timezone` (default `Asia/Baku`), never the server clock.
 
 ### Inputs per staff member and date
-- **work** = salon hours for the date (`hoursForDate`, exceptions included) ∩ staff shift. Closing `00:00` / `23:59:59` = 1440.
-- **blocked** = time-off / breaks / recurring blocks on the date (full day = `[0,1440)`).
-- **busy** = every non-cancelled booking and every other customer's live slot hold of that staff on that date, each widened by **its own** service's padding: `[start − padBefore, end + bufferAfter)`. `end` is the stored end time (base or staff duration + add-ons).
+- **work** = salon hours for the date (`hoursForDate`, exceptions included) ∩ the staff member's windows: the `shifts` rows for that exact date when there are any (several = split shift, the gaps become **blocked**), else the weekly hours for the weekday (same rule as the rota). Closing `00:00` / `23:59:59` = 1440, but the last client minute is 23:59 (1439): an appointment ending at 24:00 cannot be stored on one date.
+- **blocked** = time-off (approved or pending) / split-shift gaps / `recurring_blocks` valid on the date (the staff member's own and salon-wide ones; full day = `[0,1440)`).
+- **busy** = every booking that holds time (`PENDING`, `CONFIRMED`, `COMPLETED`; `CANCELLED` and `NO_SHOW` release it — the `no_overlap_booking` constraint agrees since V409) and every other customer's live slot hold of that staff on that date, each widened by **its own** service's padding: `[start − padBefore, end + bufferAfter)`. `end` is the stored end time (base or staff duration + add-ons).
 
 ### A request
 For service `S` with staff `T`: `serviceMinutes = (T's own duration or S.duration) + Σ selected add-on durations`; `processing = S.processing_during + S.processing_after` (client stays, staff free); `bufferAfter = S.padding_after` ("Təmizlik vaxtı"); `padBefore = S.padding_before`.
@@ -69,7 +69,7 @@ Booking A `[10:00, 11:00)` with buffer 0 → next start 11:00. With buffer 5 →
 `lead = max(min_booking_notice_minutes, min_lead_time_minutes)`; `horizon = min(max_booking_days_ahead, max_advance_days)` — the stricter of the two legacy pairs (D4). VIP clients skip the notice only. The salon path (hub/mobile `POST /bookings`) keeps its own overridable validator.
 
 ### Any staff
-The list is the union over eligible staff. At create time the salon's `staff_assignment_mode` ranks the staff free at that exact start (`StaffAssignmentService.rank`); ties are deterministic in that ranker. The basket uses the same ranker, with the staff of the previous step first.
+The list is the union over eligible staff (assigned to the service and active; every active staff member when the service has no assignment). At create time exactly the staff whose own list contains that start are candidates (same calculator per staff), and the salon's `staff_assignment_mode` ranks them (`StaffAssignmentService.rank`); ties are deterministic in that ranker. The basket uses the same ranker, with the staff of the previous step first.
 
 ### Multi-service chain (`SlotEngine.chain`)
 Ordered steps, each with a pinned staff or "any". Step 1 starts at `s` (on the grid). Step `i+1` starts when the client leaves step `i` (`end`); if the **same** staff continues, not before `end + bufferAfter(i)`. Gaps of 0/5/10 min are tried (smallest first) when the next staff frees up a moment later; with `allow_parallel_services` a step may start together with the previous one on another staff. Candidates are tried earliest start first, then in ranker order; depth-first with backtracking, node budget 3000. Every step must pass `check` (no grid) against existing bookings, and in-chain placements block each other with their buffers. A start is listed only if the entire chain fits; the response carries the staff per step.
@@ -84,6 +84,8 @@ Ordered steps, each with a pinned staff or "any". Step 1 starts at `s` (on the g
 ### API additions (backward compatible)
 - `GET/PUT /api/businesses/{id}/settings`: `slotIntervalMinutes`.
 - `GET …/slots`: `slotIntervalMinutes`, `nextAvailableDate` (next day with free times within 14 days when this one is empty).
+- `GET …/slots` and `GET …/staff-availability`: `addonIds` (public ids, repeated or comma-separated); their minutes are summed server-side exactly as the booking does and added to `extraMinutes`. `staff-availability` also takes `extraMinutes`.
+- Customer create / reschedule: a client-sent `endTime` is ignored; the stored end is derived (service or staff duration + add-ons; on reschedule the booking keeps its length). Reschedule 409s carry `code` (`SLOT_TAKEN`, …) and run under the staff-day lock.
 
 ### Known limits
 - Processing time: the staff is considered free during processing; the cleanup buffer is counted from the service end, not after processing.
