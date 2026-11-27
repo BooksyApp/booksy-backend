@@ -1,0 +1,97 @@
+# Booking availability algorithm
+
+One engine decides both what start times are offered and what bookings are accepted:
+`com.booksy.booking.availability.SlotEngine` (pure Java, no Spring, no clock, no DB).
+It is fed by `AvailabilityCalculationService.plan(...)` and used by:
+
+| Caller | Path |
+|---|---|
+| Customer / web / business app slot list | `GET /api/public/studios/{b}/services/{s}/slots` → `calculateDailySlots` |
+| Multi-service basket | `POST /api/public/studios/{b}/basket/slots` → `BasketPlanner` → `SlotEngine.chain` |
+| Customer create / reschedule | `CustomerBookingService.requireOfferedSlot` → same `calculateDailySlots` + `explain` for the 409 reason |
+| Salon (hub / mobile) create / update | `BookingController` → `BookingScheduleValidator` + buffer check, overridable by the salon |
+
+## 1. Audit — behaviour before this change (2026-11-27)
+
+| # | Defect | Effect |
+|---|---|---|
+| D1 | Step = the service's `booking_interval`, else its duration. No salon setting. | A 60-min service offered only 09:00, 10:00…; every service had its own grid. |
+| D2 | Grid anchored at `max(salon opening, staff shift start)`. | Two staff → two different grids (09:00/09:15 vs 09:10/09:25) merged in one list. |
+| D3 | Loop used `LocalTime.plusMinutes`, which wraps at midnight; closing `00:00` gave `start < end` false. | Salon open until midnight: no slots at all; a late close (e.g. 23:45) could wrap and loop forever. |
+| D4 | Lead time / horizon read from `min_booking_notice_minutes`/`max_booking_days_ahead` (V81, default 30/180) for the slot list but from `min_lead_time_minutes`/`max_advance_days` (V50, default 0/365) in the write-time validator. | The list and the validator disagreed. |
+| D5 | Customer create re-check (`requireOfferedSlot`) passed `extraMinutes = 0`. | Selected add-ons were ignored by the re-check; a slot whose add-ons overran closing or the next booking was accepted (only raw overlap stopped by the DB). |
+| D6 | Partial time-off tested against `[start, start+duration)` only (no buffer). | The cleanup buffer could run into a break / time-off. |
+| D7 | Buffer overlap was checked by a separate SELECT before insert; the GiST `no_overlap_booking` constraint only covers the raw `[start,end)`. | Two concurrent bookings colliding only through a buffer could both commit. |
+| D8 | Basket: start times scanned from a hard-coded 06:00 on a 5-min grid; a chained step after a 37-min service (off the 5-grid) could never be placed; the same staff continuing ignored their own cleanup buffer. | Salons opening before 06:00 lost slots; durations not multiple of 5 broke chains; back-to-back with cleanup was wrong. |
+| D9 | Customer 409 for a non-offered time had only a free-text reason. | Apps could not show a specific message. |
+| D10 | Reschedule probe counted the booking being moved as busy. | Moving a booking by 15 min inside its own window was refused. |
+
+Not defects (kept): padding is per side (an existing booking blocks its own `padding_before/after`), parallel clients, group classes (`is_class`), slot holds, staff-specific durations, the salon's override of conflicts.
+
+Not modelled: chairs/rooms. `resource_types` (V67) exists but the slot engine never read it before and does not now (follow-up). Breaks are recurring time-off blocks (`TimeOffApi`); there is no separate break table.
+
+## 2. Specification (implemented)
+
+All arithmetic is in **integer minutes of the salon's local day** (0 = 00:00, 1440 = the midnight ending the day). All intervals are **half-open `[start, end)`**: `[10:00, 11:00)` and `[11:00, 11:30)` do not overlap. No floating point. The salon's day and "now" come from `businesses.timezone` (default `Asia/Baku`), never the server clock.
+
+### Inputs per staff member and date
+- **work** = salon hours for the date (`hoursForDate`, exceptions included) ∩ staff shift. Closing `00:00` / `23:59:59` = 1440.
+- **blocked** = time-off / breaks / recurring blocks on the date (full day = `[0,1440)`).
+- **busy** = every non-cancelled booking and every other customer's live slot hold of that staff on that date, each widened by **its own** service's padding: `[start − padBefore, end + bufferAfter)`. `end` is the stored end time (base or staff duration + add-ons).
+
+### A request
+For service `S` with staff `T`: `serviceMinutes = (T's own duration or S.duration) + Σ selected add-on durations`; `processing = S.processing_during + S.processing_after` (client stays, staff free); `bufferAfter = S.padding_after` ("Təmizlik vaxtı"); `padBefore = S.padding_before`.
+
+- occupies the staff for `O(s) = [s − padBefore, s + serviceMinutes + bufferAfter)`
+- keeps the client for `C(s) = [s, s + serviceMinutes + processing)`
+
+### Validity of a start `s` (`SlotEngine.check`, first failing rule is the reason)
+1. `OFF_GRID` — `(s − anchor) mod step ≠ 0` (skipped for a chain's later steps).
+2. `BELOW_LEAD_TIME` — `s < earliest`, where `earliest = ceil(now_salon + lead)` on that date (past times are always below).
+3. `STAFF_NOT_WORKING` — no work window.
+4. `OUTSIDE_HOURS` — `C(s) ⊄ work`. **The service end must be within hours; the cleanup buffer may run past closing** (and the before-padding before opening): cleanup after the last client is staff time, as in Fresha/Booksy. A salon that wants otherwise shortens its hours.
+5. `TIME_OFF` — `O(s)` intersects a blocked span (the buffer may not run into a break or time-off).
+6. `SLOT_TAKEN` — `O(s)` intersects a busy span (parallel-client services: allowed while every overlapped booking allows parallel and the count stays under the limit).
+
+Equivalently: `O(s)` lies inside one free window of `work − blocked − busy`, with the window touching closing extended past it for the buffer only (`SlotEngine.freeWindows`).
+
+Day-level reasons: `CLOSED_DAY` (salon closed), `BEYOND_MAX_ADVANCE` (after `today + horizon`).
+
+### Back-to-back
+Booking A `[10:00, 11:00)` with buffer 0 → next start 11:00. With buffer 5 → next start 11:05 (on a 5-min grid; on a 15-min grid the first mark ≥ 11:05, i.e. 11:15).
+
+### Grid
+- `businesses.slot_interval_minutes` ∈ {5, 10, 15, 20, 25, 30}, default 15 (V408, CHECK constraint, 400 on other values).
+- **Anchored at the salon's opening time for that date** (not at :00, not at the staff shift start). Reason: 25 does not divide 60, so a :00 anchor gives 09:10/09:35 for a 09:00 opening; the opening anchor gives 09:00, 09:25, 09:50… and one grid for the whole salon. A staff member who starts at 09:10 gets the first salon mark ≥ 09:10.
+- `services.booking_interval` no longer drives the grid (column kept, ignored).
+
+### Lead time and horizon
+`lead = max(min_booking_notice_minutes, min_lead_time_minutes)`; `horizon = min(max_booking_days_ahead, max_advance_days)` — the stricter of the two legacy pairs (D4). VIP clients skip the notice only. The salon path (hub/mobile `POST /bookings`) keeps its own overridable validator.
+
+### Any staff
+The list is the union over eligible staff. At create time the salon's `staff_assignment_mode` ranks the staff free at that exact start (`StaffAssignmentService.rank`); ties are deterministic in that ranker. The basket uses the same ranker, with the staff of the previous step first.
+
+### Multi-service chain (`SlotEngine.chain`)
+Ordered steps, each with a pinned staff or "any". Step 1 starts at `s` (on the grid). Step `i+1` starts when the client leaves step `i` (`end`); if the **same** staff continues, not before `end + bufferAfter(i)`. Gaps of 0/5/10 min are tried (smallest first) when the next staff frees up a moment later; with `allow_parallel_services` a step may start together with the previous one on another staff. Candidates are tried earliest start first, then in ranker order; depth-first with backtracking, node budget 3000. Every step must pass `check` (no grid) against existing bookings, and in-chain placements block each other with their buffers. A start is listed only if the entire chain fits; the response carries the staff per step.
+
+### Create path and concurrency
+1. `lockStaffDay(staff, date)` = `pg_advisory_xact_lock(staffId, epochDay)` inside the transaction (customer: `inTx` around lock → re-check → insert; salon: inside the `@Transactional` controller method, before conflict collection).
+2. Re-check with the same engine and inputs (add-on minutes included).
+3. Insert; the GiST `no_overlap_booking` constraint remains the final guard for raw overlap.
+
+409 body (customer path): `ProblemDetail` with `code` ∈ `SLOT_TAKEN, OUTSIDE_HOURS, CLOSED_DAY, STAFF_NOT_WORKING, TIME_OFF, BELOW_LEAD_TIME, BEYOND_MAX_ADVANCE, OFF_GRID`. Salon path: unchanged `BOOKING_CONFLICTS` with `conflicts[].type`.
+
+### API additions (backward compatible)
+- `GET/PUT /api/businesses/{id}/settings`: `slotIntervalMinutes`.
+- `GET …/slots`: `slotIntervalMinutes`, `nextAvailableDate` (next day with free times within 14 days when this one is empty).
+
+### Known limits
+- Processing time: the staff is considered free during processing; the cleanup buffer is counted from the service end, not after processing.
+- Several chain steps locking different staff in different orders can deadlock in Postgres; one request then fails and is retried by the client (rare).
+- Resources (chairs/rooms) are not part of the engine yet.
+
+## 3. Tests
+- `SlotEngineTest` — grid 5/10/15/20/25/30, opening anchor, durations off the step, buffers both sides, add-ons, last start / closing, buffer past closing, processing, midnight, breaks/time-off edges, lead time, parallel, any staff, chains (different/same staff, any-staff resolution, parallel).
+- `SlotEnginePropertyTest` — 1500 seeded random days vs an independent minute-mask oracle; every slot on grid, never overlapping, accepted by `check`, gone once booked, greedy day fill never overlaps.
+- `AvailabilityExactnessTest` — wired service: salon step, Baku time zone, stricter lead/horizon, own buffers, add-ons, reasons, offered ⇒ accepted ⇒ disappears.
+- `StaffDayLockConcurrencyTest` — Testcontainers Postgres: 8 racing buffer-conflicting writers, exactly one wins.

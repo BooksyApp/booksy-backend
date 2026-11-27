@@ -194,6 +194,7 @@ public class BookingController {
         }
         // #47/#248/#150: every schedule rule the request breaks, as one structured list. A salon
         // user with BOOKING_OVERRIDE may confirm and save anyway (never on the customer path).
+        appointments.lockStaffDay(request.staffId(), request.appointmentDate());   // serialise this staff-day's writes
         List<BookingConflict> conflicts = collectConflicts(request, null);
         boolean permitted = Boolean.TRUE.equals(canOverride);
         BookingOverridePolicy.Outcome outcome = overridePolicy.decide(conflicts, request.override(), permitted);
@@ -290,6 +291,7 @@ public class BookingController {
             override = new OverrideInfo(existing.getOverrideReason(), existing.getOverrideBy(),
                     existing.getOverrideByName(), existing.getOverrideAt());
         } else {
+            appointments.lockStaffDay(request.staffId(), request.appointmentDate());   // serialise this staff-day's writes
             conflicts = collectConflicts(request, bookingId);
             BookingOverridePolicy.Outcome outcome = overridePolicy.decide(
                     conflicts, request.override(), Boolean.TRUE.equals(canOverride));

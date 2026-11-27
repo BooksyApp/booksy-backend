@@ -28,7 +28,8 @@ import com.booksy.booking.dto.DailySlots;
 @Service
 public class BasketPlanner {
 
-    static final int GRID_MINUTES = 5;
+    /** Fine grid for "is this master free at this exact minute" (later steps start wherever the previous ended). */
+    static final int GRID_MINUTES = 1;
     static final int[] GAPS = {0, 5, 10};
     static final int NODE_BUDGET = 3000;
     public static final int MAX_ITEMS = 6;
@@ -67,7 +68,10 @@ public class BasketPlanner {
     public List<Plan> plans(Ctx ctx, List<Item> items, int step) {
         Lookup lookup = new Lookup(ctx);
         List<Plan> out = new ArrayList<>();
-        for (int m = 6 * 60; m < 24 * 60; m += Math.max(5, step)) {
+        // The salon's own grid (step + opening-time anchor); the caller's step is ignored so the basket
+        // offers exactly the start times a single service would.
+        com.booksy.booking.availability.SlotEngine.Grid grid = availability.grid((int) ctx.businessId(), ctx.date());
+        for (int m = grid.firstAtOrAfter(0); m < 24 * 60; m += grid.step()) {
             assign(ctx, items, LocalTime.of(m / 60, m % 60), lookup).ifPresent(out::add);
         }
         return out;
@@ -75,6 +79,8 @@ public class BasketPlanner {
 
     /** The same answer for one start; empty when it does not fit any more. */
     public Optional<Plan> plan(Ctx ctx, List<Item> items, LocalTime start) {
+        int m = start.getHour() * 60 + start.getMinute();
+        if (!availability.grid((int) ctx.businessId(), ctx.date()).on(m)) return Optional.empty();   // off the salon grid
         return assign(ctx, items, start, new Lookup(ctx));
     }
 
@@ -91,10 +97,39 @@ public class BasketPlanner {
 
     private Optional<Plan> assign(Ctx ctx, List<Item> items, LocalTime start, Lookup lookup) {
         if (items.isEmpty() || items.size() > MAX_ITEMS) return Optional.empty();
-        int[] nodes = {0};
+        int startMin = start.getHour() * 60 + start.getMinute();
+        com.booksy.booking.availability.SlotEngine.ChainOracle oracle =
+                new com.booksy.booking.availability.SlotEngine.ChainOracle() {
+                    public List<Long> candidates(int step, long previousStaff) {
+                        return BasketPlanner.this.candidates(ctx, items.get(step), step, previousStaff, lookup);
+                    }
+
+                    public int minutes(int step, long staffId) {
+                        return ctx.minutes().apply(items.get(step).serviceId(), staffId);
+                    }
+
+                    public int bufferAfter(int step) {
+                        return availability.bufferAfter(items.get(step).serviceId());
+                    }
+
+                    public int padBefore(int step) {
+                        return availability.padBefore(items.get(step).serviceId());
+                    }
+
+                    public boolean free(int step, long staffId, int from) {
+                        return lookup.freeAt(items.get(step).serviceId(), staffId, hhmm(from));
+                    }
+                };
+        Optional<List<com.booksy.booking.availability.SlotEngine.Placement>> placed =
+                com.booksy.booking.availability.SlotEngine.chain(items.size(), startMin, ctx.parallelAllowed(), GAPS,
+                        NODE_BUDGET, oracle);
+        if (placed.isEmpty()) return Optional.empty();
         List<Segment> out = new ArrayList<>();
-        if (!dfs(ctx, items, 0, start.getHour() * 60 + start.getMinute(), -1, -1L, lookup,
-                new HashMap<>(), out, nodes)) return Optional.empty();
+        for (com.booksy.booking.availability.SlotEngine.Placement p : placed.get()) {
+            out.add(new Segment(p.step(), items.get(p.step()).serviceId(), p.staffId(),
+                    items.get(p.step()).staffId() == null,
+                    LocalTime.of(p.start() / 60, p.start() % 60), LocalTime.of(p.end() / 60, p.end() % 60)));
+        }
         int end = 0;
         boolean parallel = false;
         for (Segment s : out) {
@@ -104,39 +139,6 @@ public class BasketPlanner {
             }
         }
         return Optional.of(new Plan(out, start, LocalTime.of(end / 60, end % 60), parallel));
-    }
-
-    private boolean dfs(Ctx ctx, List<Item> items, int idx, int startMin, int prevStartMin, long prevStaff,
-                        Lookup lookup, Map<Long, List<int[]>> taken, List<Segment> out, int[] nodes) {
-        if (idx == items.size()) return true;
-        int prevEnd = idx == 0 ? startMin : out.get(idx - 1).end().getHour() * 60 + out.get(idx - 1).end().getMinute();
-        List<Integer> froms = new ArrayList<>();
-        if (idx == 0) froms.add(startMin);
-        else {
-            if (ctx.parallelAllowed()) froms.add(prevStartMin);
-            for (int g : GAPS) froms.add(prevEnd + g);
-        }
-        Item it = items.get(idx);
-        for (int from : froms) {
-            for (long staff : candidates(ctx, it, idx, prevStaff, lookup)) {
-                if (++nodes[0] > NODE_BUDGET) return false;
-                int to = from + ctx.minutes().apply(it.serviceId(), staff);
-                if (to > 24 * 60 || !lookup.freeAt(it.serviceId(), staff, hhmm(from))) continue;
-                boolean clash = false;
-                for (int[] w : taken.getOrDefault(staff, List.of())) {
-                    if (from < w[1] && w[0] < to) { clash = true; break; }
-                }
-                if (clash) continue;
-                taken.computeIfAbsent(staff, k -> new ArrayList<>()).add(new int[] {from, to});
-                out.add(new Segment(idx, it.serviceId(), staff, it.staffId() == null,
-                        LocalTime.of(from / 60, from % 60), LocalTime.of(to / 60, to % 60)));
-                if (dfs(ctx, items, idx + 1, startMin, from, staff, lookup, taken, out, nodes)) return true;
-                out.remove(out.size() - 1);
-                List<int[]> l = taken.get(staff);
-                l.remove(l.size() - 1);
-            }
-        }
-        return false;
     }
 
     private List<Long> candidates(Ctx ctx, Item it, int idx, long prevStaff, Lookup lookup) {

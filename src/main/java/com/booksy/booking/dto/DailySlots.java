@@ -30,6 +30,16 @@ public class DailySlots {
     private BigDecimal peakPercent;
     /** FG-W4-06: each slot's final price (HH:mm to price), only when the service has peak rules. */
     private java.util.Map<String, BigDecimal> slotPrices;
+    /** The salon's start-time step in minutes (Ayarlar > Onlayn rezerv > Vaxt addımı); null on old paths. */
+    private Integer slotIntervalMinutes;
+    /** When this day has no free time: the next date (yyyy-MM-dd) that has, within two weeks; else null. */
+    private String nextAvailableDate;
+
+    public DailySlots(int serviceId, String date, int durationMinutes, List<String> availableSlots,
+            java.util.Map<String, Integer> seatsLeft, BigDecimal peakPercent,
+            java.util.Map<String, BigDecimal> slotPrices) {
+        this(serviceId, date, durationMinutes, availableSlots, seatsLeft, peakPercent, slotPrices, null, null);
+    }
 
     public DailySlots(int serviceId, String date, int durationMinutes, List<String> availableSlots) {
         this(serviceId, date, durationMinutes, availableSlots, null);

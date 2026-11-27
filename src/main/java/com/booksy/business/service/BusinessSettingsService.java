@@ -26,7 +26,10 @@ public class BusinessSettingsService implements BusinessBookingRulesApi, Busines
 
     private static final String COLS =
             "logo_url, primary_color, booking_page_slug, min_lead_time_minutes, "
-            + "max_advance_days, allow_online_booking, require_confirmation";
+            + "max_advance_days, allow_online_booking, require_confirmation, slot_interval_minutes";
+
+    /** The start-time steps a salon may choose (mirrors SlotEngine.ALLOWED_STEPS and the V408 CHECK). */
+    public static final java.util.List<Integer> SLOT_STEPS = java.util.List.of(5, 10, 15, 20, 25, 30);
 
     private final JdbcTemplate jdbc;
 
@@ -43,7 +46,8 @@ public class BusinessSettingsService implements BusinessBookingRulesApi, Busines
                             rs.getInt("min_lead_time_minutes"),
                             rs.getInt("max_advance_days"),
                             rs.getBoolean("allow_online_booking"),
-                            rs.getBoolean("require_confirmation")),
+                            rs.getBoolean("require_confirmation"),
+                            SLOT_STEPS.contains(rs.getInt("slot_interval_minutes")) ? rs.getInt("slot_interval_minutes") : 15),
                     businessId);
         } catch (EmptyResultDataAccessException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -53,6 +57,10 @@ public class BusinessSettingsService implements BusinessBookingRulesApi, Busines
     @Transactional
     public BusinessSettingsDto update(long businessId, BusinessSettingsUpdateRequest req) {
         get(businessId); // 404 if unknown
+        if (req.slotIntervalMinutes() != null && !SLOT_STEPS.contains(req.slotIntervalMinutes())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "slotIntervalMinutes must be one of " + SLOT_STEPS);
+        }
         try {
             jdbc.update(
                     "UPDATE businesses SET "
@@ -69,6 +77,9 @@ public class BusinessSettingsService implements BusinessBookingRulesApi, Busines
                     req.allowOnlineBooking(), req.requireConfirmation(), businessId);
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That booking-page slug is already taken");
+        }
+        if (req.slotIntervalMinutes() != null) {
+            jdbc.update("UPDATE businesses SET slot_interval_minutes = ? WHERE id = ?", req.slotIntervalMinutes(), businessId);
         }
         return get(businessId);
     }

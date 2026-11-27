@@ -146,7 +146,8 @@ public class CustomerBookingService {
             if (p != null) prices.put(hhmm, p);
         }
         return new DailySlots(slots.getServiceId(), slots.getDate(), slots.getDurationMinutes(),
-                slots.getAvailableSlots(), slots.getSeatsLeft(), max, prices);
+                slots.getAvailableSlots(), slots.getSeatsLeft(), max, prices,
+                slots.getSlotIntervalMinutes(), slots.getNextAvailableDate());
     }
 
     /** FG-W2-02: the staff member's own price / duration for a service, or null if neither is set. */
@@ -909,26 +910,71 @@ public class CustomerBookingService {
     }
 
     private void requireOfferedSlot(Appointment appt, String holderKey, boolean vip) {
+        requireOfferedSlot(appt, holderKey, vip, 0);
+    }
+
+    /**
+     * The create-path re-validation: the same engine and the same inputs as the slot list (add-on minutes
+     * included), so an offered time is accepted and anything else is refused with a machine-readable 409
+     * code (SLOT_TAKEN, OUTSIDE_HOURS, TIME_OFF, BELOW_LEAD_TIME, ...). See docs/availability-algorithm.md.
+     */
+    private void requireOfferedSlot(Appointment appt, String holderKey, boolean vip, int extraMinutes) {
         if (appt.getAppointmentDate() == null || appt.getStartTime() == null
                 || appt.getBusinessId() <= 0 || appt.getServiceId() <= 0) {
             return;
         }
         Integer staff = appt.getStaffId() <= 0 ? null : (int) appt.getStaffId();
+        int extra = Math.max(0, extraMinutes);
         com.booksy.booking.dto.DailySlots offered;
         try {
             offered = availability.calculateDailySlots((int) appt.getBusinessId(),
-                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff, 0, holderKey, vip);
+                    (int) appt.getServiceId(), appt.getAppointmentDate(), staff, extra, holderKey, vip);
         } catch (Exception e) {
-            // Cannot tell — do not turn our own failure into a refused booking.
+            // Cannot tell — do not turn our own failure into a refused booking (the GiST constraint still guards).
             log.warn("Slot check failed for business {}: {}", appt.getBusinessId(), e.toString());
             return;
         }
         if (offered == null || offered.getAvailableSlots() == null) return;
         String start = appt.getStartTime().toString().substring(0, 5);
-        if (!offered.getAvailableSlots().contains(start)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "That time is not available — the salon is closed then, or the stylist is not working. "
-                            + "Please pick one of the times offered.");
+        if (offered.getAvailableSlots().contains(start)) return;
+        com.booksy.booking.availability.SlotEngine.Reason why = null;
+        try {
+            why = availability.explain((int) appt.getBusinessId(), (int) appt.getServiceId(),
+                    appt.getAppointmentDate(), staff, extra, holderKey, vip, appt.getStartTime());
+        } catch (Exception e) {
+            log.debug("Slot refusal reason lookup failed: {}", e.toString());
+        }
+        if (why == null || why == com.booksy.booking.availability.SlotEngine.Reason.OK) {
+            why = com.booksy.booking.availability.SlotEngine.Reason.SLOT_TAKEN;
+        }
+        throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT, slotRefusal(why), why.name());
+    }
+
+    private static String slotRefusal(com.booksy.booking.availability.SlotEngine.Reason why) {
+        return switch (why) {
+            case SLOT_TAKEN -> "This time slot is already booked. Please pick one of the times offered.";
+            case TIME_OFF -> "The stylist is not available then (time off or a break).";
+            case OUTSIDE_HOURS -> "That time is outside the salon's working hours.";
+            case CLOSED_DAY -> "The salon is closed on that day.";
+            case STAFF_NOT_WORKING -> "The stylist does not work on that day.";
+            case BELOW_LEAD_TIME -> "That time is too soon — the salon needs more notice.";
+            case BEYOND_MAX_ADVANCE -> "That date is too far ahead for this salon.";
+            case OFF_GRID -> "That time is not one of the salon's start times. Please pick one of the times offered.";
+            case OK -> "OK";
+        };
+    }
+
+    /**
+     * Serialises every booking write for one staff member on one day (transaction-scoped Postgres advisory
+     * lock), so the re-check and the insert are atomic against each other. The GiST constraint already stops
+     * a raw overlap; this also closes the cleanup-buffer race it cannot see.
+     */
+    public static void lockStaffDay(org.springframework.jdbc.core.JdbcTemplate jdbc, long staffId, java.time.LocalDate date) {
+        if (jdbc == null || staffId <= 0 || date == null) return;
+        try {
+            jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", rs -> null, (int) staffId, (int) date.toEpochDay());
+        } catch (Exception e) {
+            log.warn("Staff-day lock failed for staff {} on {}: {}", staffId, date, e.toString());
         }
     }
 
@@ -1620,15 +1666,30 @@ public class CustomerBookingService {
         // request for 03:00, or for a stylist on holiday, was accepted. Checked against the
         // very slots the apps show, so the two cannot disagree. A multi-service visit's
         // later items start where the previous one ends and are placed by createCart.
-        if (visitId == null) {
-            requireOfferedSlot(appt, holderKeyOf(appt, email, req.holderKey()), vip);
-        }
-
         Appointment saved;
-        try {
-            saved = appointmentRepository.save(appt);
-        } catch (DataIntegrityViolationException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+        if (visitId == null) {
+            // Lock, re-check and insert in one transaction (joins the caller's when there is one).
+            final int addonMins = addonDurationMinutes;
+            final String hk = holderKeyOf(appt, email, req.holderKey());
+            final boolean vipF = vip;
+            try {
+                saved = inTx(() -> {
+                    lockStaffDay(jdbcTemplate, appt.getStaffId(), appt.getAppointmentDate());
+                    requireOfferedSlot(appt, hk, vipF, addonMins);
+                    return appointmentRepository.save(appt);
+                });
+            } catch (DataIntegrityViolationException e) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+            }
+        } else {
+            try {
+                saved = inTx(() -> {
+                    lockStaffDay(jdbcTemplate, appt.getStaffId(), appt.getAppointmentDate());
+                    return appointmentRepository.save(appt);
+                });
+            } catch (DataIntegrityViolationException e) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This time slot is already booked");
+            }
         }
         log.info("Customer booking created id={} for {}", saved.getId(), com.booksy.platform.LogMask.email(email));
         audit.record(saved.getBusinessId(), null, "POST", "bookings", String.valueOf(saved.getPublicId()),
@@ -1993,7 +2054,22 @@ public class CustomerBookingService {
             probe.setStaffId(appt.getStaffId());
             probe.setAppointmentDate(newDate);
             probe.setStartTime(newStart);
-            requireOfferedSlot(probe, null, clientService.isVipClient(appt.getBusinessId(), email));
+            int addonMins = 0;
+            try {
+                Integer sum = jdbcTemplate.queryForObject(
+                        "SELECT COALESCE(SUM(duration), 0) FROM appointment_addons WHERE appointment_id = ?",
+                        Integer.class, appt.getId());
+                addonMins = sum == null ? 0 : sum;
+            } catch (Exception e) {
+                log.debug("Add-on minutes lookup failed for booking {}: {}", appt.getId(), e.toString());
+            }
+            // The booking being moved must not block its own new time.
+            AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(java.util.Set.of(appt.getId()));
+            try {
+                requireOfferedSlot(probe, null, clientService.isVipClient(appt.getBusinessId(), email), addonMins);
+            } finally {
+                AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
+            }
         }
 
         // Conflict check — exclude THIS appointment so moving within its own window is fine.

@@ -146,6 +146,19 @@ public class PublicAvailabilityController {
             var slots = vip
                     ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, true)
                     : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey);
+            // An empty day says where the next free one is (two weeks ahead at most), so the app can offer it.
+            if (slots != null && (slots.getAvailableSlots() == null || slots.getAvailableSlots().isEmpty())) {
+                for (int d = 1; d <= 14; d++) {
+                    LocalDate next = day.plusDays(d);
+                    var ds = vip
+                            ? availabilityService.calculateDailySlots(studioId, serviceId, next, staffId, extra, holderKey, true)
+                            : availabilityCache.dailySlots(studioId, serviceId, next, staffId, extra, holderKey);
+                    if (ds != null && ds.getAvailableSlots() != null && !ds.getAvailableSlots().isEmpty()) {
+                        slots.setNextAvailableDate(next.toString());
+                        break;
+                    }
+                }
+            }
             // FG-W4-06: the peak percent and each slot's final price, when the service has peak rules.
             return ResponseEntity.ok(customerBookingService.withPeakPricing(studioId, serviceId, day, staffId, slots));
         } catch (Exception e) {

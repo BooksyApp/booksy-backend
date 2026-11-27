@@ -246,6 +246,11 @@ public class BookingAppointmentService {
         return rows.isEmpty() ? fallback : rows.get(0);
     }
 
+    /** Serialise writes for this staff member's day (see CustomerBookingService#lockStaffDay). */
+    public void lockStaffDay(long staffId, LocalDate date) {
+        CustomerBookingService.lockStaffDay(jdbc, staffId, date);
+    }
+
     // ── buffer / padding (#150) ──────────────────────────────────────────────
 
     /**

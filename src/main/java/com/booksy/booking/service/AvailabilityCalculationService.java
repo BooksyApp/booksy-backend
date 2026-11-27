@@ -14,6 +14,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.booksy.booking.availability.SlotEngine;
 import com.booksy.booking.dto.*;
 import com.booksy.booking.model.Appointment;
 import com.booksy.booking.repository.AppointmentRepository;
@@ -136,26 +137,6 @@ public class AvailabilityCalculationService {
         return SalonClock.MARKET_DEFAULT; // LR-09: never the UTC server zone
     }
 
-    private Integer maxDaysAhead(int studioId) {
-        try {
-            List<Integer> rows = jdbcTemplate.queryForList(
-                    "SELECT max_booking_days_ahead FROM businesses WHERE id = ?", Integer.class, studioId);
-            return rows.isEmpty() ? null : rows.get(0);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private int minNoticeMinutes(int studioId) {
-        try {
-            List<Integer> rows = jdbcTemplate.queryForList(
-                    "SELECT min_booking_notice_minutes FROM businesses WHERE id = ?", Integer.class, studioId);
-            return rows.isEmpty() || rows.get(0) == null ? DEFAULT_MIN_LEAD_MINUTES : rows.get(0);
-        } catch (Exception e) {
-            return DEFAULT_MIN_LEAD_MINUTES;
-        }
-    }
-
     public DailySlots calculateDailySlots(int studioId, int serviceId, LocalDate date, Integer staffId) {
         return calculateDailySlots(studioId, serviceId, date, staffId, 0);
     }
@@ -192,66 +173,28 @@ public class AvailabilityCalculationService {
 
     /**
      * As above with the step between start times set by the caller. FG-W3-01: a package asks "is
-     * this staff member free for a step that starts at 10:45", which the step service's own
-     * interval would never offer; the package planner passes a fine grid and reads the answer.
+     * this staff member free for a step that starts at 10:45", which the salon's grid would never
+     * offer; the package planner passes a fine grid and reads the answer.
+     *
+     * <p>The arithmetic is {@link SlotEngine}'s (docs/availability-algorithm.md): integer minutes,
+     * half-open intervals, each booking blocking its own padding and cleanup buffer, start times on
+     * the salon's grid ({@code businesses.slot_interval_minutes}, anchored at the day's opening time).
      */
     public DailySlots calculateDailySlots(
             int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey,
             boolean skipNotice, Integer intervalOverride) {
-        int extra = Math.max(0, extraMinutes);
-        if (date.isBefore(LocalDate.now(zoneOf(studioId)))) {
-            return DailySlots.empty(serviceId, date.toString(), 60);
-        }
-
-        List<AvailableMaster> allStaff = resolveServiceStaff(studioId, serviceId);
-        List<AvailableMaster> staffList = staffId == null
-                ? allStaff
-                : allStaff.stream().filter(s -> s.getId() == staffId.intValue()).collect(Collectors.toList());
-        if (staffList.isEmpty()) {
-            return DailySlots.empty(serviceId, date.toString(), 60);
-        }
-
-        BusinessHoursResponse businessHours = businessHours(studioId, date);
-        List<TimeOffResponse> timeOffs = staffTimeOff(staffList, date);
-        List<Appointment> appointments = new ArrayList<>(bookedAppointments(studioId, date));
-        appointments.addAll(heldAsAppointments(studioId, date, holderKey));
-        ServiceInfo info = resolveServiceInfo(serviceId);
-
-        int duration = info.durationMinutes() > 0 ? info.durationMinutes() : 60;
-        if (!businessHours.isOpenOn(date)) {
-            return DailySlots.empty(serviceId, date.toString(), duration);
-        }
-        int interval = intervalOverride != null && intervalOverride > 0 ? intervalOverride
-                : info.bookingInterval() > 0 ? info.bookingInterval() : duration;
-        int padBefore = Math.max(0, info.paddingBefore());
-        int padAfter = Math.max(0, info.paddingAfter());
-        int visitTotal = duration + Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter())
-                + extra;
-        duration += extra;
-
-        // Each existing appointment reserves buffer per ITS OWN service's padding.
-        Map<Long, int[]> padByService = new HashMap<>();
-        padByService.put((long) serviceId, new int[]{padBefore, padAfter});
-        for (Appointment a : appointments) {
-            if (a.getStatus() != null && !"CANCELLED".equalsIgnoreCase(a.getStatus())) {
-                padByService.computeIfAbsent(a.getServiceId(), sid ->
-                        serviceCatalogApi.findService(sid)
-                                .map(si -> new int[]{Math.max(0, si.paddingBefore()), Math.max(0, si.paddingAfter())})
-                                .orElse(ZERO_PAD));
-            }
+        DayPlan plan = plan(studioId, serviceId, date, staffId, extraMinutes, holderKey, skipNotice, intervalOverride);
+        if (plan.dayReason() != null) {
+            DailySlots empty = DailySlots.empty(serviceId, date.toString(), plan.duration());
+            empty.setSlotIntervalMinutes(plan.salonStep());
+            return empty;
         }
 
         TreeSet<LocalTime> slots = new TreeSet<>();
-        java.time.LocalDateTime salonNow = SalonClock.now(zoneOf(studioId), clock); // LR-09
-        // FG-W2-02: each staff member is evaluated with their own duration when they set one.
-        Map<Integer, Integer> staffDurations = staffDurations(serviceId);
-        for (AvailableMaster staff : staffList) {
-            Integer own = staffDurations.get(staff.getId());
-            int staffDuration = own != null ? own + extra : duration;
-            int staffVisitTotal = own != null ? visitTotal - (duration - extra) + own : visitTotal;
-            addStaffSlots(slots, staff, date, businessHours, timeOffs, appointments,
-                    staffDuration, staffVisitTotal, interval, padBefore, padAfter, padByService, info.parallelClients(),
-                    salonNow);
+        for (SlotEngine.StaffDay d : plan.days()) {
+            for (int m : SlotEngine.starts(d, plan.needs().get(d.staffId()), plan.grid(), plan.earliest())) {
+                slots.add(LocalTime.of(m / 60, m % 60));
+            }
         }
         // FG-W1-12: a group class takes several clients in the same session. Its sessions block
         // the instructor like any booking, so the generic pass above closed them after the first
@@ -260,10 +203,11 @@ public class AvailabilityCalculationService {
         int[] cls = classCapacity(serviceId);
         if (cls != null) {
             int cap = cls[0];
-            java.util.Set<Integer> staffIds = staffList.stream().map(AvailableMaster::getId).collect(Collectors.toSet());
+            java.util.Set<Long> staffIds = plan.days().stream().map(SlotEngine.StaffDay::staffId)
+                    .collect(Collectors.toSet());
             Map<String, Integer> perSession = new HashMap<>();
-            for (Appointment a : appointments) {
-                if (a.getServiceId() != serviceId || a.getStartTime() == null || !staffIds.contains((int) a.getStaffId())
+            for (Appointment a : plan.appointments()) {
+                if (a.getServiceId() != serviceId || a.getStartTime() == null || !staffIds.contains(a.getStaffId())
                         || (a.getStatus() != null && "CANCELLED".equalsIgnoreCase(a.getStatus()))) {
                     continue;
                 }
@@ -284,106 +228,213 @@ public class AvailabilityCalculationService {
                 seatsLeft.put(HHMM.format(t), least == null ? cap : Math.max(0, cap - least));
             }
         }
-        // A time that has already passed today is not a slot. Only whole past dates were
-        // filtered, so at midday the app still offered 10:00 and 11:00 — bookable, and
-        // impossible. The lead time keeps a customer from booking a slot starting in two
-        // minutes, which no salon can staff.
-        // Compared in the salon's own zone. Slot strings are naive local times — 14:00
-        // means two in the afternoon at the salon — and the server runs UTC, so filtering
-        // against the server clock left past slots on offer for as long as the offset.
-        java.time.ZoneId zone = zoneOf(studioId);
-        // The salon's own minimum notice (Setup > Booking policy). Thirty minutes is
-        // wrong for both a barber who can take a walk-in and a spa that needs a day.
-        // Applied as a point in time, not only to today: a 24-hour notice at 10:00 closes
-        // tomorrow before 10:00 too. It used to be checked for today alone, so those
-        // times were offered and then refused at the last step.
-        java.time.LocalDateTime earliest =
-                java.time.LocalDateTime.now(zone).plusMinutes(skipNotice ? 0 : minNoticeMinutes(studioId));
-        if (date.isBefore(earliest.toLocalDate())) {
-            slots.clear();
-        } else if (date.equals(earliest.toLocalDate())) {
-            slots.headSet(earliest.toLocalTime()).clear();
-        }
-        // And the far end of the window, which the booking endpoint enforces but the
-        // slots did not — a date past it showed a full day of times that all failed.
-        Integer maxDays = maxDaysAhead(studioId);
-        if (maxDays != null && date.isAfter(java.time.LocalDate.now(zone).plusDays(maxDays))) {
-            slots.clear();
-        }
+        // Lead time / "already started" also for class sessions re-opened above.
+        slots.removeIf(t -> SlotEngine.startMinute(t) < plan.earliest());
 
         List<String> formatted = slots.stream().map(HHMM::format).collect(Collectors.toList());
         log.debug("Slots service={} {} staff={}: {}", serviceId, date, staffId, formatted.size());
         if (seatsLeft != null) seatsLeft.keySet().retainAll(new java.util.HashSet<>(formatted));
-        return new DailySlots(serviceId, date.toString(), duration, formatted, seatsLeft);
+        DailySlots out = new DailySlots(serviceId, date.toString(), plan.duration(), formatted, seatsLeft);
+        out.setSlotIntervalMinutes(plan.salonStep());
+        return out;
     }
 
-    private void addStaffSlots(TreeSet<LocalTime> out, AvailableMaster staff, LocalDate date,
-            BusinessHoursResponse businessHours, List<TimeOffResponse> timeOffs,
-            List<Appointment> appointments, int duration, int visitTotal, int interval, int padBefore, int padAfter,
-            Map<Long, int[]> padByService, int parallelClients, java.time.LocalDateTime salonNow) {
-
-        StaffResponse sd = getStaffDetailsSync(staff.getId());
-        if (sd == null) return;
-        DayOfWeek dow = date.getDayOfWeek();
-        if (!sd.isWorkingOn(dow)) return;
-        for (TimeOffResponse t : timeOffs) {
-            if (t.conflictsWith(staff.getId(), date)) return; // full-day block
+    /**
+     * Why {@code start} is not bookable ({@link SlotEngine.Reason#OK} when it is). Exactly as strict as
+     * {@link #calculateDailySlots}: OK if and only if the same call lists {@code start}. Over several staff
+     * the reason closest to bookable is reported (e.g. SLOT_TAKEN before OUTSIDE_HOURS).
+     */
+    public SlotEngine.Reason explain(int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes,
+                                     String holderKey, boolean skipNotice, LocalTime start) {
+        DailySlots offered = calculateDailySlots(studioId, serviceId, date, staffId, extraMinutes, holderKey, skipNotice);
+        if (offered.getAvailableSlots() != null && offered.getAvailableSlots().contains(HHMM.format(start))) {
+            return SlotEngine.Reason.OK;
         }
-        LocalTime staffStart = sd.getWorkingStartTime(dow);
-        LocalTime staffEnd = sd.getWorkingEndTime(dow);
-        if (staffStart == null || staffEnd == null) return;
+        DayPlan plan = plan(studioId, serviceId, date, staffId, extraMinutes, holderKey, skipNotice, null);
+        if (plan.dayReason() != null) return plan.dayReason();
+        int m = SlotEngine.startMinute(start);
+        SlotEngine.Reason best = null;
+        for (SlotEngine.StaffDay d : plan.days()) {
+            SlotEngine.Reason r = SlotEngine.check(d, plan.needs().get(d.staffId()), m, plan.earliest(), plan.grid());
+            if (r != SlotEngine.Reason.OK && (best == null || r.specificity() < best.specificity())) best = r;
+        }
+        return best == null ? SlotEngine.Reason.SLOT_TAKEN : best;
+    }
 
-        LocalTime effStart = businessHours.getStartTime().isAfter(staffStart) ? businessHours.getStartTime() : staffStart;
-        LocalTime effEnd = businessHours.getEndTime().isBefore(staffEnd) ? businessHours.getEndTime() : staffEnd;
-        if (!effStart.isBefore(effEnd)) return;
+    /** The salon's start-time grid on {@code date}: its step and the opening minute it is counted from. */
+    public SlotEngine.Grid grid(int studioId, LocalDate date) {
+        BusinessHoursResponse bh = businessHours(studioId, date);
+        return new SlotEngine.Grid(policy(studioId).step(), SlotEngine.startMinute(bh.getStartTime()));
+    }
 
-        List<Appointment> busy = appointments.stream()
-            .filter(a -> a.getStaffId() == staff.getId()
-                    && date.equals(a.getAppointmentDate())
-                    && a.getStatus() != null && !"CANCELLED".equalsIgnoreCase(a.getStatus())
-                    && a.getStartTime() != null && a.getEndTime() != null)
-            .collect(Collectors.toList());
+    /** Cleanup buffer after a service, minutes (services.padding_after). */
+    public int bufferAfter(long serviceId) {
+        return Math.max(0, resolveServiceInfo((int) serviceId).paddingAfter());
+    }
 
-        int step = interval > 0 ? interval : (duration > 0 ? duration : 60);
+    /** Before-padding of a service, minutes (services.padding_before). */
+    public int padBefore(long serviceId) {
+        return Math.max(0, resolveServiceInfo((int) serviceId).paddingBefore());
+    }
 
-        for (LocalTime t = effStart; !t.plusMinutes(visitTotal).isAfter(effEnd); t = t.plusMinutes(step)) {
-            if (slotAlreadyStarted(date, t, salonNow)) continue;
-            // Partial-day time-off narrows the day rather than blocking it.
-            LocalTime slotEndActive = t.plusMinutes(duration);
-            boolean offBlocked = false;
-            for (TimeOffResponse to : timeOffs) {
-                if (to.conflictsWithSlot(staff.getId(), date, t, slotEndActive)) { offBlocked = true; break; }
-            }
-            if (offBlocked) continue;
+    /**
+     * Everything the engine needs for one service on one date. {@code dayReason} is set (and the rest
+     * empty) when the whole day is out: past, beyond the booking horizon, closed, or nobody can do it.
+     */
+    record DayPlan(int duration, int salonStep, SlotEngine.Reason dayReason, List<SlotEngine.StaffDay> days,
+                   Map<Long, SlotEngine.Need> needs, SlotEngine.Grid grid, int earliest, List<Appointment> appointments) {
+        static DayPlan out(int duration, int step, SlotEngine.Reason why) {
+            return new DayPlan(duration, step, why, List.of(), Map.of(), null, SlotEngine.DAY_MINUTES, List.of());
+        }
+    }
 
-            LocalTime candStart = minusClamped(t, padBefore);
-            LocalTime candEnd = plusClamped(slotEndActive, padAfter);
-            boolean conflict = false;
-            int overlapping = 0;
-            boolean overlapsStrict = false;
-            for (Appointment a : busy) {
-                int[] ep = padByService.getOrDefault(a.getServiceId(), ZERO_PAD);
-                LocalTime existStart = minusClamped(a.getStartTime(), ep[0]);
-                LocalTime existEnd = plusClamped(a.getEndTime(), ep[1]);
-                if (candStart.isBefore(existEnd) && existStart.isBefore(candEnd)) {
-                    overlapping++;
-                    if (!a.isAllowsParallel()) overlapsStrict = true;
+    /** The salon's online-booking policy, read once per calculation. */
+    record Policy(java.time.ZoneId zone, int step, int leadMinutes, Integer maxDaysAhead) {}
+
+    /**
+     * Lead time and horizon live in two pairs of columns (V50 {@code min_lead_time_minutes}/{@code max_advance_days}
+     * from Settings, V81 {@code min_booking_notice_minutes}/{@code max_booking_days_ahead} from the profile). The
+     * slot list used one pair and the write-time validator the other, so they could disagree. The engine now
+     * applies the stricter of each: the larger notice and the shorter horizon.
+     */
+    Policy policy(int studioId) {
+        java.time.ZoneId zone = SalonClock.MARKET_DEFAULT;
+        int step = SlotEngine.DEFAULT_STEP;
+        int lead = DEFAULT_MIN_LEAD_MINUTES;
+        Integer maxDays = null;
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT timezone, slot_interval_minutes, min_booking_notice_minutes, min_lead_time_minutes, "
+                            + "max_booking_days_ahead, max_advance_days FROM businesses WHERE id = ?", studioId);
+            if (rows != null && !rows.isEmpty()) {
+                Map<String, Object> r = rows.get(0);
+                if (r.get("timezone") instanceof String tz && !tz.isBlank()) {
+                    try {
+                        zone = java.time.ZoneId.of(tz.trim());
+                    } catch (Exception ignored) {
+                        // unknown zone id: the market default
+                    }
+                }
+                step = SlotEngine.normaliseStep(r.get("slot_interval_minutes") instanceof Number n ? n.intValue() : null);
+                int notice = r.get("min_booking_notice_minutes") instanceof Number n ? n.intValue() : DEFAULT_MIN_LEAD_MINUTES;
+                int leadSetting = r.get("min_lead_time_minutes") instanceof Number n ? n.intValue() : 0;
+                lead = Math.max(0, Math.max(notice, leadSetting));
+                for (String col : new String[] {"max_booking_days_ahead", "max_advance_days"}) {
+                    if (r.get(col) instanceof Number n && n.intValue() > 0) {
+                        maxDays = maxDays == null ? n.intValue() : Math.min(maxDays, n.intValue());
+                    }
                 }
             }
-            // Parallel clients: overlap is fine while every booking it overlaps allows it too
-            // and the staff member is under this service's limit (0 = no limit).
-            if (overlapping > 0) {
-                conflict = parallelClients == 1 || overlapsStrict
-                        || (parallelClients > 0 && overlapping >= parallelClients);
-            }
-            if (!conflict) out.add(t);
+        } catch (Exception e) {
+            log.warn("Booking policy lookup failed for business {}: {}", studioId, e.toString());
         }
+        return new Policy(zone, step, lead, maxDays);
     }
 
-    private static LocalTime minusClamped(LocalTime t, int minutes) {
-        if (minutes <= 0) return t;
-        long s = t.toSecondOfDay() - minutes * 60L;
-        return s <= 0 ? LocalTime.MIN : LocalTime.ofSecondOfDay(s);
+    /** First allowed start minute of {@code date} given the earliest allowed moment (seconds round up). */
+    static int earliestMinute(LocalDate date, java.time.LocalDateTime earliest) {
+        if (date.isBefore(earliest.toLocalDate())) return SlotEngine.DAY_MINUTES;
+        if (date.isAfter(earliest.toLocalDate())) return Integer.MIN_VALUE;
+        return (earliest.toLocalTime().toSecondOfDay() + 59) / 60;
+    }
+
+    DayPlan plan(int studioId, int serviceId, LocalDate date, Integer staffId, int extraMinutes, String holderKey,
+                 boolean skipNotice, Integer intervalOverride) {
+        int extra = Math.max(0, extraMinutes);
+        Policy policy = policy(studioId);
+        java.time.LocalDateTime salonNow = SalonClock.now(policy.zone(), clock); // LR-09: the salon's clock
+        if (date.isBefore(salonNow.toLocalDate())) {
+            return DayPlan.out(60, policy.step(), SlotEngine.Reason.BELOW_LEAD_TIME);
+        }
+        // The far end of the window, which the booking endpoint enforces but the slots did not.
+        if (policy.maxDaysAhead() != null && date.isAfter(salonNow.toLocalDate().plusDays(policy.maxDaysAhead()))) {
+            return DayPlan.out(60, policy.step(), SlotEngine.Reason.BEYOND_MAX_ADVANCE);
+        }
+
+        List<AvailableMaster> allStaff = resolveServiceStaff(studioId, serviceId);
+        List<AvailableMaster> staffList = staffId == null
+                ? allStaff
+                : allStaff.stream().filter(s -> s.getId() == staffId.intValue()).collect(Collectors.toList());
+        if (staffList.isEmpty()) {
+            return DayPlan.out(60, policy.step(), SlotEngine.Reason.STAFF_NOT_WORKING);
+        }
+
+        BusinessHoursResponse businessHours = businessHours(studioId, date);
+        ServiceInfo info = resolveServiceInfo(serviceId);
+        int base = info.durationMinutes() > 0 ? info.durationMinutes() : 60;
+        if (!businessHours.isOpenOn(date)) {
+            return DayPlan.out(base, policy.step(), SlotEngine.Reason.CLOSED_DAY);
+        }
+        List<Appointment> appointments = new ArrayList<>(bookedAppointments(studioId, date));
+        appointments.addAll(heldAsAppointments(studioId, date, holderKey));
+
+        int step = intervalOverride != null && intervalOverride > 0 ? intervalOverride : policy.step();
+        SlotEngine.Grid grid = new SlotEngine.Grid(step, SlotEngine.startMinute(businessHours.getStartTime()));
+        // The salon's minimum notice, as a point in time: a 24-hour notice at 10:00 closes tomorrow
+        // before 10:00 too. Zero notice still drops starts that have already begun (LR-09).
+        int lead = skipNotice ? 0 : policy.leadMinutes();
+        int earliest = earliestMinute(date, salonNow.plusMinutes(lead));
+
+        int processing = Math.max(0, info.processingDuring()) + Math.max(0, info.processingAfter());
+        Map<Long, int[]> padByService = new HashMap<>();
+        padByService.put((long) serviceId, new int[] {Math.max(0, info.paddingBefore()), Math.max(0, info.paddingAfter())});
+        Map<Integer, Integer> staffDurations = staffDurations(serviceId); // FG-W2-02
+        Map<Integer, List<TimeOffPeriod>> offs = new HashMap<>();
+        for (AvailableMaster m : staffList) offs.put(m.getId(), timeOffApi.timeOffFor(m.getId(), date, date));
+
+        List<SlotEngine.StaffDay> days = new ArrayList<>();
+        Map<Long, SlotEngine.Need> needs = new HashMap<>();
+        for (AvailableMaster staff : staffList) {
+            Integer own = staffDurations.get(staff.getId());
+            int serviceMinutes = (own != null ? own : base) + extra;
+            needs.put((long) staff.getId(), new SlotEngine.Need(Math.max(0, info.paddingBefore()), serviceMinutes,
+                    processing, Math.max(0, info.paddingAfter()), info.parallelClients()));
+            days.add(staffDay(staff.getId(), date, businessHours, offs.get(staff.getId()), appointments, padByService));
+        }
+        return new DayPlan(base + extra, policy.step(), null, days, needs, grid, earliest, appointments);
+    }
+
+    /** One staff member's day in engine terms: working window, blocked spans, busy spans. */
+    private SlotEngine.StaffDay staffDay(int staffId, LocalDate date, BusinessHoursResponse businessHours,
+            List<TimeOffPeriod> timeOffs, List<Appointment> appointments, Map<Long, int[]> padByService) {
+        SlotEngine.Span work = null;
+        StaffResponse sd = getStaffDetailsSync(staffId);
+        DayOfWeek dow = date.getDayOfWeek();
+        if (sd != null && sd.isWorkingOn(dow)) {
+            LocalTime staffStart = sd.getWorkingStartTime(dow);
+            LocalTime staffEnd = sd.getWorkingEndTime(dow);
+            if (staffStart != null && staffEnd != null) {
+                int ws = Math.max(SlotEngine.startMinute(businessHours.getStartTime()), SlotEngine.startMinute(staffStart));
+                int we = Math.min(SlotEngine.endMinute(businessHours.getEndTime()), SlotEngine.endMinute(staffEnd));
+                if (ws < we) work = new SlotEngine.Span(ws, we);
+            }
+        }
+        List<SlotEngine.Span> blocked = new ArrayList<>();
+        for (TimeOffPeriod p : timeOffs == null ? List.<TimeOffPeriod>of() : timeOffs) {
+            if (date.isBefore(p.startDate()) || date.isAfter(p.endDate())) continue;
+            if (p.fullDay() || (p.start() == null && p.end() == null)) {
+                blocked.add(new SlotEngine.Span(0, SlotEngine.DAY_MINUTES));
+                continue;
+            }
+            int s = p.start() == null ? 0 : SlotEngine.startMinute(p.start());
+            int e = p.end() == null ? SlotEngine.DAY_MINUTES : SlotEngine.endMinute(p.end());
+            if (s < e) blocked.add(new SlotEngine.Span(s, e));
+        }
+        List<SlotEngine.Busy> busy = new ArrayList<>();
+        for (Appointment a : appointments) {
+            if (a.getStaffId() != staffId || !date.equals(a.getAppointmentDate())
+                    || a.getStatus() == null || "CANCELLED".equalsIgnoreCase(a.getStatus())
+                    || a.getStartTime() == null || a.getEndTime() == null) {
+                continue;
+            }
+            // Each existing booking blocks its OWN service's padding and cleanup buffer.
+            int[] pad = padByService.computeIfAbsent(a.getServiceId(), sid -> serviceCatalogApi.findService(sid)
+                    .map(si -> new int[] {Math.max(0, si.paddingBefore()), Math.max(0, si.paddingAfter())})
+                    .orElse(ZERO_PAD));
+            busy.add(new SlotEngine.Busy(SlotEngine.startMinute(a.getStartTime()) - pad[0],
+                    SlotEngine.endMinute(a.getEndTime()) + pad[1], a.isAllowsParallel()));
+        }
+        return new SlotEngine.StaffDay(staffId, work, blocked, busy);
     }
 
     /**
@@ -395,11 +446,6 @@ public class AvailabilityCalculationService {
         return date.equals(salonNow.toLocalDate()) && start.isBefore(salonNow.toLocalTime());
     }
 
-    private static LocalTime plusClamped(LocalTime t, int minutes) {
-        if (minutes <= 0) return t;
-        long s = t.toSecondOfDay() + minutes * 60L;
-        return s >= 86400 ? LocalTime.MAX : LocalTime.ofSecondOfDay(s);
-    }
 
     private AvailableDate calculateDateAvailability(int studioId, int serviceId,
             List<AvailableMaster> staffList, LocalDate date, int serviceDurationMinutes) {

@@ -13,4 +13,13 @@ public record BusinessSettingsUpdateRequest(
         @PositiveOrZero Integer minLeadTimeMinutes,
         @PositiveOrZero @Max(3650) Integer maxAdvanceDays,
         Boolean allowOnlineBooking,
-        Boolean requireConfirmation) {}
+        Boolean requireConfirmation,
+        /** Optional; one of 5, 10, 15, 20, 25, 30 minutes. */
+        @jakarta.validation.constraints.Min(5) @Max(30) Integer slotIntervalMinutes) {
+
+    public BusinessSettingsUpdateRequest(String logoUrl, String primaryColor, String bookingPageSlug,
+            Integer minLeadTimeMinutes, Integer maxAdvanceDays, Boolean allowOnlineBooking, Boolean requireConfirmation) {
+        this(logoUrl, primaryColor, bookingPageSlug, minLeadTimeMinutes, maxAdvanceDays, allowOnlineBooking,
+                requireConfirmation, null);
+    }
+}
