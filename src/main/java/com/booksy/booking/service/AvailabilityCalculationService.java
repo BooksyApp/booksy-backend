@@ -123,7 +123,7 @@ public class AvailabilityCalculationService {
     }
 
     /** Fallback when a business has set no notice of its own. */
-    private static final int DEFAULT_MIN_LEAD_MINUTES = 30;
+    private static final int DEFAULT_MIN_LEAD_MINUTES = 0;
 
     private java.time.ZoneId zoneOf(int studioId) {
         try {
