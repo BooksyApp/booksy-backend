@@ -35,6 +35,19 @@ public class FavoritesService {
         jdbc.update("DELETE FROM client_favorites WHERE user_email = ? AND business_id = ?", email, businessId);
     }
 
+    /** Salon view: total savers and those who saved since the first of this month (server date). Counts only. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> summaryForBusiness(long businessId) {
+        Integer total = jdbc.queryForObject("SELECT COUNT(*) FROM client_favorites WHERE business_id = ?", Integer.class, businessId);
+        Integer recent = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM client_favorites WHERE business_id = ? AND created_at >= date_trunc('month', NOW())",
+                Integer.class, businessId);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("favoriteCount", total == null ? 0 : total);
+        out.put("newFavoritesThisMonth", recent == null ? 0 : recent);
+        return out;
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(String email) {
         return jdbc.queryForList(
