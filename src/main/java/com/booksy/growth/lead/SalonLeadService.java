@@ -3,7 +3,6 @@ package com.booksy.growth.lead;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -29,7 +28,6 @@ public class SalonLeadService {
 
     public static final Set<String> STATUSES = Set.of("NEW", "CONTACTED", "DEMO_SCHEDULED", "ACTIVE", "DECLINED");
     private static final Set<String> LOCALES = Set.of("az", "en", "ru");
-    private static final Duration DEDUPE_WINDOW = Duration.ofHours(24);
 
     private final SalonLeadRepository repo;
     private final SalonLeadMailer mailer;
@@ -58,11 +56,9 @@ public class SalonLeadService {
         String locale = locale(req.locale());
         var existing = repo.findByEmail(req.email().strip());
         if (existing.isPresent()) {
-            SalonLead e = existing.get();
-            boolean fresh = e.lastSubmittedAt() != null && Instant.now().isBefore(e.lastSubmittedAt().plus(DEDUPE_WINDOW));
-            repo.touch(e.id(), req, phone, locale);
-            if (!fresh) mailer.notifyTeam(repo.findByPublicId(e.publicId()).orElse(e));
-            return true;
+            // One application per e-mail: the first one stands, and the person is told so instead of
+            // watching a second "sent" that changes nothing.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "email: An application with this e-mail was already sent");
         }
         SalonLead lead = repo.insert(req, phone, locale, platform, ipHash);
         mailer.notifyTeam(lead);

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,24 +59,15 @@ class SalonLeadServiceTest {
     }
 
     @Test
-    void sameEmailWithin24hUpdatesSilently() {
-        SalonLead l = lead(Instant.now().minusSeconds(3600));
-        when(repo.findByEmail(anyString())).thenReturn(Optional.of(l));
-        assertTrue(svc.submit(req("a@b.az", null), "1.2.3.4", "WEB_BOO"));
-        verify(repo).touch(eq(1L), any(), eq("+994501234567"), eq("az"));
-        verify(repo, never()).insert(any(), any(), any(), any(), any());
-        verify(mailer, never()).notifyTeam(any());
-        verify(mailer, never()).autoReply(any());
-    }
-
-    @Test
-    void sameEmailAfter24hRefreshesAndNotifiesTeamAgain() {
+    void sameEmailCanApplyOnlyOnce() {
         SalonLead l = lead(Instant.now().minusSeconds(3 * 86400));
         when(repo.findByEmail(anyString())).thenReturn(Optional.of(l));
-        when(repo.findByPublicId(l.publicId())).thenReturn(Optional.of(l));
-        svc.submit(req("a@b.az", null), "1.2.3.4", "WEB_BOO");
+        var ex = assertThrows(ResponseStatusException.class, () -> svc.submit(req("a@b.az", null), "1.2.3.4", "WEB_BOO"));
+        assertEquals(409, ex.getStatusCode().value());
         verify(repo, never()).insert(any(), any(), any(), any(), any());
-        verify(mailer).notifyTeam(l);
+        verify(repo, never()).touch(anyLong(), any(), any(), any());
+        verify(mailer, never()).notifyTeam(any());
+        verify(mailer, never()).autoReply(any());
     }
 
     @Test
