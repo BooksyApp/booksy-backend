@@ -172,8 +172,10 @@ public class PublicAvailabilityController {
         log.info("Slots request: studioId={}, serviceId={}, date={}, staffId={}", studioId, serviceId, date, staffId);
         try {
             // FG-W4-03: a VIP client (the salon's own flag) may book inside the minimum notice.
+            // The salon's own team (owner, staff) books walk-ins on the spot: no minimum notice either.
             boolean vip = auth != null && auth.isAuthenticated()
-                    && clientService.isVipClient(studioId, auth.getName());
+                    && (clientService.isVipClient(studioId, auth.getName())
+                            || clientService.isTeamMember(studioId, auth.getName()));
             var slots = vip
                     ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, true)
                     : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey);

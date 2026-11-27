@@ -245,6 +245,21 @@ public class ClientService {
         return Boolean.TRUE.equals(vip);
     }
 
+    /**
+     * The signed-in user owns the salon or works in it. The team books walk-ins and phone calls on the
+     * spot, so the minimum notice meant for online customers does not apply to its own slot list.
+     */
+    public boolean isTeamMember(long businessId, String email) {
+        String e = email == null ? "" : email.trim();
+        if (e.isEmpty()) return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM businesses b JOIN users u ON u.id = b.owner_id "
+                        + "WHERE b.id = ? AND LOWER(u.email) = LOWER(?)) "
+                        + "OR EXISTS (SELECT 1 FROM staff s JOIN users u ON u.id = s.user_id "
+                        + "WHERE s.business_id = ? AND LOWER(u.email) = LOWER(?))",
+                Boolean.class, businessId, e, businessId, e));
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
     // #153: the appointment-derived client DTO lives in BusinessClientDirectory.toDto
 
