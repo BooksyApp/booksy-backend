@@ -45,6 +45,15 @@ class StaffWorkingHoursValidationTest {
         verify(hoursRepo).saveAll(any());
     }
 
+    /** m-24: the seconds form "HH:mm:ss" is accepted by the schedule parser and stored without seconds. */
+    @Test
+    void secondsFormIsAcceptedAndStored() {
+        var saved = svc.saveWorkingHours(1L, schedule("SATURDAY", "10:00:00", "23:30:00"));
+        org.assertj.core.api.Assertions.assertThat(saved).hasSize(1);
+        org.assertj.core.api.Assertions.assertThat(saved.get(0).getEndTime()).isEqualTo(java.time.LocalTime.of(23, 30));
+        org.assertj.core.api.Assertions.assertThat(saved.get(0).getStartTime()).isEqualTo(java.time.LocalTime.of(10, 0));
+    }
+
     @Test
     void unparseableTimeIsRejectedAndNothingSaved() {
         assertThatThrownBy(() -> svc.saveWorkingHours(1L, schedule("MONDAY", "9am", "5pm")))
