@@ -47,6 +47,8 @@ class CustomerBookingServiceTest {
     private StaffAssignmentService staffAssignment;
     private ClientService clientService;
     private com.booksy.growth.api.LoyaltyApi loyaltyApi;
+    private BasketSearchService basket;
+    private BasketPlanner planner;
 
     private static final String EMAIL = "cust@x.test";
     private final String futureDate = LocalDate.now().plusDays(7).toString();
@@ -71,6 +73,9 @@ class CustomerBookingServiceTest {
         slotHolds = mock(SlotHoldService.class);
         clientService = mock(ClientService.class);
         loyaltyApi = mock(com.booksy.growth.api.LoyaltyApi.class);
+        basket = mock(BasketSearchService.class);
+        planner = mock(BasketPlanner.class);
+        when(basket.planner()).thenReturn(planner);
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
                 paymentService, mock(SavedCardService.class),
                 org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, clientService,
@@ -78,7 +83,7 @@ class CustomerBookingServiceTest {
                 mock(AvailabilityCalculationService.class), loyaltyApi, slotHolds,
                 mock(com.booksy.growth.api.BookingEligibilityApi.class),
                 new com.booksy.platform.audit.AuditLogService(jdbc), mock(CancellationFeeService.class),
-                mock(PackagePlanner.class), staffAssignment, mock(BasketSearchService.class));
+                mock(PackagePlanner.class), staffAssignment, basket);
         when(repo.save(any(Appointment.class))).thenAnswer(i -> {
             Appointment a = i.getArgument(0);
             if (a.getId() == null) {
@@ -209,55 +214,109 @@ class CustomerBookingServiceTest {
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
     }
 
-    @Test
-    void createCartBooksServicesBackToBackSharingOneVisitId() {
-        // #281: item 2 must start exactly when item 1's (30-min) service ends, and
-        // both rows must share one visit_id.
+    /** Two services 10 (Cut, 30) and 11 (Color, 60) at salon 1, both bookable online. */
+    private void stubCartServices() {
         when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(10L), eq(1L)))
                 .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
         when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(11L), eq(1L)))
                 .thenReturn(Map.of("name", "Color", "price", new BigDecimal("40.00"), "duration", 60));
+        when(jdbc.queryForObject(contains("COALESCE(is_visible, true) FROM services"), eq(Boolean.class), any(Object[].class)))
+                .thenReturn(true);
+    }
+
+    private static BasketPlanner.Segment seg(int i, long service, long staff, boolean auto, String from, String to) {
+        return new BasketPlanner.Segment(i, service, staff, auto, LocalTime.parse(from), LocalTime.parse(to));
+    }
+
+    private com.booksy.booking.dto.CartBookingCreateRequest cart(com.booksy.booking.dto.CartBookingItemRequest... items) {
+        return new com.booksy.booking.dto.CartBookingCreateRequest(
+                1L, "Casey", futureDate, "10:00", null, java.util.List.of(items), null, null, null, null, null);
+    }
+
+    @Test
+    void createCartBooksExactlyTheSlotThePlannerOffered() {
+        // The apps send the slot they showed (per item master, "any" pinned to the assigned master). A parallel
+        // plan (both at 10:00) used to be booked as 10:00 + 10:30 because the cart chained item 2 from item 1.
+        stubCartServices();
         when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
                 .thenReturn(0);
+        BasketPlanner.Plan plan = new BasketPlanner.Plan(List.of(seg(0, 10, 7, false, "10:00", "10:30"),
+                seg(1, 11, 8, true, "10:00", "11:00")), LocalTime.of(10, 0), LocalTime.of(11, 0), true);
+        when(planner.plan(any(), any(), eq(LocalTime.of(10, 0)))).thenReturn(Optional.of(plan));
 
-        var req = new com.booksy.booking.dto.CartBookingCreateRequest(
-                1L, "Casey", futureDate, "10:00", null,
-                java.util.List.of(
-                        new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null, null, null);
-
-        Map<String, Object> resp = svc.createCart(EMAIL, req);
+        Map<String, Object> resp = svc.createCart(EMAIL, cart(
+                new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
+                new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null, null, true)));
 
         @SuppressWarnings("unchecked")
         var items = (java.util.List<Map<String, Object>>) resp.get("items");
         assertThat(items).hasSize(2);
         assertThat(items.get(0)).containsEntry("startTime", "10:00").containsEntry("endTime", "10:30");
-        assertThat(items.get(1)).containsEntry("startTime", "10:30").containsEntry("endTime", "11:30");
+        assertThat(items.get(1)).containsEntry("startTime", "10:00").containsEntry("endTime", "11:00")
+                .containsEntry("staffAutoAssigned", true);
         assertThat(items.stream().map(m -> m.get("visitId")).distinct()).hasSize(1);
+        assertThat(resp).containsEntry("startTime", "10:00").containsEntry("endTime", "11:00").containsEntry("parallel", true);
+        // the planner was asked with item 2 pinned to the shown master but flagged as the system's choice
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<BasketPlanner.Item>> asked = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(planner, org.mockito.Mockito.atLeastOnce()).plan(any(), asked.capture(), any());
+        assertThat(asked.getValue()).containsExactly(new BasketPlanner.Item(10, 7L, false), new BasketPlanner.Item(11, 8L, true));
         verify(repo, org.mockito.Mockito.times(2)).save(any(Appointment.class));
     }
 
     @Test
-    void createCartRollsBackEverythingWhenAnItemCannotBeScheduled() {
-        // #281: all-or-nothing — the 2nd item conflicts, so the 1st must be undone too.
-        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(10L), eq(1L)))
-                .thenReturn(Map.of("name", "Cut", "price", new BigDecimal("20.00"), "duration", 30));
-        when(jdbc.queryForMap(contains("FROM services WHERE id = ? AND business_id = ?"), eq(11L), eq(1L)))
-                .thenReturn(Map.of("name", "Color", "price", new BigDecimal("40.00"), "duration", 60));
+    void createCartPlansAgainUnderTheLockAndBooksOnlyAPlanThatStillHolds() {
+        // Between the first plan and the staff-day locks someone took master 8: the re-plan under the lock differs,
+        // nothing is saved from the stale plan, and the next attempt ("any" released) books master 9.
+        stubCartServices();
         when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
-                .thenReturn(0, 1); // 1st item free, 2nd conflicts
+                .thenReturn(0);
+        BasketPlanner.Plan stale = new BasketPlanner.Plan(List.of(seg(0, 10, 7, false, "10:00", "10:30"),
+                seg(1, 11, 8, true, "10:30", "11:30")), LocalTime.of(10, 0), LocalTime.of(11, 30), false);
+        BasketPlanner.Plan now = new BasketPlanner.Plan(List.of(seg(0, 10, 7, false, "10:00", "10:30"),
+                seg(1, 11, 9, true, "10:30", "11:30")), LocalTime.of(10, 0), LocalTime.of(11, 30), false);
+        when(planner.plan(any(), any(), any())).thenReturn(Optional.of(stale), Optional.of(now));
 
-        var req = new com.booksy.booking.dto.CartBookingCreateRequest(
-                1L, "Casey", futureDate, "10:00", null,
-                java.util.List.of(
-                        new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null),
-                        new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)), null, null, null, null, null);
+        Map<String, Object> resp = svc.createCart(EMAIL, cart(
+                new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
+                new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null, null, true)));
 
-        assertThatThrownBy(() -> svc.createCart(EMAIL, req))
+        @SuppressWarnings("unchecked")
+        var items = (java.util.List<Map<String, Object>>) resp.get("items");
+        assertThat(items.get(1)).containsEntry("startTime", "10:30");
+        org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
+        verify(repo, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(Appointment::getStaffId).containsExactly(7L, 9L);
+    }
+
+    @Test
+    void createCartRefusesWithSlotTakenWhenTheChainNoLongerFits() {
+        stubCartServices();
+        when(planner.plan(any(), any(), any())).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> svc.createCart(EMAIL, cart(
+                new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
+                new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null, null, null))))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("409")
-                .hasMessageContaining("Service 2 of 2");
-        verify(repo).deleteById(99L); // the 1st item's saved id, rolled back
+                .hasMessageContaining("409");
+        verify(repo, org.mockito.Mockito.never()).save(any(Appointment.class));
+    }
+
+    @Test
+    void createCartWithAddonsStillChainsBackToBack() {
+        // Add-ons are not modelled by the planner: such a cart keeps the old back-to-back path.
+        stubCartServices();
+        when(jdbc.queryForMap(contains("FROM addons WHERE id = ? AND business_id = ?"), eq(5L), eq(1L)))
+                .thenReturn(Map.of("id", 5L, "name", "Mask", "price", new BigDecimal("5.00"), "duration", 15));
+        when(jdbc.queryForObject(contains("start_time < ? AND end_time > ?"), eq(Integer.class), any(Object[].class)))
+                .thenReturn(0);
+        Map<String, Object> resp = svc.createCart(EMAIL, cart(
+                new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, java.util.List.of(5L)),
+                new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null)));
+        @SuppressWarnings("unchecked")
+        var items = (java.util.List<Map<String, Object>>) resp.get("items");
+        assertThat(items.get(0)).containsEntry("startTime", "10:00").containsEntry("endTime", "10:45");
+        assertThat(items.get(1)).containsEntry("startTime", "10:45").containsEntry("endTime", "11:45");
+        verify(planner, org.mockito.Mockito.never()).plan(any(), any(), any());
     }
 
     @Test

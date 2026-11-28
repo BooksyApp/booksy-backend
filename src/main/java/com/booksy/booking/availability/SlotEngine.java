@@ -241,16 +241,31 @@ public final class SlotEngine {
 
         /** Whether the staff member is free for the step at {@code start} against existing bookings. */
         boolean free(int step, long staffId, int start);
+
+        /**
+         * Whether the client may be in step {@code earlier} and step {@code later} at the same time (parallel
+         * services on different staff). Only asked when the salon allows parallel work at all.
+         */
+        default boolean mayOverlap(int earlier, int later) {
+            return true;
+        }
     }
 
     public record Placement(int step, long staffId, int start, int end) {}
 
     /**
-     * The first assignment (deterministic depth-first search in candidate order) of an ordered chain of
-     * services starting at {@code start}. Step {@code i+1} starts when the client leaves step {@code i}
-     * ({@code end}); when the same staff member continues, not before their cleanup buffer has passed;
-     * {@code gaps} lets a later step start a few minutes after that (tried smallest first); with
-     * {@code parallelAllowed} a step may also start together with the previous one on another staff member.
+     * The first assignment (deterministic depth-first search with backtracking) of an ordered chain of services
+     * starting at {@code start}; exhaustive within {@code nodeBudget}, so a start is refused only when no
+     * assignment of staff to steps fits (a greedy first choice never hides a solution).
+     *
+     * <p>Step {@code i+1} starts when the client leaves step {@code i}; when the same staff member continues,
+     * not before their cleanup buffer and the next step's before-padding have passed. {@code gaps} lets a later
+     * step start a few minutes after that. Order of the tries for a step: back to back first (gap 0 for every
+     * candidate, in candidate order, so the previous master keeps going when they can), then gap 5, then gap 10;
+     * only when none of those completes the chain, and only with {@code parallelAllowed}, a step starts together
+     * with the previous one on another staff member. A step never overlaps (for the client) an earlier step
+     * unless that is such a parallel placement and {@link ChainOracle#mayOverlap} agrees; a staff member never
+     * overlaps themselves (their padding and buffer included).
      * Empty when the chain does not fit or the node budget runs out.
      */
     public static Optional<List<Placement>> chain(int steps, int start, boolean parallelAllowed, int[] gaps,
@@ -267,45 +282,68 @@ public final class SlotEngine {
                                ChainOracle o, Map<Long, List<int[]>> taken, List<Placement> out, int[] nodes) {
         if (idx == steps) return true;
         Placement prev = idx == 0 ? null : out.get(idx - 1);
-        // (from, staff) pairs: earliest start first, then the candidate order (stable sort).
+        // (from, staff) pairs in preference order: sequential by gap rank (candidate order within a rank),
+        // then the parallel fallbacks.
         List<long[]> tries = new ArrayList<>();
         List<Long> cands = o.candidates(idx, prev == null ? -1L : prev.staffId());
-        for (long staff : cands) {
-            TreeSet<Integer> froms = new TreeSet<>();
-            if (prev == null) {
-                froms.add(start);
-            } else {
-                int ready = prev.end() + (prev.staffId() == staff ? o.bufferAfter(idx - 1) : 0);
-                for (int g : gaps) froms.add(ready + Math.max(0, g));
-                if (parallel && prev.staffId() != staff) froms.add(prev.start());
+        if (prev == null) {
+            for (long staff : cands) tries.add(new long[] {start, staff});
+        } else {
+            int[] g = gaps.clone();
+            java.util.Arrays.sort(g);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int clientFree = 0;   // the client is free once every earlier step (parallel ones too) is over
+            for (Placement p : out) clientFree = Math.max(clientFree, p.end());
+            for (int gap : g) {
+                for (long staff : cands) {
+                    // A master already in this visit is free once their cleanup buffer (and this step's padding) passed.
+                    int staffFree = Integer.MIN_VALUE;
+                    for (int[] w : taken.getOrDefault(staff, List.of())) staffFree = Math.max(staffFree, w[1]);
+                    int ready = staffFree == Integer.MIN_VALUE ? clientFree
+                            : Math.max(clientFree, staffFree + Math.max(0, o.padBefore(idx)));
+                    int f = ready + Math.max(0, gap);
+                    if (seen.add(f + ":" + staff)) tries.add(new long[] {f, staff});
+                }
             }
-            for (int f : froms) tries.add(new long[] {f, staff});
+            if (parallel) {
+                for (long staff : cands) {
+                    if (staff != prev.staffId() && seen.add(prev.start() + ":" + staff)) {
+                        tries.add(new long[] {prev.start(), staff});
+                    }
+                }
+            }
         }
-        tries.sort((a, b) -> Long.compare(a[0], b[0]));
         for (long[] t : tries) {
             int from = (int) t[0];
             long staff = t[1];
-            {
-                if (++nodes[0] > budget) return false;
-                int to = from + o.minutes(idx, staff);
-                if (to > DAY_MINUTES || to <= from || !o.free(idx, staff, from)) continue;
-                int occFrom = from - Math.max(0, o.padBefore(idx));
-                int occTo = to + Math.max(0, o.bufferAfter(idx));
-                boolean clash = false;
-                for (int[] w : taken.getOrDefault(staff, List.of())) {
-                    if (occFrom < w[1] && w[0] < occTo) {
-                        clash = true;
-                        break;
-                    }
+            if (++nodes[0] > budget) return false;
+            int to = from + o.minutes(idx, staff);
+            if (to > DAY_MINUTES || to <= from || !o.free(idx, staff, from)) continue;
+            boolean clash = false;
+            // The client: never in two steps at once unless the salon allows it and the services agree.
+            for (Placement p : out) {
+                if (from < p.end() && p.start() < to && (!parallel || !o.mayOverlap(p.step(), idx))) {
+                    clash = true;
+                    break;
                 }
-                if (clash) continue;
-                taken.computeIfAbsent(staff, k -> new ArrayList<>()).add(new int[] {occFrom, occTo});
-                out.add(new Placement(idx, staff, from, to));
-                if (dfs(steps, idx + 1, start, parallel, gaps, budget, o, taken, out, nodes)) return true;
-                out.remove(out.size() - 1);
-                List<int[]> l = taken.get(staff);
-                l.remove(l.size() - 1);
             }
+            if (clash) continue;
+            int occFrom = from - Math.max(0, o.padBefore(idx));
+            int occTo = to + Math.max(0, o.bufferAfter(idx));
+            for (int[] w : taken.getOrDefault(staff, List.of())) {
+                if (occFrom < w[1] && w[0] < occTo) {
+                    clash = true;
+                    break;
+                }
+            }
+            if (clash) continue;
+            taken.computeIfAbsent(staff, k -> new ArrayList<>()).add(new int[] {occFrom, occTo});
+            out.add(new Placement(idx, staff, from, to));
+            if (dfs(steps, idx + 1, start, parallel, gaps, budget, o, taken, out, nodes)) return true;
+            if (nodes[0] > budget) return false;
+            out.remove(out.size() - 1);
+            List<int[]> l = taken.get(staff);
+            l.remove(l.size() - 1);
         }
         return false;
     }

@@ -504,6 +504,21 @@ public class CustomerBookingService {
      * correctness issue with the booking data itself.
      */
     public Map<String, Object> createCart(String email, CartBookingCreateRequest req) {
+        // The apps show a slot from /basket/slots (per item: master, start, end, back to back or parallel) and send
+        // it here. Chaining item 2 from item 1's end below booked something else than that slot whenever the plan
+        // ran items in parallel, left a gap or kept a master's cleanup buffer, and it skipped the opening-hours
+        // check for every item. Without add-ons (which the planner does not model) the visit is booked by the
+        // basket planner, so what was shown is what is booked.
+        boolean addons = req.items().stream().anyMatch(i -> i.addonIds() != null && !i.addonIds().isEmpty());
+        if (!addons && req.appointmentDate() != null && req.startTime() != null
+                && req.items().size() <= BasketPlanner.MAX_ITEMS) {
+            Map<String, Object> booked = createBasket(email, new com.booksy.booking.dto.BasketRequests.Book(
+                    req.businessId(), req.clientName(), req.appointmentDate(), req.startTime(), req.locale(),
+                    req.items(), req.notes(), req.paymentPreference(), req.giftCardCode(), req.holderKey(),
+                    req.source(), req.clientAddress()));
+            slotHolds.consume(req.holdId(), req.holderKey());
+            return booked;
+        }
         java.util.UUID visitId = java.util.UUID.randomUUID();
         LocalTime nextStart = TimeParsing.parseTime(req.startTime(), "startTime");
 
@@ -641,7 +656,7 @@ public class CustomerBookingService {
      */
     public Map<String, Object> createBasket(String email, com.booksy.booking.dto.BasketRequests.Book req) {
         requireOnlineBookingOpen(req.businessId());
-        List<BasketPlanner.Item> items = new ArrayList<>();
+        List<BasketPlanner.Item> asked = new ArrayList<>();
         for (CartBookingItemRequest it : req.items()) {
             Boolean visible = jdbcTemplate.queryForObject(
                     "SELECT COALESCE(is_visible, true) FROM services WHERE id = ? AND business_id = ?",
@@ -650,16 +665,21 @@ public class CustomerBookingService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "A service in the basket cannot be booked online. Please contact the salon.");
             }
-            items.add(new BasketPlanner.Item(it.serviceId(),
-                    it.staffId() == null || it.staffId() <= 0 ? null : it.staffId().longValue()));
+            Long staff = it.staffId() == null || it.staffId() <= 0 ? null : it.staffId().longValue();
+            asked.add(new BasketPlanner.Item(it.serviceId(), staff,
+                    staff == null || Boolean.TRUE.equals(it.staffAutoAssigned())));
         }
         LocalDate date = TimeParsing.parseDate(req.appointmentDate(), "appointmentDate");
         LocalTime start = TimeParsing.parseTime(req.startTime(), "startTime");
         boolean vip = clientService.isVipClient(req.businessId(), email);
         requireWithinBookingWindow(req.businessId(), LocalDateTime.of(date, start), vip);
+        boolean pinnedAuto = asked.stream().anyMatch(i -> i.auto() && i.staffId() != null);
 
         java.util.Set<String> banned = new java.util.HashSet<>();
         for (int attempt = 0; ; attempt++) {
+            // First try: exactly the masters the slot showed. From the second on, a master the system chose may
+            // change (the customer said "any"); one the customer picked never does.
+            final List<BasketPlanner.Item> items = attempt == 0 ? asked : unpinAuto(asked);
             BasketPlanner.Ctx ctx = basketSearch.ctx(req.businessId(), date, req.holderKey(), vip, banned);
             List<BasketPlanner.Issue> issues = basketSearch.planner().issues(ctx, items);
             if (!issues.isEmpty()) {
@@ -667,9 +687,14 @@ public class CustomerBookingService {
                         "Service " + (issues.get(0).index() + 1) + " cannot be done by the chosen specialist. "
                                 + "Pick another specialist or no preference.");
             }
-            BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, items, start)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
-                            "That time is not available for this basket. Please pick one of the times offered."));
+            java.util.Optional<BasketPlanner.Plan> planned = basketSearch.planner().plan(ctx, items, start);
+            if (planned.isEmpty()) {
+                if (attempt == 0 && pinnedAuto) continue;   // the shown master is gone: let "any" find another
+                throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                        "That time is not available for this basket. Please pick one of the times offered.",
+                        "SLOT_TAKEN");
+            }
+            BasketPlanner.Plan plan = planned.get();
             java.util.UUID visitId = java.util.UUID.randomUUID();
             List<BasketPlanner.Segment> segs = plan.segments();
             int[] failedAt = {-1};
@@ -678,6 +703,15 @@ public class CustomerBookingService {
                 // ONE transaction for every part: any failure rolls all of them back, nothing is left to delete
                 // and nothing is sent (notifications and live-calendar pushes wait for the commit).
                 created = inTx(() -> {
+                    // Serialise against every other booking write for these masters on this day (same lock as the
+                    // single-booking path, taken in id order so two baskets cannot deadlock), then plan again with
+                    // what is committed now. Only the identical plan is booked; anything else is re-planned.
+                    new java.util.TreeSet<>(segs.stream().map(BasketPlanner.Segment::staffId).toList())
+                            .forEach(id -> lockStaffDay(jdbcTemplate, id, date));
+                    BasketPlanner.Plan fresh = basketSearch.planner()
+                            .plan(basketSearch.ctx(req.businessId(), date, req.holderKey(), vip, banned), items, start)
+                            .orElse(null);
+                    if (fresh == null || !fresh.segments().equals(segs)) throw new StaleBasketPlan();
                     List<Map<String, Object>> createdItems = new ArrayList<>();
                     List<Long> createdIds = new ArrayList<>();
                     for (int i = 0; i < segs.size(); i++) {
@@ -703,6 +737,11 @@ public class CustomerBookingService {
                     out.put("items", createdItems);
                     return out;
                 });
+            } catch (StaleBasketPlan e) {
+                log.info("Basket visit {}: the plan changed under the lock (attempt {})", visitId, attempt + 1);
+                if (attempt < 3) continue;
+                throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                        "This time slot is already booked. Please pick one of the times offered.", "SLOT_TAKEN");
             } catch (ResponseStatusException e) {
                 BasketPlanner.Segment sg = segs.get(Math.max(0, failedAt[0]));
                 log.info("Basket visit {} rolled back at item {} of {}: {}", visitId, failedAt[0] + 1, segs.size(), e.getReason());
@@ -733,6 +772,20 @@ public class CustomerBookingService {
             resp.put("items", createdItems);
             return resp;
         }
+    }
+
+    /** The plan made before the staff-day locks no longer holds once they are taken: plan again. */
+    private static final class StaleBasketPlan extends RuntimeException {
+        StaleBasketPlan() {
+            super(null, null, false, false);
+        }
+    }
+
+    /** The basket with every system-chosen master released back to "any" (customer-picked ones stay). */
+    private static List<BasketPlanner.Item> unpinAuto(List<BasketPlanner.Item> items) {
+        List<BasketPlanner.Item> out = new ArrayList<>();
+        for (BasketPlanner.Item i : items) out.add(i.auto() ? new BasketPlanner.Item(i.serviceId(), null, true) : i);
+        return out;
     }
 
     /**

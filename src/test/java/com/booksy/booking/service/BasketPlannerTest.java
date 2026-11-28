@@ -39,6 +39,7 @@ import com.booksy.timeoff.api.TimeOffApi;
 class BasketPlannerTest {
 
     private AppointmentRepository appointments;
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private BasketPlanner planner;
     private final List<Appointment> booked = new ArrayList<>();
     private final LocalDate day = nextMonday();
@@ -57,8 +58,9 @@ class BasketPlannerTest {
         BusinessHoursApi hours = mock(BusinessHoursApi.class);
         TimeOffApi timeOff = mock(TimeOffApi.class);
         appointments = mock(AppointmentRepository.class);
+        jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         AvailabilityCalculationService calc = new AvailabilityCalculationService(catalog, staff, hours, timeOff,
-                appointments, mock(org.springframework.jdbc.core.JdbcTemplate.class));
+                appointments, jdbc);
         planner = new BasketPlanner(calc);
         when(catalog.findService(1)).thenReturn(Optional.of(new ServiceInfo(1, 5L, "Hair", 60, 0, 0, 0, 0, 0)));
         when(catalog.findService(2)).thenReturn(Optional.of(new ServiceInfo(2, 5L, "Nails", 30, 0, 0, 0, 0, 0)));
@@ -121,14 +123,92 @@ class BasketPlannerTest {
     }
 
     @Test
-    void parallelOnlyWhenTheSalonAllowsIt() {
+    void withParallelAllowedTheVisitStaysBackToBackWhenThatFits() {
+        // The founder's two-service booking: the salon allows parallel work and every slot used to be offered as
+        // "both at once" (09:00-09:45 for 45 + 45 minutes). Back to back is the visit the customer asked for.
         List<Item> items = List.of(new Item(1, 7L), new Item(2, null));
-        Plan off = planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0)).orElseThrow();
         Plan on = planner.plan(ctx(true, Set.of()), items, LocalTime.of(9, 0)).orElseThrow();
-        assertThat(off.parallel()).isFalse();
+        assertThat(on.parallel()).isFalse();
+        assertThat(on.segments().get(1).start()).isEqualTo(LocalTime.of(10, 0));
+        assertThat(on.end()).isEqualTo(LocalTime.of(10, 30));
+    }
+
+    @Test
+    void parallelIsTheFallbackNearClosingAndOnlyWhenTheSalonAllowsIt() {
+        // 16:15: Hair 60 + Nails 30 back to back ends 17:45, after closing (17:00); together it ends 17:15... also
+        // too late; 16:00 together ends 17:00 and fits.
+        List<Item> items = List.of(new Item(1, 7L), new Item(2, null));
+        assertThat(planner.plan(ctx(false, Set.of()), items, LocalTime.of(16, 0))).isEmpty();
+        Plan on = planner.plan(ctx(true, Set.of()), items, LocalTime.of(16, 0)).orElseThrow();
         assertThat(on.parallel()).isTrue();
-        assertThat(on.segments().get(1).start()).isEqualTo(LocalTime.of(9, 0));
-        assertThat(on.end()).isEqualTo(LocalTime.of(10, 0));
+        assertThat(on.segments().get(1).start()).isEqualTo(LocalTime.of(16, 0));
+        assertThat(on.end()).isEqualTo(LocalTime.of(17, 0));
+    }
+
+    @Test
+    void twoServicesOfOneCategoryAreNeverRunTogether() {
+        // Hair (1) and Brows (3) put in one category: at 16:00 only "together" would fit, so the start is refused.
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("category_id"), eq(Long.class), eq(1L)))
+                .thenReturn(List.of(40L));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("category_id"), eq(Long.class), eq(3L)))
+                .thenReturn(List.of(40L));
+        busy(7, 1, "16:00", "17:00");   // 7 is busy, so 6 does Hair and 8 does Brows
+        List<Item> items = List.of(new Item(1, 6L), new Item(3, 8L));
+        assertThat(planner.plan(ctx(true, Set.of()), items, LocalTime.of(16, 0))).isEmpty();
+        // a different category may overlap
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("category_id"), eq(Long.class), eq(3L)))
+                .thenReturn(List.of(41L));
+        assertThat(planner.plan(ctx(true, Set.of()), items, LocalTime.of(16, 0))).isPresent();
+    }
+
+    @Test
+    void theSameServiceTwiceIsNeverRunTogether() {
+        List<Item> items = List.of(new Item(1, 6L), new Item(1, 7L));
+        assertThat(planner.plan(ctx(true, Set.of()), items, LocalTime.of(16, 0))).isEmpty();
+        Plan p = planner.plan(ctx(true, Set.of()), items, LocalTime.of(9, 0)).orElseThrow();
+        assertThat(p.parallel()).isFalse();
+    }
+
+    @Test
+    void anItemPinnedToTheShownMasterIsBookedAsTheSystemsChoice() {
+        Plan p = planner.plan(ctx(false, Set.of()), List.of(new Item(1, 6L, true), new Item(2, 8L, false)),
+                LocalTime.of(9, 0)).orElseThrow();
+        assertThat(p.segments()).extracting(s -> s.staffId()).containsExactly(6L, 8L);
+        assertThat(p.segments()).extracting(s -> s.autoAssigned()).containsExactly(true, false);
+    }
+
+    @Test
+    void theOnlyMasterForTheSecondServiceIsNotUsedUpByTheFirst() {
+        // Brows (3) by 7 or 8, then Nails (2) only by 8. 8 is busy 09:15-09:30, so Brows by 8 then Nails by 8
+        // does not fit at 09:00 (Nails would be 09:15-09:45): the search must give Brows to 7.
+        busy(8, 2, "09:00", "09:15");
+        Plan p = planner.plan(ctx(false, Set.of()), List.of(new Item(3, null), new Item(2, null)), LocalTime.of(9, 15))
+                .orElseThrow();
+        assertThat(p.segments()).extracting(s -> s.staffId()).containsExactly(7L, 8L);
+        assertThat(p.segments().get(1).start()).isEqualTo(LocalTime.of(9, 30));
+    }
+
+    @Test
+    void everyOfferedSlotIsAcceptedByTheSamePlannerAtThatStart() {
+        busy(8, 2, "11:00", "12:00");
+        busy(7, 1, "13:00", "14:00");
+        List<Item> items = List.of(new Item(1, null), new Item(2, null), new Item(3, null));
+        for (boolean parallel : new boolean[] {false, true}) {
+            List<Plan> plans = planner.plans(ctx(parallel, Set.of()), items, 15);
+            assertThat(plans).isNotEmpty();
+            for (Plan p : plans) {
+                assertThat(planner.plan(ctx(parallel, Set.of()), items, p.start())).contains(p);
+                assertThat(p.end()).isBeforeOrEqualTo(LocalTime.of(17, 0));
+                // nobody twice at once, and every segment inside the day
+                for (var a : p.segments()) {
+                    for (var b : p.segments()) {
+                        if (a != b && a.staffId() == b.staffId()) {
+                            assertThat(a.end().isAfter(b.start()) && b.end().isAfter(a.start())).isFalse();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test

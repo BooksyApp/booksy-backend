@@ -19,10 +19,13 @@ import com.booksy.booking.dto.DailySlots;
 
 /**
  * One combined time search for a basket of services (each with its own master or "any").
- * Services run back to back (a 0/5/10 minute gap is tolerated when another master only frees up
- * a moment later); for an "any" item the salon's assignment rule orders the candidates, except
- * that the master who did the previous service goes first when they can do this one too. When
- * the salon allows it, two different masters may work at the same time (parallel).
+ * Services run back to back in the customer's order (a 0/5/10 minute gap is tolerated when another
+ * master only frees up a moment later); for an "any" item the salon's assignment rule orders the
+ * candidates, except that the master who did the previous service goes first when they can do this
+ * one too. The search backtracks over every master per item, so a start is offered whenever ANY
+ * assignment fits. When the salon allows parallel work, two different masters may work on the client
+ * at the same time, but only as a fallback when back to back does not fit at that start, and never
+ * for two services of the same category (or the same service twice).
  * "Free" is asked of {@link AvailabilityCalculationService}, so the list and booking agree.
  */
 @Service
@@ -31,10 +34,18 @@ public class BasketPlanner {
     /** Fine grid for "is this master free at this exact minute" (later steps start wherever the previous ended). */
     static final int GRID_MINUTES = 1;
     static final int[] GAPS = {0, 5, 10};
-    static final int NODE_BUDGET = 3000;
+    static final int NODE_BUDGET = 20_000;
     public static final int MAX_ITEMS = 6;
 
-    public record Item(long serviceId, Long staffId) {}
+    /**
+     * One service of the basket. {@code staffId} null = "any". {@code auto}: the master was chosen by the system
+     * (an "any" item, or one the app pinned to the master the slot list assigned), stored as auto-assigned.
+     */
+    public record Item(long serviceId, Long staffId, boolean auto) {
+        public Item(long serviceId, Long staffId) {
+            this(serviceId, staffId, staffId == null);
+        }
+    }
     public record Segment(int index, long serviceId, long staffId, boolean autoAssigned, LocalTime start, LocalTime end) {}
     public record Plan(List<Segment> segments, LocalTime start, LocalTime end, boolean parallel) {}
     public record Issue(int index, long serviceId, String code, List<Long> staffWhoCan) {}
@@ -119,6 +130,14 @@ public class BasketPlanner {
                     public boolean free(int step, long staffId, int from) {
                         return lookup.freeAt(items.get(step).serviceId(), staffId, hhmm(from));
                     }
+
+                    public boolean mayOverlap(int earlier, int later) {
+                        long a = items.get(earlier).serviceId();
+                        long b = items.get(later).serviceId();
+                        if (a == b) return false;
+                        Long ca = lookup.category(a);
+                        return ca == null || !ca.equals(lookup.category(b));
+                    }
                 };
         Optional<List<com.booksy.booking.availability.SlotEngine.Placement>> placed =
                 com.booksy.booking.availability.SlotEngine.chain(items.size(), startMin, ctx.parallelAllowed(), GAPS,
@@ -127,7 +146,7 @@ public class BasketPlanner {
         List<Segment> out = new ArrayList<>();
         for (com.booksy.booking.availability.SlotEngine.Placement p : placed.get()) {
             out.add(new Segment(p.step(), items.get(p.step()).serviceId(), p.staffId(),
-                    items.get(p.step()).staffId() == null,
+                    items.get(p.step()).auto(),
                     LocalTime.of(p.start() / 60, p.start() % 60), LocalTime.of(p.end() / 60, p.end() % 60)));
         }
         int end = 0;
@@ -163,6 +182,12 @@ public class BasketPlanner {
 
         private final Map<Long, Integer> buffers = new HashMap<>();
         private final Map<Long, Integer> pads = new HashMap<>();
+        private final Map<Long, Optional<Long>> categories = new HashMap<>();
+
+        Long category(long serviceId) {
+            return categories.computeIfAbsent(serviceId, id -> Optional.ofNullable(availability.serviceCategory(id)))
+                    .orElse(null);
+        }
 
         Lookup(Ctx ctx) { this.ctx = ctx; }
 

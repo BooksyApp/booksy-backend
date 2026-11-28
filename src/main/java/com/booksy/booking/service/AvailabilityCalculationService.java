@@ -294,6 +294,22 @@ public class AvailabilityCalculationService {
         return Math.max(0, resolveServiceInfo((int) serviceId).paddingAfter());
     }
 
+    /**
+     * The service's category (services.category_id), or null when it has none or the lookup fails. Two
+     * services of one category (two hair services) are on the same part of the client, so a basket never
+     * runs them at the same time even when the salon allows parallel work.
+     */
+    public Long serviceCategory(long serviceId) {
+        if (jdbcTemplate == null) return null;
+        try {
+            List<Long> r = jdbcTemplate.queryForList("SELECT category_id FROM services WHERE id = ?", Long.class, serviceId);
+            return r == null || r.isEmpty() ? null : r.get(0);
+        } catch (Exception e) {
+            log.debug("Category lookup failed for service {}: {}", serviceId, e.toString());
+            return null;
+        }
+    }
+
     /** Before-padding of a service, minutes (services.padding_before). */
     public int padBefore(long serviceId) {
         return Math.max(0, resolveServiceInfo((int) serviceId).paddingBefore());
