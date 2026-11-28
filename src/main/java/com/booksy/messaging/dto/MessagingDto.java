@@ -15,11 +15,21 @@ public final class MessagingDto {
 
     /** One line in the customer's list. */
     public record ConversationSummary(UUID conversationId, String salonName, int unread, LocalDateTime lastMessageAt) {
+        /** M-13: {@code lastMessageAt} as an absolute instant (ends in Z). Clients read this one. */
+        @com.fasterxml.jackson.annotation.JsonProperty("lastMessageAtInstant")
+        public String lastMessageAtInstant() {
+            return com.booksy.platform.web.WireTime.instant(lastMessageAt);
+        }
     }
 
     /** One line in the salon's inbox. */
     public record SalonConversationSummary(UUID conversationId, String customerName, String customerEmail,
                                            int unread, LocalDateTime lastMessageAt) {
+        /** M-13: {@code lastMessageAt} as an absolute instant (ends in Z). Clients read this one. */
+        @com.fasterxml.jackson.annotation.JsonProperty("lastMessageAtInstant")
+        public String lastMessageAtInstant() {
+            return com.booksy.platform.web.WireTime.instant(lastMessageAt);
+        }
     }
 
     /** The customer's view of one thread. {@code canSend} is false when the salon has blocked them. */
@@ -34,6 +44,11 @@ public final class MessagingDto {
 
     /** One message. {@code fromSalon} tells the two sides apart; each client works out "mine" itself. */
     public record MessageView(UUID messageId, boolean fromSalon, String body, LocalDateTime sentAt) {
+        /** M-13: {@code sentAt} as an absolute instant (ends in Z). Clients read this one. */
+        @com.fasterxml.jackson.annotation.JsonProperty("sentAtInstant")
+        public String sentAtInstant() {
+            return com.booksy.platform.web.WireTime.instant(sentAt);
+        }
     }
 
     /** Pushed over STOMP when a message is sent: which thread, and the message itself. */

@@ -31,6 +31,11 @@ public class InboxController {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, business_id AS \"businessId\", type, title, body, data, created_at AS \"createdAt\", read_at AS \"readAt\" "
                 + "FROM inbox_notifications WHERE owner_email = ? ORDER BY created_at DESC, id DESC LIMIT ?", me, Math.min(Math.max(limit, 1), 200));
+        // M-13: createdAt is a zone-less wall clock of a UTC server; clients read createdAtInstant (ends in Z).
+        for (Map<String, Object> r : rows) {
+            if (r.get("createdAt") instanceof java.sql.Timestamp t) r.put("createdAtInstant", com.booksy.platform.web.WireTime.instant(t));
+            if (r.get("readAt") instanceof java.sql.Timestamp t) r.put("readAtInstant", com.booksy.platform.web.WireTime.instant(t));
+        }
         Long unread = jdbc.queryForObject("SELECT COUNT(*) FROM inbox_notifications WHERE owner_email = ? AND read_at IS NULL", Long.class, me);
         return ResponseEntity.ok(Map.of("unread", unread == null ? 0 : unread, "items", rows));
     }
