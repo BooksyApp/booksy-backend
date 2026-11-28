@@ -86,6 +86,11 @@ class AppAudienceHubPagesTest {
         }
         assertThat(AppAudience.allowedFor("GET", "/api/notifications/device-tokens/web-push-key"))
                 .contains(AppAudience.WEB, AppAudience.HUB).doesNotContain(AppAudience.ADMIN);
+        // A person's own notification list and switches are open to the customer and the salon panel.
+        for (String p : List.of("/api/notifications/inbox", "/api/notifications/inbox/unread-count",
+                "/api/notifications/inbox/read", "/api/notifications/inbox/12/read", "/api/notifications/preferences")) {
+            assertThat(AppAudience.allowedFor("GET", p)).contains(AppAudience.WEB, AppAudience.HUB).doesNotContain(AppAudience.ADMIN);
+        }
         // The rest of /api/notifications stays closed to customers.
         assertThat(AppAudience.allowedFor("GET", "/api/notifications/settings")).doesNotContain(AppAudience.WEB);
         assertThat(AppAudience.allowedFor("POST", "/api/notifications/booking-event")).containsExactly(AppAudience.ADMIN);

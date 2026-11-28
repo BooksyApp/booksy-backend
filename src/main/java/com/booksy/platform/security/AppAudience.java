@@ -118,6 +118,10 @@ public final class AppAudience {
         if (under(path, "/api/support") || under(path, "/api/referral")) return WEB_OR_HUB;
         // Push subscriptions (customer's browser/app, or a staff member's browser).
         if (under(path, "/api/notifications/device-tokens")) return WEB_OR_HUB;
+        // The signed-in person's own notification list and switches (InboxController reads the caller's
+        // identity only): the customer's bell/list, the salon panel's own. Without this the customer's list
+        // was a 403 and always looked empty.
+        if (under(path, "/api/notifications/inbox") || path.equals("/api/notifications/preferences")) return WEB_OR_HUB;
         // Photo upload: salons upload portfolio/brand photos, customers attach photos to reviews.
         if ("POST".equalsIgnoreCase(method) && path.equals("/api/uploads")) return WEB_OR_HUB;
         if ("GET".equalsIgnoreCase(method) && under(path, "/api/business-hours/business")) return WEB_OR_HUB;
