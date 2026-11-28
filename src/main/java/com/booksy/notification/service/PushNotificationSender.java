@@ -52,9 +52,69 @@ public class PushNotificationSender {
     @org.springframework.beans.factory.annotation.Autowired
     private com.booksy.notification.repository.DeviceTokenRepository deviceTokens;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private NativePushSender nativePush;
+
     /** Fire-and-forget: a push failure must never affect the email channel or the caller. */
     @Async
     public void send(String deviceToken, String title, String body) {
+        sendLegacy(deviceToken, title, body);
+    }
+
+    private static boolean isExpo(String token) {
+        return token != null && (token.startsWith("ExponentPushToken[") || token.startsWith("ExpoPushToken["));
+    }
+
+    /** A phone's own FCM / APNs token (not an Expo one, not a browser subscription). */
+    private static boolean isNative(com.booksy.notification.model.DeviceToken d) {
+        String p = d.getPlatform() == null ? "" : d.getPlatform().toUpperCase(java.util.Locale.ROOT);
+        return ("IOS".equals(p) || "ANDROID".equals(p)) && !isExpo(d.getToken()) && !WebPushService.isSubscription(d.getToken());
+    }
+
+    /** Whether a customer push to this device can go out right now (used to choose reminder channels). */
+    public boolean canReach(com.booksy.notification.model.DeviceToken d) {
+        if (WebPushService.isSubscription(d.getToken())) return true;
+        if (isNative(d)) {
+            if (!"CUSTOMER".equals(d.getApp())) return false;
+            return "IOS".equalsIgnoreCase(d.getPlatform()) ? nativePush.apnsConfigured() : nativePush.fcmConfigured();
+        }
+        return pushEnabled;
+    }
+
+    /**
+     * The customer fan-out: native tokens registered by the customer app go straight to FCM / APNs
+     * with {@code data} (type, ids, route); browser and Expo tokens keep the old text. Tokens of the
+     * business app on the same e-mail are never used here.
+     */
+    @Async
+    public void sendToCustomer(String email, String channelId, String title, String body,
+                               String legacyTitle, String legacyBody, java.util.Map<String, String> data) {
+        if (email == null || email.isBlank()) return;
+        for (var d : deviceTokens.findByOwnerEmailAndActiveTrue(email)) {
+            try {
+                if (!isNative(d)) {
+                    sendLegacy(d.getToken(), legacyTitle, legacyBody);
+                    continue;
+                }
+                if (!"CUSTOMER".equals(d.getApp())) continue;
+                NativePushSender.Outcome o = "IOS".equalsIgnoreCase(d.getPlatform())
+                        ? nativePush.sendIos(d.getToken(), title, body, data, "CUSTOMER")
+                        : nativePush.sendAndroid(d.getToken(), title, body, channelId, data);
+                if (o == NativePushSender.Outcome.UNREGISTERED) deactivate(d.getToken());
+            } catch (Exception ex) {
+                log.warn("Customer push to {} failed: {}", mask(d.getToken()), ex.toString());
+            }
+        }
+    }
+
+    private void deactivate(String token) {
+        for (var d : deviceTokens.findByToken(token)) {
+            d.setActive(false);
+            deviceTokens.save(d);
+        }
+    }
+
+    private void sendLegacy(String deviceToken, String title, String body) {
         if (WebPushService.isSubscription(deviceToken)) {
             int status = webPush.send(deviceToken, title, body);
             if (status == 404 || status == 410) {

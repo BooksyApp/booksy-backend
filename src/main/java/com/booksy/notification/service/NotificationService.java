@@ -42,6 +42,9 @@ public class NotificationService {
     // The customer's own per-type, per-channel choices (/me/settings).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CustomerNotificationPrefs customerPrefs;
+    // Native push to the customer app (short AZ text + route data); null in unit tests, which keep the plain path.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CustomerPush customerPush;
 
     /** Reminder and change messages are the customer's to switch off; confirmation and cancellation are not. */
     private static String prefType(String eventType) {
@@ -191,7 +194,8 @@ public class NotificationService {
                     event.businessName(), event.appointmentDate(),
                     start != null ? start.toString() : event.startTime(), end != null ? end.toString() : event.endTime(),
                     total, event.locale(), event.serviceMessage(), event.cancelledService(), event.remainingServices(),
-                    event.remainingStart(), event.remainingEnd(), event.remainingTotal(), event.consentFormUrl());
+                    event.remainingStart(), event.remainingEnd(), event.remainingTotal(), event.consentFormUrl(),
+                    event.selfService());
             return sendOne(visit);
         }
     }
@@ -295,7 +299,8 @@ public class NotificationService {
             // email chosen: falls through to the usual queued email below
         } else {
             if (prefPush && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push"))) {
-                pushToDevices(event.clientEmail(), subject, body);
+                if (customerPush != null) customerPush.booking(event, settingsBusinessId, subject, body);
+                else pushToDevices(event.clientEmail(), subject, body);
             }
             if (prefSms && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms"))) {
                 sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body, settingsBusinessId, event.bookingId());
@@ -489,7 +494,8 @@ public class NotificationService {
         boolean v2 = n.kind() != null;   // the v2 text already carries the slot / preferences
         if (!v2 && n.offerNote() != null && !n.offerNote().isBlank()) body = body + "\n\n" + n.offerNote();
 
-        pushToDevices(n.clientEmail(), subject, body);
+        if (customerPush != null) customerPush.waitlist(n, subject, body);
+        else pushToDevices(n.clientEmail(), subject, body);
         // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
         // A freed slot goes to whoever books it first, so the one message that most needs
         // to arrive immediately was the one missing its fastest channel. The "you joined"

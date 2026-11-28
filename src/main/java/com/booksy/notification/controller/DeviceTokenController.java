@@ -47,6 +47,7 @@ public class DeviceTokenController {
         entry.setOwnerEmail(auth.getName());
         entry.setToken(req.token());
         entry.setPlatform(req.platform());
+        entry.setApp(req.app() == null || req.app().isBlank() ? "BUSINESS" : req.app());
         entry.setActive(true);
         entry.setLastSeenAt(LocalDateTime.now());
         return ResponseEntity.status(HttpStatus.CREATED).body(repository.save(entry));

@@ -30,6 +30,10 @@ public class DeviceToken {
     @Column(name = "token", nullable = false)
     private String token;
 
+    /** CUSTOMER or BUSINESS; null = registered before the column existed (business app). */
+    @Column(name = "app")
+    private String app;
+
     @Column(name = "active", nullable = false)
     private boolean active = true;
 

@@ -2487,7 +2487,7 @@ public class CustomerBookingService {
                 appt.getServiceName(), null, null,
                 appt.getAppointmentDate(), appt.getStartTime(), appt.getEndTime(), appt.getPrice(),
                 appt.getPreferredLocale(), !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(appt.getServiceId()) : null,
-                null, formLink);
+                null, formLink).byCustomer();   // their own action: e-mail, no push to their own phone
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);   // #266
@@ -2522,7 +2522,7 @@ public class CustomerBookingService {
                 name, null, null, lead.getAppointmentDate(), from, to, total,
                 lead.getPreferredLocale(),
                 !kind.equals("CANCELLED") && !kind.equals("RESCHEDULED") ? serviceMessageOf(lead.getPackageServiceId()) : null,
-                null, null);
+                null, null).byCustomer();
         switch (kind) {
             case "CANCELLED" -> bookingNotifications.bookingCancelled(n);
             case "RESCHEDULED" -> bookingNotifications.bookingRescheduled(n);

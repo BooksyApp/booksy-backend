@@ -165,7 +165,7 @@ public class SalonPushService implements SalonPushApi {
     private void pushTo(String email, String type, String title, String body, Map<String, String> data) {
         List<Map<String, Object>> rows;
         try {
-            rows = jdbc.queryForList("SELECT token, platform FROM device_tokens WHERE owner_email = ? AND active", email);
+            rows = jdbc.queryForList("SELECT token, platform FROM device_tokens WHERE owner_email = ? AND active AND (app IS NULL OR app <> 'CUSTOMER')", email);
         } catch (Exception e) {
             log.warn("Device tokens of {} unreadable: {}", com.booksy.platform.LogMask.email(email), e.toString());
             return;

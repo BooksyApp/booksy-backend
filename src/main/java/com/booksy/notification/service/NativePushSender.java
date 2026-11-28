@@ -55,6 +55,9 @@ public class NativePushSender {
     private String apnsKey = "";
     @Value("${notification.push.apns.bundle-id:az.booqi.business}")
     private String apnsTopic = "az.booqi.business";
+    /** Topic for tokens registered by the customer app (az.booqi.app). */
+    @Value("${notification.push.apns.customer-bundle-id:az.booqi.app}")
+    private String apnsCustomerTopic = "az.booqi.app";
     /** false = sandbox gateway (development builds). TestFlight and store builds use production. */
     @Value("${notification.push.apns.production:true}")
     private boolean apnsProduction = true;
@@ -150,6 +153,11 @@ public class NativePushSender {
     }
 
     public Outcome sendIos(String deviceToken, String title, String body, Map<String, String> data) {
+        return sendIos(deviceToken, title, body, data, null);
+    }
+
+    /** {@code app} CUSTOMER picks the customer bundle id as APNs topic; anything else the business one. */
+    public Outcome sendIos(String deviceToken, String title, String body, Map<String, String> data, String app) {
         if (!apnsConfigured()) {
             if (warnedApns == null) { warnedApns = "off"; log.info("APNs key not configured (notification.push.apns.key-id/team-id/private-key): iOS push is skipped"); }
             return Outcome.NOT_CONFIGURED;
@@ -160,7 +168,7 @@ public class NativePushSender {
             if (data != null) payload.putAll(data);
             String host = apnsProduction ? "https://api.push.apple.com" : "https://api.sandbox.push.apple.com";
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(host + "/3/device/" + deviceToken))
-                    .header("authorization", "bearer " + apnsToken()).header("apns-topic", apnsTopic).header("apns-push-type", "alert")
+                    .header("authorization", "bearer " + apnsToken()).header("apns-topic", "CUSTOMER".equals(app) ? apnsCustomerTopic : apnsTopic).header("apns-push-type", "alert")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload), StandardCharsets.UTF_8)).timeout(Duration.ofSeconds(10)).build(),
                     HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() == 200) return Outcome.SENT;

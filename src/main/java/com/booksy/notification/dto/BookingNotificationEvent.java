@@ -22,8 +22,20 @@ public record BookingNotificationEvent(
         String remainingStart,
         String remainingEnd,
         BigDecimal remainingTotal,
-        String consentFormUrl     // FG-W4-02: signed consent-form link; set in-process only, null from HTTP
+        String consentFormUrl,    // FG-W4-02: signed consent-form link; set in-process only, null from HTTP
+        boolean selfService       // the customer made this change themselves: no push to their own phone
 ) {
+    public BookingNotificationEvent(Long bookingId, String eventType, String clientEmail, String clientName,
+                                    String clientPhone, String serviceName, String staffName, String businessName,
+                                    String appointmentDate, String startTime, String endTime, BigDecimal price,
+                                    String locale, String serviceMessage, String cancelledService,
+                                    String remainingServices, String remainingStart, String remainingEnd,
+                                    BigDecimal remainingTotal, String consentFormUrl) {
+        this(bookingId, eventType, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
+                appointmentDate, startTime, endTime, price, locale, serviceMessage, cancelledService,
+                remainingServices, remainingStart, remainingEnd, remainingTotal, consentFormUrl, false);
+    }
+
     public BookingNotificationEvent(Long bookingId, String eventType, String clientEmail, String clientName,
                                     String clientPhone, String serviceName, String staffName, String businessName,
                                     String appointmentDate, String startTime, String endTime, BigDecimal price,

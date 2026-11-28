@@ -23,8 +23,24 @@ public record BookingNotification(
         /** Set when one service of a multi-service visit was cancelled and the rest stands. */
         VisitChange visitChange,
         /** FG-W4-02: the signed consent-form link for this visit, when its service has a form. Null otherwise. */
-        String consentFormUrl
+        String consentFormUrl,
+        /** The customer made this change themselves (self-service): e-mail only, no push to their own phone. */
+        boolean selfService
 ) {
+    public BookingNotification(Long bookingId, String clientEmail, String clientName, String clientPhone,
+                               String serviceName, String staffName, String businessName,
+                               LocalDate appointmentDate, LocalTime startTime, LocalTime endTime,
+                               BigDecimal price, String locale, String serviceMessage, VisitChange visitChange,
+                               String consentFormUrl) {
+        this(bookingId, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
+                appointmentDate, startTime, endTime, price, locale, serviceMessage, visitChange, consentFormUrl, false);
+    }
+
+    public BookingNotification byCustomer() {
+        return new BookingNotification(bookingId, clientEmail, clientName, clientPhone, serviceName, staffName, businessName,
+                appointmentDate, startTime, endTime, price, locale, serviceMessage, visitChange, consentFormUrl, true);
+    }
+
     /** What is left of a visit after the salon cancelled one of its services. */
     public record VisitChange(String cancelledService, java.util.List<String> remainingServices,
                               LocalTime remainingStart, LocalTime remainingEnd, BigDecimal remainingTotal) {}

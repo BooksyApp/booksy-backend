@@ -14,7 +14,6 @@ import com.booksy.notification.dto.BookingNotificationEvent;
 import com.booksy.notification.repository.DeviceTokenRepository;
 import com.booksy.notification.service.NotificationSettingsService;
 import com.booksy.notification.service.PushNotificationSender;
-import com.booksy.notification.service.WebPushService;
 
 /**
  * A reminder reaches the client once, on the first channel that works, in the salon's own order
@@ -40,9 +39,6 @@ public class ReminderRouter {
     private final PushNotificationSender push;
     private final SmsGateway sms;
     private final WhatsAppGateway whatsapp;
-
-    @Value("${notification.push.enabled:false}")
-    private boolean pushConfigured;
 
     @Value("${app.site-url:https://getbooqi.tech}")
     private String siteUrl;
@@ -86,7 +82,9 @@ public class ReminderRouter {
                 case "push" -> {
                     why = pushOk ? pushUnavailable(e, businessId) : "customer_off";
                     if (why == null) {
-                        for (var d : devices.findByOwnerEmailAndActiveTrue(e.clientEmail())) push.send(d.getToken(), pushTitle, pushBody);
+                        var m = com.booksy.notification.service.CustomerPush.bookingMsg(e);
+                        push.sendToCustomer(e.clientEmail(), "bookings", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
+                                pushTitle, pushBody, com.booksy.notification.service.CustomerPush.data("BOOKING_REMINDER", booking, businessId, null));
                         ok = true;
                     }
                 }
@@ -131,7 +129,7 @@ public class ReminderRouter {
         if (!settings.isChannelEnabled(businessId, "push")) return "salon_off";
         if (e.clientEmail() == null || e.clientEmail().isBlank()) return "not_subscribed";
         var active = devices.findByOwnerEmailAndActiveTrue(e.clientEmail());
-        boolean any = active.stream().anyMatch(d -> WebPushService.isSubscription(d.getToken()) || pushConfigured);
+        boolean any = active.stream().anyMatch(push::canReach);
         return any ? null : "not_subscribed";
     }
 

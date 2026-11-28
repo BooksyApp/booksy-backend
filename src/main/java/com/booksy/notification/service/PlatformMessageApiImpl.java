@@ -24,6 +24,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final JdbcTemplate jdbc;
     private final NotificationSender sender;
     private final PushNotificationSender pushSender;
+    private final CustomerPush customerPush;
     private final SmsNotificationSender smsSender;
     private final EmailTemplateService templates;
     private final com.booksy.platform.consent.UnsubscribeLinks unsubscribeLinks;
@@ -119,6 +120,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
                                         String buyerName, String message, java.math.BigDecimal amount, String currency,
                                         String code, String locale) {
         if (!deliverable(recipientEmail)) return false;
+        customerPush.giftCardReceived(recipientEmail.trim(), businessId, salonName, buyerName);
         return queue(recipientEmail, "GIFT_CARD_RECEIVED", () -> templates.renderGiftCardReceived(recipientEmail.trim(),
                 businessId, salonName, recipientName, buyerName, message, amount, currency, code, locale));
     }
@@ -134,6 +136,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     @Override
     public boolean sendShopOrderReady(String email, Long businessId, String salonName, String orderRef, String locale) {
         if (!deliverable(email)) return false;
+        customerPush.shopOrderReady(email.trim(), businessId, salonName);
         return queue(email, "SHOP_ORDER_READY",
                 () -> templates.renderShopOrderReady(email.trim(), businessId, salonName, orderRef, locale));
     }
@@ -141,6 +144,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     @Override
     public boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
         if (!deliverable(email)) return false;
+        if (!toSalon) customerPush.newMessage(email, businessId, senderName, conversationId);   // honours the push switch itself
         if (!toSalon && customerOff(email, "MESSAGES")) return false;   // the customer's own switch
         return queue(email, "NEW_MESSAGE",
                 () -> templates.renderNewMessage(email.trim(), businessId, senderName, toSalon, conversationId));
@@ -218,7 +222,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
             List<String> tokens;
             try {
                 tokens = jdbc.queryForList(
-                        "SELECT token FROM device_tokens WHERE LOWER(owner_email) = LOWER(?) AND active",
+                        "SELECT token FROM device_tokens WHERE LOWER(owner_email) = LOWER(?) AND active AND (app IS NULL OR app <> 'CUSTOMER')",
                         String.class, ownerEmail.trim());
             } catch (Exception e) {
                 log.warn("Could not read device tokens for {}: {}", com.booksy.platform.LogMask.email(ownerEmail), e.toString());
