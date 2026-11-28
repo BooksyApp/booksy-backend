@@ -37,7 +37,7 @@ class HeldVisitConfirmationSweepTest {
     @Test
     void onlyStalledUnconfirmedLiveVisitsAreSelected() {
         assertThat(HeldVisitConfirmationSweep.SQL)
-                .contains("a.status <> 'CANCELLED'")
+                .contains("a.status NOT IN ('CANCELLED', 'PENDING')")
                 .contains("INTERVAL '10 minutes'")
                 .contains("n.type = 'BOOKING_CONFIRMED'")
                 .contains("DISTINCT ON (a.visit_id)");

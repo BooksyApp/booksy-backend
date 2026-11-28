@@ -28,7 +28,7 @@ public class HeldVisitConfirmationSweep {
 
     static final String SQL = "SELECT DISTINCT ON (a.visit_id) a.id, a.client_email, a.client_name, a.client_phone, "
             + "a.service_name, a.appointment_date, a.start_time, a.end_time, a.price, a.preferred_locale "
-            + "FROM appointments a WHERE a.visit_id IS NOT NULL AND a.status <> 'CANCELLED' "
+            + "FROM appointments a WHERE a.visit_id IS NOT NULL AND a.status NOT IN ('CANCELLED', 'PENDING') "
             + "AND a.client_email IS NOT NULL AND a.client_email <> '' "
             + "AND a.created_at > NOW() - INTERVAL '24 hours' "
             + "AND NOT EXISTS (SELECT 1 FROM appointments v WHERE v.visit_id = a.visit_id "
