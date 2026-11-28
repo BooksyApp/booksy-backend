@@ -361,6 +361,7 @@ public class BookingController {
     }
 
     /** The salon moves a whole multi-service visit (body businessId is checked against every part). */
+    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.APPOINTMENT)
     @PutMapping("/visit/{visitId}/reschedule")
     public Map<String, Object> rescheduleVisit(@PathVariable java.util.UUID visitId,
             @org.springframework.web.bind.annotation.RequestBody @jakarta.validation.Valid com.booksy.booking.dto.BasketRequests.Move body) {
