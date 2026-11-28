@@ -298,9 +298,14 @@ public class NotificationService {
             if (!"email".equals(routed.chosen())) return new NotificationResult(true, "Reminder sent via " + routed.chosen());
             // email chosen: falls through to the usual queued email below
         } else {
-            if (prefPush && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push"))) {
+            // App push is free and the customer has their own switch for it, so the salon's "push"
+            // channel switch (business_notification_settings.push_enabled) no longer silences it: a salon
+            // with that switch off left its customers with no confirmation/cancel push at all.
+            if (prefPush) {
                 if (customerPush != null) customerPush.booking(event, settingsBusinessId, subject, body);
-                else pushToDevices(event.clientEmail(), subject, body);
+                else if (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "push")) {
+                    pushToDevices(event.clientEmail(), subject, body);
+                }
             }
             if (prefSms && (settingsBusinessId == null || notificationSettings.isChannelEnabled(settingsBusinessId, "sms"))) {
                 sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body, settingsBusinessId, event.bookingId());

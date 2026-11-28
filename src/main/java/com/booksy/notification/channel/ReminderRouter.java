@@ -129,7 +129,7 @@ public class ReminderRouter {
     }
 
     private String pushUnavailable(BookingNotificationEvent e, long businessId) {
-        if (!settings.isChannelEnabled(businessId, "push")) return "salon_off";
+        // The salon's push switch does not apply to the customer app: push is free and the customer opts in.
         if (e.clientEmail() == null || e.clientEmail().isBlank()) return "not_subscribed";
         var active = devices.findByOwnerEmailAndActiveTrue(e.clientEmail());
         boolean any = active.stream().anyMatch(push::canReach);
