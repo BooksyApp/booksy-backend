@@ -449,9 +449,14 @@ public class BookingAppointmentService {
                 args.add(Time.valueOf(req.endTime())); args.add(Time.valueOf(req.startTime()));
             }
             rows = jdbc.update(
-                "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = ?, service_id = ?, appointment_date = ?, "
-                + "start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, client_name = ?, "
-                + "client_phone = ?, client_email = ?, price = ?, color = ?, notes = ?, "
+                // B-03: an owner-side move/edit that did not send the customer's identity must not wipe it
+                // (a NULL client_email made the booking vanish from the customer's app, and no notice went out).
+                "UPDATE appointments SET business_id = ?, staff_id = ?, client_id = COALESCE(CAST(? AS bigint), client_id), "
+                + "service_id = ?, appointment_date = ?, "
+                + "start_time = ?, end_time = ?, status = ?, updated_at = ?, service_name = ?, "
+                + "client_name = COALESCE(NULLIF(?, ''), client_name), "
+                + "client_phone = COALESCE(NULLIF(?, ''), client_phone), client_email = COALESCE(NULLIF(?, ''), client_email), "
+                + "price = ?, color = ?, notes = ?, "
                 + "override_applied = ?, override_reason = ?, override_by = ?, override_by_name = ?, override_at = ? "
                 + "WHERE id = ?" + guard,
                 args.toArray());
