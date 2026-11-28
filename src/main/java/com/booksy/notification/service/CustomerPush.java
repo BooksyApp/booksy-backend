@@ -79,9 +79,9 @@ public class CustomerPush {
     }
 
     /** A new chat message from the salon. */
-    public void newMessage(String email, Long salonId, String salonName, String conversationId) {
+    public void newMessage(String email, Long salonId, String salonName, String conversationId, String text) {
         if (email == null || !prefs.allows(email, "MESSAGES", "push")) return;
-        Msg m = new Msg(salonName == null || salonName.isBlank() ? "Yeni mesaj" : salonName, "Sizə yeni mesaj göndərdi");
+        Msg m = new Msg(salonName == null || salonName.isBlank() ? "Yeni mesaj" : salonName, preview(text, "Sizə yeni mesaj göndərdi"));
         send(email, "NEW_MESSAGE", m, m.title(), m.body(), data("NEW_MESSAGE", null, salonId, conversationId));
     }
 
@@ -99,6 +99,14 @@ public class CustomerPush {
     private void send(String email, String type, Msg m, String legacyTitle, String legacyBody, Map<String, String> data) {
         if (email == null || email.isBlank()) return;
         sender.sendToCustomer(email, channelOf(type), m.title(), m.body(), legacyTitle, legacyBody, data);
+    }
+
+    /** The message text on one line, at most ~120 characters; {@code fallback} when there is no text. */
+    public static String preview(String text, String fallback) {
+        if (text == null) return fallback;
+        String s = text.replaceAll("\\s+", " ").strip();
+        if (s.isEmpty()) return fallback;
+        return s.length() <= 120 ? s : s.substring(0, 119).stripTrailing() + "\u2026";
     }
 
     private static String join(String sep, String... parts) {

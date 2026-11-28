@@ -142,9 +142,14 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public void pushNewMessageToCustomer(String email, Long businessId, String salonName, String conversationId, String text) {
+        if (!deliverable(email)) return;
+        customerPush.newMessage(email.trim(), businessId, salonName, conversationId, text);   // honours the push switch itself
+    }
+
+    @Override
     public boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId) {
         if (!deliverable(email)) return false;
-        if (!toSalon) customerPush.newMessage(email, businessId, senderName, conversationId);   // honours the push switch itself
         if (!toSalon && customerOff(email, "MESSAGES")) return false;   // the customer's own switch
         return queue(email, "NEW_MESSAGE",
                 () -> templates.renderNewMessage(email.trim(), businessId, senderName, toSalon, conversationId));

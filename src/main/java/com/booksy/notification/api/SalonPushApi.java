@@ -29,6 +29,13 @@ public interface SalonPushApi {
      */
     void notifyTeam(long businessId, Long staffId, String type, String title, String body, Map<String, String> data);
 
+    /**
+     * A customer wrote to the salon: a push (no inbox row) to the owner's business-app devices, honouring
+     * quiet hours. Title is the customer's first name, body the text trimmed to ~120 chars. No-op by default.
+     */
+    default void newChatMessage(long businessId, String customerName, String text, String conversationId) {
+    }
+
     /** A product's stock moved from {@code before} to {@code after}; alerts whoever's level it crossed. */
     void stockMoved(long businessId, long productId, String productName, int before, int after, int productThreshold);
 }

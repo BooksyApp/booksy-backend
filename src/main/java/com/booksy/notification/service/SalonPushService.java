@@ -37,6 +37,8 @@ import com.booksy.notification.api.SalonPushApi;
 @Slf4j
 public class SalonPushService implements SalonPushApi {
 
+    static final String CHAT_MESSAGE = "NEW_MESSAGE";
+
     private static final URI EXPO = URI.create("https://exp.host/--/api/v2/push/send");
 
     private final JdbcTemplate jdbc;
@@ -131,6 +133,26 @@ public class SalonPushService implements SalonPushApi {
 
     @Override
     @Async
+    public void newChatMessage(long businessId, String customerName, String text, String conversationId) {
+        try {
+            LocalTime now = LocalTime.now(zone(businessId));
+            String first = customerName == null ? "" : customerName.strip().split("\\s+")[0];
+            String title = first.isBlank() ? "Yeni mesaj" : first;
+            String body = CustomerPush.preview(text, "Yeni mesaj");
+            Map<String, String> data = Map.of("type", CHAT_MESSAGE, "route", "/section/messages",
+                    "conversationId", conversationId == null ? "" : conversationId, "businessId", String.valueOf(businessId));
+            for (String email : recipients(businessId, null)) {
+                Prefs p = prefs(email);
+                if (!p.pushOn(CHAT_MESSAGE) || p.quiet(now)) continue;
+                pushTo(email, CHAT_MESSAGE, title, body, data);   // the conversation list is the inbox: no inbox row
+            }
+        } catch (Exception e) {
+            log.warn("Chat push for business {} failed: {}", businessId, e.toString());
+        }
+    }
+
+    @Override
+    @Async
     public void stockMoved(long businessId, long productId, String productName, int before, int after, int productThreshold) {
         try {
             LocalTime now = LocalTime.now(zone(businessId));
@@ -217,11 +239,12 @@ public class SalonPushService implements SalonPushApi {
         }
     }
 
-    /** Android channel ids the app creates: bookings, stock, reviews (everything else rides on bookings). */
+    /** Android channel ids the app creates: bookings, stock, reviews, messages (everything else rides on bookings). */
     static String channelOf(String type) {
         return switch (type) {
             case STOCK_LOW -> "stock";
             case REVIEW_NEW -> "reviews";
+            case CHAT_MESSAGE -> "messages";
             default -> "bookings";
         };
     }

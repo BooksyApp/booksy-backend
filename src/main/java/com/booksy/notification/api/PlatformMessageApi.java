@@ -70,6 +70,14 @@ public interface PlatformMessageApi {
     boolean sendNewMessage(String email, Long businessId, String senderName, boolean toSalon, String conversationId);
 
     /**
+     * Native push for a new chat message from the salon to the customer, on every message (the e-mail
+     * above is throttled, a push is not). Title is the salon's name, body the text trimmed to ~120 chars.
+     * Honours the customer's MESSAGES push switch. No-op by default.
+     */
+    default void pushNewMessageToCustomer(String email, Long businessId, String salonName, String conversationId, String text) {
+    }
+
+    /**
      * One recipient of a salon's marketing campaign: the salon's own subject and words in
      * booqi's layout, with the reason and the opt-out link in the footer.
      */

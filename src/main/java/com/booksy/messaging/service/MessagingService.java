@@ -24,6 +24,7 @@ import com.booksy.messaging.repository.MessagingRepository;
 import com.booksy.messaging.repository.MessagingRepository.MessageRow;
 import com.booksy.messaging.repository.MessagingRepository.Thread;
 import com.booksy.notification.api.PlatformMessageApi;
+import com.booksy.notification.api.SalonPushApi;
 
 /**
  * Two-way messaging between one customer and one salon (FG-W4-04).
@@ -45,6 +46,7 @@ public class MessagingService {
     private final MessagingRepository repo;
     private final BookingEligibilityApi eligibility;
     private final PlatformMessageApi notifications;
+    private final SalonPushApi salonPush;
     private final MessageEvents events;
 
     // ----- customer side -----
@@ -104,7 +106,7 @@ public class MessagingService {
         enforceRate(userId);
         MessageRow m = repo.insertMessage(t.id(), t.businessId(), MessagingRepository.SIDE_CUSTOMER, userId, body);
         repo.noteSent(t.id(), MessagingRepository.SIDE_CUSTOMER);
-        alertSalon(t, name(me));
+        alertSalon(t, name(me), body);
         MessageView v = view(m);
         events.publish(t.businessId(), t.customerUserId(), t.publicId(), v);
         return v;
@@ -143,7 +145,7 @@ public class MessagingService {
         enforceRate(staffUserId);
         MessageRow m = repo.insertMessage(t.id(), businessId, MessagingRepository.SIDE_SALON, staffUserId, body);
         repo.noteSent(t.id(), MessagingRepository.SIDE_SALON);
-        alertCustomer(t);
+        alertCustomer(t, body);
         MessageView v = view(m);
         events.publish(t.businessId(), t.customerUserId(), t.publicId(), v);
         return v;
@@ -171,7 +173,9 @@ public class MessagingService {
 
     // ----- helpers -----
 
-    private void alertSalon(Thread t, String customerName) {
+    private void alertSalon(Thread t, String customerName, String text) {
+        // Push on every message (a phone buzz per message is what a chat is); the e-mail below stays throttled.
+        salonPush.newChatMessage(t.businessId(), customerName, text, t.publicId().toString());
         Map<String, Object> salon = repo.business(t.businessId()).orElse(null);
         if (salon == null) return;
         String ownerEmail = str(salon.get("owner_email"));
@@ -179,11 +183,12 @@ public class MessagingService {
         notifications.sendNewMessage(ownerEmail, t.businessId(), customerName, true, t.publicId().toString());
     }
 
-    private void alertCustomer(Thread t) {
+    private void alertCustomer(Thread t, String text) {
         Map<String, Object> customer = repo.user(t.customerUserId()).orElse(null);
         Map<String, Object> salon = repo.business(t.businessId()).orElse(null);
         if (customer == null || salon == null) return;
         String email = str(customer.get("email"));
+        notifications.pushNewMessageToCustomer(email, t.businessId(), str(salon.get("name")), t.publicId().toString(), text);
         if (email.isBlank() || !repo.claimAlert(t.id(), MessagingRepository.SIDE_CUSTOMER)) return;
         notifications.sendNewMessage(email, t.businessId(), str(salon.get("name")), false, t.publicId().toString());
     }
