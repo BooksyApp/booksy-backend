@@ -18,6 +18,6 @@ public final class WireTime {
     }
 
     public static String instant(Timestamp t) {
-        return t == null ? null : t.toInstant().toString();
+        return t == null ? null : t.toLocalDateTime().toInstant(ZoneOffset.UTC).toString();
     }
 }
