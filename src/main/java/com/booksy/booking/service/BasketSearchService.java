@@ -22,11 +22,19 @@ public class BasketSearchService {
     private final BasketPlanner planner;
     private final StaffAssignmentService assignment;
     private final JdbcTemplate jdbc;
+    private final ComboExpander combos;
 
-    public BasketSearchService(BasketPlanner planner, StaffAssignmentService assignment, JdbcTemplate jdbc) {
+    public BasketSearchService(BasketPlanner planner, StaffAssignmentService assignment, JdbcTemplate jdbc,
+                               ComboExpander combos) {
         this.planner = planner;
         this.assignment = assignment;
         this.jdbc = jdbc;
+        this.combos = combos;
+    }
+
+    /** B-05: the basket with every combo replaced by its steps (see {@link ComboExpander}). */
+    public ComboExpander.Expanded expand(long businessId, List<Item> items) {
+        return combos.expand(businessId, items);
     }
 
     public BasketPlanner planner() { return planner; }
@@ -50,6 +58,7 @@ public class BasketSearchService {
     static final class Memo {
         final Map<String, Integer> minutes = new java.util.HashMap<>();
         final Map<Long, String> names = new java.util.HashMap<>();
+        final Map<String, Object[]> prices = new java.util.HashMap<>();
     }
 
     private BasketPlanner.Ctx ctx(long businessId, LocalDate date, String holderKey, boolean vip, Set<String> banned,
@@ -86,6 +95,10 @@ public class BasketSearchService {
     }
 
     private Map<String, Object> segmentRow(Segment s, Memo memo) {
+        return segmentRow(s, memo, null);
+    }
+
+    private Map<String, Object> segmentRow(Segment s, Memo memo, ComboExpander.Origin origin) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("serviceId", s.serviceId());
         m.put("staffId", s.staffId());
@@ -93,18 +106,43 @@ public class BasketSearchService {
         m.put("staffAutoAssigned", s.autoAssigned());
         m.put("startTime", s.start().toString());
         m.put("endTime", s.end().toString());
+        if (memo != null) {
+            // The master's own price when the salon set one, else the service's; what the cart will charge.
+            Object[] p = memo.prices.computeIfAbsent(s.serviceId() + ":" + s.staffId(),
+                    k -> priceOf(s.serviceId(), s.staffId()));
+            m.put("price", p[0]);
+            m.put("priceType", p[1]);
+        }
+        if (origin != null && origin.packageId() != null) {   // a step of a combo: the app groups by packageId
+            m.put("packageId", origin.packageId());
+            m.put("packageName", origin.packageName());
+        }
         return m;
     }
 
-    public Map<String, Object> slots(long businessId, LocalDate date, List<Item> items, String holderKey, boolean vip) {
+    /** {price, priceType} of a service for a master: their own price when set, else the (offer-adjusted) service price. */
+    private Object[] priceOf(long serviceId, long staffId) {
+        List<Map<String, Object>> r = jdbc.queryForList(
+                "SELECT ssa.price AS own, " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE
+                + " AS price, s.price_type FROM services s "
+                + "LEFT JOIN service_staff_assignments ssa ON ssa.service_id = s.id AND ssa.staff_id = ? "
+                + "WHERE s.id = ?", staffId, serviceId);
+        if (r.isEmpty()) return new Object[] {null, null};
+        Object own = r.get(0).get("own");
+        return new Object[] {own != null ? own : r.get(0).get("price"), r.get(0).get("price_type")};
+    }
+
+    public Map<String, Object> slots(long businessId, LocalDate date, List<Item> asked, String holderKey, boolean vip) {
         Memo memo = new Memo();
+        ComboExpander.Expanded ex = combos.expand(businessId, asked);
+        List<Item> items = ex.items();
         boolean parallel = parallelAllowed(businessId);
         BasketPlanner.Ctx ctx = ctx(businessId, date, holderKey, vip, Set.of(), parallel, memo);
-        List<Map<String, Object>> issues = issues(ctx, items, memo);
+        List<Map<String, Object>> issues = issues(ctx, asked, ex, memo);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("date", date.toString());
         out.put("issues", issues);
-        List<Map<String, Object>> slots = issues.isEmpty() ? daySlots(ctx, items, memo) : new ArrayList<>();
+        List<Map<String, Object>> slots = issues.isEmpty() ? daySlots(ctx, ex, memo) : new ArrayList<>();
         out.put("slots", slots);
         out.put("allowParallel", ctx.parallelAllowed());
         Optional<LocalDate> nearest = Optional.empty();
@@ -120,19 +158,21 @@ public class BasketSearchService {
      * shape as {@link #slots}. The salon's flags, the masters' durations and names, and the item issues (which
      * do not depend on the date) are looked up once for the strip instead of once per day.
      */
-    public Map<String, Object> slotsRange(long businessId, LocalDate from, int days, List<Item> items,
+    public Map<String, Object> slotsRange(long businessId, LocalDate from, int days, List<Item> asked,
                                           String holderKey, boolean vip) {
         Memo memo = new Memo();
+        ComboExpander.Expanded ex = combos.expand(businessId, asked);
+        List<Item> items = ex.items();
         boolean parallel = parallelAllowed(businessId);
         BasketPlanner.Ctx first = ctx(businessId, from, holderKey, vip, Set.of(), parallel, memo);
-        List<Map<String, Object>> issues = issues(first, items, memo);
+        List<Map<String, Object>> issues = issues(first, asked, ex, memo);
         List<Map<String, Object>> out = new ArrayList<>();
         for (int d = 0; d < days; d++) {
             LocalDate date = from.plusDays(d);
             Map<String, Object> day = new LinkedHashMap<>();
             day.put("date", date.toString());
             day.put("slots", issues.isEmpty()
-                    ? daySlots(ctx(businessId, date, holderKey, vip, Set.of(), parallel, memo), items, memo)
+                    ? daySlots(ctx(businessId, date, holderKey, vip, Set.of(), parallel, memo), ex, memo)
                     : new ArrayList<>());
             out.add(day);
         }
@@ -143,12 +183,27 @@ public class BasketSearchService {
         return res;
     }
 
-    private List<Map<String, Object>> issues(BasketPlanner.Ctx ctx, List<Item> items, Memo memo) {
+    private List<Map<String, Object>> issues(BasketPlanner.Ctx ctx, List<Item> asked, ComboExpander.Expanded ex,
+                                             Memo memo) {
         List<Map<String, Object>> issues = new ArrayList<>();
-        for (BasketPlanner.Issue i : planner.issues(ctx, items)) {
+        // m-11: a service with online booking OFF is refused here exactly as the cart refuses it.
+        for (int i = 0; i < asked.size(); i++) {
+            List<Boolean> visible = jdbc.queryForList(
+                    "SELECT COALESCE(is_visible, true) FROM services WHERE id = ? AND business_id = ?",
+                    Boolean.class, asked.get(i).serviceId(), ctx.businessId());
+            if (visible.isEmpty() || !Boolean.TRUE.equals(visible.get(0))) {
+                issues.add(simpleIssue(i, asked.get(i).serviceId(), "ONLINE_BOOKING_OFF"));
+            }
+        }
+        // B-05: a combo that cannot be expanded is never offered.
+        for (ComboExpander.Problem p : ex.problems()) issues.add(simpleIssue(p.index(), p.serviceId(), p.code()));
+        if (!issues.isEmpty()) return issues;
+        for (BasketPlanner.Issue i : planner.issues(ctx, ex.items())) {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("index", i.index());
+            ComboExpander.Origin o = ex.origins().get(i.index());
+            m.put("index", o.index());
             m.put("serviceId", i.serviceId());
+            if (o.packageId() != null) m.put("packageId", o.packageId());
             m.put("code", i.code());
             List<Map<String, Object>> who = new ArrayList<>();
             for (long id : i.staffWhoCan()) {
@@ -163,7 +218,17 @@ public class BasketSearchService {
         return issues;
     }
 
-    private List<Map<String, Object>> daySlots(BasketPlanner.Ctx ctx, List<Item> items, Memo memo) {
+    private static Map<String, Object> simpleIssue(int index, long serviceId, String code) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("index", index);
+        m.put("serviceId", serviceId);
+        m.put("code", code);
+        m.put("staffWhoCan", new ArrayList<>());
+        return m;
+    }
+
+    private List<Map<String, Object>> daySlots(BasketPlanner.Ctx ctx, ComboExpander.Expanded ex, Memo memo) {
+        List<Item> items = ex.items();
         List<Map<String, Object>> slots = new ArrayList<>();
         for (Plan p : planner.plans(ctx, items, 15)) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -171,7 +236,7 @@ public class BasketSearchService {
             m.put("endTime", p.end().toString());
             m.put("parallel", p.parallel());
             List<Map<String, Object>> rows = new ArrayList<>();
-            for (Segment s : p.segments()) rows.add(segmentRow(s, memo));
+            for (Segment s : p.segments()) rows.add(segmentRow(s, memo, ex.origins().get(s.index())));
             m.put("items", rows);
             slots.add(m);
         }

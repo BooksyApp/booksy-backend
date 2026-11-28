@@ -73,7 +73,11 @@ public record PublicStudioDetailDto(
         /** Bookings (not cancelled) in the last 7 days. */
         int weekBookings,
         /** The next 3 free start times (local ISO date-time), empty when none or not requested. */
-        List<String> nextFreeSlots
+        List<String> nextFreeSlots,
+        /** M-12: average of the visible reviews, 1 decimal (same as the directory card); null when there are none. */
+        Double ratingAverage,
+        /** M-12: number of visible rated reviews (same as the directory card). */
+        int reviewCount
 ) {
     /** One exception: a closed range, or (closed=false) custom open/close times on those dates. */
     public record Closure(String startDate, String endDate, boolean closed, String openTime, String closeTime) {}

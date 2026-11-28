@@ -56,4 +56,28 @@ class SalonDiscoveryServiceTest {
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> svc.campaigns("nope", null));
     }
+
+    private static PublicStudioDto shown(String name, boolean photos, int reviews) {
+        PublicStudioDto d = org.mockito.Mockito.mock(PublicStudioDto.class);
+        org.mockito.Mockito.when(d.name()).thenReturn(name);
+        org.mockito.Mockito.when(d.coverImageUrl()).thenReturn(photos ? "/c.jpg" : null);
+        org.mockito.Mockito.when(d.photos()).thenReturn(photos ? java.util.List.of("/p.jpg") : java.util.List.of());
+        org.mockito.Mockito.when(d.reviewCount()).thenReturn(reviews);
+        org.mockito.Mockito.when(d.ratingAverage()).thenReturn(null);
+        return d;
+    }
+
+    /** M-06: a bookable salon without a cover photo is listed, after the salons that have photos. */
+    @Test
+    void showcaseListsSalonsWithoutPhotosAfterTheOnesWithPhotos() {
+        PublicStudioService studios = org.mockito.Mockito.mock(PublicStudioService.class);
+        var all = java.util.List.of(shown("new", false, 0), shown("old-reviewed", false, 5), shown("photos", true, 1));
+        org.mockito.Mockito.when(studios.listStudios("", null, null, null, null, null)).thenReturn(all);
+        var svc = new SalonDiscoveryService(null, null, studios);
+        var out = svc.showcase(null);
+        assertEquals(3, out.size());
+        assertEquals("photos", out.get(0).name());
+        assertEquals("old-reviewed", out.get(1).name());
+        assertEquals("new", out.get(2).name());
+    }
 }

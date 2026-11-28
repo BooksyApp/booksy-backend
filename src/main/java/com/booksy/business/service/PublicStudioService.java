@@ -592,6 +592,12 @@ public class PublicStudioService {
         log.debug("Fetched studio {} with {} services, {} staff, and {} reviews in multiple queries",
                 studioId, services.size(), staff.size(), reviews.size());
 
+        // M-12: the same figures as the directory card (visible, rated reviews).
+        Map<String, Object> ratingRow = indexByBusiness(safeQuery(
+                "SELECT business_id, AVG(rating) AS avg_rating, COUNT(*) AS n FROM reviews "
+                + "WHERE business_id IN (" + studioId + ") AND rating IS NOT NULL AND hidden = false "
+                + "GROUP BY business_id")).get(studioId);
+
         return Optional.of(new PublicStudioDetailDto(
                 row.id(),
                 row.name(),
@@ -629,7 +635,8 @@ public class PublicStudioService {
                 healthSafetyOf(studioId), healthSafetyNoteOf(studioId),
                 closuresOf(studioId),
                 weekBookingsOf(studioId),
-                withNextFree && discovery != null ? discovery.nextFreeSlots(studioId, 3) : List.of()));
+                withNextFree && discovery != null ? discovery.nextFreeSlots(studioId, 3) : List.of(),
+                avgOf(ratingRow), countOf(ratingRow)));
     }
 
     private int weekBookingsOf(long studioId) {
@@ -827,7 +834,8 @@ public class PublicStudioService {
                         + "(SELECT l.upload_id FROM looks l WHERE l.service_id = s.id AND l.status = 'APPROVED' "
                         + "  ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS look_upload, "
                         + "(SELECT COUNT(*) FROM appointments a WHERE a.service_id = s.id AND a.business_id = s.business_id "
-                        + "  AND a.appointment_date >= CURRENT_DATE - 30 AND a.status <> 'CANCELLED') AS booked_30d "
+                        + "  AND a.appointment_date >= CURRENT_DATE - 30 AND a.status <> 'CANCELLED') AS booked_30d , "
+                        + "EXISTS (SELECT 1 FROM visit_packages vp WHERE vp.service_id = s.id) AS is_combo "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "
                         + "AND COALESCE(s.is_visible, true) = true ORDER BY s.id ASC";
@@ -863,9 +871,25 @@ public class PublicStudioService {
                             rs.getString("service_area"),
                             rs.getString("price_type"),
                             serviceImage(rs.getString("image_url"), rs.getObject("look_upload", java.util.UUID.class)),
-                            rs.getInt("booked_30d"));
+                            rs.getInt("booked_30d"),
+                            rs.getBoolean("is_combo"),
+                            rs.getBoolean("is_combo") ? comboSteps(rs.getLong("id")) : List.of());
                 },
                 studioId);
+    }
+
+    /** B-05: the steps of a combo, in order, for the public profile. */
+    private List<Map<String, Object>> comboSteps(long comboServiceId) {
+        return jdbcTemplate.query(
+                "SELECT st.step_service_id, sv.name, sv.duration FROM visit_package_steps st "
+                        + "JOIN services sv ON sv.id = st.step_service_id WHERE st.package_service_id = ? ORDER BY st.position",
+                (r, n) -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("serviceId", r.getLong("step_service_id"));
+                    m.put("name", r.getString("name"));
+                    m.put("durationMinutes", r.getInt("duration"));
+                    return m;
+                }, comboServiceId);
     }
 
     static String serviceImage(String imageUrl, java.util.UUID lookUpload) {

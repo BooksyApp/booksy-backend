@@ -340,9 +340,12 @@ public class CustomerBookingService {
             // needs. Null for an ordinary single booking.
             row.put("seriesId", a.getSeriesId() != null ? a.getSeriesId().toString() : null);
             row.put("visitId", a.getVisitId() != null ? a.getVisitId().toString() : null);
+            row.put("packageId", a.getPackageServiceId());   // B-05: set on the steps of a combo, null otherwise
             // Who cancelled, and what they said: a salon's reason is for the customer to read.
             row.put("cancelledBy", a.getCancelledBy());
             row.put("cancellationNote", a.getCancellationNote());
+            // M-10: the same text under the name the apps look for (additive; cancellationNote stays).
+            row.put("cancellationReason", a.getCancellationNote());
             row.put("lateMinutes", a.getLateMinutes());
             Map<String, Object> svcInfo = serviceInfo.get(a.getServiceId());
             row.put("messageToClient", svcInfo == null ? null : svcInfo.get("message_to_client"));
@@ -519,6 +522,14 @@ public class CustomerBookingService {
             slotHolds.consume(req.holdId(), req.holderKey());
             return booked;
         }
+        // B-05: this path books each item as ONE service. A combo must be booked as its steps (basket planner),
+        // which does not model add-ons, so a cart with a combo and add-ons is refused rather than booked wrong.
+        if (basketSearch.expand(req.businessId(), req.items().stream().map(i -> new BasketPlanner.Item(
+                i.serviceId(), i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue())).toList())
+                .hasCombo()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A combo cannot be booked together with add-ons. Remove the add-ons and try again.");
+        }
         java.util.UUID visitId = java.util.UUID.randomUUID();
         LocalTime nextStart = TimeParsing.parseTime(req.startTime(), "startTime");
 
@@ -656,7 +667,7 @@ public class CustomerBookingService {
      */
     public Map<String, Object> createBasket(String email, com.booksy.booking.dto.BasketRequests.Book req) {
         requireOnlineBookingOpen(req.businessId());
-        List<BasketPlanner.Item> asked = new ArrayList<>();
+        List<BasketPlanner.Item> askedRaw = new ArrayList<>();
         for (CartBookingItemRequest it : req.items()) {
             Boolean visible = jdbcTemplate.queryForObject(
                     "SELECT COALESCE(is_visible, true) FROM services WHERE id = ? AND business_id = ?",
@@ -666,9 +677,17 @@ public class CustomerBookingService {
                         "A service in the basket cannot be booked online. Please contact the salon.");
             }
             Long staff = it.staffId() == null || it.staffId() <= 0 ? null : it.staffId().longValue();
-            asked.add(new BasketPlanner.Item(it.serviceId(), staff,
+            askedRaw.add(new BasketPlanner.Item(it.serviceId(), staff,
                     staff == null || Boolean.TRUE.equals(it.staffAutoAssigned())));
         }
+        // B-05: a combo is booked as its steps, chained in order, each by a master who can do that step.
+        final ComboExpander.Expanded ex = basketSearch.expand(req.businessId(), askedRaw);
+        if (!ex.problems().isEmpty()) {
+            throw new com.booksy.platform.web.CodedStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A combo in the basket cannot be booked online. Please contact the salon.",
+                    ex.problems().get(0).code());
+        }
+        final List<BasketPlanner.Item> asked = ex.items();
         LocalDate date = TimeParsing.parseDate(req.appointmentDate(), "appointmentDate");
         LocalTime start = TimeParsing.parseTime(req.startTime(), "startTime");
         boolean vip = clientService.isVipClient(req.businessId(), email);
@@ -717,15 +736,25 @@ public class CustomerBookingService {
                     for (int i = 0; i < segs.size(); i++) {
                         BasketPlanner.Segment sg = segs.get(i);
                         failedAt[0] = i;
-                        CartBookingItemRequest item = req.items().get(sg.index());
+                        ComboExpander.Origin origin = ex.origins().get(sg.index());
+                        CartBookingItemRequest item = req.items().get(origin.index());
                         CustomerBookingCreateRequest segReq = new CustomerBookingCreateRequest(
                                 req.businessId(), sg.serviceId(), (int) sg.staffId(), req.clientName(),
                                 date.toString(), sg.start().toString(), sg.end().toString(), null, req.locale(),
                                 null, null, null, req.notes(), req.paymentPreference(), req.giftCardCode(),
                                 null, req.holderKey(), null, item.answers(), req.source(), req.clientAddress());
-                        Map<String, Object> result = createOccurrence(email, segReq, null, visitId, null);
+                        // A combo step is a package segment (price per step, the package's deposit and peak rule,
+                        // one confirmation per visit), exactly as a package booked through the package endpoint.
+                        PackageSeg pkg = origin.packageId() == null ? null
+                                : new PackageSeg(origin.packageId(), origin.step(), 0, origin.step() == 0, null,
+                                        LocalDateTime.of(date, comboStart(segs, ex, origin.packageId())));
+                        Map<String, Object> result = createOccurrence(email, segReq, null, visitId, pkg);
                         Long id = internalIdOf(result);
                         createdIds.add(id);
+                        if (origin.packageId() != null) {
+                            result.put("packageId", origin.packageId());
+                            result.put("packageName", origin.packageName());
+                        }
                         if (sg.autoAssigned()) {
                             jdbcTemplate.update("UPDATE appointments SET staff_auto_assigned = true WHERE id = ?", id);
                             result.put("staffAutoAssigned", true);
@@ -772,6 +801,25 @@ public class CustomerBookingService {
             resp.put("items", createdItems);
             return resp;
         }
+    }
+
+    /** m-12: may this person see slots as if booking {@code id} (of this salon) were already moved? Its customer, or the salon's team. */
+    public boolean mayMoveBooking(long businessId, long id, String email) {
+        if (email == null || email.isBlank()) return false;
+        Boolean mine = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM appointments WHERE id = ? AND business_id = ? "
+                + "AND LOWER(COALESCE(client_email, '')) = LOWER(?))", Boolean.class, id, businessId, email.trim());
+        return Boolean.TRUE.equals(mine) || clientService.isTeamMember(businessId, email);
+    }
+
+    /** Start of the earliest planned step of a combo (the package's own start, for its peak rule). */
+    private static LocalTime comboStart(List<BasketPlanner.Segment> segs, ComboExpander.Expanded ex, long packageId) {
+        LocalTime first = null;
+        for (BasketPlanner.Segment s : segs) {
+            if (!java.util.Objects.equals(ex.origins().get(s.index()).packageId(), packageId)) continue;
+            if (first == null || s.start().isBefore(first)) first = s.start();
+        }
+        return first;
     }
 
     /** The plan made before the staff-day locks no longer holds once they are taken: plan again. */

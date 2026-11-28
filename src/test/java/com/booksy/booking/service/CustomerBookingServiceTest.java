@@ -76,6 +76,8 @@ class CustomerBookingServiceTest {
         basket = mock(BasketSearchService.class);
         planner = mock(BasketPlanner.class);
         when(basket.planner()).thenReturn(planner);
+        when(basket.expand(org.mockito.ArgumentMatchers.anyLong(), any())).thenAnswer(
+                i -> ComboExpander.Expanded.plain(i.getArgument(1)));
         svc = new CustomerBookingService(repo, jdbc, messaging, notifications, businessPolicy, waitlistService,
                 paymentService, mock(SavedCardService.class),
                 org.mockito.Mockito.mock(com.booksy.growth.api.PlatformReferralApi.class), redirectUrlValidator, clientService,

@@ -86,19 +86,31 @@ public class SalonDiscoveryService {
     }
 
     /**
-     * Showcase order for search/home: salons with a cover first, then the most photos, the most reviews and the
-     * best rating. Salons without a cover or without photos are left out. Same objects as the studios list.
+     * Showcase order for search/home: salons with a cover and photos first (most photos, most reviews, best
+     * rating), then the listed salons that do not have them yet (most reviews, best rating), so a new bookable
+     * salon is never invisible. Same objects as the studios list.
      */
     public List<PublicStudioDto> showcase(Integer limit) {
         int n = limit == null ? 24 : Math.max(1, Math.min(limit, 60));
-        return studios.listStudios("", null, null, null, null, null).stream()
-                .filter(d -> d.coverImageUrl() != null && !d.coverImageUrl().isBlank()
-                        && d.photos() != null && !d.photos().isEmpty())
+        List<PublicStudioDto> all = studios.listStudios("", null, null, null, null, null);
+        List<PublicStudioDto> withPhotos = all.stream().filter(SalonDiscoveryService::hasCoverAndPhotos)
                 .sorted(Comparator.<PublicStudioDto>comparingInt(d -> d.photos().size()).reversed()
                         .thenComparing(Comparator.<PublicStudioDto>comparingInt(PublicStudioDto::reviewCount).reversed())
                         .thenComparing(Comparator.<PublicStudioDto>comparingDouble(
                                 d -> d.ratingAverage() == null ? 0 : d.ratingAverage()).reversed()))
-                .limit(n).toList();
+                .toList();
+        List<PublicStudioDto> rest = all.stream().filter(d -> !hasCoverAndPhotos(d))
+                .sorted(Comparator.<PublicStudioDto>comparingInt(PublicStudioDto::reviewCount).reversed()
+                        .thenComparing(Comparator.<PublicStudioDto>comparingDouble(
+                                d -> d.ratingAverage() == null ? 0 : d.ratingAverage()).reversed()))
+                .toList();
+        List<PublicStudioDto> out = new java.util.ArrayList<>(withPhotos);
+        out.addAll(rest);
+        return out.stream().limit(n).toList();
+    }
+
+    private static boolean hasCoverAndPhotos(PublicStudioDto d) {
+        return d.coverImageUrl() != null && !d.coverImageUrl().isBlank() && d.photos() != null && !d.photos().isEmpty();
     }
 
     // ------------------------------------------------------------------ campaigns

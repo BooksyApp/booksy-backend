@@ -41,5 +41,9 @@ public record PublicServiceDto(
         /** The service photo (services.image_url), else the newest approved look of it; null when none. */
         String photoUrl,
         /** Bookings of this service in the last 30 days (not cancelled). */
-        int bookingCount30d
+        int bookingCount30d,
+        /** B-05: a combo (visit package): booked as its steps in order, never as one long service. */
+        boolean combo,
+        /** B-05: the combo's steps in order, [{serviceId, name, durationMinutes}]; empty for an ordinary service. */
+        java.util.List<java.util.Map<String, Object>> steps
 ) {}

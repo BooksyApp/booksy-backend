@@ -37,6 +37,7 @@ public class PublicAvailabilityController {
     private final SlotHoldService slotHolds;
     // Add-on ids arrive as public UUIDs (or plain numbers); a list param is not covered by @IdOf.
     private final com.booksy.platform.ids.api.PublicIds publicIds;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
 
     /**
      * The minutes the selected add-ons add, computed here exactly as the booking does, so a listed time
@@ -162,9 +163,24 @@ public class PublicAvailabilityController {
             @RequestParam(required = false) java.util.List<String> addonIds,
             // UX-2: the browser's hold key — its own slot hold shows as free, others' as busy.
             @RequestParam(required = false) String holderKey,
+            // m-12: the booking being rescheduled (public id): its own time is not busy. Honoured only for the
+            // booking's own customer or the salon's team; anyone else gets the ordinary answer.
+            @RequestParam(required = false) String excludeBookingId,
             Authentication auth) {
 
         LocalDate day = LocalDate.parse(date);
+        java.util.Set<Long> own = java.util.Set.of();
+        try {
+            Long movingId = bookingRefs.resolveOrNull(excludeBookingId);
+            if (movingId != null && auth != null && auth.isAuthenticated()
+                    && customerBookingService.mayMoveBooking(studioId, movingId, auth.getName())) {
+                own = java.util.Set.of(movingId);
+            }
+        } catch (RuntimeException e) {
+            own = java.util.Set.of();   // an unknown reference simply means no exclusion
+        }
+        final boolean excluding = !own.isEmpty();
+        if (excluding) AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
         int extra = Math.max(0, Math.min(extraMinutes + addonMinutes(studioId, addonIds), 720));
         if (auth != null && auth.isAuthenticated()) {
             holderKey = slotHolds.holderKeyFor(studioId, auth.getName(), holderKey);
@@ -176,15 +192,15 @@ public class PublicAvailabilityController {
             boolean vip = auth != null && auth.isAuthenticated()
                     && (clientService.isVipClient(studioId, auth.getName())
                             || clientService.isTeamMember(studioId, auth.getName()));
-            var slots = vip
-                    ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, true)
+            var slots = vip || excluding
+                    ? availabilityService.calculateDailySlots(studioId, serviceId, day, staffId, extra, holderKey, vip)
                     : availabilityCache.dailySlots(studioId, serviceId, day, staffId, extra, holderKey);
             // An empty day says where the next free one is (two weeks ahead at most), so the app can offer it.
             if (slots != null && (slots.getAvailableSlots() == null || slots.getAvailableSlots().isEmpty())) {
                 for (int d = 1; d <= 14; d++) {
                     LocalDate next = day.plusDays(d);
-                    var ds = vip
-                            ? availabilityService.calculateDailySlots(studioId, serviceId, next, staffId, extra, holderKey, true)
+                    var ds = vip || excluding
+                            ? availabilityService.calculateDailySlots(studioId, serviceId, next, staffId, extra, holderKey, vip)
                             : availabilityCache.dailySlots(studioId, serviceId, next, staffId, extra, holderKey);
                     if (ds != null && ds.getAvailableSlots() != null && !ds.getAvailableSlots().isEmpty()) {
                         slots.setNextAvailableDate(next.toString());
@@ -197,6 +213,8 @@ public class PublicAvailabilityController {
         } catch (Exception e) {
             log.error("Slots failed studioId={} serviceId={} date={}: {}", studioId, serviceId, date, e.toString());
             return ResponseEntity.ok(DailySlots.empty(serviceId, date, 60));
+        } finally {
+            if (excluding) AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
         }
     }
 }

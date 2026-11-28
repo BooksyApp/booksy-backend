@@ -208,7 +208,10 @@ public class SlotHoldService {
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> { }, studioId);
         jdbc.update("DELETE FROM slot_holds WHERE holder_key = ?", holderKey);
         BasketPlanner.Ctx ctx = basketSearch.ctx(studioId, date, holderKey, skipNotice, java.util.Set.of());
-        BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, items, start)
+        // B-05: a combo is held as its steps (the same chain the slot list showed).
+        ComboExpander.Expanded ex = basketSearch.expand(studioId, items);
+        if (!ex.problems().isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, BLOCKED_MESSAGE);
+        BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, ex.items(), start)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE));
         Instant expires = clock.instant().plusSeconds(HOLD_MINUTES * 60L);
         UUID first = null;
