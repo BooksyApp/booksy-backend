@@ -29,8 +29,10 @@ public class InboxController {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         String me = auth.getName().toLowerCase(Locale.ROOT);
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, business_id AS \"businessId\", type, title, body, data, created_at AS \"createdAt\", read_at AS \"readAt\" "
-                + "FROM inbox_notifications WHERE owner_email = ? ORDER BY created_at DESC, id DESC LIMIT ?", me, Math.min(Math.max(limit, 1), 200));
+                "SELECT n.id, n.business_id AS \"businessId\", b.name AS \"businessName\", n.type, n.title, n.body, n.data, "
+                + "n.created_at AS \"createdAt\", n.read_at AS \"readAt\" "
+                + "FROM inbox_notifications n LEFT JOIN businesses b ON b.id = n.business_id "
+                + "WHERE n.owner_email = ? ORDER BY n.created_at DESC, n.id DESC LIMIT ?", me, Math.min(Math.max(limit, 1), 200));
         // M-13: createdAt is a zone-less wall clock of a UTC server; clients read createdAtInstant (ends in Z).
         for (Map<String, Object> r : rows) {
             if (r.get("createdAt") instanceof java.sql.Timestamp t) r.put("createdAtInstant", com.booksy.platform.web.WireTime.instant(t));

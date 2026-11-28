@@ -88,6 +88,8 @@ public class ReminderRouter {
                         var m = com.booksy.notification.service.CustomerPush.bookingMsg(e);
                         push.sendToCustomer(e.clientEmail(), "bookings", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
                                 pushTitle, pushBody, customerPush.data("BOOKING_REMINDER", booking, businessId, null));
+                        customerPush.inbox(e.clientEmail(), "BOOKING_REMINDER", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
+                                customerPush.data("BOOKING_REMINDER", booking, businessId, null), businessId);
                         ok = true;
                     }
                 }

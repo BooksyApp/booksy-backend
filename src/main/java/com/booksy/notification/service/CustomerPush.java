@@ -2,12 +2,15 @@ package com.booksy.notification.service;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -22,7 +25,10 @@ import com.booksy.platform.ids.api.PublicIds;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class CustomerPush {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     public record Msg(String title, String body) {}
 
@@ -109,7 +115,7 @@ public class CustomerPush {
         Msg m = bookingMsg(e, v);
         if (m == null) return;   // their own action is confirmed to them too: selfService only changes the wording
         send(e.clientEmail(), e.eventType(), m, legacyTitle, legacyBody,
-                data(e.eventType(), e.bookingId(), v == null ? null : v.firstBookingId(), salonId, null));
+                data(e.eventType(), e.bookingId(), v == null ? null : v.firstBookingId(), salonId, null), salonId, !e.selfService());
     }
 
     /** The visit this booking belongs to (cart / basket): its first booking and live service count; null for a single booking. */
@@ -136,30 +142,51 @@ public class CustomerPush {
         boolean offer = WaitlistNotification.OFFER.equals(n.kind());
         String type = offer ? "WAITLIST_OFFER" : "WAITLIST_AVAILABLE";
         Msg m = new Msg(offer ? "Sizə vaxt ayrıldı" : "Boş vaxt açıldı", join(" · ", n.businessName(), n.serviceName()));
-        send(n.clientEmail(), type, m, legacyTitle, legacyBody, data(type, null, n.businessId(), null));
+        send(n.clientEmail(), type, m, legacyTitle, legacyBody, data(type, null, n.businessId(), null), n.businessId(), true);
     }
 
     /** A new chat message from the salon. */
     public void newMessage(String email, Long salonId, String salonName, String conversationId, String text) {
         if (email == null || !prefs.allows(email, "MESSAGES", "push")) return;
         Msg m = new Msg(salonName == null || salonName.isBlank() ? "Yeni mesaj" : salonName, preview(text, "Sizə yeni mesaj göndərdi"));
-        send(email, "NEW_MESSAGE", m, m.title(), m.body(), data("NEW_MESSAGE", null, salonId, conversationId));
+        send(email, "NEW_MESSAGE", m, m.title(), m.body(), data("NEW_MESSAGE", null, salonId, conversationId), salonId, true);
     }
 
     public void giftCardReceived(String email, Long salonId, String salonName, String buyerName) {
         Msg m = new Msg("Hədiyyə kartı aldınız", buyerName == null || buyerName.isBlank()
                 ? join(" · ", salonName, "hədiyyə kartı") : buyerName + " sizə hədiyyə kartı göndərdi");
-        send(email, "GIFT_CARD_RECEIVED", m, m.title(), m.body(), data("GIFT_CARD_RECEIVED", null, salonId, null));
+        send(email, "GIFT_CARD_RECEIVED", m, m.title(), m.body(), data("GIFT_CARD_RECEIVED", null, salonId, null), salonId, true);
     }
 
     public void shopOrderReady(String email, Long salonId, String salonName) {
         Msg m = new Msg("Sifarişiniz hazırdır", join(" · ", salonName, "götürə bilərsiniz"));
-        send(email, "SHOP_ORDER_READY", m, m.title(), m.body(), data("SHOP_ORDER_READY", null, salonId, null));
+        send(email, "SHOP_ORDER_READY", m, m.title(), m.body(), data("SHOP_ORDER_READY", null, salonId, null), salonId, true);
     }
 
-    private void send(String email, String type, Msg m, String legacyTitle, String legacyBody, Map<String, String> data) {
+    private void send(String email, String type, Msg m, String legacyTitle, String legacyBody, Map<String, String> data,
+                      Long salonId, boolean inbox) {
         if (email == null || email.isBlank()) return;
         sender.sendToCustomer(email, channelOf(type), m.title(), m.body(), legacyTitle, legacyBody, data);
+        if (inbox) inbox(email, type, m.title(), m.body(), data, salonId);
+    }
+
+    /**
+     * One inbox row per customer push (not per device), same text and data as the push. The customer's own
+     * push switch is already applied by the callers before a push is sent. Never throws.
+     */
+    public void inbox(String email, String type, String title, String body, Map<String, String> data, Long salonId) {
+        if (email == null || email.isBlank() || title == null || title.isBlank()) return;
+        try {
+            jdbc.update("INSERT INTO inbox_notifications (owner_email, business_id, type, title, body, data) VALUES (?,?,?,?,?,?)",
+                    email.trim().toLowerCase(Locale.ROOT), salonId, clip(type, 40), clip(title, 200), clip(body, 1000),
+                    data == null ? null : JSON.writeValueAsString(data));
+        } catch (Exception ex) {
+            log.warn("Customer inbox row failed: {}", ex.toString());
+        }
+    }
+
+    private static String clip(String s, int max) {
+        return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
     /** The message text on one line, at most ~120 characters; {@code fallback} when there is no text. */
