@@ -26,6 +26,11 @@ import com.booksy.business.dto.ReviewDto;
 @Service
 public class PublicStudioService {
 
+    /** "Bu ay N rezerv": real bookings only, so cancelled and no-show ones do not count. */
+    static final String BOOKED_30D_SQL = "(SELECT COUNT(*) FROM appointments a WHERE a.service_id = s.id AND a.business_id = s.business_id "
+            + "AND a.appointment_date >= CURRENT_DATE - 30 AND a.status NOT IN ('CANCELLED', 'NO_SHOW'))";
+
+
     private final JdbcTemplate jdbcTemplate;
     private final ReviewService reviewService;
     private final com.booksy.growth.api.PromotionApi promotions;   // #128
@@ -832,8 +837,7 @@ public class PublicStudioService {
                         + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type, s.price_max, "                        + "NULLIF(s.image_url, '') AS image_url, "
                         + "(SELECT l.upload_id FROM looks l WHERE l.service_id = s.id AND l.status = 'APPROVED' "
                         + "  ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS look_upload, "
-                        + "(SELECT COUNT(*) FROM appointments a WHERE a.service_id = s.id AND a.business_id = s.business_id "
-                        + "  AND a.appointment_date >= CURRENT_DATE - 30 AND a.status <> 'CANCELLED') AS booked_30d , "
+                        + BOOKED_30D_SQL + " AS booked_30d , "
                         + "EXISTS (SELECT 1 FROM visit_packages vp WHERE vp.service_id = s.id) AS is_combo "
                         + "FROM services s LEFT JOIN categories c ON c.id = s.category_id "
                         + "WHERE s.business_id = ? AND COALESCE(s.is_active, true) = true "

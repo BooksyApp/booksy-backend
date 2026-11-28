@@ -21,6 +21,15 @@ import org.springframework.jdbc.core.RowMapper;
 /** #72: unit cover for the SQL/assembly moved out of PublicStudioController. */
 class PublicStudioServiceTest {
 
+    /** V-03: "Bu ay N rezerv" must not count cancelled or no-show bookings. */
+    @org.junit.jupiter.api.Test
+    void bookedLast30DaysExcludesCancelledAndNoShow() {
+        org.assertj.core.api.Assertions.assertThat(PublicStudioService.BOOKED_30D_SQL)
+                .contains("CURRENT_DATE - 30")
+                .contains("a.status NOT IN ('CANCELLED', 'NO_SHOW')");
+    }
+
+
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final ReviewService reviews = mock(ReviewService.class);
     private final PublicStudioService service = new PublicStudioService(jdbc, reviews,
