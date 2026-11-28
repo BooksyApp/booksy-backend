@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.growth.service.FavoritesService;
+import com.booksy.platform.ids.api.IdOf;
+import com.booksy.platform.ids.api.IdsOut;
+import com.booksy.platform.ids.api.PublicIdKind;
 
 /**
  * #304: a customer's favourite businesses. Under /api/customer/** (authenticated
@@ -36,19 +39,20 @@ public class FavoritesController {
     }
 
     @GetMapping
+    @IdsOut(value = PublicIdKind.BUSINESS, keys = @IdsOut.Key(name = "business_id", kind = PublicIdKind.BUSINESS))
     public List<Map<String, Object>> list(Authentication auth) {
         return favorites.list(email(auth));
     }
 
     @PutMapping("/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void add(Authentication auth, @PathVariable long businessId) {
+    public void add(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long businessId) {
         favorites.add(email(auth), businessId);
     }
 
     @DeleteMapping("/{businessId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void remove(Authentication auth, @PathVariable long businessId) {
+    public void remove(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long businessId) {
         favorites.remove(email(auth), businessId);
     }
 }
