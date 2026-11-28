@@ -96,6 +96,7 @@ public class ServiceCatalogService {
         entity.setColor(req.color());
         entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
         entity.setPriceType(req.priceType() != null ? req.priceType() : "FIXED");
+        entity.setPriceMax(priceMaxOf(entity.getPriceType(), entity.getPrice(), req.priceMax(), true));   // M-02
         entity.setIsActive(true);
         entity.setIsVisible(req.isVisible() != null ? req.isVisible() : true);
         entity.setMobileService(req.mobileService() != null ? req.mobileService() : false);
@@ -141,6 +142,22 @@ public class ServiceCatalogService {
         }
     }
 
+    /**
+     * M-02: the stored upper end. Null unless the type is RANGE (a stale one is dropped silently when the type
+     * changes; one the caller just sent with another type is a 400). Never below the lower end.
+     */
+    static BigDecimal priceMaxOf(String priceType, BigDecimal price, BigDecimal max, boolean sentNow) {
+        if (max == null) return null;
+        if (!"RANGE".equalsIgnoreCase(priceType)) {
+            if (sentNow) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceMax applies to RANGE prices only");
+            return null;
+        }
+        if (price != null && max.compareTo(price) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceMax cannot be below price");
+        }
+        return max;
+    }
+
     @Transactional
     public ServiceDto updateService(Long id, ServiceCreateRequest req) {
         ServiceEntity entity = serviceRepository.findById(id)
@@ -169,6 +186,9 @@ public class ServiceCatalogService {
         if (req.color() != null) entity.setColor(req.color());
         if (req.imageUrl() != null) entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
         if (req.priceType() != null) entity.setPriceType(req.priceType());
+        // M-02: the upper end follows the price type; an explicit one must fit the (new) lower end.
+        entity.setPriceMax(priceMaxOf(entity.getPriceType(), entity.getPrice(),
+                req.priceMax() != null ? req.priceMax() : entity.getPriceMax(), req.priceMax() != null));
         if (req.isVisible() != null) entity.setIsVisible(req.isVisible());
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());
         if (req.virtualAppointment() != null) entity.setVirtualAppointment(req.virtualAppointment());
@@ -644,7 +664,7 @@ public class ServiceCatalogService {
             questionsOf(s.getClientQuestions()), s.getMessageToClient(),
             s.getParallelClients() != null ? s.getParallelClients() : 1,
             s.getTaxRate(), staffOverrides,
-            s.getTravelFee(), s.getServiceArea(), s.getDepositPercent()
+            s.getTravelFee(), s.getServiceArea(), s.getDepositPercent(), s.getPriceMax()
         );
     }
 
@@ -741,7 +761,7 @@ public class ServiceCatalogService {
                 dto.price(), off, (String) offer.get("discount_label"),
                 ends == null ? null : ends.toLocalDate(),
                 dto.questions(), dto.messageToClient(), dto.parallelClients(), dto.taxRate(),
-                dto.staffOverrides(), dto.travelFee(), dto.serviceArea(), dto.depositPercent()
+                dto.staffOverrides(), dto.travelFee(), dto.serviceArea(), dto.depositPercent(), dto.priceMax()
             );
         }).toList();
     }

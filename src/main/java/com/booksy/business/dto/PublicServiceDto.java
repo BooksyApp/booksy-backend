@@ -45,5 +45,7 @@ public record PublicServiceDto(
         /** B-05: a combo (visit package): booked as its steps in order, never as one long service. */
         boolean combo,
         /** B-05: the combo's steps in order, [{serviceId, name, durationMinutes}]; empty for an ordinary service. */
-        java.util.List<java.util.Map<String, Object>> steps
+        java.util.List<java.util.Map<String, Object>> steps,
+        /** M-02: upper end of a RANGE price (price is the lower end); null for other price types. */
+        java.math.BigDecimal priceMax
 ) {}

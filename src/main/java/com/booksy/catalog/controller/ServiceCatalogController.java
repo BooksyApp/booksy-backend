@@ -149,7 +149,7 @@ public class ServiceCatalogController {
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
                         request.isClass(), request.maxParticipants(),
                         request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
-                        request.travelFee(), request.serviceArea(), request.depositPercent());
+                        request.travelFee(), request.serviceArea(), request.depositPercent(), request.priceMax());
         return catalogService.createService(withBiz);
     }
 
@@ -174,7 +174,7 @@ public class ServiceCatalogController {
                         request.availableFrom(), request.availableTo(), request.resourceTypeId(),
                         request.isClass(), request.maxParticipants(),
                         request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
-                        request.travelFee(), request.serviceArea(), request.depositPercent());
+                        request.travelFee(), request.serviceArea(), request.depositPercent(), request.priceMax());
         return catalogService.updateService(id, withBiz);
     }
 

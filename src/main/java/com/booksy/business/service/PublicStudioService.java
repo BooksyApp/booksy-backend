@@ -829,8 +829,7 @@ public class PublicStudioService {
                         + "     THEN s.discount_percent END AS active_discount, "
                         + "s.discount_ends_on, COALESCE(s.mobile_service, false) AS mobile_service, "
                         + "COALESCE(s.virtual_appointment, false) AS virtual_appointment, "
-                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type, "
-                        + "NULLIF(s.image_url, '') AS image_url, "
+                        + "s.client_questions, s.message_to_client, s.travel_fee, s.service_area, s.price_type, s.price_max, "                        + "NULLIF(s.image_url, '') AS image_url, "
                         + "(SELECT l.upload_id FROM looks l WHERE l.service_id = s.id AND l.status = 'APPROVED' "
                         + "  ORDER BY l.created_at DESC, l.id DESC LIMIT 1) AS look_upload, "
                         + "(SELECT COUNT(*) FROM appointments a WHERE a.service_id = s.id AND a.business_id = s.business_id "
@@ -873,7 +872,8 @@ public class PublicStudioService {
                             serviceImage(rs.getString("image_url"), rs.getObject("look_upload", java.util.UUID.class)),
                             rs.getInt("booked_30d"),
                             rs.getBoolean("is_combo"),
-                            rs.getBoolean("is_combo") ? comboSteps(rs.getLong("id")) : List.of());
+                            rs.getBoolean("is_combo") ? comboSteps(rs.getLong("id")) : List.of(),
+                            "RANGE".equals(rs.getString("price_type")) ? rs.getBigDecimal("price_max") : null);
                 },
                 studioId);
     }

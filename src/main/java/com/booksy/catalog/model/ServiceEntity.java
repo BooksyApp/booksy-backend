@@ -83,6 +83,9 @@ public class ServiceEntity {
     @Column(name = "max_participants")   // #280: capacity when isClass is true; null/ignored otherwise
     private Integer maxParticipants;
 
+    @Column(name = "price_max")   // M-02: upper end of a RANGE price; null otherwise
+    private java.math.BigDecimal priceMax;
+
     @Column(name = "price_type")
     @Builder.Default
     private String priceType = "FIXED";

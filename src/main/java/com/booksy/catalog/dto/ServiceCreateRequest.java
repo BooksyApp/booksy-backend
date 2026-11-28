@@ -47,5 +47,7 @@ public record ServiceCreateRequest(
     @PositiveOrZero(message = "travelFee cannot be negative") BigDecimal travelFee,   // FG-W3-02: mobile services only
     @Size(max = 500) String serviceArea,   // FG-W3-02: free text, e.g. "Bakı, Nəsimi, Yasamal"
     // FG-W6-01: -1 = inherit the business default, 0 = none, 1-99 = deposit %, 100 = full prepay; null = untouched.
-    @jakarta.validation.constraints.DecimalMin("-1") @jakarta.validation.constraints.DecimalMax("100") BigDecimal depositPercent
+    @jakarta.validation.constraints.DecimalMin("-1") @jakarta.validation.constraints.DecimalMax("100") BigDecimal depositPercent,
+    // M-02: upper end of a RANGE price (price = the lower end); only with priceType RANGE, never below price.
+    @PositiveOrZero(message = "priceMax cannot be negative") BigDecimal priceMax
 ) {}

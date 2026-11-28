@@ -57,5 +57,7 @@ public record ServiceDto(
     BigDecimal travelFee,
     String serviceArea,
     // FG-W6-01: null = business default, 0 = no online payment, 1-99 = deposit %, 100 = full prepay.
-    BigDecimal depositPercent
+    BigDecimal depositPercent,
+    // M-02: upper end of a RANGE price; null for every other price type.
+    BigDecimal priceMax
 ) {}
