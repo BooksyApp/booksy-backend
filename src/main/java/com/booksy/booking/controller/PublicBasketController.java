@@ -42,6 +42,21 @@ public class PublicBasketController {
                 body.holderKey(), vip);
     }
 
+    /** The same search for a strip of up to 31 days in one request: {@code { days: [{ date, slots }] }}. */
+    @PostMapping("/api/public/studios/{studioId}/basket/slots/range")
+    public Map<String, Object> slotsRange(
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
+            @RequestBody @Valid BasketRequests.SlotsRange body,
+            Authentication auth) {
+        boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
+        List<BasketPlanner.Item> items = body.items().stream()
+                .map(i -> new BasketPlanner.Item(i.serviceId(),
+                        i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
+                .toList();
+        return search.slotsRange(studioId, com.booksy.util.TimeParsing.parseDate(body.from(), "from"), body.days(), items,
+                body.holderKey(), vip);
+    }
+
     private final com.booksy.booking.service.SlotHoldService holds;
 
     /** Hold every part of the chosen chain (the planner's masters) for five minutes while the customer confirms. */

@@ -42,7 +42,7 @@ public final class PublicRoutes {
                      // UX-2: a five-minute slot hold taken before the customer has an account.
                      || (path.startsWith("/api/public/studios/") && path.endsWith("/holds"))
                      // One combined time search for a multi-service basket (read-only, a POST for the body).
-                     || (path.startsWith("/api/public/studios/") && path.endsWith("/basket/slots"))
+                     || (path.startsWith("/api/public/studios/") && (path.endsWith("/basket/slots") || path.endsWith("/basket/slots/range")))
                      // Support without an account (the replies path is guarded by a signed token).
                      || path.equals("/api/public/support/tickets")
                      // First-20 salon invite: anonymous interest form (honeypot + per-IP cap).

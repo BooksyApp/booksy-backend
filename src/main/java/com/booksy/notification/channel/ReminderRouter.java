@@ -39,12 +39,15 @@ public class ReminderRouter {
     private final PushNotificationSender push;
     private final SmsGateway sms;
     private final WhatsAppGateway whatsapp;
+    private final com.booksy.notification.service.CustomerPush customerPush;
 
     @Value("${app.site-url:https://getbooqi.tech}")
     private String siteUrl;
 
     public ReminderRouter(JdbcTemplate jdbc, NotificationSettingsService settings, DeviceTokenRepository devices,
-                          PushNotificationSender push, SmsGateway sms, WhatsAppGateway whatsapp) {
+                          PushNotificationSender push, SmsGateway sms, WhatsAppGateway whatsapp,
+                          com.booksy.notification.service.CustomerPush customerPush) {
+        this.customerPush = customerPush;
         this.jdbc = jdbc;
         this.settings = settings;
         this.devices = devices;
@@ -84,7 +87,7 @@ public class ReminderRouter {
                     if (why == null) {
                         var m = com.booksy.notification.service.CustomerPush.bookingMsg(e);
                         push.sendToCustomer(e.clientEmail(), "bookings", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
-                                pushTitle, pushBody, com.booksy.notification.service.CustomerPush.data("BOOKING_REMINDER", booking, businessId, null));
+                                pushTitle, pushBody, customerPush.data("BOOKING_REMINDER", booking, businessId, null));
                         ok = true;
                     }
                 }

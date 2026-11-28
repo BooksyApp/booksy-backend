@@ -132,6 +132,7 @@ public class SecurityConfig {
                 // FG-W3-01: hold every segment of a package while the customer checks out.
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/packages/*/holds").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/basket/slots").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/public/studios/*/basket/slots/range").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/studios/*/basket/holds").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/studios/**", "/api/public/salons/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/uploads/*").permitAll()

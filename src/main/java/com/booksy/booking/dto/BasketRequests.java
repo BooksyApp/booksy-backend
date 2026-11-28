@@ -19,6 +19,13 @@ public final class BasketRequests {
             @NotEmpty @Size(max = 6) @Valid List<CartBookingItemRequest> items,
             @Size(max = 64) String holderKey) {}
 
+    /** POST /api/public/studios/{studioId}/basket/slots/range: {@code days} (1..31) consecutive dates from {@code from}. */
+    public record SlotsRange(
+            @NotBlank String from,
+            @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(31) int days,
+            @NotEmpty @Size(max = 6) @Valid List<CartBookingItemRequest> items,
+            @Size(max = 64) String holderKey) {}
+
     /** POST /api/customer/bookings/basket */
     public record Book(
             @NotNull @Positive @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) Long businessId,

@@ -109,11 +109,11 @@ public class BasketPlanner {
                     }
 
                     public int bufferAfter(int step) {
-                        return availability.bufferAfter(items.get(step).serviceId());
+                        return lookup.buffer(items.get(step).serviceId());
                     }
 
                     public int padBefore(int step) {
-                        return availability.padBefore(items.get(step).serviceId());
+                        return lookup.pad(items.get(step).serviceId());
                     }
 
                     public boolean free(int step, long staffId, int from) {
@@ -161,7 +161,14 @@ public class BasketPlanner {
         private final Map<String, Set<String>> free = new HashMap<>();
         private final Map<Long, List<AvailableMaster>> staff = new HashMap<>();
 
+        private final Map<Long, Integer> buffers = new HashMap<>();
+        private final Map<Long, Integer> pads = new HashMap<>();
+
         Lookup(Ctx ctx) { this.ctx = ctx; }
+
+        int buffer(long serviceId) { return buffers.computeIfAbsent(serviceId, availability::bufferAfter); }
+
+        int pad(long serviceId) { return pads.computeIfAbsent(serviceId, availability::padBefore); }
 
         List<AvailableMaster> staffFor(long serviceId) {
             return staff.computeIfAbsent(serviceId,
