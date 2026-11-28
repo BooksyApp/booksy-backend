@@ -69,6 +69,8 @@ public class SalonSlugFilter extends OncePerRequestFilter {
             return;
         }
         String rewritten = m.group(1) + id.get() + m.group(3);
+        // Error bodies echo the request path as `instance`; keep the public one, never the numeric id.
+        request.setAttribute(com.booksy.platform.web.OriginalPathProblemInstanceAdvice.ORIGINAL_URI_ATTRIBUTE, uri);
         chain.doFilter(new HttpServletRequestWrapper(request) {
             @Override
             public String getRequestURI() {

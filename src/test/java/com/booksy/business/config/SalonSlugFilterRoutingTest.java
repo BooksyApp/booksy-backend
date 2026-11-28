@@ -40,6 +40,14 @@ class SalonSlugFilterRoutingTest {
         }
     }
 
+    @RestController
+    static class Bad {
+        @org.springframework.web.bind.annotation.PostMapping("/api/public/studios/{studioId}/basket/slots")
+        public String slots(@PathVariable long studioId) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "bad body");
+        }
+    }
+
     private static final UUID U = UUID.fromString("f114b9b4-9658-4d07-98a8-7159987a1ade");
 
     private MockMvc mvc() {
@@ -65,5 +73,20 @@ class SalonSlugFilterRoutingTest {
     @Test
     void unknownUuidIs404() throws Exception {
         mvc().perform(get("/api/public/studios/" + UUID.randomUUID())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void errorInstanceKeepsThePublicPathNotTheNumericId() throws Exception {
+        SalonSlugs slugs = mock(SalonSlugs.class);
+        PublicIds ids = mock(PublicIds.class);
+        when(ids.find(PublicIdKind.BUSINESS, U)).thenReturn(Optional.of(4L));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new Bad())
+                .setControllerAdvice(new com.booksy.platform.web.GlobalExceptionHandler(),
+                        new com.booksy.platform.web.OriginalPathProblemInstanceAdvice())
+                .addFilters(new SalonSlugFilter(slugs, ids)).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/public/studios/" + U + "/basket/slots"))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.instance")
+                        .value("/api/public/studios/" + U + "/basket/slots"));
     }
 }
