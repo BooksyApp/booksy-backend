@@ -310,6 +310,15 @@ public class CustomerBookingService {
         Map<Long, List<String>> formLinks = consentForms == null ? Map.of()
                 : consentForms.openFormLinks(appts.stream().map(Appointment::getId).filter(java.util.Objects::nonNull).toList());
 
+        Map<java.util.UUID, List<Appointment>> byVisit = new HashMap<>();
+        for (Appointment a : appts) if (a.getVisitId() != null) byVisit.computeIfAbsent(a.getVisitId(), k -> new ArrayList<>()).add(a);
+        Map<Long, Integer> visitIndex = new HashMap<>();
+        for (List<Appointment> rows : byVisit.values()) {
+            rows.sort(java.util.Comparator.comparing(Appointment::getStartTime, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()))
+                    .thenComparing(Appointment::getId, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+            for (int i = 0; i < rows.size(); i++) visitIndex.put(rows.get(i).getId(), i);
+        }
+
         List<Map<String, Object>> result = new ArrayList<>();
         for (Appointment a : appts) {
             Map<String, Object> row = new HashMap<>();
@@ -340,6 +349,9 @@ public class CustomerBookingService {
             // needs. Null for an ordinary single booking.
             row.put("seriesId", a.getSeriesId() != null ? a.getSeriesId().toString() : null);
             row.put("visitId", a.getVisitId() != null ? a.getVisitId().toString() : null);
+            // M-11: the booking's place inside its visit (0-based, by start then id), so a client that groups the
+            // rows into one card lists the services in the order they run, however the list itself is sorted.
+            row.put("visitIndex", a.getVisitId() == null ? null : visitIndex.get(a.getId()));
             row.put("packageId", a.getPackageServiceId());   // B-05: set on the steps of a combo, null otherwise
             // Who cancelled, and what they said: a salon's reason is for the customer to read.
             row.put("cancelledBy", a.getCancelledBy());
@@ -706,7 +718,7 @@ public class CustomerBookingService {
                         "Service " + (issues.get(0).index() + 1) + " cannot be done by the chosen specialist. "
                                 + "Pick another specialist or no preference.");
             }
-            java.util.Optional<BasketPlanner.Plan> planned = basketSearch.planner().plan(ctx, items, start);
+            java.util.Optional<BasketPlanner.Plan> planned = basketSearch.planner().plan(ctx, items, start, BasketSearchService.groupsOf(ex), true);
             if (planned.isEmpty()) {
                 if (attempt == 0 && pinnedAuto) continue;   // the shown master is gone: let "any" find another
                 throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
@@ -728,7 +740,8 @@ public class CustomerBookingService {
                     new java.util.TreeSet<>(segs.stream().map(BasketPlanner.Segment::staffId).toList())
                             .forEach(id -> lockStaffDay(jdbcTemplate, id, date));
                     BasketPlanner.Plan fresh = basketSearch.planner()
-                            .plan(basketSearch.ctx(req.businessId(), date, req.holderKey(), vip, banned), items, start)
+                            .plan(basketSearch.ctx(req.businessId(), date, req.holderKey(), vip, banned), items, start,
+                                    BasketSearchService.groupsOf(ex), true)
                             .orElse(null);
                     if (fresh == null || !fresh.segments().equals(segs)) throw new StaleBasketPlan();
                     List<Map<String, Object>> createdItems = new ArrayList<>();
@@ -810,6 +823,20 @@ public class CustomerBookingService {
                 "SELECT EXISTS (SELECT 1 FROM appointments WHERE id = ? AND business_id = ? "
                 + "AND LOWER(COALESCE(client_email, '')) = LOWER(?))", Boolean.class, id, businessId, email.trim());
         return Boolean.TRUE.equals(mine) || clientService.isTeamMember(businessId, email);
+    }
+
+    /**
+     * m-12: what a reschedule search may treat as free: every live row of the booking's visit (just the booking when
+     * it has no visit), when {@link #mayMoveBooking} allows it; empty otherwise.
+     */
+    public java.util.Set<Long> ownRowsToIgnore(long businessId, long bookingId, String email) {
+        if (!mayMoveBooking(businessId, bookingId, email)) return java.util.Set.of();
+        java.util.Set<Long> out = new java.util.HashSet<>(jdbcTemplate.queryForList(
+                "SELECT b.id FROM appointments a JOIN appointments b ON a.visit_id IS NOT NULL AND b.visit_id = a.visit_id "
+                + "WHERE a.id = ? AND b.business_id = ? AND b.status NOT IN ('CANCELLED', 'COMPLETED', 'NO_SHOW')",
+                Long.class, bookingId, businessId));
+        out.add(bookingId);
+        return java.util.Set.copyOf(out);
     }
 
     /** Start of the earliest planned step of a combo (the package's own start, for its peak rule). */
@@ -1983,6 +2010,24 @@ public class CustomerBookingService {
         resp.put("cancellationFee", fee);
         resp.put("cancellationFeeCollected", feeCollected);
         resp.put("cancellationReason", saved.getCancellationReason());
+        return resp;
+    }
+
+    /**
+     * M-11: cancel a whole visit by its id: the same rules, fee and single notification as cancelling any one of its
+     * bookings (that already takes the visit with it). 404 when the caller has no live booking in that visit.
+     */
+    public Map<String, Object> cancelVisit(String email, java.util.UUID visitId, String reason, String note) {
+        List<Long> live = jdbcTemplate.queryForList(
+                "SELECT id FROM appointments WHERE visit_id = ? AND client_email IS NOT NULL "
+                + "AND LOWER(client_email) = LOWER(?) AND status IN ('PENDING', 'CONFIRMED') ORDER BY id",
+                Long.class, visitId, email);
+        if (live.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found");
+        Appointment first = appointmentRepository.findById(live.get(0))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found"));
+        BookingStateMachine.assertCanTransition(first.getStatus(), "CANCELLED");
+        Map<String, Object> resp = cancelPackageVisit(email, first, reason, note);
+        resp.put("visitId", visitId.toString());
         return resp;
     }
 

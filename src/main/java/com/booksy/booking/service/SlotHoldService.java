@@ -211,7 +211,7 @@ public class SlotHoldService {
         // B-05: a combo is held as its steps (the same chain the slot list showed).
         ComboExpander.Expanded ex = basketSearch.expand(studioId, items);
         if (!ex.problems().isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, BLOCKED_MESSAGE);
-        BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, ex.items(), start)
+        BasketPlanner.Plan plan = basketSearch.planner().plan(ctx, ex.items(), start, BasketSearchService.groupsOf(ex), true)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, BLOCKED_MESSAGE));
         Instant expires = clock.instant().plusSeconds(HOLD_MINUTES * 60L);
         UUID first = null;

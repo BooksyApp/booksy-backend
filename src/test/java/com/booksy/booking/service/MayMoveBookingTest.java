@@ -32,4 +32,23 @@ class MayMoveBookingTest {
         assertThat(svc.mayMoveBooking(1, 9, "stranger@x.test")).isFalse();
         assertThat(svc.mayMoveBooking(1, 9, null)).isFalse();
     }
+
+    @Test
+    void theVisitsLiveRowsAreIgnoredOnlyForSomeoneWhoMayMoveIt() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ClientService clients = mock(ClientService.class);
+        when(jdbc.queryForObject(contains("FROM appointments"), eq(Boolean.class), anyLong(), anyLong(), anyString()))
+                .thenReturn(false);
+        when(jdbc.queryForObject(contains("FROM appointments"), eq(Boolean.class), eq(9L), eq(1L), eq("me@x.test")))
+                .thenReturn(true);
+        when(jdbc.queryForList(contains("visit_id"), eq(Long.class), eq(9L), eq(1L)))
+                .thenReturn(java.util.List.of(9L, 10L));
+        CustomerBookingService svc = org.mockito.Mockito.mock(CustomerBookingService.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "jdbcTemplate", jdbc);
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "clientService", clients);
+
+        assertThat(svc.ownRowsToIgnore(1, 9, "me@x.test")).containsExactlyInAnyOrder(9L, 10L);
+        assertThat(svc.ownRowsToIgnore(1, 9, "stranger@x.test")).isEmpty();   // silently nothing, no error
+        assertThat(svc.ownRowsToIgnore(1, 9, null)).isEmpty();
+    }
 }

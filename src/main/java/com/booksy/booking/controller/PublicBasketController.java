@@ -27,6 +27,8 @@ public class PublicBasketController {
 
     private final BasketSearchService search;
     private final ClientService clientService;
+    private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final com.booksy.booking.service.CustomerBookingService customerBookings;
 
     @PostMapping("/api/public/studios/{studioId}/basket/slots")
     public Map<String, Object> slots(
@@ -38,8 +40,14 @@ public class PublicBasketController {
                 .map(i -> new BasketPlanner.Item(i.serviceId(),
                         i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
                 .toList();
-        return search.slots(studioId, com.booksy.util.TimeParsing.parseDate(body.date(), "date"), items,
-                body.holderKey(), vip);
+        java.util.Set<Long> own = ownRows(studioId, body.excludeBookingId(), auth);
+        if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
+        try {
+            return search.slots(studioId, com.booksy.util.TimeParsing.parseDate(body.date(), "date"), items,
+                    body.holderKey(), vip);
+        } finally {
+            if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
+        }
     }
 
     /** The same search for a strip of up to 31 days in one request: {@code { days: [{ date, slots }] }}. */
@@ -53,8 +61,30 @@ public class PublicBasketController {
                 .map(i -> new BasketPlanner.Item(i.serviceId(),
                         i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
                 .toList();
-        return search.slotsRange(studioId, com.booksy.util.TimeParsing.parseDate(body.from(), "from"), body.days(), items,
-                body.holderKey(), vip);
+        java.util.Set<Long> own = ownRows(studioId, body.excludeBookingId(), auth);
+        if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
+        try {
+            return search.slotsRange(studioId, com.booksy.util.TimeParsing.parseDate(body.from(), "from"), body.days(),
+                    items, body.holderKey(), vip);
+        } finally {
+            if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
+        }
+    }
+
+    /**
+     * m-12: the live rows of the visit being moved (or just that booking when it has no visit), for the booking's own
+     * customer or the salon's team only. An unknown, foreign or unauthorised reference is silently ignored.
+     */
+    private java.util.Set<Long> ownRows(long studioId, String excludeBookingId, Authentication auth) {
+        if (excludeBookingId == null || excludeBookingId.isBlank() || auth == null || !auth.isAuthenticated()) {
+            return java.util.Set.of();
+        }
+        try {
+            Long id = bookingRefs.resolveOrNull(excludeBookingId);
+            return id == null ? java.util.Set.of() : customerBookings.ownRowsToIgnore(studioId, id, auth.getName());
+        } catch (RuntimeException e) {
+            return java.util.Set.of();
+        }
     }
 
     private final com.booksy.booking.service.SlotHoldService holds;

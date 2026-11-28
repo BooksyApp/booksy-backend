@@ -244,7 +244,7 @@ class CustomerBookingServiceTest {
                 .thenReturn(0);
         BasketPlanner.Plan plan = new BasketPlanner.Plan(List.of(seg(0, 10, 7, false, "10:00", "10:30"),
                 seg(1, 11, 8, true, "10:00", "11:00")), LocalTime.of(10, 0), LocalTime.of(11, 0), true);
-        when(planner.plan(any(), any(), eq(LocalTime.of(10, 0)))).thenReturn(Optional.of(plan));
+        when(planner.plan(any(), any(), eq(LocalTime.of(10, 0)), any(), eq(true))).thenReturn(Optional.of(plan));
 
         Map<String, Object> resp = svc.createCart(EMAIL, cart(
                 new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
@@ -261,7 +261,7 @@ class CustomerBookingServiceTest {
         // the planner was asked with item 2 pinned to the shown master but flagged as the system's choice
         @SuppressWarnings("unchecked")
         org.mockito.ArgumentCaptor<List<BasketPlanner.Item>> asked = org.mockito.ArgumentCaptor.forClass(List.class);
-        verify(planner, org.mockito.Mockito.atLeastOnce()).plan(any(), asked.capture(), any());
+        verify(planner, org.mockito.Mockito.atLeastOnce()).plan(any(), asked.capture(), any(), any(), eq(true));
         assertThat(asked.getValue()).containsExactly(new BasketPlanner.Item(10, 7L, false), new BasketPlanner.Item(11, 8L, true));
         verify(repo, org.mockito.Mockito.times(2)).save(any(Appointment.class));
     }
@@ -277,7 +277,7 @@ class CustomerBookingServiceTest {
                 seg(1, 11, 8, true, "10:30", "11:30")), LocalTime.of(10, 0), LocalTime.of(11, 30), false);
         BasketPlanner.Plan now = new BasketPlanner.Plan(List.of(seg(0, 10, 7, false, "10:00", "10:30"),
                 seg(1, 11, 9, true, "10:30", "11:30")), LocalTime.of(10, 0), LocalTime.of(11, 30), false);
-        when(planner.plan(any(), any(), any())).thenReturn(Optional.of(stale), Optional.of(now));
+        when(planner.plan(any(), any(), any(), any(), eq(true))).thenReturn(Optional.of(stale), Optional.of(now));
 
         Map<String, Object> resp = svc.createCart(EMAIL, cart(
                 new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
@@ -294,7 +294,7 @@ class CustomerBookingServiceTest {
     @Test
     void createCartRefusesWithSlotTakenWhenTheChainNoLongerFits() {
         stubCartServices();
-        when(planner.plan(any(), any(), any())).thenReturn(Optional.empty());
+        when(planner.plan(any(), any(), any(), any(), eq(true))).thenReturn(Optional.empty());
         assertThatThrownBy(() -> svc.createCart(EMAIL, cart(
                 new com.booksy.booking.dto.CartBookingItemRequest(10L, 7, null, null, null),
                 new com.booksy.booking.dto.CartBookingItemRequest(11L, 8, null, null, null))))
@@ -318,7 +318,7 @@ class CustomerBookingServiceTest {
         var items = (java.util.List<Map<String, Object>>) resp.get("items");
         assertThat(items.get(0)).containsEntry("startTime", "10:00").containsEntry("endTime", "10:45");
         assertThat(items.get(1)).containsEntry("startTime", "10:45").containsEntry("endTime", "11:45");
-        verify(planner, org.mockito.Mockito.never()).plan(any(), any(), any());
+        verify(planner, org.mockito.Mockito.never()).plan(any(), any(), any(), any(), eq(true));
     }
 
     @Test
@@ -882,5 +882,72 @@ class CustomerBookingServiceTest {
         org.mockito.ArgumentCaptor<Appointment> saved = org.mockito.ArgumentCaptor.forClass(Appointment.class);
         verify(repo).save(saved.capture());
         assertThat(saved.getValue().getBookingSource()).isEqualTo(stored);
+    }
+
+    @Test
+    void cancelVisitCancelsEveryLiveRowWithOneNotificationAndStoresTheReason() {
+        java.util.UUID visit = java.util.UUID.randomUUID();
+        Appointment a = owned("CONFIRMED");
+        a.setBusinessId(1);
+        a.setVisitId(visit);
+        Appointment b = owned("CONFIRMED");
+        b.setId(6L);
+        b.setBusinessId(1);
+        b.setVisitId(visit);
+        when(jdbc.queryForList(contains("status IN ('PENDING', 'CONFIRMED')"), eq(Long.class), any(Object[].class)))
+                .thenReturn(java.util.List.of(5L, 6L));
+        when(repo.findById(5L)).thenReturn(Optional.of(a));
+        when(repo.findById(6L)).thenReturn(Optional.of(b));
+        when(repo.findAllById(any())).thenReturn(java.util.List.of(a, b));
+
+        Map<String, Object> resp = svc.cancelVisit(EMAIL, visit, "Xəstələndim", "Xəstələndim");
+
+        assertThat(resp).containsEntry("status", "CANCELLED").containsEntry("visitId", visit.toString())
+                .containsEntry("cancelledSegments", 2);
+        assertThat(a.getStatus()).isEqualTo("CANCELLED");
+        assertThat(b.getStatus()).isEqualTo("CANCELLED");
+        assertThat(a.getCancelledBy()).isEqualTo("CUSTOMER");
+        assertThat(a.getCancellationReason()).isEqualTo("Xəstələndim");
+        assertThat(a.getCancellationNote()).isEqualTo("Xəstələndim");   // the salon reads the note
+        verify(notifications, org.mockito.Mockito.times(1)).bookingCancelled(any());
+    }
+
+    @Test
+    void cancelVisitOfSomeoneElsesOrAnUnknownVisitIs404() {
+        when(jdbc.queryForList(contains("status IN ('PENDING', 'CONFIRMED')"), eq(Long.class), any(Object[].class)))
+                .thenReturn(java.util.List.of());
+
+        assertThatThrownBy(() -> svc.cancelVisit(EMAIL, java.util.UUID.randomUUID(), null, null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+    }
+
+    @Test
+    void listForCustomerNumbersTheRowsOfAVisitInRunningOrderWhateverTheListOrder() {
+        java.util.UUID visit = java.util.UUID.randomUUID();
+        Appointment late = owned("CONFIRMED");
+        late.setId(8L);
+        late.setBusinessId(1);
+        late.setVisitId(visit);
+        late.setStartTime(LocalTime.of(11, 0));
+        Appointment early = owned("CONFIRMED");
+        early.setId(7L);
+        early.setBusinessId(1);
+        early.setVisitId(visit);
+        early.setStartTime(LocalTime.of(10, 0));
+        Appointment single = owned("CONFIRMED");
+        single.setId(9L);
+        single.setBusinessId(1);
+        when(repo.findByClientEmailOrderByAppointmentDateDescStartTimeDesc(EMAIL))
+                .thenReturn(List.of(late, early, single));   // the list is newest first
+
+        List<Map<String, Object>> rows = svc.listForCustomer(EMAIL);
+
+        Map<String, Object> rLate = rows.stream().filter(r -> visit.toString().equals(r.get("visitId"))
+                && "11:00".equals(r.get("startTime"))).findFirst().orElseThrow();
+        Map<String, Object> rEarly = rows.stream().filter(r -> visit.toString().equals(r.get("visitId"))
+                && "10:00".equals(r.get("startTime"))).findFirst().orElseThrow();
+        assertThat(rEarly).containsEntry("visitIndex", 0);
+        assertThat(rLate).containsEntry("visitIndex", 1);
+        assertThat(rows.stream().filter(r -> r.get("visitId") == null).findFirst().orElseThrow().get("visitIndex")).isNull();
     }
 }

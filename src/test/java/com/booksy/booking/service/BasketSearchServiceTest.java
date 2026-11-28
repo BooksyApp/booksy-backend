@@ -72,7 +72,7 @@ class BasketSearchServiceTest {
         visible(100, true);
         when(jdbc.queryForList(contains("allow_parallel"), eq(Boolean.class), anyLong())).thenReturn(List.of(false));
         when(planner.issues(any(), any())).thenReturn(List.of());
-        when(planner.plans(any(), any(), anyInt())).thenReturn(List.of(new BasketPlanner.Plan(List.of(
+        when(planner.plans(any(), any(), anyInt(), any(), eq(true))).thenReturn(List.of(new BasketPlanner.Plan(List.of(
                 new BasketPlanner.Segment(0, 11, 4, true, LocalTime.of(9, 0), LocalTime.of(9, 45)),
                 new BasketPlanner.Segment(1, 12, 5, false, LocalTime.of(9, 45), LocalTime.of(10, 45))),
                 LocalTime.of(9, 0), LocalTime.of(10, 45), false)));
@@ -92,9 +92,33 @@ class BasketSearchServiceTest {
         assertThat(rows.get(0).get("priceType")).isEqualTo("FIXED");
         assertThat(rows.get(1).get("price")).isEqualTo(new BigDecimal("40"));
         assertThat(rows.get(1).get("priceType")).isEqualTo("FROM");
+        assertThat(slots.get(0)).containsEntry("reordered", false);
         assertThat(rows).allSatisfy(r -> {
             assertThat(r.get("packageId")).isEqualTo(100L);
             assertThat(r.get("packageName")).isEqualTo("Dəst");
         });
+    }
+
+    @Test
+    void aSlotRunInAnotherOrderThanAskedIsFlaggedAndListsItsItemsInRunningOrder() {
+        // M-14: asked Hair(1) then Nails(2); the planner found a start only with Nails first.
+        List<BasketPlanner.Item> asked = List.of(new BasketPlanner.Item(1, null), new BasketPlanner.Item(2, null));
+        when(combos.expand(1L, asked)).thenReturn(ComboExpander.Expanded.plain(asked));
+        visible(1, true);
+        visible(2, true);
+        when(jdbc.queryForList(contains("allow_parallel"), eq(Boolean.class), anyLong())).thenReturn(List.of(false));
+        when(planner.issues(any(), any())).thenReturn(List.of());
+        when(planner.plans(any(), any(), anyInt(), any(), eq(true))).thenReturn(List.of(new BasketPlanner.Plan(List.of(
+                new BasketPlanner.Segment(1, 2, 8, true, LocalTime.of(9, 0), LocalTime.of(9, 30)),
+                new BasketPlanner.Segment(0, 1, 7, true, LocalTime.of(9, 30), LocalTime.of(10, 30))),
+                LocalTime.of(9, 0), LocalTime.of(10, 30), false)));
+        when(jdbc.queryForList(anyString(), eq(String.class), anyLong())).thenReturn(List.of("Name"));
+
+        Map<String, Object> out = search.slots(1, day, asked, null, false);
+
+        @SuppressWarnings("unchecked") List<Map<String, Object>> slots = (List<Map<String, Object>>) out.get("slots");
+        assertThat(slots.get(0)).containsEntry("reordered", true);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) slots.get(0).get("items");
+        assertThat(rows).extracting(r -> r.get("serviceId")).containsExactly(2L, 1L);
     }
 }

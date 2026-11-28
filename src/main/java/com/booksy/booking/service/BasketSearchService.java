@@ -39,6 +39,13 @@ public class BasketSearchService {
 
     public BasketPlanner planner() { return planner; }
 
+    /** The requested item each expanded item came from (a combo's steps share one): the planner moves those as a block. */
+    public static int[] groupsOf(ComboExpander.Expanded ex) {
+        int[] g = new int[ex.origins().size()];
+        for (int i = 0; i < g.length; i++) g[i] = ex.origins().get(i).index();
+        return g;
+    }
+
     public boolean parallelAllowed(long businessId) {
         List<Boolean> r = jdbc.queryForList(
                 "SELECT allow_parallel_services FROM businesses WHERE id = ?", Boolean.class, businessId);
@@ -147,7 +154,7 @@ public class BasketSearchService {
         out.put("allowParallel", ctx.parallelAllowed());
         Optional<LocalDate> nearest = Optional.empty();
         if (issues.isEmpty() && slots.isEmpty()) {
-            nearest = planner.nearestDate(ctx, items, date.plusDays(1), 21);
+            nearest = planner.nearestDate(ctx, items, date.plusDays(1), 21, groupsOf(ex), true);
         }
         out.put("nearestDate", nearest.map(LocalDate::toString).orElse(null));
         return out;
@@ -230,11 +237,12 @@ public class BasketSearchService {
     private List<Map<String, Object>> daySlots(BasketPlanner.Ctx ctx, ComboExpander.Expanded ex, Memo memo) {
         List<Item> items = ex.items();
         List<Map<String, Object>> slots = new ArrayList<>();
-        for (Plan p : planner.plans(ctx, items, 15)) {
+        for (Plan p : planner.plans(ctx, items, 15, groupsOf(ex), true)) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("startTime", p.start().toString());
             m.put("endTime", p.end().toString());
             m.put("parallel", p.parallel());
+            m.put("reordered", p.reordered());   // M-14: the items below are in the order they will run
             List<Map<String, Object>> rows = new ArrayList<>();
             for (Segment s : p.segments()) rows.add(segmentRow(s, memo, ex.origins().get(s.index())));
             m.put("items", rows);

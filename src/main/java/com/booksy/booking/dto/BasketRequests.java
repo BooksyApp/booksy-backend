@@ -17,14 +17,17 @@ public final class BasketRequests {
     public record Slots(
             @NotBlank String date,
             @NotEmpty @Size(max = 6) @Valid List<CartBookingItemRequest> items,
-            @Size(max = 64) String holderKey) {}
+            @Size(max = 64) String holderKey,
+            // m-12: public id of any booking of the visit being rescheduled; its rows count as free. Optional.
+            @Size(max = 64) String excludeBookingId) {}
 
     /** POST /api/public/studios/{studioId}/basket/slots/range: {@code days} (1..31) consecutive dates from {@code from}. */
     public record SlotsRange(
             @NotBlank String from,
             @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(31) int days,
             @NotEmpty @Size(max = 6) @Valid List<CartBookingItemRequest> items,
-            @Size(max = 64) String holderKey) {}
+            @Size(max = 64) String holderKey,
+            @Size(max = 64) String excludeBookingId) {}
 
     /** POST /api/customer/bookings/basket */
     public record Book(

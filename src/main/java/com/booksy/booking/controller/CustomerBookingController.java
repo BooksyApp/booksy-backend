@@ -185,7 +185,19 @@ public class CustomerBookingController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         return ResponseEntity.ok(customerBookings.cancel(auth.getName(), bookingRefs.resolve(id),
-                body != null ? body.reason() : null, body != null ? body.note() : null));
+                body != null ? body.reason() : null, body != null ? body.noteOrReason() : null));
+    }
+
+    /** M-11: POST /api/customer/bookings/visit/{visitId}/cancel: the whole visit at once. Body optional: {reason}. */
+    @PostMapping("/bookings/visit/{visitId}/cancel")
+    public ResponseEntity<Map<String, Object>> cancelMyVisit(
+            Authentication auth, @PathVariable java.util.UUID visitId,
+            @RequestBody(required = false) CancelRequest body) {
+        if (auth == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(customerBookings.cancelVisit(auth.getName(), visitId,
+                body != null ? body.reason() : null, body != null ? body.noteOrReason() : null));
     }
 
     /** POST /api/customer/bookings/{id}/late {minutes} — "running late": tells the salon and stores the note. */
@@ -225,5 +237,10 @@ public class CustomerBookingController {
     }
 
     /** Both optional: a customer who does not want to say why still gets to cancel. */
-    public record CancelRequest(String reason, String note) {}
+    public record CancelRequest(String reason, String note) {
+        /** The salon reads the note, so a bare reason is shown there too. */
+        String noteOrReason() {
+            return note != null && !note.isBlank() ? note : reason;
+        }
+    }
 }

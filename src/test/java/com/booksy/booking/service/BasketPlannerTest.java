@@ -226,4 +226,72 @@ class BasketPlannerTest {
         // the same Monday hours, so the search finds the next day with a free Nails master.
         assertThat(planner.nearestDate(ctx(false, Set.of()), items, day.plusDays(1), 21)).isPresent();
     }
+
+    // ---- M-14: the offered times do not depend on the order the services were ticked ----
+
+    @Test
+    void aStartTheGivenOrderCannotServeIsOfferedInTheOtherOrderAndFlaggedReordered() {
+        busy(8, 2, "10:00", "10:30");   // Nails master is taken right when Hair would end
+        List<Item> items = List.of(new Item(1, 7L), new Item(2, 8L));   // Hair, then Nails
+        assertThat(planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0))).isEmpty();   // old behaviour
+
+        Plan p = planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0), null, true).orElseThrow();
+
+        assertThat(p.reordered()).isTrue();
+        assertThat(p.segments()).extracting(s -> s.serviceId()).containsExactly(2L, 1L);   // running order
+        assertThat(p.segments()).extracting(s -> s.index()).containsExactly(1, 0);         // request index kept
+        assertThat(p.segments().get(0).start()).isEqualTo(LocalTime.of(9, 0));
+        assertThat(p.end()).isEqualTo(LocalTime.of(10, 30));
+        // the client may send the items in the order the slot showed: the same plan, now "given"
+        Plan again = planner.plan(ctx(false, Set.of()), List.of(items.get(1), items.get(0)), LocalTime.of(9, 0),
+                null, true).orElseThrow();
+        assertThat(again.reordered()).isFalse();
+        assertThat(again.segments()).extracting(s -> s.serviceId()).containsExactly(2L, 1L);
+        assertThat(again.start()).isEqualTo(p.start());
+        assertThat(again.end()).isEqualTo(p.end());
+    }
+
+    @Test
+    void theGivenOrderWinsWheneverItFits() {
+        List<Item> items = List.of(new Item(1, 7L), new Item(2, 8L));
+        Plan p = planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0), null, true).orElseThrow();
+        assertThat(p.reordered()).isFalse();
+        assertThat(p.segments()).extracting(s -> s.serviceId()).containsExactly(1L, 2L);
+    }
+
+    @Test
+    void aWholeSlotListWithReorderOffersAtLeastEveryStartTheGivenOrderOffers() {
+        busy(8, 2, "10:00", "10:30");
+        List<Item> items = List.of(new Item(1, 7L), new Item(2, 8L));
+        List<Plan> plain = planner.plans(ctx(false, Set.of()), items, 15);
+        List<Plan> flexible = planner.plans(ctx(false, Set.of()), items, 15, null, true);
+        assertThat(flexible).extracting(Plan::start).containsAll(plain.stream().map(Plan::start).toList());
+        assertThat(flexible.size()).isGreaterThan(plain.size());
+        // starts the given order serves are unchanged
+        for (Plan q : plain) assertThat(flexible).contains(q);
+    }
+
+    @Test
+    void aComboStaysOneBlockInItsOwnOrderWhenTheOthersAreReordered() {
+        busy(8, 2, "10:15", "10:45");   // Nails master busy right after Hair + Brows
+        // items: Hair(7) + Brows(7) are one combo (group 0, in that order), Nails(8) is group 1
+        List<Item> items = List.of(new Item(1, 7L), new Item(3, 7L), new Item(2, 8L));
+        int[] groups = {0, 0, 1};
+        assertThat(planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0), groups, false)).isEmpty();
+
+        Plan p = planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0), groups, true).orElseThrow();
+
+        assertThat(p.segments()).extracting(s -> s.serviceId()).containsExactly(2L, 1L, 3L);   // Nails, then the combo
+        assertThat(p.reordered()).isTrue();
+        // never split: the combo's two steps are adjacent and keep Hair before Brows
+        assertThat(p.segments().get(1).end()).isEqualTo(p.segments().get(2).start());
+    }
+
+    @Test
+    void moreThanFourBlocksKeepOnlyTheGivenOrder() {
+        // five single-service blocks: no permutations are tried (cost guard), so an unfittable order stays unfittable
+        busy(8, 2, "10:00", "10:30");
+        List<Item> items = List.of(new Item(1, 7L), new Item(2, 8L), new Item(3, 7L), new Item(3, 8L), new Item(3, 7L));
+        assertThat(planner.plan(ctx(false, Set.of()), items, LocalTime.of(9, 0), null, true)).isEmpty();
+    }
 }
