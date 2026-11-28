@@ -150,13 +150,14 @@ public class LooksService {
         return page(rows, limit, cursor);
     }
 
-    /** The look with the most bookings this week, or 404 when there is none. */
+    /** The look with the most bookings in the last 7 days, or null when no look was booked (the home shows nothing then). */
     public Map<String, Object> weeklyTop() {
         List<Row> rows = new ArrayList<>(jdbc.query(SELECT + " WHERE l.status = 'APPROVED' AND " + LISTED
                 + " ORDER BY l.created_at DESC LIMIT " + CANDIDATES, (rs, i) -> map(rs, false)));
-        return rows.stream().max(Comparator.comparingInt(Row::weekly)
+        return rows.stream().filter(r -> r.weekly() > 0)
+                .max(Comparator.comparingInt(Row::weekly)
                         .thenComparing(Row::createdAt, Comparator.nullsFirst(Comparator.naturalOrder())))
-                .map(Row::json).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .map(Row::json).orElse(null);
     }
 
     public Map<String, Object> one(UUID publicId) {

@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,9 +36,12 @@ public class PublicLooksController {
         return looks.feed(mode != null && !mode.isBlank() ? mode : feed, category, lat, lng, limit, cursor);
     }
 
+    /** The most-booked look of the last 7 days; 200 with the JSON {@code null} when no look was booked. */
     @GetMapping("/looks/weekly-top")
-    public Map<String, Object> weeklyTop() {
-        return looks.weeklyTop();
+    public ResponseEntity<Object> weeklyTop() {
+        Map<String, Object> top = looks.weeklyTop();
+        if (top != null) return ResponseEntity.ok(top);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body("null");
     }
 
     @GetMapping("/looks/{id}")
