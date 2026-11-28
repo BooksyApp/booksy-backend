@@ -270,7 +270,7 @@ app:
   uploads:
     dir: ${UPLOADS_DIR:./uploads}   # prod: a Docker volume (deploy/docker-compose.prod.yml)
   hub-url: ${HUB_URL:https://business.getbooqi.tech}
-  site-url: ${SITE_URL:https://srv1946733.hstgr.cloud}
+  site-url: ${SITE_URL:https://getbooqi.tech}
   customer-web-url: ${CUSTOMER_WEB_URL:https://getbooqi.tech}   # FG-W4-02: consent form links in emails
   oauth:
     google-client-ids: ${GOOGLE_CLIENT_IDS:}

@@ -199,8 +199,13 @@ public class EmailTemplateService {
 
     /** The event's name when it carries one, else the booking's own ("TBD" / "us" read badly). */
     private String staffOf(BookingNotificationEvent e, Locale l) {
-        if (e.staffName() != null && !e.staffName().isBlank()) return e.staffName();
         Facts f = facts(e.bookingId());
+        // m-17: a visit with several masters names each one, not just the first.
+        List<String> masters = visit(f).stream()
+                .filter(v -> !"CANCELLED".equalsIgnoreCase(v.status()))
+                .map(VisitItem::staff).filter(n -> n != null && !n.isBlank()).distinct().toList();
+        if (masters.size() > 1) return String.join(" · ", masters);
+        if (e.staffName() != null && !e.staffName().isBlank()) return e.staffName();
         return f != null && f.staffName() != null ? f.staffName() : tbd(l);
     }
 
@@ -358,7 +363,7 @@ public class EmailTemplateService {
                 e.clientName(),
                 e.serviceName(),
                 staffOf(e, l),
-                e.appointmentDate(),
+                subjectDate(e.appointmentDate(), l),
                 e.startTime(),
                 e.endTime(),
                 money(e),

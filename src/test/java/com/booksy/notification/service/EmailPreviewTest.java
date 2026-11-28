@@ -35,6 +35,7 @@ class EmailPreviewTest {
     static final class FakeJdbc extends JdbcTemplate {
         String userLocale;
         boolean cancelledItem;
+        String secondMaster;
 
         @Override
         public List<Map<String, Object>> queryForList(String sql, Object... args) {
@@ -51,7 +52,8 @@ class EmailPreviewTest {
                             "price", new BigDecimal("20.00"), "status", "CANCELLED", "staff_name", "Leyla"));
                 }
                 out.add(row("service_name", "Saç boyama", "start_time", LocalTime.of(11, 30), "end_time", LocalTime.of(12, 30),
-                        "price", new BigDecimal("60.50"), "status", "CONFIRMED", "staff_name", "Nigar"));
+                        "price", new BigDecimal("60.50"), "status", "CONFIRMED",
+                        "staff_name", secondMaster != null ? secondMaster : "Nigar"));
                 return out;
             }
             if (sql.contains("FROM appointments a JOIN businesses")) {
@@ -115,6 +117,24 @@ class EmailPreviewTest {
         assertThat(html).doesNotContain("{0}").doesNotContain("{1}").doesNotContain("{2}").doesNotContain("null")
                 .contains("brand/email-logo.png").contains("support@getbooqi.tech").doesNotContain("Tone");
         assertThat(text).doesNotContain("{0}").doesNotContain("{1}");
+    }
+
+    /** m-17: a two-master visit names both masters, and the plain-text date is human, not ISO. */
+    @Test
+    void confirmedTextListsEveryMasterAndUsesAHumanDate() {
+        FakeJdbc jdbc = new FakeJdbc();
+        jdbc.userLocale = "az";
+        jdbc.secondMaster = "Leyla";
+        EmailTemplateService s = service(jdbc);
+        BookingNotificationEvent e = new BookingNotificationEvent(1L, "BOOKING_CONFIRMED", "aysel@example.test",
+                "Aysel", null, "Saç kəsimi + Saç boyama", "Nigar", "Bakı Studio", "2026-11-30", "10:00", "12:30",
+                new BigDecimal("85.50"), "az", null, null, null, null, null, null, null);
+        String body = s.bookingConfirmedBody(e);
+        assertThat(body).contains("Usta: Nigar · Leyla").contains("Tarix: 30 noyabr").doesNotContain("2026-11-30");
+
+        // one master (same name on both parts) stays a single name
+        jdbc.secondMaster = null;
+        assertThat(service(jdbc).bookingConfirmedBody(e)).contains("Usta: Nigar\n");
     }
 
     @Test
