@@ -209,11 +209,16 @@ public class NotificationService {
         }
         // #211: don't send the same booking event twice within the dedup window
         // (Stripe/webhook retries, double submits).
-        if (event.bookingId() != null && dedupWindowMinutes > 0
+        // A time change is a new fact each time: a second change minutes after the first (customer moved it,
+        // then the salon moved it again) must still reach the customer. Only a double submit, within a minute, is a duplicate.
+        boolean timeChange = event.eventType() != null && (event.eventType().startsWith("BOOKING_RESCHEDULED")
+                || event.eventType().startsWith("BOOKING_UPDATED") || event.eventType().startsWith("BOOKING_VISIT_CHANGED"));
+        long dedupMinutes = timeChange ? Math.min(dedupWindowMinutes, 1) : dedupWindowMinutes;
+        if (event.bookingId() != null && dedupMinutes > 0
                 && logRepository.countRecentSent(event.bookingId(), event.eventType(),
-                        java.time.LocalDateTime.now().minusMinutes(dedupWindowMinutes)) > 0) {
+                        java.time.LocalDateTime.now().minusMinutes(dedupMinutes)) > 0) {
             log.info("Duplicate {} notification for booking {} within {}m — skipping",
-                    event.eventType(), event.bookingId(), dedupWindowMinutes);
+                    event.eventType(), event.bookingId(), dedupMinutes);
             return new NotificationResult(true, "Duplicate suppressed");
         }
 
