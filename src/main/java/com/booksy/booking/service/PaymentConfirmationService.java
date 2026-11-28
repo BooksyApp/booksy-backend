@@ -144,9 +144,10 @@ public class PaymentConfirmationService {
                     rs -> rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null, id);
             java.time.LocalDate salonToday = java.time.LocalDate.now(salonZone(businessId));
             if (visitDay != null && visitDay.isAfter(salonToday)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                // V-05: a stable code ("visitDate" says which day) so the apps show their own wording.
+                throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
                         "This visit is on " + visitDay + ". Take payment on the day of the visit, "
-                                + "or reschedule or cancel it.");
+                                + "or reschedule or cancel it.", "VISIT_NOT_TODAY");
             }
         }
         for (Long id : apptIds) {
