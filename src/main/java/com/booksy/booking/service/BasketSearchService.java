@@ -140,12 +140,18 @@ public class BasketSearchService {
     }
 
     public Map<String, Object> slots(long businessId, LocalDate date, List<Item> asked, String holderKey, boolean vip) {
+        return slots(businessId, date, asked, holderKey, vip, false);
+    }
+
+    /** {@code team}: the caller is the salon's own owner/staff, for whom "online booking off" does not apply. */
+    public Map<String, Object> slots(long businessId, LocalDate date, List<Item> asked, String holderKey, boolean vip,
+                                     boolean team) {
         Memo memo = new Memo();
         ComboExpander.Expanded ex = combos.expand(businessId, asked);
         List<Item> items = ex.items();
         boolean parallel = parallelAllowed(businessId);
         BasketPlanner.Ctx ctx = ctx(businessId, date, holderKey, vip, Set.of(), parallel, memo);
-        List<Map<String, Object>> issues = issues(ctx, asked, ex, memo);
+        List<Map<String, Object>> issues = issues(ctx, asked, ex, memo, team);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("date", date.toString());
         out.put("issues", issues);
@@ -167,12 +173,17 @@ public class BasketSearchService {
      */
     public Map<String, Object> slotsRange(long businessId, LocalDate from, int days, List<Item> asked,
                                           String holderKey, boolean vip) {
+        return slotsRange(businessId, from, days, asked, holderKey, vip, false);
+    }
+
+    public Map<String, Object> slotsRange(long businessId, LocalDate from, int days, List<Item> asked,
+                                          String holderKey, boolean vip, boolean team) {
         Memo memo = new Memo();
         ComboExpander.Expanded ex = combos.expand(businessId, asked);
         List<Item> items = ex.items();
         boolean parallel = parallelAllowed(businessId);
         BasketPlanner.Ctx first = ctx(businessId, from, holderKey, vip, Set.of(), parallel, memo);
-        List<Map<String, Object>> issues = issues(first, asked, ex, memo);
+        List<Map<String, Object>> issues = issues(first, asked, ex, memo, team);
         List<Map<String, Object>> out = new ArrayList<>();
         for (int d = 0; d < days; d++) {
             LocalDate date = from.plusDays(d);
@@ -191,10 +202,11 @@ public class BasketSearchService {
     }
 
     private List<Map<String, Object>> issues(BasketPlanner.Ctx ctx, List<Item> asked, ComboExpander.Expanded ex,
-                                             Memo memo) {
+                                             Memo memo, boolean team) {
         List<Map<String, Object>> issues = new ArrayList<>();
         // m-11: a service with online booking OFF is refused here exactly as the cart refuses it.
-        for (int i = 0; i < asked.size(); i++) {
+        // The salon's own team books it by hand (walk-in, reschedule), so for them it is not an issue.
+        for (int i = 0; i < asked.size() && !team; i++) {
             List<Boolean> visible = jdbc.queryForList(
                     "SELECT COALESCE(is_visible, true) FROM services WHERE id = ? AND business_id = ?",
                     Boolean.class, asked.get(i).serviceId(), ctx.businessId());

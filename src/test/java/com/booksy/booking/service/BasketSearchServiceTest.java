@@ -48,6 +48,18 @@ class BasketSearchServiceTest {
     }
 
     @Test
+    void theSalonsOwnTeamIsNotStoppedByOnlineBookingOff() {
+        List<BasketPlanner.Item> items = List.of(new BasketPlanner.Item(5, null));
+        when(combos.expand(1L, items)).thenReturn(ComboExpander.Expanded.plain(items));
+        visible(5, false);
+        when(jdbc.queryForList(contains("allow_parallel"), eq(Boolean.class), anyLong())).thenReturn(List.of(false));
+
+        Map<String, Object> out = search.slots(1, day, items, null, true, true);
+
+        assertThat((List<?>) out.get("issues")).isEmpty();
+    }
+
+    @Test
     void comboWithNoStepsIsAnIssueNotWrongSlots() {
         List<BasketPlanner.Item> items = List.of(new BasketPlanner.Item(100, null));
         when(combos.expand(1L, items)).thenReturn(new ComboExpander.Expanded(List.of(), List.of(),

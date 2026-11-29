@@ -35,7 +35,8 @@ public class PublicBasketController {
             @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
             @RequestBody @Valid BasketRequests.Slots body,
             Authentication auth) {
-        boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
+        boolean team = auth != null && auth.isAuthenticated() && clientService.isTeamMember(studioId, auth.getName());
+        boolean vip = team || (auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName()));
         List<BasketPlanner.Item> items = body.items().stream()
                 .map(i -> new BasketPlanner.Item(i.serviceId(),
                         i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
@@ -44,7 +45,7 @@ public class PublicBasketController {
         if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
         try {
             return search.slots(studioId, com.booksy.util.TimeParsing.parseDate(body.date(), "date"), items,
-                    body.holderKey(), vip);
+                    body.holderKey(), vip, team);
         } finally {
             if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
         }
@@ -56,7 +57,8 @@ public class PublicBasketController {
             @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId,
             @RequestBody @Valid BasketRequests.SlotsRange body,
             Authentication auth) {
-        boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
+        boolean team = auth != null && auth.isAuthenticated() && clientService.isTeamMember(studioId, auth.getName());
+        boolean vip = team || (auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName()));
         List<BasketPlanner.Item> items = body.items().stream()
                 .map(i -> new BasketPlanner.Item(i.serviceId(),
                         i.staffId() == null || i.staffId() <= 0 ? null : i.staffId().longValue()))
@@ -65,7 +67,7 @@ public class PublicBasketController {
         if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.set(own);
         try {
             return search.slotsRange(studioId, com.booksy.util.TimeParsing.parseDate(body.from(), "from"), body.days(),
-                    items, body.holderKey(), vip);
+                    items, body.holderKey(), vip, team);
         } finally {
             if (!own.isEmpty()) com.booksy.booking.service.AvailabilityCalculationService.IGNORED_APPOINTMENTS.remove();
         }
