@@ -885,13 +885,14 @@ public class PublicStudioService {
     /** B-05: the steps of a combo, in order, for the public profile. */
     private List<Map<String, Object>> comboSteps(long comboServiceId) {
         return jdbcTemplate.query(
-                "SELECT st.step_service_id, sv.name, sv.duration FROM visit_package_steps st "
+                "SELECT st.step_service_id, sv.name, sv.duration, st.gap_after_minutes FROM visit_package_steps st "
                         + "JOIN services sv ON sv.id = st.step_service_id WHERE st.package_service_id = ? ORDER BY st.position",
                 (r, n) -> {
                     Map<String, Object> m = new java.util.LinkedHashMap<>();
                     m.put("serviceId", r.getLong("step_service_id"));
                     m.put("name", r.getString("name"));
                     m.put("durationMinutes", r.getInt("duration"));
+                    m.put("gapAfterMinutes", r.getInt("gap_after_minutes"));   // V416: wait before the next step
                     return m;
                 }, comboServiceId);
     }

@@ -49,5 +49,18 @@ public record ServiceCreateRequest(
     // FG-W6-01: -1 = inherit the business default, 0 = none, 1-99 = deposit %, 100 = full prepay; null = untouched.
     @jakarta.validation.constraints.DecimalMin("-1") @jakarta.validation.constraints.DecimalMax("100") BigDecimal depositPercent,
     // M-02: upper end of a RANGE price (price = the lower end); only with priceType RANGE, never below price.
-    @PositiveOrZero(message = "priceMax cannot be negative") BigDecimal priceMax
-) {}
+    @PositiveOrZero(message = "priceMax cannot be negative") BigDecimal priceMax,
+    // salon-hub combo form (serviceType COMBO): the services in order (null = leave the steps alone, empty =
+    // no longer a combo) and the minutes to wait after each one (timeBetweenMinutes[i] after service i).
+    @IdOf(PublicIdKind.SERVICE) @Size(max = 10) List<Long> comboServiceIds,
+    @Size(max = 10) List<@jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(720) Integer> timeBetweenMinutes
+) {
+    /** The same request with the business taken from the URL path. */
+    public ServiceCreateRequest withBusinessId(Long id) {
+        return new ServiceCreateRequest(id, categoryId, name, description, durationMinutes, price, serviceType, color,
+                imageUrl, priceType, staffIds, isVisible, mobileService, virtualAppointment, bookingInterval,
+                paddingBefore, paddingAfter, processingDuring, processingAfter, availableFrom, availableTo,
+                resourceTypeId, isClass, maxParticipants, questions, messageToClient, parallelClients, taxRate,
+                staffOverrides, travelFee, serviceArea, depositPercent, priceMax, comboServiceIds, timeBetweenMinutes);
+    }
+}

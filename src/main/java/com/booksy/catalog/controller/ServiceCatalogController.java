@@ -139,17 +139,7 @@ public class ServiceCatalogController {
     @ResponseStatus(HttpStatus.CREATED)
     public ServiceDto createServiceForBusiness(@PathVariable Long businessId,
                                                 @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
-        ServiceCreateRequest withBiz = request.businessId() != null ? request
-                : new ServiceCreateRequest(businessId, request.categoryId(), request.name(),
-                        request.description(), request.durationMinutes(), request.price(), request.serviceType(),
-                        request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
-                        request.isVisible(), request.mobileService(), request.virtualAppointment(),
-                        request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
-                        request.processingDuring(), request.processingAfter(),
-                        request.availableFrom(), request.availableTo(), request.resourceTypeId(),
-                        request.isClass(), request.maxParticipants(),
-                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
-                        request.travelFee(), request.serviceArea(), request.depositPercent(), request.priceMax());
+        ServiceCreateRequest withBiz = request.businessId() != null ? request : request.withBusinessId(businessId);
         return catalogService.createService(withBiz);
     }
 
@@ -164,17 +154,7 @@ public class ServiceCatalogController {
                                                 @PathVariable Long businessId,
                                                 @jakarta.validation.Valid @RequestBody ServiceCreateRequest request) {
         // Merge path businessId into request so the service layer can validate ownership
-        ServiceCreateRequest withBiz = new ServiceCreateRequest(
-                businessId, request.categoryId(), request.name(),
-                request.description(), request.durationMinutes(), request.price(), request.serviceType(),
-                request.color(), request.imageUrl(), request.priceType(), request.staffIds(),
-                request.isVisible(), request.mobileService(), request.virtualAppointment(),
-                request.bookingInterval(), request.paddingBefore(), request.paddingAfter(),
-                request.processingDuring(), request.processingAfter(),
-                        request.availableFrom(), request.availableTo(), request.resourceTypeId(),
-                        request.isClass(), request.maxParticipants(),
-                        request.questions(), request.messageToClient(), request.parallelClients(), request.taxRate(), request.staffOverrides(),
-                        request.travelFee(), request.serviceArea(), request.depositPercent(), request.priceMax());
+        ServiceCreateRequest withBiz = request.withBusinessId(businessId);
         return catalogService.updateService(id, withBiz);
     }
 

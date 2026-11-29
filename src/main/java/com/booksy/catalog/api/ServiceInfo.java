@@ -2,7 +2,7 @@ package com.booksy.catalog.api;
 
 /**
  * Scheduling-relevant view of a catalog service. All time values are minutes.
- * {@code bookingInterval} 0 means "step by duration".
+ * {@code bookingInterval}: minutes between offered start times for this service; 0 = the salon's own step.
  */
 public record ServiceInfo(
         long id,

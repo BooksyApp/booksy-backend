@@ -41,7 +41,16 @@ public class BasketPlanner {
      * One service of the basket. {@code staffId} null = "any". {@code auto}: the master was chosen by the system
      * (an "any" item, or one the app pinned to the master the slot list assigned), stored as auto-assigned.
      */
-    public record Item(long serviceId, Long staffId, boolean auto) {
+    public record Item(long serviceId, Long staffId, boolean auto, int gapBefore) {
+        /** {@code gapBefore}: a combo step's required wait after the previous step (V416), 0 otherwise. */
+        public Item {
+            gapBefore = Math.max(0, gapBefore);
+        }
+
+        public Item(long serviceId, Long staffId, boolean auto) {
+            this(serviceId, staffId, auto, 0);
+        }
+
         public Item(long serviceId, Long staffId) {
             this(serviceId, staffId, staffId == null);
         }
@@ -97,7 +106,7 @@ public class BasketPlanner {
         List<Plan> out = new ArrayList<>();
         // The salon's own grid (step + opening-time anchor); the caller's step is ignored so the basket
         // offers exactly the start times a single service would.
-        com.booksy.booking.availability.SlotEngine.Grid grid = availability.grid((int) ctx.businessId(), ctx.date());
+        com.booksy.booking.availability.SlotEngine.Grid grid = gridFor(ctx, items);
         for (int m = grid.firstAtOrAfter(0); m < 24 * 60; m += grid.step()) {
             assign(ctx, items, groups, reorder, LocalTime.of(m / 60, m % 60), lookup).ifPresent(out::add);
         }
@@ -111,8 +120,17 @@ public class BasketPlanner {
 
     public Optional<Plan> plan(Ctx ctx, List<Item> items, LocalTime start, int[] groups, boolean reorder) {
         int m = start.getHour() * 60 + start.getMinute();
-        if (!availability.grid((int) ctx.businessId(), ctx.date()).on(m)) return Optional.empty();   // off the salon grid
+        if (items.isEmpty() || !gridFor(ctx, items).on(m)) return Optional.empty();   // off the grid
         return assign(ctx, items, groups, reorder, start, new Lookup(ctx));
+    }
+
+    /**
+     * The basket's start grid: the first service's own booking interval when it has one, else the salon's step,
+     * so a one-service basket offers exactly what that service's slot list offers.
+     */
+    private com.booksy.booking.availability.SlotEngine.Grid gridFor(Ctx ctx, List<Item> items) {
+        return items.isEmpty() ? availability.grid((int) ctx.businessId(), ctx.date())
+                : availability.grid((int) ctx.businessId(), ctx.date(), items.get(0).serviceId());
     }
 
     /** First day from {@code from} (inclusive) within {@code days} on which the chain fits. */
@@ -209,6 +227,10 @@ public class BasketPlanner {
 
                     public int padBefore(int step) {
                         return lookup.pad(items.get(step).serviceId());
+                    }
+
+                    public int gapBefore(int step) {
+                        return items.get(step).gapBefore();
                     }
 
                     public boolean free(int step, long staffId, int from) {

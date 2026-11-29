@@ -35,6 +35,8 @@ public class VisitPackageService {
 
     static final int MAX_STEPS = 10;
     static final int MAX_PARTY = 6;
+    /** Longest "time between services" after one step (V416 check constraint). */
+    static final int MAX_GAP = 720;
 
     private final JdbcTemplate jdbc;
     private final PublicIds publicIds;
@@ -62,7 +64,7 @@ public class VisitPackageService {
 
     private Map<String, Object> describe(long serviceId, int maxParty) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT st.position, st.step_service_id, st.staff_id, st.parallel, sv.name AS service_name, "
+                "SELECT st.position, st.step_service_id, st.staff_id, st.parallel, st.gap_after_minutes, sv.name AS service_name, "
                 + "sv.duration, " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE.replace("s.", "sv.")
                 + " AS price, sf.name AS staff_name "
                 + "FROM visit_package_steps st JOIN services sv ON sv.id = st.step_service_id "
@@ -82,11 +84,14 @@ public class VisitPackageService {
         int groupStart = 0;
         int groupEnd = 0;
         int index = 0;
+        int gapBefore = 0;   // the previous step's "time between services"
         for (Map<String, Object> r : rows) {
             boolean parallel = index > 0 && Boolean.TRUE.equals(r.get("parallel"));
             int minutes = r.get("duration") instanceof Number n && n.intValue() > 0 ? n.intValue() : 60;
-            if (!parallel) groupStart = groupEnd;
+            int gapAfter = gapOf(r.get("gap_after_minutes"));
+            if (!parallel) groupStart = groupEnd + (index > 0 ? gapBefore : 0);
             groupEnd = Math.max(groupEnd, groupStart + minutes);
+            gapBefore = gapAfter;
             BigDecimal p = r.get("price") instanceof BigDecimal b ? b : BigDecimal.ZERO;
             price = price.add(p);
             Map<String, Object> step = new LinkedHashMap<>();
@@ -98,6 +103,8 @@ public class VisitPackageService {
             step.put("staffName", r.get("staff_name"));
             step.put("parallel", parallel);
             step.put("durationMinutes", minutes);
+            step.put("gapAfterMinutes", gapAfter);
+            step.put("offsetMinutes", groupStart);
             step.put("price", p);
             steps.add(step);
             index++;
@@ -162,7 +169,8 @@ public class VisitPackageService {
                 }
             }
             boolean parallel = pos > 0 && Boolean.TRUE.equals(st.get("parallel"));
-            rows.add(new Object[] {serviceId, pos, stepService, staff, parallel});
+            int gap = requireGap(st.get("gapAfterMinutes"));
+            rows.add(new Object[] {serviceId, pos, stepService, staff, parallel, gap});
             seen.add(stepService);
             pos++;
         }
@@ -171,9 +179,92 @@ public class VisitPackageService {
                 + "ON CONFLICT (service_id) DO UPDATE SET max_party_size = EXCLUDED.max_party_size", serviceId, party);
         for (Object[] r : rows) {
             jdbc.update("INSERT INTO visit_package_steps (package_service_id, position, step_service_id, staff_id, "
-                    + "parallel) VALUES (?, ?, ?, ?, ?)", r);
+                    + "parallel, gap_after_minutes) VALUES (?, ?, ?, ?, ?, ?)", r);
         }
         return describe(serviceId, party);
+    }
+
+    /**
+     * salon-hub's combo form ({@code serviceType COMBO} with {@code comboServiceIds} and {@code timeBetweenMinutes}
+     * on the ordinary service create / update): the services in order and the minutes to wait after each one
+     * ({@code gaps[i]} after step i; missing = 0). A step that keeps its service at the same position keeps its
+     * specialist and parallel flag, and the party size is kept, so the business app's richer package settings
+     * survive a save from the hub. {@code serviceIds} null = leave the steps alone; empty = no longer a combo.
+     */
+    @Transactional
+    public void saveFromServiceForm(long businessId, long serviceId, List<Long> serviceIds, List<Integer> gaps) {
+        if (serviceIds == null) return;
+        List<Map<String, Object>> old = jdbc.queryForList(
+                "SELECT position, step_service_id, staff_id, parallel FROM visit_package_steps "
+                + "WHERE package_service_id = ? ORDER BY position", serviceId);
+        List<Integer> party = jdbc.queryForList("SELECT max_party_size FROM visit_packages WHERE service_id = ?",
+                Integer.class, serviceId);
+        List<Map<String, Object>> steps = new ArrayList<>();
+        for (int i = 0; i < serviceIds.size(); i++) {
+            Long sid = serviceIds.get(i);
+            Map<String, Object> st = new LinkedHashMap<>();
+            st.put("serviceId", sid);
+            if (i < old.size() && sid != null
+                    && ((Number) old.get(i).get("step_service_id")).longValue() == sid) {
+                st.put("staffId", old.get(i).get("staff_id") instanceof Number n ? n.longValue() : null);
+                st.put("parallel", old.get(i).get("parallel"));
+            }
+            Integer gap = gaps != null && i < gaps.size() ? gaps.get(i) : null;
+            st.put("gapAfterMinutes", i == serviceIds.size() - 1 || gap == null ? 0 : gap);
+            steps.add(st);
+        }
+        save(businessId, serviceId, party.isEmpty() ? null : party.get(0), steps);
+    }
+
+    /**
+     * salon-hub's {@code GET /services/{id}/combo-items}: one row per step, in order, with the wait after it.
+     * Empty when the service is not a combo.
+     */
+    public List<Map<String, Object>> comboItems(long serviceId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT st.id, st.position, st.step_service_id, st.gap_after_minutes, sv.name "
+                + "FROM visit_package_steps st JOIN services sv ON sv.id = st.step_service_id "
+                + "WHERE st.package_service_id = ? ORDER BY st.position", serviceId);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (rows.isEmpty()) return out;
+        List<Long> ids = new ArrayList<>();
+        for (Map<String, Object> r : rows) ids.add(((Number) r.get("step_service_id")).longValue());
+        Map<Long, UUID> pub = publicIds.toPublicAll(PublicIdKind.SERVICE, ids);
+        UUID combo = publicIds.toPublic(PublicIdKind.SERVICE, serviceId);
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", ((Number) r.get("id")).longValue());
+            m.put("comboServiceId", combo);
+            m.put("serviceId", pub.get(((Number) r.get("step_service_id")).longValue()));
+            m.put("serviceName", r.get("name"));
+            m.put("displayOrder", ((Number) r.get("position")).intValue());
+            m.put("timeBetweenMinutes", gapOf(r.get("gap_after_minutes")));
+            out.add(m);
+        }
+        return out;
+    }
+
+    static int gapOf(Object raw) {
+        return raw instanceof Number n ? Math.max(0, n.intValue()) : 0;
+    }
+
+    static int requireGap(Object raw) {
+        if (raw == null) return 0;
+        int g;
+        if (raw instanceof Number n) {
+            g = n.intValue();
+        } else {
+            try {
+                g = Integer.parseInt(String.valueOf(raw).trim());
+            } catch (NumberFormatException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "gapAfterMinutes must be a whole number");
+            }
+        }
+        if (g < 0 || g > MAX_GAP) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "gapAfterMinutes must be between 0 and " + MAX_GAP);
+        }
+        return g;
     }
 
     private void requireOwned(long businessId, long serviceId) {

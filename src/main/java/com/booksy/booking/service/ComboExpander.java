@@ -61,7 +61,8 @@ public class ComboExpander {
                 continue;
             }
             for (PackagePlanner.Step s : def.steps()) {
-                items.add(new BasketPlanner.Item(s.serviceId(), s.staffId(), s.staffId() == null));
+                // V416: the salon's "time between services" travels with the step, so the chain waits for it.
+                items.add(new BasketPlanner.Item(s.serviceId(), s.staffId(), s.staffId() == null, s.gapBefore()));
                 origins.add(new Origin(i, def.packageServiceId(), def.name(), s.index()));
             }
         }

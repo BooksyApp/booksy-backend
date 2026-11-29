@@ -33,6 +33,9 @@ public class ServiceCatalogService {
     private final AddonRepository addonRepository;
     private final QuickSaleItemRepository quickSaleItemRepository;
     private final com.booksy.staff.api.StaffDirectoryApi staffDirectory;   // #268
+    /** Combo steps from salon-hub's combo form; optional so unit tests can build the service without it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VisitPackageService visitPackages;
 
     @Transactional(readOnly = true)
     public ServiceDto getServiceById(Long id) {
@@ -119,6 +122,7 @@ public class ServiceCatalogService {
         ServiceEntity saved = serviceRepository.save(entity);
         syncStaffAssignments(saved.getId(), req.staffIds());
         applyStaffOverrides(saved.getId(), req.staffOverrides());
+        saveComboSteps(saved, req);
         return toDto(saved);
     }
 
@@ -224,6 +228,7 @@ public class ServiceCatalogService {
         ServiceEntity saved = serviceRepository.save(entity);   // #93: @LastModifiedDate handles updatedAt
         syncStaffAssignments(saved.getId(), req.staffIds());
         applyStaffOverrides(saved.getId(), req.staffOverrides());
+        saveComboSteps(saved, req);
         return toDto(saved);
     }
 
@@ -440,12 +445,21 @@ public class ServiceCatalogService {
         return toDtos(serviceRepository.findByCategoryIdAndIsActiveTrue(categoryId));
     }
 
-    // ── Combo items (stub — returns staff assignments reused as placeholder) ──
-    // The services table has no combo relationship yet; return an empty list
-    // so the frontend can render without 404.
+    // ── Combo items (salon-hub combo form) ──
+    /** The combo's steps in order with the wait after each ({@code visit_package_steps}); empty for a plain service. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getComboItems(Long serviceId) {
-        return List.of();
+        return visitPackages == null ? List.of() : visitPackages.comboItems(serviceId);
+    }
+
+    /**
+     * salon-hub sends a combo as an ordinary service with {@code comboServiceIds} / {@code timeBetweenMinutes};
+     * they become the package steps the slot engine plans with (they used to be dropped).
+     */
+    private void saveComboSteps(ServiceEntity saved, ServiceCreateRequest req) {
+        if (visitPackages == null || req.comboServiceIds() == null) return;
+        visitPackages.saveFromServiceForm(saved.getBusinessId(), saved.getId(), req.comboServiceIds(),
+                req.timeBetweenMinutes());
     }
 
     // ── Addons ────────────────────────────────────────────────────────────────

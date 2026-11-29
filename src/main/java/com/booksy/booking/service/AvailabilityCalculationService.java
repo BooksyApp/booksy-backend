@@ -269,6 +269,23 @@ public class AvailabilityCalculationService {
     }
 
     /**
+     * The start-time grid for one service: the service's own booking interval when it has one
+     * ({@code services.booking_interval} > 0, salon-hub "Booking interval"), else the salon's step; always
+     * counted from the day's opening time.
+     */
+    public SlotEngine.Grid grid(int studioId, LocalDate date, long serviceId) {
+        SlotEngine.Grid salon = grid(studioId, date);
+        int own = serviceStep(resolveServiceInfo((int) serviceId), salon.step());
+        return own == salon.step() ? salon : new SlotEngine.Grid(own, salon.anchor());
+    }
+
+    /** A service's step between start times: its booking interval when set (1-720 minutes), else {@code salonStep}. */
+    static int serviceStep(ServiceInfo info, int salonStep) {
+        int bi = info == null ? 0 : info.bookingInterval();
+        return bi > 0 && bi <= SlotEngine.DAY_MINUTES / 2 ? bi : salonStep;
+    }
+
+    /**
      * Minutes the given add-ons add to a visit at this salon: the same rows the booking sums (active, this
      * business), so the slot list and the create path agree. Unknown ids add nothing.
      */
@@ -406,7 +423,9 @@ public class AvailabilityCalculationService {
         List<Appointment> appointments = new ArrayList<>(bookedAppointments(studioId, date));
         appointments.addAll(heldAsAppointments(studioId, date, holderKey));
 
-        int step = intervalOverride != null && intervalOverride > 0 ? intervalOverride : policy.step();
+        // The service's own booking interval (salon-hub "Booking interval") wins over the salon's step.
+        int serviceStep = serviceStep(info, policy.step());
+        int step = intervalOverride != null && intervalOverride > 0 ? intervalOverride : serviceStep;
         SlotEngine.Grid grid = new SlotEngine.Grid(step, SlotEngine.startMinute(businessHours.getStartTime()));
         // The salon's minimum notice, as a point in time: a 24-hour notice at 10:00 closes tomorrow
         // before 10:00 too. Zero notice still drops starts that have already begun (LR-09).
@@ -429,7 +448,7 @@ public class AvailabilityCalculationService {
                     processing, Math.max(0, info.paddingAfter()), info.parallelClients()));
             days.add(staffDay(staff.getId(), date, businessHours, offs.get(staff.getId()), appointments, padByService));
         }
-        return new DayPlan(base + extra, policy.step(), null, days, needs, grid, earliest, appointments);
+        return new DayPlan(base + extra, serviceStep, null, days, needs, grid, earliest, appointments);
     }
 
     /**

@@ -239,6 +239,14 @@ public final class SlotEngine {
             return 0;
         }
 
+        /**
+         * Minutes the client must wait after the previous step before this one starts (a combo's "time between
+         * services"). The staff member is free meanwhile. 0 = back to back.
+         */
+        default int gapBefore(int step) {
+            return 0;
+        }
+
         /** Whether the staff member is free for the step at {@code start} against existing bookings. */
         boolean free(int step, long staffId, int start);
 
@@ -265,7 +273,8 @@ public final class SlotEngine {
      * only when none of those completes the chain, and only with {@code parallelAllowed}, a step starts together
      * with the previous one on another staff member. A step never overlaps (for the client) an earlier step
      * unless that is such a parallel placement and {@link ChainOracle#mayOverlap} agrees; a staff member never
-     * overlaps themselves (their padding and buffer included).
+     * overlaps themselves (their padding and buffer included). {@link ChainOracle#gapBefore} is a wait the step
+     * always keeps after the client's previous steps (the tolerated gaps come on top of it).
      * Empty when the chain does not fit or the node budget runs out.
      */
     public static Optional<List<Placement>> chain(int steps, int start, boolean parallelAllowed, int[] gaps,
@@ -294,6 +303,8 @@ public final class SlotEngine {
             java.util.Set<String> seen = new java.util.HashSet<>();
             int clientFree = 0;   // the client is free once every earlier step (parallel ones too) is over
             for (Placement p : out) clientFree = Math.max(clientFree, p.end());
+            int minGap = Math.max(0, o.gapBefore(idx));
+            clientFree += minGap;   // a required wait between services comes before any tolerated gap
             for (int gap : g) {
                 for (long staff : cands) {
                     // A master already in this visit is free once their cleanup buffer (and this step's padding) passed.
@@ -305,7 +316,7 @@ public final class SlotEngine {
                     if (seen.add(f + ":" + staff)) tries.add(new long[] {f, staff});
                 }
             }
-            if (parallel) {
+            if (parallel && minGap == 0) {   // a step with a required wait never runs alongside the previous one
                 for (long staff : cands) {
                     if (staff != prev.staffId() && seen.add(prev.start() + ":" + staff)) {
                         tries.add(new long[] {prev.start(), staff});

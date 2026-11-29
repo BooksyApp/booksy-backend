@@ -45,8 +45,18 @@ public class PackagePlanner {
     static final int DEFAULT_INTERVAL = 15;
     public static final int MAX_PARTY = 6;
 
+    /**
+     * One step. {@code offset}: minutes from the package start (previous steps and the waits between them);
+     * {@code gapBefore}: the salon's "time between services" the client waits before this step (0 for the first
+     * and for a step that runs alongside the previous one).
+     */
     public record Step(int index, long serviceId, String name, Long staffId, boolean parallel,
-                       int minutes, int offset, BigDecimal price) {}
+                       int minutes, int offset, BigDecimal price, int gapBefore) {
+        public Step(int index, long serviceId, String name, Long staffId, boolean parallel, int minutes, int offset,
+                    BigDecimal price) {
+            this(index, serviceId, name, staffId, parallel, minutes, offset, price, 0);
+        }
+    }
 
     public record Def(long packageServiceId, long businessId, String name, int maxParty, int interval,
                       List<Step> steps, int totalMinutes) {}
@@ -71,7 +81,7 @@ public class PackagePlanner {
                 + "WHERE p.service_id = ? AND s.business_id = ?", packageServiceId, businessId);
         if (head.isEmpty() || Boolean.FALSE.equals(head.get(0).get("active"))) return Optional.empty();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT st.position, st.step_service_id, st.staff_id, st.parallel, sv.name, sv.duration, "
+                "SELECT st.position, st.step_service_id, st.staff_id, st.parallel, st.gap_after_minutes, sv.name, sv.duration, "
                 + ServicePricing.PAYABLE_PRICE.replace("s.", "sv.") + " AS price "
                 + "FROM visit_package_steps st JOIN services sv ON sv.id = st.step_service_id "
                 + "WHERE st.package_service_id = ? ORDER BY st.position", packageServiceId);
@@ -79,15 +89,18 @@ public class PackagePlanner {
         List<Step> steps = new ArrayList<>();
         int groupStart = 0;
         int groupEnd = 0;
+        int prevGap = 0;   // V416: the previous step's "time between services"
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> r = rows.get(i);
             boolean parallel = i > 0 && Boolean.TRUE.equals(r.get("parallel"));
             int minutes = r.get("duration") instanceof Number n && n.intValue() > 0 ? n.intValue() : 60;
-            if (!parallel) groupStart = groupEnd;
+            int gapBefore = parallel || i == 0 ? 0 : prevGap;
+            if (!parallel) groupStart = groupEnd + gapBefore;
             groupEnd = Math.max(groupEnd, groupStart + minutes);
             steps.add(new Step(i, ((Number) r.get("step_service_id")).longValue(), (String) r.get("name"),
                     r.get("staff_id") instanceof Number n ? n.longValue() : null, parallel, minutes, groupStart,
-                    r.get("price") instanceof BigDecimal b ? b : BigDecimal.ZERO));
+                    r.get("price") instanceof BigDecimal b ? b : BigDecimal.ZERO, gapBefore));
+            prevGap = r.get("gap_after_minutes") instanceof Number g ? Math.max(0, g.intValue()) : 0;
         }
         int interval = head.get(0).get("booking_interval") instanceof Number n && n.intValue() > 0
                 ? n.intValue() : DEFAULT_INTERVAL;
