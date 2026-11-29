@@ -64,6 +64,7 @@ public class GiftCardSaleService {
     /** Opens Checkout for a gift card. The signed-in customer is the buyer; the amount is held to the salon's range. */
     @Transactional
     public Map<String, String> startCheckout(String buyerEmail, long businessId, Request r) {
+        payments.requireOnlinePaymentsLive();
         if (!payments.isOnlineEnabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Online payments are not switched on");
         }

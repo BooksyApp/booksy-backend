@@ -25,6 +25,12 @@ public class PaymentService {
     private final StripeGate stripe;
     private final JdbcTemplate jdbc;   // #109: only to label a charge with something readable
 
+    /** Deploy switch for the first release: pay at the salon only (same key the public config reads). */
+    @org.springframework.beans.factory.annotation.Value("${app.online-payments.enabled:false}")
+    private boolean onlinePaymentsSwitch;
+
+    public static final String ONLINE_PAYMENT_DISABLED = "ONLINE_PAYMENT_DISABLED";
+
     public PaymentService(StripeGate stripe, JdbcTemplate jdbc) {
         this.stripe = stripe;
         this.jdbc = jdbc;
@@ -53,6 +59,19 @@ public class PaymentService {
     /** True when Stripe is configured and switched on (the web only offers "Pay online" then). */
     public boolean isOnlineEnabled() {
         return stripe.isStripeEnabled();
+    }
+
+    /** True only when the deploy switch is on AND Stripe works: the same answer /api/public/platform gives as onlinePayments. */
+    public boolean isOnlinePaymentsLive() {
+        return onlinePaymentsSwitch && stripe.isStripeEnabled();
+    }
+
+    /** Customer purchases (gift card, wallet top-up, shop) call this first: 403 + ONLINE_PAYMENT_DISABLED while payment is off. */
+    public void requireOnlinePaymentsLive() {
+        if (!isOnlinePaymentsLive()) {
+            throw new com.booksy.platform.web.CodedStatusException(HttpStatus.FORBIDDEN,
+                    "Onlayn ödəniş hələ aktiv deyil", ONLINE_PAYMENT_DISABLED);
+        }
     }
 
     public String createCheckoutSession(long bookingId, Long businessId, BigDecimal amount, String currency,

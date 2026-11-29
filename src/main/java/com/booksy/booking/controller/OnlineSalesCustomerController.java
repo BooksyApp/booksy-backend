@@ -51,7 +51,7 @@ public class OnlineSalesCustomerController {
     /** Public: what this salon sells online. Everything is off and empty without Stripe keys. */
     @GetMapping("/api/public/salons/{salonId}/online-sales")
     public Map<String, Object> publicView(@PathVariable @IdOf(PublicIdKind.BUSINESS) Long salonId) {
-        boolean stripe = payments.isOnlineEnabled();
+        boolean stripe = payments.isOnlinePaymentsLive();
         OnlineSalesSettingsService.Settings s = settings.get(salonId);
         Map<String, Object> gift = new LinkedHashMap<>();
         boolean giftOn = stripe && s.giftCardsEnabled();

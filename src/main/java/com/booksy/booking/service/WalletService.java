@@ -48,7 +48,7 @@ public class WalletService {
     public Map<String, Object> customerView(String email, long businessId) {
         OnlineSalesSettingsService.Settings s = settings.get(businessId);
         Map<String, Object> out = new LinkedHashMap<>();
-        boolean on = payments.isOnlineEnabled() && s.walletEnabled();
+        boolean on = payments.isOnlinePaymentsLive() && s.walletEnabled();
         out.put("enabled", on);
         out.put("currency", settings.currencyOf(businessId));
         out.put("min", s.walletMin());
@@ -68,6 +68,7 @@ public class WalletService {
     @Transactional
     public Map<String, String> startTopUp(String email, long businessId, BigDecimal amount, String successUrl,
                                           String cancelUrl) {
+        payments.requireOnlinePaymentsLive();
         if (!payments.isOnlineEnabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Online payments are not switched on");
         }

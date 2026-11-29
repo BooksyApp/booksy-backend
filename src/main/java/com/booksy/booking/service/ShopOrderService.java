@@ -103,6 +103,7 @@ public class ShopOrderService {
     /** Makes the order, reserves its stock and either opens Checkout or, when the wallet covers it all, pays it. */
     @Transactional
     public Map<String, Object> startCheckout(String email, long businessId, Checkout req) {
+        payments.requireOnlinePaymentsLive();
         if (!payments.isOnlineEnabled()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Online payments are not switched on");
         }
