@@ -40,7 +40,8 @@ public class ModuleBoundariesTest {
             "messaging",
             "integration",
             "reports",
-            "looks"
+            "looks",
+            "moderation"
     );
 
     @Test

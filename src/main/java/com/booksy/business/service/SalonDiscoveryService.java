@@ -182,8 +182,14 @@ public class SalonDiscoveryService {
      * for the home page. Names are first names only.
      */
     public List<Map<String, Object>> featuredReviews(Integer limit) {
+        return featuredReviews(limit, com.booksy.moderation.api.CustomerBlocksApi.Blocks.NONE);
+    }
+
+    /** Same, without blocked salons and the reviews of authors this customer hid (Guideline 1.2). */
+    public List<Map<String, Object>> featuredReviews(Integer limit, com.booksy.moderation.api.CustomerBlocksApi.Blocks blocks) {
         int n = Math.max(1, Math.min(limit == null ? 6 : limit, 20));
         return jdbc.query("SELECT DISTINCT ON (b.id) r.public_id AS rid, r.rating, r.comment, r.created_at, u.first_name,"
+                + " b.id AS b_id, r.user_id AS r_uid,"
                 + " b.public_id AS bpid, b.name, b.public_code, b.city, b.cover_image_url, st.name AS staff_name,"
                 + " (SELECT rp.upload_id FROM review_photos rp WHERE rp.review_id = r.id ORDER BY rp.position LIMIT 1) AS photo"
                 + " FROM reviews r JOIN businesses b ON b.id = r.business_id LEFT JOIN users u ON u.id = r.user_id"
@@ -207,8 +213,11 @@ public class SalonDiscoveryService {
                     m.put("staffName", rs.getString("staff_name"));
                     UUID ph = rs.getObject("photo", UUID.class);
                     m.put("photoUrl", ph == null ? null : ImageStorage.urlOf(ph));
-                    return m;
-                }).stream()
+                    long uid = rs.getLong("r_uid");
+                    Long author = rs.wasNull() ? null : uid;
+                    boolean hidden = blocks.salon(rs.getLong("b_id")) || blocks.user(author);
+                    return hidden ? null : m;
+                }).stream().filter(java.util.Objects::nonNull)
                 .sorted((a, b) -> String.valueOf(b.get("createdAt")).compareTo(String.valueOf(a.get("createdAt"))))
                 .limit(n).toList();
     }

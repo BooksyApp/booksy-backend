@@ -120,6 +120,12 @@ public class LooksService {
 
     /** The feed. mode: forYou (default, salons interleaved), nearby (needs lat/lng), trend (this week's bookings). */
     public Map<String, Object> feed(String mode, String category, Double lat, Double lng, Integer limit, String cursor) {
+        return feed(mode, category, lat, lng, limit, cursor, java.util.Set.of());
+    }
+
+    /** Same, without the salons this customer blocked (Guideline 1.2). */
+    public Map<String, Object> feed(String mode, String category, Double lat, Double lng, Integer limit, String cursor,
+            java.util.Set<Long> hiddenSalons) {
         String md = mode == null ? "forYou" : mode.trim().toLowerCase(Locale.ROOT);
         if (md.equals("trending")) md = "trend";
         if (md.equals("foryou")) md = "forYou";
@@ -132,6 +138,7 @@ public class LooksService {
         }
         sql.append(" ORDER BY l.created_at DESC, l.id DESC LIMIT ").append(CANDIDATES);
         List<Row> rows = new ArrayList<>(jdbc.query(sql.toString(), (rs, i) -> map(rs, false), args.toArray()));
+        rows.removeIf(r -> hiddenSalons.contains(r.businessId()));
         switch (md) {
             case "trend" -> rows.sort(Comparator.comparingInt(Row::weekly).reversed()
                     .thenComparing(Row::createdAt, Comparator.nullsLast(Comparator.reverseOrder())));
@@ -152,9 +159,13 @@ public class LooksService {
 
     /** The look with the most bookings in the last 7 days, or null when no look was booked (the home shows nothing then). */
     public Map<String, Object> weeklyTop() {
+        return weeklyTop(java.util.Set.of());
+    }
+
+    public Map<String, Object> weeklyTop(java.util.Set<Long> hiddenSalons) {
         List<Row> rows = new ArrayList<>(jdbc.query(SELECT + " WHERE l.status = 'APPROVED' AND " + LISTED
                 + " ORDER BY l.created_at DESC LIMIT " + CANDIDATES, (rs, i) -> map(rs, false)));
-        return rows.stream().filter(r -> r.weekly() > 0)
+        return rows.stream().filter(r -> r.weekly() > 0 && !hiddenSalons.contains(r.businessId()))
                 .max(Comparator.comparingInt(Row::weekly)
                         .thenComparing(Row::createdAt, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(Row::json).orElse(null);
@@ -196,13 +207,20 @@ public class LooksService {
 
     /** Stories rail: listed salons that have approved looks, the one with the newest look first. */
     public List<Map<String, Object>> stories(Integer limit) {
+        return stories(limit, java.util.Set.of());
+    }
+
+    /** Same, without the salons this customer blocked. */
+    public List<Map<String, Object>> stories(Integer limit, java.util.Set<Long> hiddenSalons) {
         int n = limit == null ? 20 : Math.max(1, Math.min(limit, 50));
+        List<Long> skip = new ArrayList<>(hiddenSalons);
+        String not = skip.isEmpty() ? "" : " AND b.id NOT IN (" + String.join(",", java.util.Collections.nCopies(skip.size(), "?")) + ")";
         return jdbc.query("SELECT b.public_id AS bid, b.name, b.public_code,"
                 + " (SELECT l2.upload_id FROM looks l2 WHERE l2.business_id = b.id AND l2.status = 'APPROVED'"
                 + "   ORDER BY l2.created_at DESC, l2.id DESC LIMIT 1) AS cover,"
                 + " COUNT(l.id) AS n, MAX(l.created_at) AS latest"
                 + " FROM businesses b JOIN looks l ON l.business_id = b.id AND l.status = 'APPROVED'"
-                + " WHERE " + LISTED + " GROUP BY b.id, b.public_id, b.name, b.public_code"
+                + " WHERE " + LISTED + not + " GROUP BY b.id, b.public_id, b.name, b.public_code"
                 + " ORDER BY latest DESC LIMIT " + n,
                 (rs, i) -> {
                     Map<String, Object> m = new LinkedHashMap<>();
@@ -216,7 +234,7 @@ public class LooksService {
                     java.sql.Timestamp latest = rs.getTimestamp("latest");
                     m.put("latestAt", latest == null ? null : latest.toLocalDateTime().toString());
                     return m;
-                });
+                }, skip.toArray());
     }
 
     private boolean listed(long businessId) {
@@ -259,7 +277,11 @@ public class LooksService {
 
     /** The stories rail for a signed-in customer: {@code seenByMe} is true once they opened the salon's newest look. */
     public List<Map<String, Object>> storiesFor(long userId, Integer limit) {
-        List<Map<String, Object>> rows = stories(limit);
+        return storiesFor(userId, limit, java.util.Set.of());
+    }
+
+    public List<Map<String, Object>> storiesFor(long userId, Integer limit, java.util.Set<Long> hiddenSalons) {
+        List<Map<String, Object>> rows = stories(limit, hiddenSalons);
         Map<UUID, java.sql.Timestamp> seen = new java.util.HashMap<>();
         jdbc.query("SELECT b.public_id, ss.seen_at FROM story_seen ss JOIN businesses b ON b.id = ss.business_id"
                 + " WHERE ss.user_id = ?", (org.springframework.jdbc.core.RowCallbackHandler) rs ->

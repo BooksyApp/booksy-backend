@@ -286,6 +286,11 @@ geo:
 support:
   ops-email: ${SUPPORT_OPS_EMAIL:}
 
+# User-generated content reports (App Store Guideline 1.2): every new report mails this inbox so a
+# person reviews it within 24 h. Falls back to the support ops inbox; blank = log a warning only.
+moderation:
+  ops-email: ${MODERATION_OPS_EMAIL:${SUPPORT_OPS_EMAIL:}}
+
 # UUID migration phase 2 gate (NumericIdLeakGuard + WS interceptor): off | log | fail.
 # "log" on the uuid/phase2 branch so every staging run lists the remaining numeric ids
 # (WARN "ID-LEAK" + X-Booqi-Id-Leak header). Set BOOQI_IDS_LEAK_GUARD=off before production.

@@ -51,7 +51,7 @@ public class MessagingRepository {
 
     public Optional<Map<String, Object>> business(long businessId) {
         return first(jdbc.queryForList(
-                "SELECT b.id, b.name, u.email AS owner_email FROM businesses b "
+                "SELECT b.id, b.public_id, b.name, u.email AS owner_email FROM businesses b "
                         + "LEFT JOIN users u ON u.id = b.owner_id WHERE b.id = ?", businessId));
     }
 
@@ -76,7 +76,7 @@ public class MessagingRepository {
 
     public List<Map<String, Object>> customerConversations(long customerUserId) {
         return jdbc.queryForList(
-                "SELECT t.public_id, t.customer_unread AS unread, t.last_message_at, b.name AS salon_name "
+                "SELECT t.public_id, t.business_id, t.customer_unread AS unread, t.last_message_at, b.name AS salon_name "
                         + "FROM message_threads t JOIN businesses b ON b.id = t.business_id "
                         + "WHERE t.customer_user_id = ? AND t.last_message_at IS NOT NULL "
                         + "ORDER BY t.last_message_at DESC LIMIT 200", customerUserId);

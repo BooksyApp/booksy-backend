@@ -32,9 +32,12 @@ public final class MessagingDto {
         }
     }
 
-    /** The customer's view of one thread. {@code canSend} is false when the salon has blocked them. */
+    /**
+     * The customer's view of one thread. {@code canSend} is false when the salon has blocked them
+     * or they blocked the salon ({@code blockedByMe}, Guideline 1.2).
+     */
     public record ConversationThread(UUID conversationId, String salonName, boolean canSend,
-                                     List<MessageView> messages) {
+                                     List<MessageView> messages, UUID salonId, boolean blockedByMe) {
     }
 
     /** The salon's view of one thread. */

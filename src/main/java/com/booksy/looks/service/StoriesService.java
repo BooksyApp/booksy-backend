@@ -130,6 +130,11 @@ public class StoriesService {
 
     /** Salon rings with their active items. {@code userId} null = anonymous (seen is always false). Unseen rings first. */
     public List<Map<String, Object>> rings(Long userId, Integer limit) {
+        return rings(userId, limit, java.util.Set.of());
+    }
+
+    /** Same, without the salons this customer blocked (Guideline 1.2). */
+    public List<Map<String, Object>> rings(Long userId, Integer limit, java.util.Set<Long> hiddenSalons) {
         int n = limit == null ? 20 : Math.max(1, Math.min(limit, 50));
         Map<Long, Map<String, Object>> byBiz = new LinkedHashMap<>();
         jdbc.query("SELECT b.id AS bid, b.public_id AS bpid, b.name, b.public_code, b.logo_url, b.cover_image_url,"
@@ -163,6 +168,7 @@ public class StoriesService {
                         throw new IllegalStateException(e);
                     }
                 }, userId == null ? -1L : userId);
+        byBiz.keySet().removeAll(hiddenSalons);
         List<Map<String, Object>> out = new ArrayList<>(byBiz.values());
         for (Map<String, Object> r : out) {
             @SuppressWarnings("unchecked")

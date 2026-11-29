@@ -2,7 +2,9 @@ package com.booksy.business.controller;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.booksy.business.dto.PublicStudioDetailDto;
 import com.booksy.business.dto.PublicStudioDto;
 import com.booksy.business.service.PublicStudioService;
+import com.booksy.moderation.api.CustomerBlocksApi;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.IdsOut;
 import com.booksy.platform.ids.api.PublicIdKind;
@@ -27,9 +30,16 @@ import com.booksy.platform.ids.api.PublicIdKind;
 public class PublicStudioController {
 
     private final PublicStudioService studios;
+    private final CustomerBlocksApi blocks;
 
     public PublicStudioController(PublicStudioService studios) {
+        this(studios, CustomerBlocksApi.none());
+    }
+
+    @Autowired
+    public PublicStudioController(PublicStudioService studios, CustomerBlocksApi blocks) {
         this.studios = studios;
+        this.blocks = blocks;
     }
 
     @GetMapping
@@ -89,8 +99,11 @@ public class PublicStudioController {
 
     @GetMapping("/{studioId}")
     public PublicStudioDetailDto getStudio(
-            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId, @RequestParam(defaultValue = "true") boolean nextFree) {
-        return studios.findStudio(studioId, nextFree).orElseThrow(StudioNotFoundException::new);
+            @PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId, @RequestParam(defaultValue = "true") boolean nextFree,
+            Authentication auth) {
+        // A signed-in customer (optional bearer token) does not see reviews by authors they hid.
+        java.util.Set<Long> hidden = blocks.forPrincipal(auth == null ? null : auth.getName()).users();
+        return studios.findStudio(studioId, nextFree, hidden).orElseThrow(StudioNotFoundException::new);
     }
 
     /** FG-W2-29: the salon's specialists' "Works" photos, flat (each carries its staffId). */

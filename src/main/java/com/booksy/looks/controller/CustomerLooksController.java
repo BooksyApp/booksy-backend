@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.looks.service.LooksService;
+import com.booksy.moderation.api.CustomerBlocksApi;
 
 /** A customer's saved looks. Always the caller's own (the user comes from the token). */
 @RestController
@@ -25,10 +26,12 @@ public class CustomerLooksController {
 
     private final LooksService looks;
     private final JdbcTemplate jdbc;
+    private final CustomerBlocksApi blocks;
 
-    public CustomerLooksController(LooksService looks, JdbcTemplate jdbc) {
+    public CustomerLooksController(LooksService looks, JdbcTemplate jdbc, CustomerBlocksApi blocks) {
         this.looks = looks;
         this.jdbc = jdbc;
+        this.blocks = blocks;
     }
 
     @GetMapping("/saved-looks")
@@ -72,7 +75,8 @@ public class CustomerLooksController {
     /** The stories rail with the caller's seen state. */
     @GetMapping("/stories")
     public java.util.List<Map<String, Object>> stories(Authentication auth, @RequestParam(required = false) Integer limit) {
-        return looks.storiesFor(userId(auth), limit);
+        long uid = userId(auth);
+        return looks.storiesFor(uid, limit, blocks.forUser(uid).salons());
     }
 
     @PostMapping("/stories/{salonId}/seen")

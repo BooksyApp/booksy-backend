@@ -533,6 +533,11 @@ public class PublicStudioService {
      * the full answer.
      */
     public Optional<PublicStudioDetailDto> findStudio(long studioId, boolean withNextFree) {
+        return findStudio(studioId, withNextFree, java.util.Set.of());
+    }
+
+    /** Same, without the reviews of authors this customer chose to hide (Guideline 1.2). */
+    public Optional<PublicStudioDetailDto> findStudio(long studioId, boolean withNextFree, java.util.Set<Long> hiddenAuthors) {
         String sql =
                 "SELECT b.id, b.name, b.address, b.latitude, b.longitude, b.description, b.phone, "
                         + "b.website, b.category, "
@@ -593,6 +598,9 @@ public class PublicStudioService {
         List<PublicStaffDto> staff =
                 withNextFree ? withNextFree(studioId, fetchStaff(studioId)) : fetchStaff(studioId);
         List<ReviewDto> reviews = reviewService.getReviewsByBusinessId(studioId);
+        if (!hiddenAuthors.isEmpty()) {
+            reviews = reviews.stream().filter(r -> r.userId() == null || !hiddenAuthors.contains(r.userId())).toList();
+        }
 
         log.debug("Fetched studio {} with {} services, {} staff, and {} reviews in multiple queries",
                 studioId, services.size(), staff.size(), reviews.size());

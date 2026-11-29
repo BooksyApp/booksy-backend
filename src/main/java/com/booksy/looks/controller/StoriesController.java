@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.looks.service.StoriesService;
+import com.booksy.moderation.api.CustomerBlocksApi;
 
 /** Stories v2 (see StoriesService). Salon routes sit under /api/businesses/{id} so the tenant filter checks the salon. */
 @RestController
@@ -35,10 +36,12 @@ public class StoriesController {
 
     private final StoriesService stories;
     private final JdbcTemplate jdbc;
+    private final CustomerBlocksApi blocks;
 
-    public StoriesController(StoriesService stories, JdbcTemplate jdbc) {
+    public StoriesController(StoriesService stories, JdbcTemplate jdbc, CustomerBlocksApi blocks) {
         this.stories = stories;
         this.jdbc = jdbc;
+        this.blocks = blocks;
     }
 
     @GetMapping("/api/businesses/{businessId}/stories")
@@ -73,14 +76,15 @@ public class StoriesController {
 
     /** Public rings: salons with active stories and their items, newest ring first (seen is always false here). */
     @GetMapping("/api/public/salons/stories")
-    public List<Map<String, Object>> publicRings(@RequestParam(required = false) Integer limit) {
-        return stories.rings(null, limit);
+    public List<Map<String, Object>> publicRings(@RequestParam(required = false) Integer limit, Authentication auth) {
+        return stories.rings(null, limit, blocks.forPrincipal(auth == null ? null : auth.getName()).salons());
     }
 
     /** Same rings for the signed-in customer: real seen state, unseen rings first. */
     @GetMapping("/api/customer/stories/v2")
     public List<Map<String, Object>> customerRings(Authentication auth, @RequestParam(required = false) Integer limit) {
-        return stories.rings(userId(auth), limit);
+        long uid = userId(auth);
+        return stories.rings(uid, limit, blocks.forUser(uid).salons());
     }
 
     @PostMapping("/api/customer/stories/v2/{storyId}/seen")

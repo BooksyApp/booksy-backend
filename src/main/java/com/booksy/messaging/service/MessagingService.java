@@ -23,6 +23,7 @@ import com.booksy.messaging.dto.MessagingDto.SalonConversationThread;
 import com.booksy.messaging.repository.MessagingRepository;
 import com.booksy.messaging.repository.MessagingRepository.MessageRow;
 import com.booksy.messaging.repository.MessagingRepository.Thread;
+import com.booksy.moderation.api.CustomerBlocksApi;
 import com.booksy.notification.api.PlatformMessageApi;
 import com.booksy.notification.api.SalonPushApi;
 
@@ -48,6 +49,8 @@ public class MessagingService {
     private final PlatformMessageApi notifications;
     private final SalonPushApi salonPush;
     private final MessageEvents events;
+    /** Salons the customer blocked: hidden from their inbox, cannot message them (Guideline 1.2). */
+    private final CustomerBlocksApi blocks;
 
     // ----- customer side -----
 
@@ -62,8 +65,10 @@ public class MessagingService {
 
     public List<ConversationSummary> customerList(long userId) {
         requireCustomer(userId);
+        CustomerBlocksApi.Blocks blocked = blocks.forUser(userId);
         List<ConversationSummary> out = new ArrayList<>();
         for (Map<String, Object> r : repo.customerConversations(userId)) {
+            if (blocked.salon(longOf(r.get("business_id")))) continue;
             out.add(new ConversationSummary(uuid(r.get("public_id")), str(r.get("salon_name")),
                     intOf(r.get("unread")), time(r.get("last_message_at"))));
         }
@@ -72,7 +77,13 @@ public class MessagingService {
 
     public int customerUnread(long userId) {
         requireCustomer(userId);
-        return repo.customerUnreadTotal(userId);
+        CustomerBlocksApi.Blocks blocked = blocks.forUser(userId);
+        if (blocked.salons().isEmpty()) return repo.customerUnreadTotal(userId);
+        int total = 0;
+        for (Map<String, Object> r : repo.customerConversations(userId)) {
+            if (!blocked.salon(longOf(r.get("business_id")))) total += intOf(r.get("unread"));
+        }
+        return total;
     }
 
     /** Marks one of the caller's own conversations read (404 for anyone else's), without loading it. */
@@ -102,6 +113,9 @@ public class MessagingService {
         Map<String, Object> me = requireCustomer(userId);
         if (eligibility.clientBlocked(t.businessId(), str(me.get("email")))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This salon is not taking messages from you");
+        }
+        if (blocks.salonBlocked(userId, t.businessId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You blocked this salon. Unblock it to send a message.");
         }
         enforceRate(userId);
         MessageRow m = repo.insertMessage(t.id(), t.businessId(), MessagingRepository.SIDE_CUSTOMER, userId, body);
@@ -142,6 +156,9 @@ public class MessagingService {
     public MessageView salonSend(long businessId, long staffUserId, UUID conversationId, String raw) {
         Thread t = repo.salonThread(businessId, conversationId).orElseThrow(() -> notFound("Conversation not found"));
         String body = body(raw);
+        if (blocks.salonBlocked(t.customerUserId(), businessId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This customer is not receiving messages from the salon");
+        }
         enforceRate(staffUserId);
         MessageRow m = repo.insertMessage(t.id(), businessId, MessagingRepository.SIDE_SALON, staffUserId, body);
         repo.noteSent(t.id(), MessagingRepository.SIDE_SALON);
@@ -196,8 +213,11 @@ public class MessagingService {
     private ConversationThread customerThread(Thread t, long userId) {
         Map<String, Object> me = requireCustomer(userId);
         Map<String, Object> salon = repo.business(t.businessId()).orElseThrow(() -> notFound("Salon not found"));
-        boolean canSend = !eligibility.clientBlocked(t.businessId(), str(me.get("email")));
-        return new ConversationThread(t.publicId(), str(salon.get("name")), canSend, messages(t.id()));
+        boolean blockedByMe = blocks.salonBlocked(userId, t.businessId());
+        boolean canSend = !blockedByMe && !eligibility.clientBlocked(t.businessId(), str(me.get("email")));
+        Object salonId = salon.get("public_id");
+        return new ConversationThread(t.publicId(), str(salon.get("name")), canSend, messages(t.id()),
+                salonId == null ? null : uuid(salonId), blockedByMe);
     }
 
     private SalonConversationThread salonThread(Thread t) {
@@ -256,6 +276,10 @@ public class MessagingService {
 
     private static String str(Object o) {
         return o == null ? "" : String.valueOf(o);
+    }
+
+    private static long longOf(Object o) {
+        return o instanceof Number n ? n.longValue() : -1L;
     }
 
     private static int intOf(Object o) {

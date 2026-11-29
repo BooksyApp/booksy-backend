@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.business.dto.PublicStudioDto;
 import com.booksy.business.service.SalonDiscoveryService;
+import com.booksy.moderation.api.CustomerBlocksApi;
 import com.booksy.platform.ids.api.IdOf;
 import com.booksy.platform.ids.api.IdRef;
 import com.booksy.platform.ids.api.IdsOut;
@@ -26,10 +27,12 @@ public class SalonDiscoveryController {
 
     private final SalonDiscoveryService discovery;
     private final PublicIds publicIds;
+    private final CustomerBlocksApi blocks;
 
-    public SalonDiscoveryController(SalonDiscoveryService discovery, PublicIds publicIds) {
+    public SalonDiscoveryController(SalonDiscoveryService discovery, PublicIds publicIds, CustomerBlocksApi blocks) {
         this.discovery = discovery;
         this.publicIds = publicIds;
+        this.blocks = blocks;
     }
 
     /** The next free start times of one salon. */
@@ -78,8 +81,9 @@ public class SalonDiscoveryController {
 
     /** Home page "what customers say": one good recent review per listed salon. */
     @GetMapping("/api/public/salons/featured-reviews")
-    public List<Map<String, Object>> featuredReviews(@RequestParam(required = false) Integer limit) {
-        return discovery.featuredReviews(limit);
+    public List<Map<String, Object>> featuredReviews(@RequestParam(required = false) Integer limit,
+            org.springframework.security.core.Authentication auth) {
+        return discovery.featuredReviews(limit, blocks.forPrincipal(auth == null ? null : auth.getName()));
     }
 
     @GetMapping("/api/public/salons/{studioId}/gallery")
