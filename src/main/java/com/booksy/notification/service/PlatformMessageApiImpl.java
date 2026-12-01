@@ -116,6 +116,14 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendBusinessApprovalDecision(String ownerEmail, Long businessId, String salonName, boolean approved,
+                                                String reason) {
+        if (!deliverable(ownerEmail)) return false;
+        return queue(ownerEmail, approved ? "SALON_APPROVED" : "SALON_REJECTED",
+                () -> templates.renderBusinessApproval(ownerEmail.trim(), businessId, salonName, approved, reason));
+    }
+
+    @Override
     public boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products) {
         if (!deliverable(ownerEmail) || products == null || products.isEmpty()) return false;
         return queue(ownerEmail, "LOW_STOCK_DIGEST",

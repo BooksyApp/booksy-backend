@@ -56,6 +56,27 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.growth.api.PlatformReferralApi platformReferral;
 
+    // Founder rule 2026-12-02: where a salon owner's application stands. Optional for bare tests.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.booksy.business.api.BusinessApprovalApi approvals;
+
+    /** The salon approval of this user (status null = no salon, or not known here). */
+    public com.booksy.business.api.BusinessApprovalApi.SalonApproval salonApproval(Long userId) {
+        if (approvals == null || userId == null) return new com.booksy.business.api.BusinessApprovalApi.SalonApproval(null, null, null, null, null);
+        try {
+            return approvals.forUser(userId);
+        } catch (RuntimeException e) {
+            log.warn("Salon approval of user {} unreadable: {}", userId, e.toString());
+            return new com.booksy.business.api.BusinessApprovalApi.SalonApproval(null, null, null, null, null);
+        }
+    }
+
+    /** The salon approval of the signed-in user, by e-mail (the JWT subject). */
+    public com.booksy.business.api.BusinessApprovalApi.SalonApproval salonApproval(String email) {
+        return salonApproval(userRepository.findByEmail(email).map(User::getId).orElse(null));
+    }
+
     // Email codes. Optional so a bare AuthService (tests) still builds; without it nothing is sent.
     private EmailOtpService otp;
 
@@ -661,6 +682,11 @@ public class AuthService {
         m.put("role", user.getRole());
         m.put("preferredLocale", user.getPreferredLocale());
         m.put("photoUrl", user.getPhotoUrl());
+        if (!"CUSTOMER".equals(user.getRole())) {
+            var approval = salonApproval(user.getId());
+            m.put("approvalStatus", approval.status());
+            m.put("approvalRejectedReason", approval.rejectedReason());
+        }
         return m;
     }
 
@@ -682,7 +708,8 @@ public class AuthService {
                 fullName,
                 user.getEmail(),
                 user.getRole(),
-                user.getBusinessId()
+                user.getBusinessId(),
+                "CUSTOMER".equals(user.getRole()) ? null : salonApproval(user.getId()).status()
         );
     }
 

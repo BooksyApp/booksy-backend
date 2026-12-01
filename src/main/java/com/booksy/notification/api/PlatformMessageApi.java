@@ -69,6 +69,17 @@ public interface PlatformMessageApi {
     boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products);
 
     /**
+     * Founder rule 2026-12-02: booqi approved (or turned down) a new salon. Approved: a sign-in button into
+     * booqi Business. Rejected: the reason and how to reach us. In the owner's language (Azerbaijani when unknown).
+     *
+     * @return true when it was queued
+     */
+    default boolean sendBusinessApprovalDecision(String ownerEmail, Long businessId, String salonName, boolean approved,
+                                                 String reason) {
+        return false;
+    }
+
+    /**
      * FG-W4-04: "you have a new message". Names the sender and links to the conversation; never quotes
      * the text. {@code toSalon} picks the salon's inbox link, otherwise the customer's message page.
      * The caller limits this to once per 15 minutes per conversation side.

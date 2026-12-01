@@ -1093,6 +1093,31 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /**
+     * Founder rule 2026-12-02: the decision on a new salon. Approved: one button into booqi Business.
+     * Rejected: the reason and the support address. Azerbaijani when the owner has no language yet.
+     */
+    public Rendered renderBusinessApproval(String email, Long businessId, String salonName, boolean approved, String reason) {
+        String lang = accountLang(email, businessId, "az");
+        String k = approved ? "email.approval.approved." : "email.approval.rejected.";
+        String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String subject = m(lang, k + "subject", name);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, k + "preheader", name), logoUrl())
+                .kicker(m(lang, "email.approval.eyebrow") + " · " + name)
+                .hero(m(lang, k + "headline", name), m(lang, k + "lead"));
+        if (approved) {
+            String link = panelUrl(null, "/");
+            doc.paragraph(m(lang, "email.approval.approved.next"))
+                    .button(m(lang, "email.approval.approved.button"), link)
+                    .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        } else {
+            if (reason != null && !reason.isBlank()) doc.paragraph(m(lang, "email.approval.rejected.reason", reason.trim()));
+            doc.paragraph(m(lang, "email.approval.rejected.contact", supportEmail));
+        }
+        doc.footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     /** The language of a purchase email: the buyer's pick (az/en/ru), else the salon country's, else English. */
     private String purchaseLang(String locale, Long businessId) {
         String country = null;

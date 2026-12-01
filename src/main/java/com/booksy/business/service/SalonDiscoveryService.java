@@ -25,7 +25,7 @@ import com.booksy.platform.storage.ImageStorage;
 public class SalonDiscoveryService {
 
     static final int NEXT_SLOTS_DAYS = 14;
-    static final String LISTED = "b.status = 'ACTIVE' AND b.suspended_at IS NULL AND NOT b.is_test AND b.name NOT LIKE 'QA %'";
+    static final String LISTED = "b.status = 'ACTIVE' AND b.suspended_at IS NULL AND b.approval_status = 'APPROVED' AND NOT b.is_test AND b.name NOT LIKE 'QA %'";
 
     private final JdbcTemplate jdbc;
     private final SlotAvailabilityApi slots;

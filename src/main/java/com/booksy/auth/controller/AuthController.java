@@ -314,6 +314,24 @@ public class AuthController {
     }
 
     /**
+     * GET /api/auth/salon-approval — founder rule 2026-12-02: where the signed-in owner's salon application
+     * stands. Always reachable (the approval gate lets /api/auth/** through), so the apps poll it from the
+     * "under review" screen. status null = the account has no salon.
+     */
+    @GetMapping("/api/auth/salon-approval")
+    public ResponseEntity<Map<String, Object>> salonApproval(Authentication auth) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        var a = authService.salonApproval(auth.getName());
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("status", a.status());
+        out.put("rejectedReason", a.rejectedReason());
+        out.put("businessName", a.businessName());
+        out.put("submittedAt", a.submittedAt());
+        out.put("decidedAt", a.decidedAt());
+        return ResponseEntity.ok(out);
+    }
+
+    /**
      * PUT /api/auth/me
      * Updates the authenticated user's editable profile fields (firstName,
      * lastName, phone, preferredLocale). Email/role are immutable. Returns the updated
