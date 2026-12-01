@@ -199,7 +199,14 @@ public class BusinessService {
             } catch (java.sql.SQLException e) {
                 throw new IllegalStateException(e);
             }
-            dto.put("myPermissions", perms);
+            // PERMS-2026-12: the granular keys, plus the old coarse keys an app released before
+            // them looks for (present when the role holds any key of that bundle).
+            java.util.Set<String> granular = owner
+                    ? com.booksy.platform.security.RolePresets.everything()
+                    : com.booksy.platform.security.LegacyPermissions.expand(perms.stream().map(String::valueOf).toList());
+            List<Object> mine = new java.util.ArrayList<>(granular);
+            mine.addAll(com.booksy.platform.security.LegacyPermissions.legacyKeysFor(granular));
+            dto.put("myPermissions", mine);
             dto.put("myStaffId", r.get("my_staff_id"));
             out.add(dto);
         }

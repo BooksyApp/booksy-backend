@@ -9,10 +9,11 @@ import org.junit.jupiter.api.Test;
 class TeamPermissionsTest {
 
     private static final Set<String> STAFF = Set.of("TILL", "CLIENTS_VIEW", "CLIENTS_MANAGE");
-    private static final Set<String> ALL = Set.of(java.util.Arrays.stream(TeamPermission.values()).map(Enum::name).toArray(String[]::new));
+    private static final Set<String> ALL = RolePresets.assignable();
 
     private static boolean allowed(Set<String> perms, String method, String path) {
-        return TeamPermissions.denial(perms, method, path) == null;
+        // PERMS-2026-12: written with the old coarse keys; a role holding them reads as their bundles.
+        return TeamPermissions.denial(PermissionEquivalenceTest.migrated(perms), method, path) == null;
     }
 
     @Test
@@ -65,7 +66,8 @@ class TeamPermissionsTest {
     @Test
     void anUnlistedChangeIsRefusedByDefault() {
         assertThat(allowed(ALL, "POST", "/api/some-new-endpoint/1")).isFalse();
-        assertThat(allowed(Set.of(), "GET", "/api/some-new-endpoint/1")).isTrue();
+        // PERMS-2026-12: reads are listed too now; an unlisted one is refused as well.
+        assertThat(allowed(Set.of(), "GET", "/api/some-new-endpoint/1")).isFalse();
     }
 
     @Test

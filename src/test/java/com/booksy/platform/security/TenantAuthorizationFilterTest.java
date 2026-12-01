@@ -174,26 +174,26 @@ class TenantAuthorizationFilterTest {
     }
 
     @Test
-    @DisplayName("SEC-16: a team member without CALENDAR_ALL gets only their own calendar-feed token")
+    @DisplayName("SEC-16: a team member without calendar.view_all gets only their own calendar-feed token")
     void teamMemberCalendarTokenIsOwnOnly() throws Exception {
         ReflectionTestUtils.setField(filter, "mappingsRaw", MAPPINGS + ",/api/calendar/staff:staff");
         long teamUser = 300L;
-        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of()))
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of("calendar.sync")))
                 .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
         assertThat(run("GET", "/api/calendar/staff/7/token", teamUser)).isEqualTo(200);
         assertThat(run("GET", "/api/calendar/staff/8/token", teamUser)).isEqualTo(403);
     }
 
     @Test
-    @DisplayName("FG-STAFF-ICS: resetting a calendar link is own-only for a team member; a manager (TEAM) may reset any")
+    @DisplayName("FG-STAFF-ICS: resetting a calendar link is own-only for a team member; a manager (calendar.sync_all) may reset any")
     void calendarTokenRegenerateOwnOrManager() throws Exception {
         ReflectionTestUtils.setField(filter, "mappingsRaw", MAPPINGS + ",/api/calendar/staff:staff");
         long teamUser = 300L;
         long managerUser = 400L;
-        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of()))
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L, java.util.Set.of("calendar.sync")))
                 .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
         doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 9L,
-                java.util.Set.of(TeamPermission.TEAM.name())))
+                java.util.Set.of("calendar.sync", TeamPermission.CALENDAR_SYNC_ALL.key())))
                 .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(managerUser));
         assertThat(run("POST", "/api/calendar/staff/7/token/regenerate", teamUser)).isEqualTo(200);
         assertThat(run("POST", "/api/calendar/staff/8/token/regenerate", teamUser)).isEqualTo(403);
@@ -306,6 +306,26 @@ class TenantAuthorizationFilterTest {
         // SETTINGS route with an id the filter does not resolve still matches the \d+ rule
         assertThat(run("DELETE", "/api/businesses/" + SALON_UUID + "/photos/" + java.util.UUID.randomUUID(), teamUser))
                 .isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("PERMS-2026-12: a role limit answers 403 problem+json naming the missing permission key")
+    void roleDenialNamesTheMissingKey() throws Exception {
+        long teamUser = 300L;
+        doReturn(new TenantAuthorizationFilter.Access(TenantAuthorizationFilter.Level.TEAM, 7L,
+                java.util.Set.of("calendar.view_own", "booking.create")))
+                .when(jdbc).query(contains("FROM staff s"), any(ResultSetExtractor.class), eq(BUSINESS), eq(teamUser));
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/businesses/42/cash-drawer/history");
+        req.setRequestURI("/api/businesses/42/cash-drawer/history");
+        req.addHeader("X-User-Id", Long.toString(teamUser));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, new MockFilterChain());
+        assertThat(res.getStatus()).isEqualTo(403);
+        assertThat(res.getContentType()).startsWith("application/problem+json");
+        assertThat(res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("\"missingPermission\":\"cash_drawer.history\"")
+                .contains("\"type\":\"https://booqi.az/problems/missing-permission\"")
+                .contains("\"status\":403");
     }
 
     @Test

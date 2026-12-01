@@ -314,21 +314,23 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         if (rows.isEmpty()) return false;
         Map<String, Object> row = rows.get(0);
         if (Boolean.TRUE.equals(row.get("is_owner"))) return true;
-        java.util.Set<String> perms = new java.util.HashSet<>();
+        java.util.Set<String> stored = new java.util.HashSet<>();
         try {
             if (row.get("permissions") instanceof java.sql.Array a) {
-                for (Object o : (Object[]) a.getArray()) perms.add(String.valueOf(o));
+                for (Object o : (Object[]) a.getArray()) stored.add(String.valueOf(o));
             }
         } catch (java.sql.SQLException e) {
             return false;
         }
+        // PERMS-2026-12: granular keys (a role saved with the old coarse keys reads as their bundles).
+        java.util.Set<String> perms = com.booksy.platform.security.LegacyPermissions.expand(stored);
         long staffId = ((Number) row.get("id")).longValue();
         Matcher own = BIZ_STAFF_TOPIC.matcher(dest);
         if (own.matches()) {
             Long topicStaff = refId(own.group(2), "staff");
             if (topicStaff != null && topicStaff == staffId) return true;
         }
-        if (dest.startsWith("/topic/sales/")) return perms.contains("TILL") || perms.contains("SALES_VIEW");
+        if (dest.startsWith("/topic/sales/")) return perms.contains("sale.create") || perms.contains("sale.view");
         // Time off already shows on everyone's calendar as blocked time. Refusing it was
         // worse than useless: a refused SUBSCRIBE makes STOMP drop the whole connection,
         // so the member's own updates were lost in a reconnect loop.
@@ -336,8 +338,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // Waitlist pings carry no personal data (just "something changed"): the calendar shows
         // every waiter anyway, and a refused SUBSCRIBE would drop the whole connection.
         if (dest.startsWith("/topic/waitlist/")) return true;
-        if (dest.startsWith("/topic/messages/")) return perms.contains("CLIENTS_VIEW");
-        return perms.contains("CALENDAR_ALL");
+        if (dest.startsWith("/topic/messages/")) return perms.contains("message.read");
+        return perms.contains("calendar.view_all");
     }
 
     Long businessIdForDestination(String dest) {

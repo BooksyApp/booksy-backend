@@ -2,36 +2,19 @@ package com.booksy.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Arrays;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * ROLES-2026-12: the preset roles seeded by V421 against the highest-risk endpoints.
- * 200 = the role rules let the request through, 403 = refused. Keep the sets in sync with
- * seed_business_roles in V421__default_roles_complete.sql.
+ * ROLES-2026-12 / PERMS-2026-12: the preset roles (granular keys, RolePresets, seeded by V422)
+ * against the highest-risk endpoints. 200 = the role rules let the request through, 403 = refused.
  */
 class RolePresetMatrixTest {
 
-    static final Set<String> MANAGER = Arrays.stream(TeamPermission.values()).map(Enum::name)
-            .filter(k -> !k.equals("ROLES_MANAGE")).collect(Collectors.toSet());
-    static final Set<String> RECEPTIONIST = Set.of("CALENDAR_ALL", "BOOKINGS_CREATE", "BOOKINGS_EDIT", "BOOKINGS_CANCEL",
-            "BOOKINGS_ALL", "BOOKING_OVERRIDE", "TILL", "SALES_DISCOUNT", "SALES_VIEW", "CLIENTS_VIEW", "CLIENTS_MANAGE", "REVIEWS");
-    static final Set<String> SPECIALIST = Set.of("BOOKINGS_CREATE", "BOOKINGS_EDIT", "BOOKINGS_CANCEL", "TILL",
-            "SALES_DISCOUNT", "CLIENTS_VIEW", "CLIENTS_MANAGE");
-    static final Set<String> CASHIER = Set.of("CALENDAR_ALL", "TILL", "SALES_DISCOUNT", "SALES_VOID", "SALES_VIEW", "CLIENTS_VIEW");
-
     private static Set<String> role(String name) {
-        return switch (name) {
-            case "MANAGER" -> MANAGER;
-            case "RECEPTIONIST" -> RECEPTIONIST;
-            case "SPECIALIST" -> SPECIALIST;
-            case "CASHIER" -> CASHIER;
-            default -> throw new IllegalArgumentException(name);
-        };
+        return RolePresets.PRESETS.get(name);
     }
 
     @ParameterizedTest(name = "{0} {1} {2} -> {3}")
@@ -86,18 +69,49 @@ class RolePresetMatrixTest {
             "MANAGER,      POST,   /api/businesses/1/stock/adjust,            200",
             "SPECIALIST,   POST,   /api/businesses/1/looks,                   403",
             "MANAGER,      POST,   /api/businesses/1/looks,                   200",
+            // PERMS-2026-12: granular actions
+            "SPECIALIST,   PUT,    /api/bookings/12/no-show,                  200",
+            "CASHIER,      PUT,    /api/bookings/12/no-show,                  403",
+            "SPECIALIST,   DELETE, /api/clients/9,                            200",
+            "CASHIER,      GET,    /api/businesses/1/cash-drawer,             200",
+            "CASHIER,      GET,    /api/businesses/1/cash-drawer/history,     403",
+            "RECEPTIONIST, POST,   /api/waitlist/business/1,                  200",
+            "SPECIALIST,   POST,   /api/waitlist/business/1,                  403",
+            "SPECIALIST,   GET,    /api/waitlist/business/1,                  200",
+            "RECEPTIONIST, PUT,    /api/businesses/1/reviews/3/reply,         200",
+            "RECEPTIONIST, POST,   /api/businesses/1/reviews/3/report,        403",
+            "MANAGER,      POST,   /api/businesses/1/payroll/4/approve,       200",
+            "CASHIER,      GET,    /api/analytics/business/1/revenue,         403",
+            "MANAGER,      GET,    /api/businesses/1/subscription,            403",
+            "MANAGER,      DELETE, /api/businesses/1,                         403",
+            "RECEPTIONIST, POST,   /api/clients/business/1/import,            200",
+            "CASHIER,      POST,   /api/clients/business/1,                   403",
+            "SPECIALIST,   POST,   /api/marketing/campaigns/business/1/5/queue, 403",
+            "MANAGER,      POST,   /api/marketing/campaigns/business/1/5/queue, 200",
+            "SPECIALIST,   GET,    /api/some-new-endpoint/1,                  403",
     })
     void presetRolesAgainstRiskyEndpoints(String role, String method, String path, int expected) {
-        String denial = TeamPermissions.denial(role(role), method, path);
-        assertThat(denial == null ? 200 : 403).as(denial == null ? "allowed" : denial).isEqualTo(expected);
+        TeamPermissions.Denial denial = TeamPermissions.denial(role(role), method, path);
+        assertThat(denial == null ? 200 : 403).as(denial == null ? "allowed" : denial.toString()).isEqualTo(expected);
     }
 
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({"BOOKINGS_CREATE", "SALES_VOID", "CLIENTS_EXPORT", "ROLES_MANAGE", "ONLINE_BOOKING"})
-    void everyNewKeyHasAzAndRuText(String key) {
-        TeamPermission p = TeamPermission.valueOf(key);
-        assertThat(p.labelAz()).isNotBlank();
-        assertThat(p.labelRu()).isNotBlank();
-        assertThat(p.groupAz()).isNotBlank();
+    @org.junit.jupiter.api.Test
+    void managerHasEverythingButRolesAndOwnerThings() {
+        Set<String> expected = new java.util.TreeSet<>(RolePresets.assignable());
+        expected.remove("role.edit");
+        expected.remove("role.assign");
+        assertThat(new java.util.TreeSet<>(role("MANAGER"))).isEqualTo(expected);
+    }
+
+    @org.junit.jupiter.api.Test
+    void specialistSeesOnlyTheirOwnCalendar() {
+        assertThat(role("SPECIALIST")).contains("calendar.view_own").doesNotContain("calendar.view_all",
+                "booking.manage_all", "client.export", "report.revenue");
+        assertThat(role("CASHIER")).contains("sale.create", "sale.void", "calendar.view_all").doesNotContain("sale.refund");
+    }
+
+    @org.junit.jupiter.api.Test
+    void everyPresetIsAtLeastItsOldAccess() {
+        RolePresets.LEGACY.forEach((k, old) -> assertThat(role(k)).containsAll(LegacyPermissions.expand(old)));
     }
 }
