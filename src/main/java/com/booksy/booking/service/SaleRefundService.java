@@ -227,7 +227,7 @@ public class SaleRefundService {
 
     /**
      * Owner or manager of this salon, judged from the verified caller id only. The caller's active
-     * staff row in this salon must carry the owner or manager role; the salon's owner account
+     * staff row in this salon must carry the owner role or a role with REFUNDS; the salon's owner account
      * passes without a staff row. Returns the caller's staff id (null for an owner without one).
      * Another salon's staff never match, because the lookup is bound to {@code businessId}.
      */
@@ -238,14 +238,14 @@ public class SaleRefundService {
         boolean salonOwner = !owners.isEmpty() && owners.get(0).get("owner_id") != null
                 && ((Number) owners.get(0).get("owner_id")).longValue() == callerUserId;
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT s.id, s.role, r.is_owner, r.name FROM staff s "
+                "SELECT s.id, s.role, r.is_owner, r.name, ('REFUNDS' = ANY (COALESCE(r.permissions, '{}'))) AS can_refund FROM staff s "
                 + "LEFT JOIN business_roles r ON r.id = s.role_id "
                 + "WHERE s.business_id = ? AND s.user_id = ? AND s.is_active = TRUE", businessId, callerUserId);
         if (!rows.isEmpty()) {
             Map<String, Object> r = rows.get(0);
             boolean owner = "OWNER".equalsIgnoreCase(String.valueOf(r.get("role"))) || Boolean.TRUE.equals(r.get("is_owner"));
-            boolean manager = "MANAGER".equalsIgnoreCase(String.valueOf(r.get("role")))
-                    || "manager".equalsIgnoreCase(String.valueOf(r.get("name")));
+            // ROLES-2026-12: the role's REFUNDS permission decides, not its name.
+            boolean manager = Boolean.TRUE.equals(r.get("can_refund"));
             if (owner || manager) return ((Number) r.get("id")).longValue();
         }
         if (salonOwner) return null;

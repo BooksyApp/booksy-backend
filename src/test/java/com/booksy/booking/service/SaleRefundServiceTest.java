@@ -78,6 +78,8 @@ class SaleRefundServiceTest {
         row.put("role", roleTier);
         row.put("is_owner", isOwnerRole);
         row.put("name", roleName);
+        // ROLES-2026-12: the seeded Manager holds REFUNDS; the plain staff role does not.
+        row.put("can_refund", "manager".equals(roleName));
         when(jdbc.queryForList(contains("FROM staff s"), eq(SALON), eq(callerUserId))).thenReturn(List.of(row));
     }
 
