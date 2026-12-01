@@ -929,7 +929,12 @@ public class EmailTemplateService {
 
     /** Saved language of an account, else the country default of a salon it owns or works at, else English. */
     private String accountLang(String email, Long businessId) {
-        if (jdbc == null) return "en";
+        return accountLang(email, businessId, null);
+    }
+
+    /** As above, with {@code fallback} instead of English when the account has no language and no salon country. */
+    private String accountLang(String email, Long businessId, String fallback) {
+        if (jdbc == null) return fallback != null ? fallback : "en";
         String user = null;
         String country = null;
         try {
@@ -947,7 +952,7 @@ public class EmailTemplateService {
         } catch (Exception ex) {
             // English, as before
         }
-        return EmailLocale.resolve(user, null, country);
+        return EmailLocale.resolve(user, null, country != null ? country : fallback);
     }
 
     /** Whether this address has a booqi account (a guest who wrote to support has none). */
@@ -997,7 +1002,8 @@ public class EmailTemplateService {
 
     /** The six-digit code mail: the code in the subject (so it shows in the notification) and as a big block. */
     public Rendered renderEmailCode(String email, String code, String purpose, long ttlMinutes) {
-        String lang = accountLang(email, null);
+        // A brand-new account has no saved language yet: booqi's market default (az), not English.
+        String lang = accountLang(email, null, "az");
         boolean formal = isBusinessAccount(email);
         String kind = "PASSWORD_RESET".equals(purpose) ? "reset" : "verify";
         String subject = m(lang, "email.code.subject", code);
