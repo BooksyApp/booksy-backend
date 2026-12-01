@@ -51,7 +51,7 @@ public class SalonOnboardingEmails {
         List<Long> ids = jdbc.queryForList(
                 "UPDATE businesses SET onboarding_welcome_sent_at = NOW() WHERE id IN ("
                         + " SELECT id FROM businesses WHERE onboarding_welcome_sent_at IS NULL"
-                        + " AND suspended_at IS NULL AND created_at > NOW() - INTERVAL '2 days'"
+                        + " AND suspended_at IS NULL AND approval_status = 'APPROVED' AND created_at > NOW() - INTERVAL '2 days'"
                         + " ORDER BY id LIMIT 50) AND onboarding_welcome_sent_at IS NULL RETURNING id",
                 Long.class);
         for (Long id : ids) send(id, false);
@@ -60,7 +60,7 @@ public class SalonOnboardingEmails {
     void sendReminders() {
         List<Long> candidates = jdbc.queryForList(
                 "SELECT id FROM businesses WHERE onboarding_welcome_sent_at IS NOT NULL"
-                        + " AND onboarding_reminder_sent_at IS NULL AND suspended_at IS NULL"
+                        + " AND onboarding_reminder_sent_at IS NULL AND suspended_at IS NULL AND approval_status = 'APPROVED'"
                         + " AND created_at <= NOW() - INTERVAL '72 hours'"
                         + " AND created_at > NOW() - INTERVAL '14 days' ORDER BY id LIMIT 200",
                 Long.class);

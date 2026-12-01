@@ -25,6 +25,14 @@ public class BusinessService {
     private final JdbcTemplate jdbc;
     private final BusinessCountryResolver countries;
 
+    /** Founder rule 2026-12-02: new salons wait for booqi's approval. Optional so unit tests can leave it out. */
+    private BusinessApprovalService approvals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setApprovals(@org.springframework.context.annotation.Lazy BusinessApprovalService approvals) {
+        this.approvals = approvals;
+    }
+
     /**
      * What this salon still needs before customers can book it, for the hub banner.
      * {@code missing} are required steps (same rules as admin Activation); {@code recommended}
@@ -111,6 +119,7 @@ public class BusinessService {
                 req.country() == null || req.country().isBlank() ? null : req.country().trim());
 
         country.ifPresent(c -> applyCountry(businessId, c));
+        if (approvals != null) approvals.applyInitialStatus(businessId, ownerId);
 
         log.info("Created business id={} name='{}' ownerId={}", businessId, name, ownerId);
 
@@ -142,7 +151,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBusinessById(Long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
+                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country, approval_status, rejected_reason " +
                         "FROM businesses WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
@@ -156,7 +165,7 @@ public class BusinessService {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBusinessesByOwner(Long ownerId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country " +
+                "SELECT id, name, owner_id, category, address, city, latitude, longitude, phone, website, description, status, currency, tax_rate, deposit_percent, cancellation_window_hours, late_cancellation_fee, cover_image_url, logo_url, brand_color, receipt_footer, health_safety, health_safety_note, online_booking_enabled, min_booking_notice_minutes, max_booking_days_ahead, accepted_payment_methods, created_at, public_code, public_id, timezone, google_review_url, staff_assignment_mode, allow_parallel_services, building_number, apartment_number, zip_code, country, approval_status, rejected_reason " +
                         "FROM businesses WHERE owner_id = ? ORDER BY created_at DESC", ownerId);
         List<Map<String, Object>> out = new java.util.ArrayList<>();
         for (Map<String, Object> r : rows) {
@@ -314,8 +323,8 @@ public class BusinessService {
         // signal of which business is the parent.
         Long branchId = jdbc.queryForObject(
                 "INSERT INTO businesses (name, owner_id, category, parent_business_id, address, latitude, "
-                        + "longitude, phone, status) "
-                        + "SELECT ?, owner_id, 'BRANCH', id, ?, ?, ?, ?, 'ACTIVE' FROM businesses WHERE id = ? "
+                        + "longitude, phone, status, approval_status) "
+                        + "SELECT ?, owner_id, 'BRANCH', id, ?, ?, ?, ?, 'ACTIVE', approval_status FROM businesses WHERE id = ? "
                         + "RETURNING id",
                 Long.class,
                 name, req.address(), req.latitude(), req.longitude(), req.phone(), businessId);
@@ -356,6 +365,10 @@ public class BusinessService {
         Map<String, Object> dto = new HashMap<>(row);
         // camelCase aliases for frontend compatibility
         dto.put("ownerId", row.get("owner_id"));
+        // Founder rule 2026-12-02: the apps show the "under review" screen from this.
+        dto.put("approvalStatus", row.get("approval_status"));
+        dto.put("approvalRejectedReason", "REJECTED".equals(row.get("approval_status")) ? row.get("rejected_reason") : null);
+        dto.remove("rejected_reason");
         // V118: the public link is /salon/<slug>, not /salon/<id>.
         if (row.get("public_code") != null) {
             dto.put("slug", com.booksy.business.api.SalonSlugs.slug(

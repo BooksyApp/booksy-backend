@@ -16,6 +16,14 @@ public class BusinessProvisioningApiImpl implements BusinessProvisioningApi {
 
     private final JdbcTemplate jdbc;
 
+    /** Founder rule 2026-12-02: a salon created at sign-up waits for booqi's approval. */
+    private BusinessApprovalService approvals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setApprovals(@org.springframework.context.annotation.Lazy BusinessApprovalService approvals) {
+        this.approvals = approvals;
+    }
+
     @Override
     @Transactional
     public long provisionForOwner(long ownerId, String businessName) {
@@ -33,6 +41,7 @@ public class BusinessProvisioningApiImpl implements BusinessProvisioningApi {
                 Long.class, name, ownerId);
 
         jdbc.update("UPDATE users SET business_id = ? WHERE id = ? AND business_id IS NULL", id, ownerId);
+        if (approvals != null) approvals.applyInitialStatus(id, ownerId);
         log.info("Provisioned business id={} for owner userId={}", id, ownerId);
         return id;
     }

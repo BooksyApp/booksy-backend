@@ -105,7 +105,7 @@ public class PublicStudioService {
     /** A salon whose public page opens: it exists and is not suspended (same rule as findStudio). */
     private boolean isOpenStudio(long studioId) {
         Integer n = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM businesses WHERE id = ? AND suspended_at IS NULL", Integer.class, studioId);
+                "SELECT COUNT(*) FROM businesses WHERE id = ? AND suspended_at IS NULL AND approval_status = 'APPROVED'", Integer.class, studioId);
         return n != null && n > 0;
     }
 
@@ -226,7 +226,7 @@ public class PublicStudioService {
      * so nothing can be suggested that the directory would then hide.
      */
     public static final String LISTED_SALON = "b.status = 'ACTIVE'"
-            + " AND b.suspended_at IS NULL"
+            + " AND b.suspended_at IS NULL AND b.approval_status = 'APPROVED'"
             // Test salons (QA, seed) are for the team, not for customers.
             + " AND NOT b.is_test"
             + " AND b.name NOT LIKE 'QA %'"
@@ -559,7 +559,7 @@ public class PublicStudioService {
                         + "LEFT JOIN supported_countries c ON c.code = b.country_code "
                         // A suspended salon is gone from the directory; its page must not
                         // still open from an old link or a shared URL.
-                        + "WHERE b.id = ? AND b.suspended_at IS NULL LIMIT 1";
+                        + "WHERE b.id = ? AND b.suspended_at IS NULL AND b.approval_status = 'APPROVED' LIMIT 1";
 
         // Step 1: Map the business row only (no nested queries inside the mapper).
         List<StudioDetailRow> rows = jdbcTemplate.query(

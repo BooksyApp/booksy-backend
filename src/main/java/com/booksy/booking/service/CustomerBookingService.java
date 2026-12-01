@@ -1139,7 +1139,9 @@ public class CustomerBookingService {
         if (businessId == null) return;
         try {
             java.util.List<Boolean> rows = jdbcTemplate.queryForList(
-                    "SELECT online_booking_enabled FROM businesses WHERE id = ?", Boolean.class, businessId);
+                    "SELECT online_booking_enabled AND approval_status = 'APPROVED' FROM businesses WHERE id = ?",
+                    Boolean.class, businessId);
+            // A salon booqi has not approved yet (or turned down) takes no bookings either.
             if (!rows.isEmpty() && Boolean.FALSE.equals(rows.get(0))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "This salon is not taking online bookings right now. Please call them.");

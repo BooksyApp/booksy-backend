@@ -457,7 +457,7 @@ public class PromotionService {
                     + "AND p.starts_at <= now() AND p.ends_at > now() "
                     // A suspended salon stops being advertised the moment it is suspended.
                     + "AND EXISTS (SELECT 1 FROM businesses b WHERE b.id = p.business_id "
-                    + "            AND b.suspended_at IS NULL AND NOT b.is_test "
+                    + "            AND b.suspended_at IS NULL AND b.approval_status = 'APPROVED' AND NOT b.is_test "
                     + "            AND COALESCE(b.online_booking_enabled, true) = true) "
                     + "GROUP BY p.id, p.business_id, p.daily_budget "
                     // Impressions served today per unit of daily budget, lowest first. A

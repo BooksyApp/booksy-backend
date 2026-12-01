@@ -36,7 +36,7 @@ public class LooksService {
     static final int CANDIDATES = 300;
 
     /** Same visibility rule as the public directory (PublicStudioService.LISTED_SALON). */
-    static final String LISTED = "b.status = 'ACTIVE' AND b.suspended_at IS NULL AND NOT b.is_test AND b.name NOT LIKE 'QA %'"
+    static final String LISTED = "b.status = 'ACTIVE' AND b.suspended_at IS NULL AND b.approval_status = 'APPROVED' AND NOT b.is_test AND b.name NOT LIKE 'QA %'"
             + " AND (b.country_code IS NULL OR EXISTS (SELECT 1 FROM supported_countries c"
             + "   WHERE c.code = b.country_code AND c.active = true))";
 
