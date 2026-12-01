@@ -71,16 +71,95 @@ public class StaffInviteService {
         String salon = String.valueOf(staff.get("salon_name"));
         String link = hubUrl.replaceAll("/+$", "") + "/accept-invite?token=" + token;
         // Rendered in the member's (or the salon country's) language by the notification module.
-        int queued = messages.sendStaffInvite(email, String.valueOf(staff.get("name")), salon, businessId, link, ttlDays)
-                ? 1 : 0;
+        // queue() swallows its own failures and answers false, so a mail problem never rolls
+        // back the team member: the row stays and the invite is marked FAILED for a resend.
+        boolean queued;
+        try {
+            queued = messages.sendStaffInvite(email, String.valueOf(staff.get("name")), salon, businessId, link, ttlDays);
+        } catch (RuntimeException e) {
+            log.warn("Staff invite for staff id={} could not be queued: {}", staffId, e.toString());
+            queued = false;
+        }
+        if (!queued) {
+            jdbc.update("UPDATE staff_invites SET queued = FALSE WHERE token_hash = ?", sha256(token));
+        }
         log.info("Staff invite for staff id={} business={} queued={}", staffId, businessId, queued);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("staffId", staffId);
         out.put("email", email);
-        out.put("sent", queued > 0);
+        out.put("sent", queued);
+        out.put("status", queued ? InviteStatus.SENT.name() : InviteStatus.FAILED.name());
+        out.put("sentAt", LocalDateTime.now().toString());
         out.put("expiresAt", expires.toString());
         return out;
+    }
+
+    /** What the team list shows per member. NONE = never invited; FAILED = the email could not be queued. */
+    public enum InviteStatus { NONE, SENT, ACCEPTED, EXPIRED, FAILED }
+
+    public record InviteInfo(InviteStatus status, String sentAt, String expiresAt) {
+        static final InviteInfo NONE = new InviteInfo(InviteStatus.NONE, null, null);
+    }
+
+    /**
+     * Invite status for each staff id. A member with a sign-in (accepted invite, or the owner's
+     * own linked profile) is ACCEPTED; otherwise the latest live invitation decides.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, InviteInfo> statusFor(java.util.Collection<Long> staffIds) {
+        Map<Long, InviteInfo> out = new java.util.HashMap<>();
+        if (staffIds == null || staffIds.isEmpty()) return out;
+        Object[] ids = staffIds.toArray();
+        String marks = String.join(",", java.util.Collections.nCopies(ids.length, "?"));
+        jdbc.query("SELECT s.id, s.user_id, i.created_at, i.expires_at, i.accepted_at, i.queued "
+                + "FROM staff s LEFT JOIN LATERAL (SELECT created_at, expires_at, accepted_at, queued "
+                + "  FROM staff_invites WHERE staff_id = s.id AND revoked_at IS NULL "
+                + "  ORDER BY created_at DESC, id DESC LIMIT 1) i ON TRUE "
+                + "WHERE s.id IN (" + marks + ")", (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                    long id = rs.getLong("id");
+                    java.sql.Timestamp created = rs.getTimestamp("created_at");
+                    java.sql.Timestamp exp = rs.getTimestamp("expires_at");
+                    String sentAt = created == null ? null : created.toLocalDateTime().toString();
+                    String expiresAt = exp == null ? null : exp.toLocalDateTime().toString();
+                    InviteStatus st;
+                    if (rs.getObject("user_id") != null || rs.getTimestamp("accepted_at") != null) {
+                        st = InviteStatus.ACCEPTED;
+                    } else if (created == null) {
+                        st = InviteStatus.NONE;
+                    } else if (!rs.getBoolean("queued")) {
+                        st = InviteStatus.FAILED;
+                    } else if (exp != null && exp.toLocalDateTime().isBefore(LocalDateTime.now())) {
+                        st = InviteStatus.EXPIRED;
+                    } else {
+                        st = InviteStatus.SENT;
+                    }
+                    out.put(id, new InviteInfo(st, sentAt, expiresAt));
+                }, ids);
+        return out;
+    }
+
+    /** True when the staff row is tied to a sign-in (accepted invite or the owner's own profile). */
+    @Transactional(readOnly = true)
+    public boolean hasAccount(long staffId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE id = ? AND user_id IS NOT NULL",
+                Integer.class, staffId);
+        return n != null && n > 0;
+    }
+
+    /**
+     * Owner exemption for the sign-up wizard ("Just me"): the salon's first team member, added by
+     * the owner without an email, is the owner's own profile. Returns the owner's sign-in email
+     * so the row can be linked to it; empty in every other case (the email stays required).
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<String> ownerEmailForFirstSelfProfile(long businessId, Long callerUserId) {
+        if (callerUserId == null) return java.util.Optional.empty();
+        List<String> rows = jdbc.queryForList("SELECT u.email FROM businesses b JOIN users u ON u.id = b.owner_id "
+                + "WHERE b.id = ? AND b.owner_id = ? "
+                + "AND NOT EXISTS (SELECT 1 FROM staff s WHERE s.business_id = b.id AND s.is_active = TRUE)",
+                String.class, businessId, callerUserId);
+        return rows.isEmpty() || rows.get(0) == null ? java.util.Optional.empty() : java.util.Optional.of(rows.get(0));
     }
 
     /** What the accept page shows before asking for a password. */

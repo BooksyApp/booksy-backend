@@ -82,6 +82,29 @@ class StaffServiceTest {
     }
 
     @Test
+    void createWithoutEmailIsRejectedWithACode() { // founder rule: no silent team members
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                svc.create(new StaffCreateRequest(3L, "Aysel", " ", null, null, null, null, null, null), 7L))
+                .isInstanceOf(com.booksy.platform.web.CodedStatusException.class)
+                .satisfies(e -> assertThat(((com.booksy.platform.web.CodedStatusException) e).getCode())
+                        .isEqualTo("STAFF_EMAIL_REQUIRED"));
+        verify(staffRepo, never()).save(any());
+    }
+
+    @Test
+    void createWithEmailAlwaysInvitesEvenWithoutTheOldToggle() {
+        when(staffRepo.save(any())).thenAnswer(i -> {
+            Staff st = i.getArgument(0);
+            st.setId(44L);
+            return st;
+        });
+        when(invites.invite(44L)).thenReturn(Map.of("status", "SENT", "expiresAt", "2026-12-08T10:00"));
+        StaffDto d = svc.create(new StaffCreateRequest(3L, "Aysel", "aysel@x.test", null, null, null, null, false, null));
+        verify(invites).invite(44L);
+        assertThat(d.inviteStatus()).isEqualTo("SENT");
+    }
+
+    @Test
     void updateOmittingEveryOptionalFieldChangesNothing() {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
         when(hoursRepo.findByStaffId(1L)).thenReturn(

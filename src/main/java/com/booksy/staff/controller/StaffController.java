@@ -35,7 +35,7 @@ public class StaffController {
     @GetMapping("/{staffId}")
     public ResponseEntity<StaffDto> getStaffById(@PathVariable @IdOf(PublicIdKind.STAFF) Long staffId) {
         log.debug("GET /api/staff/{}", staffId);
-        return ResponseEntity.ok(staffService.getById(staffId));
+        return ResponseEntity.ok(staffService.withInviteStatus(staffService.getById(staffId)));
     }
 
     /**
@@ -61,7 +61,7 @@ public class StaffController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "businessId is required");
         }
-        return ResponseEntity.ok(staffService.getAllActive(businessId));
+        return ResponseEntity.ok(staffService.withInviteStatus(staffService.getAllActive(businessId)));
     }
 
     /**
@@ -71,7 +71,7 @@ public class StaffController {
     @GetMapping("/business/{businessId}")
     public ResponseEntity<List<StaffDto>> getStaffByBusiness(@PathVariable Long businessId) {
         log.debug("GET /api/staff/business/{}", businessId);
-        return ResponseEntity.ok(staffService.getAllByBusiness(businessId));
+        return ResponseEntity.ok(staffService.withInviteStatus(staffService.getAllByBusiness(businessId)));
     }
 
     /**
@@ -86,7 +86,7 @@ public class StaffController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Staff member does not belong to business " + businessId);
         }
-        return ResponseEntity.ok(staffService.getById(id));
+        return ResponseEntity.ok(staffService.withInviteStatus(staffService.getById(id)));
     }
 
     /** GET /api/staff/{staffId}/working-hours — returns working hours for a staff member */
@@ -101,15 +101,17 @@ public class StaffController {
 
     /** POST /api/staff — create staff (businessId in request body) */
     @PostMapping
-    public ResponseEntity<StaffDto> createStaff(@jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
+    public ResponseEntity<StaffDto> createStaff(@jakarta.validation.Valid @RequestBody StaffCreateRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
         log.info("POST /api/staff name='{}'", request.name());
-        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(request, parseUserId(userId)));
     }
 
     /** POST /api/staff/business/{businessId} — dashboard pattern (businessId from path) */
     @PostMapping("/business/{businessId}")
     public ResponseEntity<StaffDto> createStaffForBusiness(@PathVariable Long businessId,
-                                                             @jakarta.validation.Valid @RequestBody StaffCreateRequest request) {
+                                                             @jakarta.validation.Valid @RequestBody StaffCreateRequest request,
+                                                             @RequestHeader(value = "X-User-Id", required = false) String userId) {
         log.info("POST /api/staff/business/{} name='{}'", businessId, request.name());
         // Inject businessId from path if not provided in body
         // #55: every field must be carried over here. Rebuilding the record by hand is
@@ -118,7 +120,16 @@ public class StaffController {
                 : new StaffCreateRequest(businessId, request.name(), request.email(),
                         request.phone(), request.position(), request.avatarUrl(), request.schedule(),
                         request.inviteAndCreateAccount(), request.isActive());
-        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(withBiz));
+        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(withBiz, parseUserId(userId)));
+    }
+
+    private static Long parseUserId(String userId) {
+        if (userId == null || userId.isBlank()) return null;
+        try {
+            return Long.valueOf(userId.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

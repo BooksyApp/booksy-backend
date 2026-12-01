@@ -90,17 +90,34 @@ public class StaffService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Create a new staff member with optional schedule.
-     */
+    /** Create without a known caller (internal / tests). */
     @Transactional
     public StaffDto create(StaffCreateRequest request) {
+        return create(request, null);
+    }
+
+    /**
+     * Founder rule: a salon cannot add a team member silently. Every new member needs an email
+     * and gets an invitation automatically. The only exemption is the owner's own profile
+     * (linked to the owner's account, so there is nobody to invite).
+     */
+    @Transactional
+    public StaffDto create(StaffCreateRequest request, Long callerUserId) {
         log.info("Creating staff member name='{}', businessId={}", request.name(), request.businessId());
-        requireUniqueContact(request.businessId(), request.email(), request.phone(), null);   // #271
+        String email = request.email() == null ? null : request.email().trim();
+        if (email == null || email.isEmpty()) {
+            // "Just me" in the sign-up wizard: the owner's first profile, sent without an email.
+            email = request.businessId() == null ? null
+                    : staffInvites.ownerEmailForFirstSelfProfile(request.businessId(), callerUserId).orElse(null);
+            if (email == null) {
+                throw emailRequired();
+            }
+        }
+        requireUniqueContact(request.businessId(), email, request.phone(), null);   // #271
         Staff staff = Staff.builder()
                 .businessId(request.businessId())
                 .name(request.name())
-                .email(request.email())
+                .email(email)
                 .phone(request.phone())
                 .position(request.position())
                 .avatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()))   // SEC-25
@@ -113,16 +130,45 @@ public class StaffService {
         // LR-03: the owner as their own staff. Already linked, so no invite: inviting the
         // owner's own account threw 409 ("already on this team") and rolled the row back (R-1).
         boolean ownerSelf = staffInvites.linkOwnerIfSelf(staff.getId());
-
-        // #55: the button that triggers this reads "ADD AND SEND INVITE". Honour it.
-        if (!ownerSelf && Boolean.TRUE.equals(request.inviteAndCreateAccount())) {
-            // A team-member invitation with a link to set up a sign-in. This used to create a
-            // client referral invitation: nothing was emailed and nothing could accept it.
-            if (staff.getEmail() != null && !staff.getEmail().isBlank()) {
-                staffInvites.invite(staff.getId());
-            }
+        StaffDto dto = toDto(staff, hours);
+        if (ownerSelf) {
+            return dto.withInvite(StaffInviteService.InviteStatus.ACCEPTED.name(), null, null);
         }
-        return toDto(staff, hours);
+        // Always invite (inviteAndCreateAccount is no longer optional). A mail that cannot be
+        // queued keeps the member and answers FAILED so the client can offer "resend".
+        return withInviteResult(dto, staffInvites.invite(staff.getId()));
+    }
+
+    private static StaffDto withInviteResult(StaffDto dto, Map<String, Object> r) {
+        if (r == null) return dto;
+        Object st = r.get("status");
+        return dto.withInvite(st == null ? StaffInviteService.InviteStatus.SENT.name() : String.valueOf(st),
+                r.get("sentAt") == null ? null : String.valueOf(r.get("sentAt")),
+                r.get("expiresAt") == null ? null : String.valueOf(r.get("expiresAt")));
+    }
+
+    private static com.booksy.platform.web.CodedStatusException emailRequired() {
+        return new com.booksy.platform.web.CodedStatusException(HttpStatus.BAD_REQUEST,
+                // AZ text on purpose: live apps show the problem "detail" as is; new
+                // clients localize by the code.
+                "Ustanın e-poçtu tələb olunur — dəvət e-poçtla göndərilir", "STAFF_EMAIL_REQUIRED");
+    }
+
+    /** Adds invite status / sentAt / expiresAt to the salon's own team views. */
+    @Transactional(readOnly = true)
+    public List<StaffDto> withInviteStatus(List<StaffDto> list) {
+        if (list == null || list.isEmpty()) return list;
+        Map<Long, StaffInviteService.InviteInfo> info =
+                staffInvites.statusFor(list.stream().map(StaffDto::id).filter(Objects::nonNull).toList());
+        return list.stream().map(d -> {
+            StaffInviteService.InviteInfo i = info.get(d.id());
+            return i == null ? d : d.withInvite(i.status().name(), i.sentAt(), i.expiresAt());
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public StaffDto withInviteStatus(StaffDto dto) {
+        return withInviteStatus(List.of(dto)).get(0);
     }
 
     /**
@@ -156,6 +202,14 @@ public class StaffService {
                     "Staff member does not belong to the specified business");
         }
         requireUniqueContact(staff.getBusinessId(), request.email(), request.phone(), id);   // #271
+        String oldEmail = staff.getEmail() == null ? "" : staff.getEmail().trim();
+        boolean hadEmail = !oldEmail.isEmpty();
+        if (request.email() != null && request.email().isBlank() && hadEmail) {
+            // The invitation goes to this address; it cannot be removed, only changed.
+            throw emailRequired();
+        }
+        boolean emailChanged = request.email() != null && !request.email().isBlank()
+                && !request.email().trim().equalsIgnoreCase(oldEmail);
 
         // Partial-update safe: every field here is only overwritten when the request
         // actually provides it. This used to unconditionally overwrite email/phone/
@@ -167,8 +221,8 @@ public class StaffService {
         if (request.name() != null && !request.name().isBlank()) {
             staff.setName(request.name());
         }
-        if (request.email() != null) {
-            staff.setEmail(request.email());
+        if (request.email() != null && !request.email().isBlank()) {
+            staff.setEmail(request.email().trim());
         }
         if (request.phone() != null) {
             staff.setPhone(request.phone());
@@ -198,7 +252,16 @@ public class StaffService {
             hours = saveWorkingHours(id, request.schedule());
         }
         log.info("Updated staff id={} with {} working hour entries", id, hours.size());
-        return toDto(staff, hours);
+        StaffDto dto = toDto(staff, hours);
+        // A new address for someone who has not joined yet: the old link is revoked and the
+        // invitation goes to the new address. Members with a sign-in keep it.
+        if (emailChanged && Boolean.TRUE.equals(staff.getIsActive())) {
+            staffRepository.flush();   // invite() reads the row over JDBC
+            if (!staffInvites.hasAccount(id)) {
+                return withInviteResult(dto, staffInvites.invite(id));
+            }
+        }
+        return dto;
     }
 
     /**
@@ -334,7 +397,8 @@ public class StaffService {
                 staff.getPosition(),
                 staff.getAvatarUrl(),
                 startMap.isEmpty() ? null : startMap,
-                endMap.isEmpty() ? null : endMap
+                endMap.isEmpty() ? null : endMap,
+                null, null, null
         );
     }
 }

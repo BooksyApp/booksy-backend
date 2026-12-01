@@ -17,6 +17,14 @@ public record StaffDto(
         String position,
         String avatarUrl,
         Map<DayOfWeek, LocalTime> workingHoursStart,
-        Map<DayOfWeek, LocalTime> workingHoursEnd
+        Map<DayOfWeek, LocalTime> workingHoursEnd,
+        /** NONE / SENT / ACCEPTED / EXPIRED / FAILED — only on the salon's own team endpoints. */
+        String inviteStatus,
+        String inviteSentAt,
+        String inviteExpiresAt
 ) {
+    public StaffDto withInvite(String status, String sentAt, String expiresAt) {
+        return new StaffDto(id, businessId, role, name, email, phone, position, avatarUrl,
+                workingHoursStart, workingHoursEnd, status, sentAt, expiresAt);
+    }
 }
