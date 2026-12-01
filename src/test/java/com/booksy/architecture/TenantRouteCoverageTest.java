@@ -75,7 +75,19 @@ class TenantRouteCoverageTest {
             Map.entry("GET /api/staff", "end users must pass ?businessId= (400 otherwise), then the filter checks it"),
             Map.entry("GET /api/team-permissions", "static permission catalogue"),
             Map.entry("GET /api/team-permissions/groups", "static permission catalogue, grouped"),
+            Map.entry("GET /api/team-permissions/presets", "static preset role templates"),
             Map.entry("GET /api/invitations/code/{referralCode}", "invite code lookup for the invitee"),
+            // Reviewed 2026-12-02 (PERMS-2026-12): keyed by the verified X-User-Id only, no salon data.
+            Map.entry("GET /api/notifications/inbox", "InboxController: the caller's own notifications"),
+            Map.entry("GET /api/notifications/inbox/unread-count", "InboxController: the caller's own count"),
+            Map.entry("POST /api/notifications/inbox/read", "InboxController: marks the caller's own as read"),
+            Map.entry("POST /api/notifications/inbox/{id}/read", "InboxController: row matched by id AND the caller"),
+            Map.entry("GET /api/notifications/preferences", "InboxController: the caller's own switches"),
+            Map.entry("PUT /api/notifications/preferences", "InboxController: the caller's own switches"),
+            Map.entry("GET /api/me/recommendations", "customer web only (AppAudience); the caller's own picks"),
+            Map.entry("GET /api/messaging/unread-count", "customer web only; the caller's own threads"),
+            Map.entry("POST /api/messaging/conversations/{conversationId}/read", "customer web only; thread by public id AND customer_user_id"),
+            Map.entry("POST /api/messaging/read-all", "customer web only; the caller's own threads"),
             Map.entry("PUT /api/invitations/accept/{id}", "accepts for the signed-in invitee's own email"));
 
     private static final Pattern BUSINESS_IN_PATH = Pattern.compile("/business/\\d+");

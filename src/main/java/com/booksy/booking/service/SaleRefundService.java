@@ -238,13 +238,13 @@ public class SaleRefundService {
         boolean salonOwner = !owners.isEmpty() && owners.get(0).get("owner_id") != null
                 && ((Number) owners.get(0).get("owner_id")).longValue() == callerUserId;
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT s.id, s.role, r.is_owner, r.name, ('REFUNDS' = ANY (COALESCE(r.permissions, '{}'))) AS can_refund FROM staff s "
+                "SELECT s.id, s.role, r.is_owner, r.name, (('sale.refund' = ANY (COALESCE(r.permissions, '{}'))) OR ('REFUNDS' = ANY (COALESCE(r.permissions, '{}')))) AS can_refund FROM staff s "
                 + "LEFT JOIN business_roles r ON r.id = s.role_id "
                 + "WHERE s.business_id = ? AND s.user_id = ? AND s.is_active = TRUE", businessId, callerUserId);
         if (!rows.isEmpty()) {
             Map<String, Object> r = rows.get(0);
             boolean owner = "OWNER".equalsIgnoreCase(String.valueOf(r.get("role"))) || Boolean.TRUE.equals(r.get("is_owner"));
-            // ROLES-2026-12: the role's REFUNDS permission decides, not its name.
+            // ROLES-2026-12: the role's refund permission (sale.refund, or REFUNDS before V422) decides, not its name.
             boolean manager = Boolean.TRUE.equals(r.get("can_refund"));
             if (owner || manager) return ((Number) r.get("id")).longValue();
         }

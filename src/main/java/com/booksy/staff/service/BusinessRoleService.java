@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.booksy.platform.security.LegacyPermissions;
+import com.booksy.platform.security.RolePresets;
 import com.booksy.platform.security.TeamPermission;
 
 /**
@@ -30,9 +32,9 @@ public class BusinessRoleService {
     private final JdbcTemplate jdbc;
 
     /**
-     * Every permission a role can hold, in display order. {@code group}, {@code label} and
-     * {@code description} stay English (the keys older apps translate by); the AZ / RU text
-     * rides along so a client needs no copy of its own.
+     * Every permission, in display order (PERMS-2026-12: granular keys such as "booking.cancel").
+     * {@code group}, {@code label} and {@code description} stay English (older apps read these
+     * names); the AZ / RU text, the module, and the sensitive / owner-only flags ride along.
      */
     public List<Map<String, Object>> catalog() {
         List<Map<String, Object>> out = new ArrayList<>();
@@ -40,17 +42,18 @@ public class BusinessRoleService {
         return out;
     }
 
-    /** The same catalogue grouped by area (Calendar, Sales, Clients, ...), for the Roles screens. */
+    /** The same catalogue grouped by module, for the Roles screens. */
     public List<Map<String, Object>> catalogGroups() {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map.Entry<String, String[]> g : TeamPermission.GROUPS.entrySet()) {
+        for (Map.Entry<String, String[]> g : TeamPermission.MODULES.entrySet()) {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("group", g.getKey());
-            m.put("groupAz", g.getValue()[0]);
-            m.put("groupRu", g.getValue()[1]);
+            m.put("module", g.getKey());
+            m.put("group", g.getValue()[0]);
+            m.put("groupAz", g.getValue()[1]);
+            m.put("groupRu", g.getValue()[2]);
             List<Map<String, Object>> perms = new ArrayList<>();
             for (TeamPermission p : TeamPermission.values()) {
-                if (p.group().equals(g.getKey())) perms.add(permission(p));
+                if (p.module().equals(g.getKey())) perms.add(permission(p));
             }
             m.put("permissions", perms);
             out.add(m);
@@ -58,9 +61,18 @@ public class BusinessRoleService {
         return out;
     }
 
+    /** The preset roles as templates: system key -> granular keys (Owner = every key). */
+    public Map<String, Object> presets() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("OWNER", List.copyOf(RolePresets.everything()));
+        for (Map.Entry<String, Set<String>> e : RolePresets.PRESETS.entrySet()) out.put(e.getKey(), List.copyOf(e.getValue()));
+        return out;
+    }
+
     private static Map<String, Object> permission(TeamPermission p) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("key", p.name());
+        m.put("key", p.key());
+        m.put("module", p.module());
         m.put("group", p.group());
         m.put("label", p.label());
         m.put("description", p.description());
@@ -70,6 +82,8 @@ public class BusinessRoleService {
         m.put("groupRu", p.groupRu());
         m.put("labelRu", p.labelRu());
         m.put("descriptionRu", p.descriptionRu());
+        m.put("sensitive", p.sensitive());
+        m.put("ownerOnly", p.ownerOnly());
         return m;
     }
 
@@ -215,17 +229,27 @@ public class BusinessRoleService {
         return s.length() > 255 ? s.substring(0, 255) : s;
     }
 
+    /**
+     * The granular keys to store. Old coarse keys (an app released before PERMS-2026-12) are
+     * expanded into their bundles; owner-only keys are refused: no role can hold them.
+     */
     private java.sql.Array permissionsArray(Map<String, Object> body) {
-        Set<String> perms = new LinkedHashSet<>();
+        Set<String> given = new LinkedHashSet<>();
         if (body.get("permissions") instanceof List<?> list) {
             for (Object o : list) {
                 String key = String.valueOf(o);
                 if (!TeamPermission.isKnown(key)) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown permission: " + key);
                 }
-                perms.add(key);
+                TeamPermission p = TeamPermission.ofKey(key);
+                if (p != null && p.ownerOnly()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "\"" + p.label() + "\" belongs to the salon owner and cannot be given to a role");
+                }
+                given.add(key);
             }
         }
+        Set<String> perms = LegacyPermissions.expand(given);
         return jdbc.execute((java.sql.Connection c) -> c.createArrayOf("text", perms.toArray()));
     }
 
@@ -240,8 +264,8 @@ public class BusinessRoleService {
         // the salon's own): the apps translate a seeded role's name and description by it.
         m.put("systemKey", r.get("system_key"));
         m.put("permissions", Boolean.TRUE.equals(r.get("is_owner"))
-                ? Arrays.stream(TeamPermission.values()).map(Enum::name).toList()
-                : toList(r.get("permissions")));
+                ? List.copyOf(RolePresets.everything())
+                : List.copyOf(LegacyPermissions.expand(toList(r.get("permissions")).stream().map(String::valueOf).toList())));
         List<Object> members = toList(r.get("member_ids"));
         m.put("memberIds", members);
         m.put("memberCount", members.size());

@@ -16,16 +16,16 @@ class TeamPermissionsIntegrationRulesTest {
                 "/api/businesses/0/webhooks", "/api/businesses/0/webhooks/0/deliveries",
                 "/api/businesses/0/custom-domain", "/api/businesses/0/custom-domain/verify",
                 "/api/businesses/0/integrations", "/api/businesses/0/integrations/tracking"}) {
-            assertThat(TeamPermissions.denial(everything, "GET", path)).as(path).isNotNull();
-            assertThat(TeamPermissions.denial(everything, "POST", path)).as(path).isNotNull();
+            assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(everything), "GET", path)).as(path).isNotNull();
+            assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(everything), "POST", path)).as(path).isNotNull();
         }
     }
 
     @Test
     void reportBuilderNeedsTheReportsPermission() {
-        assertThat(TeamPermissions.denial(Set.of("ANALYTICS"), "POST", "/api/businesses/0/custom-reports/run")).isNull();
-        assertThat(TeamPermissions.denial(Set.of("ANALYTICS"), "POST", "/api/businesses/0/custom-reports")).isNull();
-        assertThat(TeamPermissions.denial(Set.of("CLIENTS_VIEW"), "GET", "/api/businesses/0/custom-reports")).isNotNull();
-        assertThat(TeamPermissions.denial(Set.of("CLIENTS_VIEW"), "POST", "/api/businesses/0/custom-reports/run")).isNotNull();
+        assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(Set.of("ANALYTICS")), "POST", "/api/businesses/0/custom-reports/run")).isNull();
+        assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(Set.of("ANALYTICS")), "POST", "/api/businesses/0/custom-reports")).isNull();
+        assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(Set.of("CLIENTS_VIEW")), "GET", "/api/businesses/0/custom-reports")).isNotNull();
+        assertThat(TeamPermissions.denial(PermissionEquivalenceTest.migrated(Set.of("CLIENTS_VIEW")), "POST", "/api/businesses/0/custom-reports/run")).isNotNull();
     }
 }

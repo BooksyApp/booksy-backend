@@ -239,7 +239,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                     }
                     return;
                 }
-                String denied = null;
+                TeamPermissions.Denial denied = null;
                 if (access.level() == Level.TEAM) {
                     denied = TeamPermissions.denial(access.permissions(), method, Resolution.shapePath(idPath));
                     if (denied == null) {
@@ -247,22 +247,19 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                     }
                 }
                 if (denied != null) {
-                    // A role limit, not a foreign tenant: saying which is safe and useful.
-                    log.debug("403 team role — {}", denied);
-                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                    response.setContentType("application/json");
-                    response.getWriter().write(MAPPER.writeValueAsString(java.util.Map.of(
-                            "status", 403, "error", "Forbidden", "detail", denied, "message", denied)));
+                    // A role limit, not a foreign tenant: saying which key is missing is safe and useful.
+                    log.debug("403 team role — {} ({})", denied.message(), denied.missingPermission());
+                    writeRoleDenial(response, denied);
                     return;
                 }
                 override &= access.level() == Level.OWNER
-                        || access.permissions().contains(TeamPermission.BOOKING_OVERRIDE.name());
+                        || access.has(TeamPermission.BOOKING_CONFLICT_OVERRIDE);
                 if (primary == null) primary = access;
             }
             if (primary != null) {
                 // Whether this caller may confirm a booking override (BookingController reads it).
                 req.setAttribute(BOOKING_OVERRIDE_ATTR, override);
-                if (primary.level() == Level.TEAM && !primary.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
+                if (primary.level() == Level.TEAM && !primary.has(TeamPermission.CALENDAR_VIEW_ALL)) {
                     // The booking list narrows itself to this team member's own column.
                     req.setAttribute(STAFF_SCOPE_ATTR, primary.staffId());
                 }
@@ -486,7 +483,12 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
 
     enum Level { OWNER, TEAM, NONE }
 
-    record Access(Level level, Long staffId, java.util.Set<String> permissions) {}
+    /** {@code permissions} are granular keys (old coarse keys already expanded). */
+    record Access(Level level, Long staffId, java.util.Set<String> permissions) {
+        boolean has(TeamPermission p) {
+            return permissions.contains(p.key());
+        }
+    }
 
     private static final Access NO_ACCESS = new Access(Level.NONE, null, java.util.Set.of());
 
@@ -515,59 +517,100 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                         if (arr != null) {
                             for (Object o : (Object[]) arr.getArray()) perms.add(String.valueOf(o));
                         }
-                        return new Access(Level.TEAM, staffId, java.util.Set.copyOf(perms));
+                        // PERMS-2026-12: a role an older app saved with the coarse keys reads as their bundles.
+                        return new Access(Level.TEAM, staffId, java.util.Set.copyOf(LegacyPermissions.expand(perms)));
                     },
                     businessId, userId);
             return team != null ? team : NO_ACCESS;
         });
     }
 
-    /** Without "change anyone's appointments", a team member works only on their own. */
-    @Nullable private String ownBookingDenial(Access access, String method, String path, @Nullable JsonNode json,
-            Resolution res) {
+    /**
+     * The column limits: without calendar.view_all a member sees their own column; without
+     * booking.manage_all they act on their own appointments; others' time off needs
+     * timeoff.manage, anyone's calendar link calendar.sync_all, a till discount sale.discount.
+     */
+    @Nullable private TeamPermissions.Denial ownBookingDenial(Access access, String method, String path,
+            @Nullable JsonNode json, Resolution res) {
         Long staffId = access.staffId();
         if ("GET".equalsIgnoreCase(method)) {
             // SEC-16: the calendar-feed token is the same column, readable by anyone holding the URL.
             Matcher col = Pattern.compile("^/api/(?:bookings/staff/([^/]+)|calendar/staff/([^/]+)/token)$").matcher(path);
-            if (col.matches() && !access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
-                // FG-STAFF-ICS: a manager (TEAM) may open any team member's calendar link.
-                if (col.group(2) != null && access.permissions().contains(TeamPermission.TEAM.name())) return null;
+            if (col.matches() && !access.has(TeamPermission.CALENDAR_VIEW_ALL)) {
+                // FG-STAFF-ICS: calendar.sync_all opens any team member's calendar link.
+                if (col.group(2) != null && access.has(TeamPermission.CALENDAR_SYNC_ALL)) return null;
                 long target = refId(col.group(1) != null ? col.group(1) : col.group(2), "staff", res);
-                if (!Long.valueOf(target).equals(staffId)) return "You can see your own calendar only";
+                if (!Long.valueOf(target).equals(staffId)) return columnDenial(TeamPermission.CALENDAR_VIEW_ALL,
+                        "You can see your own calendar only");
             }
             // ROLES-2026-12: one appointment opened by id is the same column limit.
-            if (!access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
+            if (!access.has(TeamPermission.CALENDAR_VIEW_ALL)) {
                 Long owner = appointmentStaff(path);
-                if (owner != null && !owner.equals(staffId)) return "You can see your own calendar only";
+                if (owner != null && !owner.equals(staffId)) return columnDenial(TeamPermission.CALENDAR_VIEW_ALL,
+                        "You can see your own calendar only");
             }
             return null;
         }
-        // FG-STAFF-ICS: resetting a calendar link is for its own team member, or a manager (TEAM).
+        // FG-STAFF-ICS: resetting a calendar link is for its own team member, or calendar.sync_all.
         Matcher regen = Pattern.compile("^/api/calendar/staff/([^/]+)/token/regenerate$").matcher(path);
         if (regen.matches()) {
-            if (access.permissions().contains(TeamPermission.TEAM.name())) return null;
+            if (access.has(TeamPermission.CALENDAR_SYNC_ALL)) return null;
             long target = refId(regen.group(1), "staff", res);
-            if (!Long.valueOf(target).equals(staffId)) return "You can reset your own calendar link only";
+            if (!Long.valueOf(target).equals(staffId)) return columnDenial(TeamPermission.CALENDAR_SYNC_ALL,
+                    "You can reset your own calendar link only");
             return null;
         }
-        if (!access.permissions().contains(TeamPermission.BOOKINGS_ALL.name())) {
+        if (!access.has(TeamPermission.BOOKING_MANAGE_ALL)) {
             Long owner = appointmentStaff(path);
-            if (owner != null && !owner.equals(staffId)) return "This appointment belongs to another team member";
+            if (owner != null && !owner.equals(staffId)) return columnDenial(TeamPermission.BOOKING_MANAGE_ALL,
+                    "This appointment belongs to another team member");
             if (path.equals("/api/bookings")) {
                 Long bodyStaff = jsonRef(json, "staffId", "staff", res);
-                if (bodyStaff != null && !bodyStaff.equals(staffId)) return "You can only book for yourself";
+                if (bodyStaff != null && !bodyStaff.equals(staffId)) return columnDenial(TeamPermission.BOOKING_MANAGE_ALL,
+                        "You can only book for yourself");
             }
         }
         // ROLES-2026-12: a discount at the till is its own permission.
-        if (path.equals("/api/sales") && json != null && !access.permissions().contains(TeamPermission.SALES_DISCOUNT.name())
+        if (path.equals("/api/sales") && json != null && !access.has(TeamPermission.SALE_DISCOUNT)
                 && (json.path("discountAmount").asDouble(0) > 0 || json.path("discountPercent").asDouble(0) > 0)) {
-            return "Your role does not include \"" + TeamPermission.SALES_DISCOUNT.label() + "\"";
+            return TeamPermissions.missing(TeamPermission.SALE_DISCOUNT);
         }
-        if (path.equals("/api/time-off") && !access.permissions().contains(TeamPermission.TEAM.name())) {
+        if (path.equals("/api/time-off") && !access.has(TeamPermission.TIMEOFF_MANAGE)) {
             Long bodyStaff = jsonRef(json, "staffId", "staff", res);
-            if (bodyStaff != null && !bodyStaff.equals(staffId)) return "You can only request your own time off";
+            if (bodyStaff != null && !bodyStaff.equals(staffId)) return columnDenial(TeamPermission.TIMEOFF_MANAGE,
+                    "You can only request your own time off");
         }
         return null;
+    }
+
+    private static TeamPermissions.Denial columnDenial(TeamPermission key, String message) {
+        return new TeamPermissions.Denial(key.key(), message);
+    }
+
+    /**
+     * 403 as application/problem+json (RFC 9457) naming the missing permission key, so the apps
+     * can say which one the owner has to add. "error" and "message" stay for older clients.
+     */
+    private static void writeRoleDenial(HttpServletResponse response, TeamPermissions.Denial denied) throws IOException {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("type", "https://booqi.az/problems/missing-permission");
+        body.put("title", "Forbidden");
+        body.put("status", 403);
+        body.put("detail", denied.message());
+        body.put("missingPermission", denied.missingPermission());
+        TeamPermission p = TeamPermission.ofKey(denied.missingPermission());
+        if (p != null) {
+            body.put("permissionLabel", p.label());
+            body.put("permissionLabelAz", p.labelAz());
+            body.put("permissionLabelRu", p.labelRu());
+            body.put("ownerOnly", p.ownerOnly());
+        }
+        body.put("error", "Forbidden");
+        body.put("message", denied.message());
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setContentType("application/problem+json");
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(MAPPER.writeValueAsString(body));
     }
 
     /** The team member an appointment addressed as /api/bookings/{id}[/...] belongs to, if the path is one. */

@@ -39,6 +39,12 @@ public class BusinessRoleController {
         return roles.catalogGroups();
     }
 
+    /** PERMS-2026-12: the preset roles' granular keys, offered as templates on the Roles screens. */
+    @GetMapping("/api/team-permissions/presets")
+    public Map<String, Object> presets() {
+        return roles.presets();
+    }
+
     @GetMapping("/api/businesses/{businessId}/roles")
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return roles.list(businessId);
