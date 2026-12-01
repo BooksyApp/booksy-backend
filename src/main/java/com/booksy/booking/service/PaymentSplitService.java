@@ -41,7 +41,7 @@ import org.springframework.stereotype.Service;
 public class PaymentSplitService {
 
     /** Falls back to this only when a salon has no country set at all. */
-    private static final String FALLBACK_CURRENCY = "PLN";
+    private static final String FALLBACK_CURRENCY = "AZN";
 
     private final JdbcTemplate jdbc;
 

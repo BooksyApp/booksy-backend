@@ -404,7 +404,7 @@ public class PromotionService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured");
         }
         BigDecimal amount = (BigDecimal) row.get("amount");
-        String currency = row.get("currency") == null ? "PLN" : String.valueOf(row.get("currency")).toUpperCase();
+        String currency = row.get("currency") == null ? "AZN" : String.valueOf(row.get("currency")).toUpperCase();
         try {
             com.booksy.platform.payments.billing.BillingProvider.CheckoutLink link = billing.createOneOffCheckout(
                     new com.booksy.platform.payments.billing.BillingProvider.OneOffCheckout(
