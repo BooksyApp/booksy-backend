@@ -20,8 +20,8 @@ import com.booksy.platform.security.TeamPermission;
 /**
  * A salon's roles. Owner is built in: everything, not editable, not deletable, not given
  * to anyone else. The rest are the owner's to create, change and delete — a role still
- * held by someone cannot be deleted. Only the owner reaches the write paths
- * (TeamPermissions keeps them owner-only).
+ * held by someone cannot be deleted. The write paths need the owner or ROLES_MANAGE
+ * (TeamPermissions); nobody but the salon's creator ever holds the Owner role.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,23 +29,54 @@ public class BusinessRoleService {
 
     private final JdbcTemplate jdbc;
 
+    /**
+     * Every permission a role can hold, in display order. {@code group}, {@code label} and
+     * {@code description} stay English (the keys older apps translate by); the AZ / RU text
+     * rides along so a client needs no copy of its own.
+     */
     public List<Map<String, Object>> catalog() {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (TeamPermission p : TeamPermission.values()) {
+        for (TeamPermission p : TeamPermission.values()) out.add(permission(p));
+        return out;
+    }
+
+    /** The same catalogue grouped by area (Calendar, Sales, Clients, ...), for the Roles screens. */
+    public List<Map<String, Object>> catalogGroups() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<String, String[]> g : TeamPermission.GROUPS.entrySet()) {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("key", p.name());
-            m.put("group", p.group());
-            m.put("label", p.label());
-            m.put("description", p.description());
+            m.put("group", g.getKey());
+            m.put("groupAz", g.getValue()[0]);
+            m.put("groupRu", g.getValue()[1]);
+            List<Map<String, Object>> perms = new ArrayList<>();
+            for (TeamPermission p : TeamPermission.values()) {
+                if (p.group().equals(g.getKey())) perms.add(permission(p));
+            }
+            m.put("permissions", perms);
             out.add(m);
         }
         return out;
     }
 
+    private static Map<String, Object> permission(TeamPermission p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("key", p.name());
+        m.put("group", p.group());
+        m.put("label", p.label());
+        m.put("description", p.description());
+        m.put("groupAz", p.groupAz());
+        m.put("labelAz", p.labelAz());
+        m.put("descriptionAz", p.descriptionAz());
+        m.put("groupRu", p.groupRu());
+        m.put("labelRu", p.labelRu());
+        m.put("descriptionRu", p.descriptionRu());
+        return m;
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(long businessId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT r.id, r.name, r.description, r.permissions, r.is_owner, r.is_default, "
+                "SELECT r.id, r.name, r.description, r.permissions, r.is_owner, r.is_default, r.system_key, "
                 + "COALESCE(ARRAY_AGG(s.id ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS member_ids "
                 + "FROM business_roles r LEFT JOIN staff s ON s.role_id = r.id AND s.is_active = TRUE "
                 + "WHERE r.business_id = ? GROUP BY r.id ORDER BY r.is_owner DESC, r.id", businessId);
@@ -106,6 +137,13 @@ public class BusinessRoleService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff not found with id: " + staffId));
         long businessId = ((Number) staff.get("business_id")).longValue();
         Map<String, Object> role = row(businessId, roleId);
+        Integer holdsOwner = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM staff s JOIN business_roles r ON r.id = s.role_id WHERE s.id = ? AND r.is_owner",
+                Integer.class, staffId);
+        if (holdsOwner != null && holdsOwner > 0 && !Boolean.TRUE.equals(role.get("is_owner"))) {
+            // ROLES-2026-12: a team member who may edit roles must not demote the owner.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The owner's role cannot be changed");
+        }
         if (Boolean.TRUE.equals(role.get("is_owner"))) {
             Integer current = jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE id = ? AND role_id = ?",
                     Integer.class, staffId, roleId);
@@ -198,6 +236,9 @@ public class BusinessRoleService {
         m.put("description", r.get("description"));
         m.put("isOwner", r.get("is_owner"));
         m.put("isDefault", r.get("is_default"));
+        // OWNER / MANAGER / RECEPTIONIST / SPECIALIST / CASHIER for the seeded roles (null for
+        // the salon's own): the apps translate a seeded role's name and description by it.
+        m.put("systemKey", r.get("system_key"));
         m.put("permissions", Boolean.TRUE.equals(r.get("is_owner"))
                 ? Arrays.stream(TeamPermission.values()).map(Enum::name).toList()
                 : toList(r.get("permissions")));

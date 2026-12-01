@@ -74,6 +74,7 @@ class TenantRouteCoverageTest {
             Map.entry("POST /api/support/tickets/{ref}/replies", "service checks the ticket is the caller's"),
             Map.entry("GET /api/staff", "end users must pass ?businessId= (400 otherwise), then the filter checks it"),
             Map.entry("GET /api/team-permissions", "static permission catalogue"),
+            Map.entry("GET /api/team-permissions/groups", "static permission catalogue, grouped"),
             Map.entry("GET /api/invitations/code/{referralCode}", "invite code lookup for the invitee"),
             Map.entry("PUT /api/invitations/accept/{id}", "accepts for the signed-in invitee's own email"));
 

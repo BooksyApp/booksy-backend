@@ -142,7 +142,11 @@ public class SalonDayController {
     @GetMapping("/day-sheet")
     @IdsOut(value = PublicIdKind.APPOINTMENT, nested = {@IdsOut.Nest(key = "working", kind = PublicIdKind.STAFF), @IdsOut.Nest(key = "business", kind = PublicIdKind.BUSINESS)})
     public Map<String, Object> daySheet(@PathVariable long businessId,
-                                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return daySheet.forDate(businessId, date);
+                                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                        @org.springframework.web.bind.annotation.RequestAttribute(
+                                                name = com.booksy.platform.security.TenantAuthorizationFilter.STAFF_SCOPE_ATTR,
+                                                required = false) Long staffScope) {
+        // ROLES-2026-12: a team member who sees only their own calendar gets only their appointments.
+        return daySheet.forDate(businessId, date, staffScope);
     }
 }

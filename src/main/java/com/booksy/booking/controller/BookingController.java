@@ -155,8 +155,13 @@ public class BookingController {
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer offset,
+            @org.springframework.web.bind.annotation.RequestAttribute(
+                    name = com.booksy.platform.security.TenantAuthorizationFilter.STAFF_SCOPE_ATTR,
+                    required = false) Long staffScope) {
         var p = PageBounds.of(limit, offset); // #157
+        // ROLES-2026-12: a team member who sees only their own calendar gets only their column here too.
+        if (staffScope != null) staffId = staffScope.intValue();
         return appointments.listFiltered(businessId, staffId,
                 date != null ? date : startDate, date != null ? date : endDate,
                 p.limit(), p.offset());

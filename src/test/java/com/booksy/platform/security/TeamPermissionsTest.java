@@ -31,17 +31,19 @@ class TeamPermissionsTest {
     }
 
     @Test
-    void clientListExportNeedsMarketingNotJustClientAccess() {
+    void clientListExportNeedsItsOwnPermission() {
         assertThat(allowed(STAFF, "GET", "/api/clients/business/1/export")).isFalse();
-        assertThat(allowed(Set.of("CLIENTS_VIEW", "MARKETING"), "GET", "/api/clients/business/1/export")).isTrue();
+        assertThat(allowed(Set.of("CLIENTS_VIEW", "MARKETING"), "GET", "/api/clients/business/1/export")).isFalse();
+        assertThat(allowed(Set.of("CLIENTS_VIEW", "CLIENTS_EXPORT"), "GET", "/api/clients/business/1/export")).isTrue();
         assertThat(allowed(STAFF, "GET", "/api/clients/business/1")).isTrue();
     }
 
     @Test
     void ownerOnlyThingsAreClosedEvenWithEveryPermission() {
-        assertThat(allowed(ALL, "POST", "/api/businesses/1/roles")).isFalse();
-        assertThat(allowed(ALL, "DELETE", "/api/businesses/1/roles/3")).isFalse();
-        assertThat(allowed(ALL, "PUT", "/api/staff/4/role")).isFalse();
+        // ROLES-2026-12: editing roles is now the ROLES_MANAGE permission (ALL has it).
+        assertThat(allowed(ALL, "POST", "/api/businesses/1/roles")).isTrue();
+        assertThat(allowed(Set.of("TEAM"), "POST", "/api/businesses/1/roles")).isFalse();
+        assertThat(allowed(Set.of("TEAM"), "PUT", "/api/staff/4/role")).isFalse();
         assertThat(allowed(ALL, "DELETE", "/api/businesses/1")).isFalse();
         assertThat(allowed(ALL, "GET", "/api/businesses/1/promotion")).isFalse();
         // ...but the rest of the salon is open.
@@ -51,13 +53,13 @@ class TeamPermissionsTest {
     }
 
     @Test
-    void staffPortfolioChangesNeedTeam() {
+    void staffPortfolioChangesNeedLooksPublish() {
         assertThat(allowed(STAFF, "GET", "/api/businesses/1/staff/7/portfolio")).isTrue();
         assertThat(allowed(STAFF, "POST", "/api/businesses/1/staff/7/portfolio")).isFalse();
         assertThat(allowed(STAFF, "DELETE", "/api/businesses/1/staff/7/portfolio/0")).isFalse();
-        assertThat(allowed(Set.of("TEAM"), "POST", "/api/businesses/1/staff/7/portfolio")).isTrue();
-        assertThat(allowed(Set.of("TEAM"), "PUT", "/api/businesses/1/staff/0/portfolio/order")).isTrue();
-        assertThat(allowed(Set.of("TEAM"), "DELETE", "/api/businesses/1/staff/0/portfolio/0")).isTrue();
+        assertThat(allowed(Set.of("LOOKS_PUBLISH"), "POST", "/api/businesses/1/staff/7/portfolio")).isTrue();
+        assertThat(allowed(Set.of("LOOKS_PUBLISH"), "PUT", "/api/businesses/1/staff/0/portfolio/order")).isTrue();
+        assertThat(allowed(Set.of("LOOKS_PUBLISH"), "DELETE", "/api/businesses/1/staff/0/portfolio/0")).isTrue();
     }
 
     @Test

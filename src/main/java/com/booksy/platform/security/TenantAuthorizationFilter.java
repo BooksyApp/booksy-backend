@@ -535,6 +535,11 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                 long target = refId(col.group(1) != null ? col.group(1) : col.group(2), "staff", res);
                 if (!Long.valueOf(target).equals(staffId)) return "You can see your own calendar only";
             }
+            // ROLES-2026-12: one appointment opened by id is the same column limit.
+            if (!access.permissions().contains(TeamPermission.CALENDAR_ALL.name())) {
+                Long owner = appointmentStaff(path);
+                if (owner != null && !owner.equals(staffId)) return "You can see your own calendar only";
+            }
             return null;
         }
         // FG-STAFF-ICS: resetting a calendar link is for its own team member, or a manager (TEAM).
@@ -546,26 +551,35 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             return null;
         }
         if (!access.permissions().contains(TeamPermission.BOOKINGS_ALL.name())) {
-            Matcher m = Pattern.compile("^/api/bookings/(\\d+|" + UUID_RE + ")(/.*)?$").matcher(path);
-            if (m.matches()) {
-                boolean byPublicId = m.group(1).indexOf('-') >= 0;
-                Long owner = jdbc.query(
-                        byPublicId ? "SELECT staff_id FROM appointments WHERE public_id = ?"
-                                   : "SELECT staff_id FROM appointments WHERE id = ?",
-                        rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null,
-                        byPublicId ? (Object) java.util.UUID.fromString(m.group(1)) : (Object) Long.parseLong(m.group(1)));
-                if (owner != null && !owner.equals(staffId)) return "This appointment belongs to another team member";
-            }
+            Long owner = appointmentStaff(path);
+            if (owner != null && !owner.equals(staffId)) return "This appointment belongs to another team member";
             if (path.equals("/api/bookings")) {
                 Long bodyStaff = jsonRef(json, "staffId", "staff", res);
                 if (bodyStaff != null && !bodyStaff.equals(staffId)) return "You can only book for yourself";
             }
+        }
+        // ROLES-2026-12: a discount at the till is its own permission.
+        if (path.equals("/api/sales") && json != null && !access.permissions().contains(TeamPermission.SALES_DISCOUNT.name())
+                && (json.path("discountAmount").asDouble(0) > 0 || json.path("discountPercent").asDouble(0) > 0)) {
+            return "Your role does not include \"" + TeamPermission.SALES_DISCOUNT.label() + "\"";
         }
         if (path.equals("/api/time-off") && !access.permissions().contains(TeamPermission.TEAM.name())) {
             Long bodyStaff = jsonRef(json, "staffId", "staff", res);
             if (bodyStaff != null && !bodyStaff.equals(staffId)) return "You can only request your own time off";
         }
         return null;
+    }
+
+    /** The team member an appointment addressed as /api/bookings/{id}[/...] belongs to, if the path is one. */
+    @Nullable private Long appointmentStaff(String path) {
+        Matcher m = Pattern.compile("^/api/bookings/(\\d+|" + UUID_RE + ")(/.*)?$").matcher(path);
+        if (!m.matches()) return null;
+        boolean byPublicId = m.group(1).indexOf('-') >= 0;
+        return jdbc.query(
+                byPublicId ? "SELECT staff_id FROM appointments WHERE public_id = ?"
+                           : "SELECT staff_id FROM appointments WHERE id = ?",
+                rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null,
+                byPublicId ? (Object) java.util.UUID.fromString(m.group(1)) : (Object) Long.parseLong(m.group(1)));
     }
 
     private void forbid(HttpServletResponse response, String reason) throws IOException {

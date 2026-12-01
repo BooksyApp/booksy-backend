@@ -25,6 +25,13 @@ public class DaySheetService {
     }
 
     public Map<String, Object> forDate(long businessId, LocalDate date) {
+        return forDate(businessId, date, null);
+    }
+
+    /** The day, limited to one team member's appointments when {@code staffId} is set. */
+    public Map<String, Object> forDate(long businessId, LocalDate date, @org.springframework.lang.Nullable Long staffId) {
+        String own = staffId == null ? "" : " AND a.staff_id = " + staffId;
+        String ownTotals = staffId == null ? "" : " AND staff_id = " + staffId;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("date", date);
         out.put("business", jdbc.queryForMap(
@@ -38,7 +45,7 @@ public class DaySheetService {
                 + "(SELECT n.body FROM client_notes n WHERE n.client_id = a.client_id "
                 + " AND n.kind = 'ALLERGY' ORDER BY n.created_at DESC LIMIT 1) AS allergy "
                 + "FROM appointments a LEFT JOIN staff s ON s.id = a.staff_id "
-                + "WHERE a.business_id = ? AND a.appointment_date = ? AND a.status <> 'CANCELLED' "
+                + "WHERE a.business_id = ? AND a.appointment_date = ? AND a.status <> 'CANCELLED'" + own + " "
                 + "ORDER BY a.start_time, s.name", businessId, date));
 
         out.put("working", jdbc.queryForList(
@@ -51,7 +58,7 @@ public class DaySheetService {
                 "SELECT COUNT(*) AS bookings, "
                 + "COALESCE(SUM(price), 0) AS expected, "
                 + "COUNT(*) FILTER (WHERE payment_status = 'PAID') AS already_paid "
-                + "FROM appointments WHERE business_id = ? AND appointment_date = ? AND status <> 'CANCELLED'",
+                + "FROM appointments WHERE business_id = ? AND appointment_date = ? AND status <> 'CANCELLED'" + ownTotals,
                 businessId, date));
 
         return out;

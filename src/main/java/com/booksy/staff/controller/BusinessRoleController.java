@@ -33,6 +33,12 @@ public class BusinessRoleController {
         return roles.catalog();
     }
 
+    /** The catalogue grouped by area, with AZ / RU names. */
+    @GetMapping("/api/team-permissions/groups")
+    public List<Map<String, Object>> catalogGroups() {
+        return roles.catalogGroups();
+    }
+
     @GetMapping("/api/businesses/{businessId}/roles")
     public List<Map<String, Object>> list(@PathVariable long businessId) {
         return roles.list(businessId);
