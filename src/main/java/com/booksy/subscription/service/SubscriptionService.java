@@ -77,6 +77,13 @@ public class SubscriptionService {
      * provider Checkout, with a trial on the salon's first subscription.
      */
     @Transactional
+    /** Whether choosing this plan would charge a card (a paid price), so the endpoint can refuse it while online payment is off. */
+    public boolean isPaidChoice(long businessId, UUID planPublicId) {
+        if (planPublicId == null) return false;   // choosePlan answers the bad request itself
+        Map<String, Object> plan = plans.activeByPublicId(planPublicId, countryOf(businessId));
+        return plans.priceFor(businessId, plan).amount().signum() > 0;
+    }
+
     public Map<String, Object> choosePlan(long businessId, UUID planPublicId, String successUrl, String cancelUrl) {
         String country = countryOf(businessId);
         Map<String, Object> plan = plans.activeByPublicId(planPublicId, country);

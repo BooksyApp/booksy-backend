@@ -30,6 +30,22 @@ import com.booksy.booking.service.CustomerBookingService;
 @RequiredArgsConstructor
 public class CustomerBookingController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final CustomerBookingService customerBookings;
     private final com.booksy.booking.api.BookingRefs bookingRefs;
 
@@ -98,6 +114,7 @@ public class CustomerBookingController {
     @PostMapping("/bookings/package")
     public ResponseEntity<Map<String, Object>> createMyPackageBooking(
             Authentication auth, @Valid @RequestBody com.booksy.booking.dto.PackageBookingCreateRequest body) {
+        if (body.partySize() != null && body.partySize() > 1) requireFeature("group_booking", body.businessId());
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -112,6 +129,7 @@ public class CustomerBookingController {
     @PostMapping("/bookings/recurring")
     public ResponseEntity<Map<String, Object>> createMyRecurringBooking(
             Authentication auth, @Valid @RequestBody RecurringBookingCreateRequest body) {
+        requireFeature("recurring", body.businessId());
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -140,6 +158,7 @@ public class CustomerBookingController {
      */
     @PostMapping("/bookings/{id}/deposit-checkout")
     public ResponseEntity<Map<String, Object>> depositCheckout(Authentication auth, @PathVariable String id) {
+        requireOnlinePayments();
         if (auth == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }

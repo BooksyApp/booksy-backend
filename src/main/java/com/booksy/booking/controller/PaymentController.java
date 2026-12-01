@@ -22,6 +22,17 @@ import com.booksy.platform.web.RedirectUrlValidator;
 @RequiredArgsConstructor
 public class PaymentController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final PaymentService paymentService;
     private final PaymentWebhookService paymentWebhook;
     private final RefundService refundService;
@@ -33,6 +44,7 @@ public class PaymentController {
             @PathVariable("bookingId") String bookingRef,
             @RequestParam(required = false) String successUrl,
             @RequestParam(required = false) String cancelUrl) {
+        requireOnlinePayments();
         // #39: never hand a caller-supplied redirect target to Stripe unchecked.
         return paymentWebhook.createCheckout(bookingRefs.resolve(bookingRef),
                 redirectUrls.sanitize(successUrl), redirectUrls.sanitize(cancelUrl));

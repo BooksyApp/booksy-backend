@@ -20,6 +20,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequestMapping("/api/customer/waitlist")
 public class WaitlistController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final WaitlistService service;
     private final com.booksy.booking.service.CustomerBookingService customerBookings;
 
@@ -50,6 +59,7 @@ public class WaitlistController {
 
     @PostMapping
     public ResponseEntity<WaitlistEntry> join(Authentication auth, @Valid @RequestBody WaitlistRequest req) {
+        requireFeature("waitlist", req.businessId());
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(service.join(auth.getName(), req));
     }

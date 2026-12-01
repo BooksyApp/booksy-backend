@@ -84,6 +84,19 @@ public class FeatureFlagService {
         return Boolean.TRUE.equals(resolveOne(key, businessId, countryCode).get("enabled"));
     }
 
+    /** One flag resolved for a salon (or the global default when businessId is null), with decidedBy. */
+    public Map<String, Object> resolve(String key, Long businessId) {
+        String countryCode = null;
+        if (businessId != null) {
+            try {
+                countryCode = jdbc.queryForObject("SELECT country_code FROM businesses WHERE id = ?", String.class, businessId);
+            } catch (Exception ignored) {
+                // no such salon or no country: the global default still applies
+            }
+        }
+        return resolveOne(key, businessId, countryCode);
+    }
+
     private Map<String, Object> resolveOne(String key, Long businessId, String countryCode) {
         Map<String, Object> answer = new LinkedHashMap<>();
         // Most specific first. The first row that exists wins, which is what makes a

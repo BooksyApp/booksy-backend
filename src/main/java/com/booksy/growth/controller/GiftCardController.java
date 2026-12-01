@@ -23,6 +23,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequestMapping("/api/gift-cards")
 public class GiftCardController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final GiftCardService giftCards;
 
     public GiftCardController(GiftCardService giftCards) {
@@ -33,6 +42,7 @@ public class GiftCardController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> issue(@Valid @RequestBody IssueGiftCardRequest body) {
+        requireFeature("gift_cards", body.businessId());
         return giftCards.issue(body.businessId(), body.amount(), body.email(), body.expiresAt());
     }
 

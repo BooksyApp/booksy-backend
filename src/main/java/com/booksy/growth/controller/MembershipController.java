@@ -31,6 +31,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class MembershipController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final MembershipService memberships;
     private final com.booksy.platform.ids.api.PublicIds publicIds;
 
@@ -47,6 +56,7 @@ public class MembershipController {
     @PostMapping("/api/businesses/{businessId}/memberships")
     public ResponseEntity<Map<String, Object>> create(@PathVariable long businessId,
                                                       @RequestBody Map<String, Object> body) {
+        requireFeature("memberships", businessId);
         return ResponseEntity.status(HttpStatus.CREATED).body(memberships.create(businessId,
                 GrowthIdsOut.in(publicIds, body, Map.of("serviceId", PublicIdKind.SERVICE), businessId)));
     }
@@ -118,6 +128,7 @@ public class MembershipController {
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @PostMapping("/api/customer/memberships/join")
     public Map<String, Object> join(Authentication auth, @RequestBody Map<String, Object> body) {
+        requireFeature("memberships", null);
         Object id = body.get("membershipId");
         if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "membershipId is required");
         // Any salon's plan: resolved unscoped; join() checks the plan is active and offered.

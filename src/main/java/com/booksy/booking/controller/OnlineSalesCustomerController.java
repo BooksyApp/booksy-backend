@@ -33,6 +33,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class OnlineSalesCustomerController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final OnlineSalesSettingsService settings;
     private final GiftCardSaleService giftCards;
     private final WalletService wallet;
@@ -77,6 +86,7 @@ public class OnlineSalesCustomerController {
     @PostMapping("/api/customer/salons/{salonId}/gift-cards/checkout")
     public Map<String, String> giftCardCheckout(Authentication auth,
             @PathVariable @IdOf(PublicIdKind.BUSINESS) Long salonId, @RequestBody GiftCardBody body) {
+        requireFeature("gift_cards", salonId);
         return giftCards.startCheckout(email(auth), salonId, new GiftCardSaleService.Request(body.amount(),
                 body.recipientName(), body.recipientEmail(), body.message(), body.locale(), body.successUrl(),
                 body.cancelUrl()));

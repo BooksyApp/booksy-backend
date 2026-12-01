@@ -27,6 +27,22 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class PromotionController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final PromotionService promotions;
 
     /**
@@ -57,6 +73,8 @@ public class PromotionController {
     public Map<String, Object> buy(@PathVariable long businessId,
                                    @RequestBody BuyRequest body,
                                    java.security.Principal principal) {
+        requireFeature("promotions", businessId);
+        requireOnlinePayments();
         return promotions.buyPackage(businessId, body.packageId(),
                 principal == null ? null : principal.getName());
     }
@@ -72,6 +90,8 @@ public class PromotionController {
                                         @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId,
                                         @RequestBody(required = false) CheckoutRequest body,
                                         java.security.Principal principal) {
+        requireFeature("promotions", businessId);
+        requireOnlinePayments();
         String url = promotions.checkoutUrl(businessId, promotionId,
                 principal == null ? null : principal.getName(),
                 body == null ? null : body.successUrl(),

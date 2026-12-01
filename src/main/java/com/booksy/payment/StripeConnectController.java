@@ -21,6 +21,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/businesses/{businessId}/stripe")
 public class StripeConnectController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final StripeConnectService connect;
 
     public StripeConnectController(StripeConnectService connect) {
@@ -42,6 +53,7 @@ public class StripeConnectController {
     @PostMapping("/onboarding")
     public Map<String, Object> onboarding(@PathVariable long businessId,
                                           @RequestBody(required = false) OnboardingRequest body) {
+        requireOnlinePayments();
         String returnUrl = body == null ? null : body.returnUrl();
         String refreshUrl = body == null ? null : body.refreshUrl();
         return connect.onboardingLink(businessId, returnUrl, refreshUrl);
@@ -54,6 +66,7 @@ public class StripeConnectController {
      */
     @PostMapping("/refresh")
     public Map<String, Object> refresh(@PathVariable long businessId) {
+        requireOnlinePayments();
         return connect.refresh(businessId);
     }
 

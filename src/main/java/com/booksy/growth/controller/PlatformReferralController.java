@@ -23,6 +23,15 @@ import com.booksy.growth.service.PlatformReferralService;
 @RequiredArgsConstructor
 public class PlatformReferralController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final PlatformReferralService referrals;
 
     @GetMapping("/me")
@@ -32,6 +41,7 @@ public class PlatformReferralController {
 
     @PostMapping("/redeem")
     public Map<String, Object> redeem(Authentication auth, @RequestBody Map<String, Object> body) {
+        requireFeature("platform_referral", null);
         Object code = body.get("code");
         return referrals.redeem(requireEmail(auth), code == null ? null : String.valueOf(code));
     }

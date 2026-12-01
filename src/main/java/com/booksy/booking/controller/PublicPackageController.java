@@ -29,6 +29,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class PublicPackageController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final PackagePlanner planner;
     private final ClientService clientService;
     private final JdbcTemplate jdbc;
@@ -80,6 +89,7 @@ public class PublicPackageController {
             @PathVariable @IdOf(PublicIdKind.SERVICE) long serviceId,
             @RequestBody @jakarta.validation.Valid PackageHoldRequest body,
             Authentication auth) {
+        if (body.partySize() != null && body.partySize() > 1) requireFeature("group_booking", studioId);
         boolean vip = auth != null && auth.isAuthenticated() && clientService.isVipClient(studioId, auth.getName());
         var r = holds.holdPackage(studioId, serviceId, body.partySize() == null ? 1 : body.partySize(),
                 com.booksy.util.TimeParsing.parseDate(body.date(), "date"),

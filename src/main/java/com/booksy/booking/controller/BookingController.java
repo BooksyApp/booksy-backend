@@ -60,6 +60,15 @@ import com.booksy.platform.web.PageBounds;
 @RequestMapping("/api/bookings")
 public class BookingController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final SimpMessagingTemplate messagingTemplate;
 
     /** UUID phase 2 live-calendar push (public-id topics); null only in unit tests. */
@@ -185,6 +194,7 @@ public class BookingController {
             @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
             @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
                     required = false) Boolean canOverride) {
+        if (request.seriesId() != null) requireFeature("recurring", (long) request.businessId());
         validateWindow(request);
         // Validate appointment date/time is not in the past (#152) — in the salon's own clock
         // (LR-09): the server runs UTC, so at 07:00 in Baku a 05:00 slot read as "future".
@@ -582,6 +592,7 @@ public class BookingController {
      */
     @PostMapping("/series-preview")
     public Map<String, Object> previewSeries(@jakarta.validation.Valid @RequestBody SeriesPreviewRequest body) {
+        requireFeature("recurring", (long) body.businessId());
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
         for (LocalDate d : body.dates()) {
             BookingRequest r = new BookingRequest(body.businessId(), body.staffId(), null, body.serviceId(), d,
@@ -709,6 +720,7 @@ public class BookingController {
             @RequestHeader(value = "X-User-Id", required = false) String userIdHeader,
             @RequestAttribute(name = com.booksy.platform.security.TenantAuthorizationFilter.BOOKING_OVERRIDE_ATTR,
                     required = false) Boolean canOverride) {
+        if (request.partySize() != null && request.partySize() > 1) requireFeature("group_booking", (long) request.businessId());
         com.booksy.booking.service.PackagePlanner.Def def = requirePackage(request.businessId(), request.serviceId());
         int party = request.partySize() == null ? 1 : request.partySize();
         LocalDateTime salonNow = com.booksy.booking.service.SalonClock.nowAt(jdbc, request.businessId());

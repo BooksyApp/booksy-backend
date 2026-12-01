@@ -43,6 +43,17 @@ import com.booksy.subscription.service.SubscriptionWebhookService;
 @IdsOut(PublicIdKind.BUSINESS)
 public class SubscriptionController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final SubscriptionService subscriptionService;
     private final SubscriptionWebhookService subscriptionWebhook;
     private final BillingOverviewService overview;
@@ -69,6 +80,7 @@ public class SubscriptionController {
     @PostMapping("/api/businesses/{businessId}/subscription/checkout")
     public Map<String, Object> createCheckout(@PathVariable Long businessId,
                                               @RequestBody SubscriptionCheckoutRequest body) {
+        requireOnlinePayments();   // legacy path only sells paid plans
         List<String> ids = jdbc.queryForList(
                 "SELECT p.public_id::text FROM billing_plans p JOIN businesses b ON b.country_code = p.country_code "
                 + "WHERE b.id = ? AND p.plan_key = ? AND p.active", String.class, businessId, body.planKey());
@@ -87,6 +99,7 @@ public class SubscriptionController {
     /** Choose, upgrade or downgrade. Returns {action: CHECKOUT|CHANGED|FREE_ACTIVATED|CANCEL_SCHEDULED}. */
     @PostMapping("/api/businesses/{businessId}/billing/subscription")
     public Map<String, Object> choose(@PathVariable Long businessId, @RequestBody Map<String, Object> body) {
+        if (subscriptionService.isPaidChoice(businessId, uuid(body.get("planId")))) requireOnlinePayments();
         return subscriptionService.choosePlan(businessId, uuid(body.get("planId")),
                 redirectUrls.sanitizeForHub(str(body.get("successUrl"))), redirectUrls.sanitizeForHub(str(body.get("cancelUrl"))));
     }
@@ -146,6 +159,7 @@ public class SubscriptionController {
 
     @PostMapping("/api/businesses/{businessId}/billing/messages/purchase")
     public Map<String, Object> purchase(@PathVariable Long businessId, @RequestBody Map<String, Object> body) {
+        requireOnlinePayments();
         return messagePacks.startPurchase(businessId, uuid(body.get("packId")),
                 redirectUrls.sanitizeForHub(str(body.get("successUrl"))), redirectUrls.sanitizeForHub(str(body.get("cancelUrl"))));
     }
@@ -161,6 +175,7 @@ public class SubscriptionController {
     @PostMapping("/api/businesses/{businessId}/billing/charges/{chargeId}/pay")
     public Map<String, Object> payCharge(@PathVariable Long businessId, @PathVariable String chargeId,
                                          @RequestBody(required = false) Map<String, Object> body) {
+        requireOnlinePayments();
         Map<String, Object> b = body == null ? Map.of() : body;
         return customCharges.startPayment(businessId, uuid(chargeId),
                 str(b.get("successUrl")), str(b.get("cancelUrl")));

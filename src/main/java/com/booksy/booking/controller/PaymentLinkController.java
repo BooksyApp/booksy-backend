@@ -19,11 +19,23 @@ import com.booksy.booking.service.PaymentLinkService;
 @RequiredArgsConstructor
 public class PaymentLinkController {
 
+    /** Admin switches (feature_flags) and the online-payment switch: closed = 403, shown as "Tezliklə". */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.OnlinePaymentsGate onlinePayments;
+
+
+    private void requireOnlinePayments() {
+        if (onlinePayments == null || !onlinePayments.isLive()) {
+            throw com.booksy.platform.features.OnlinePaymentsGate.disabled();
+        }
+    }
+
     private final PaymentLinkService links;
     private final BookingRefs bookingRefs;
 
     @PostMapping("/api/payments/link/{bookingId}")
     public Map<String, Object> create(@PathVariable("bookingId") String bookingRef) {
+        requireOnlinePayments();
         return links.createForBooking(bookingRefs.resolve(bookingRef));
     }
 
@@ -34,6 +46,7 @@ public class PaymentLinkController {
 
     @PostMapping("/api/public/pay/{id}/checkout")
     public Map<String, String> checkout(@PathVariable UUID id) {
+        requireOnlinePayments();
         return links.checkout(id);
     }
 }
