@@ -297,3 +297,16 @@ moderation:
 booqi:
   ids:
     leak-guard: ${BOOQI_IDS_LEAK_GUARD:log}
+
+# Email OTP (V418). On: a password sign-up gets a six-digit code instead of tokens and an
+# unverified account cannot sign in until it enters one. Every account that existed before
+# V418 is grandfathered as verified. AUTH_REQUIRE_EMAIL_VERIFIED=false restores the old
+# "tokens at sign-up" answer for clients that do not know the code screen yet.
+auth:
+  require-email-verified: ${AUTH_REQUIRE_EMAIL_VERIFIED:true}
+  otp:
+    ttl-minutes: 10
+    max-attempts: 5
+    resend-cooldown-seconds: 60
+    hourly-per-email: 5
+    hourly-per-ip: 20

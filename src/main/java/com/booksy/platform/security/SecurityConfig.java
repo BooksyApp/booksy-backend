@@ -103,6 +103,10 @@ public class SecurityConfig {
                         // so they cannot sit behind a token.
                         "/api/public/auth/password/forgot",
                         "/api/public/auth/password/reset",
+                        "/api/public/auth/password/reset-code",
+                        // Email OTP: the account cannot sign in until it has entered the code.
+                        "/api/public/auth/email/verify",
+                        "/api/public/auth/email/resend",
                         // #143: a promoted salon was opened. Browsing is anonymous, so a
                         // click rate counting only signed-in taps would understate what the
                         // salon paid for. Kept in lock-step with PublicRoutes.

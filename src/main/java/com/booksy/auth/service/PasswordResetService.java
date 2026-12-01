@@ -47,6 +47,14 @@ public class PasswordResetService {
         this.sessionState = sessionState;
     }
 
+    // The in-app path: a six-digit code instead of a link. Optional for hand-built test instances.
+    private EmailOtpService otp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOtp(EmailOtpService otp) {
+        this.otp = otp;
+    }
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
@@ -158,6 +166,47 @@ public class PasswordResetService {
         // Someone who had the account keeps nothing: their access token is refused too.
         if (sessionState != null) sessionState.revokeAll(user.getId());
         log.info("Password reset completed for user {}", user.getId());
+    }
+
+    /**
+     * The app's reset: mail a PASSWORD_RESET code. Same answer for any address (a ghost row
+     * for one with no active account); only the cooldown can say "wait".
+     */
+    @Transactional
+    public EmailOtpService.Issue requestCode(String email, String ip) {
+        if (otp == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email codes are not enabled");
+        String address = email == null ? "" : email.trim().toLowerCase();
+        if (address.isBlank() || !address.contains("@")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        Long target = userRepository.findByEmail(address)
+                .filter(u -> !Boolean.FALSE.equals(u.getIsActive()) && u.getDeletedAt() == null)
+                .map(User::getId)
+                .orElse(null);
+        return otp.issue(address, target, EmailOtpService.Purpose.PASSWORD_RESET, ip);
+    }
+
+    /**
+     * Use the code: new password, every session signed out, and (the code came to this
+     * inbox) the address counts as verified.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public void resetWithCode(String email, String code, String newPassword) {
+        if (otp == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email codes are not enabled");
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New password must be 8–128 characters");
+        }
+        long userId = otp.verify(email, EmailOtpService.Purpose.PASSWORD_RESET, code);
+        User user = userRepository.findById(userId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "The code has expired. Ask for a new one."));
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setFailedLoginCount(0);
+        user.setLockedUntil(null);
+        user.setEmailVerified(true);
+        userRepository.save(user);
+        refreshTokenRepository.deleteByUserId(user.getId());
+        if (sessionState != null) sessionState.revokeAll(user.getId());
+        log.info("Password reset by email code for user {}", user.getId());
     }
 
     /** Expired links pile up forever otherwise; nothing reads them after the day they die. */

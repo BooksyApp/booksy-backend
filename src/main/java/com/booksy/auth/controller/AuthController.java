@@ -37,10 +37,10 @@ public class AuthController {
      * Returns 201 Created on success, 409 Conflict if email is taken.
      */
     @PostMapping("/api/public/auth/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<Object> register(@Valid @RequestBody RegisterRequest request,
+                                           jakarta.servlet.http.HttpServletRequest http) {
         log.info("POST /api/public/auth/register — email [{}]", com.booksy.platform.LogMask.email(request.email()));
-        AuthResponse response = authService.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.signUp(request, clientIp(http)));
     }
 
     /**
@@ -80,7 +80,16 @@ public class AuthController {
      * for finding out who has one.
      */
     @PostMapping("/api/public/auth/password/forgot")
-    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body) {
+    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body,
+                                                              jakarta.servlet.http.HttpServletRequest http) {
+        // The apps ask for a six-digit code ("method":"code"); without it, the emailed link as before.
+        if ("code".equalsIgnoreCase(body.get("method"))) {
+            var issue = passwordReset.requestCode(body.get("email"), clientIp(http));
+            if (issue.throttled()) throw com.booksy.auth.service.EmailOtpService.throttled(issue);
+            return ResponseEntity.ok(Map.of("sent", true, "method", "code",
+                    "resendAfterSeconds", issue.retryAfterSeconds(),
+                    "message", "If that address has an account, a code is on its way."));
+        }
         passwordReset.request(body.get("email"));
         return ResponseEntity.ok(Map.of("sent", true,
                 "message", "If that address has an account, a reset link is on its way."));
@@ -97,6 +106,49 @@ public class AuthController {
         passwordReset.reset(body.get("token"), body.get("newPassword"));
         return ResponseEntity.ok(Map.of("reset", true,
                 "message", "Password changed. Sign in with the new one."));
+    }
+
+    /**
+     * POST /api/public/auth/password/reset-code — the app's reset: email + six-digit code +
+     * new password. Wrong codes count; five end the code (OTP_TOO_MANY_ATTEMPTS).
+     */
+    @PostMapping("/api/public/auth/password/reset-code")
+    public ResponseEntity<Map<String, Object>> resetPasswordWithCode(@RequestBody Map<String, String> body) {
+        passwordReset.resetWithCode(body.get("email"), body.get("code"), body.get("newPassword"));
+        return ResponseEntity.ok(Map.of("reset", true, "message", "Password changed. Sign in with the new one."));
+    }
+
+    /**
+     * POST /api/public/auth/email/verify — the sign-up code. Marks the address verified and
+     * returns tokens, like a login. 400 OTP_INVALID (attemptsLeft) / OTP_EXPIRED, 429 OTP_TOO_MANY_ATTEMPTS.
+     */
+    @PostMapping("/api/public/auth/email/verify")
+    public ResponseEntity<AuthResponse> verifyEmail(@RequestBody Map<String, String> body) {
+        log.info("POST /api/public/auth/email/verify — [{}]", com.booksy.platform.LogMask.email(body.get("email")));
+        return ResponseEntity.ok(authService.verifyEmail(body.get("email"), body.get("code"), body.get("app")));
+    }
+
+    /**
+     * POST /api/public/auth/email/resend — another sign-up code. Same answer whether or not the
+     * address has an unverified account; 429 OTP_RESEND_COOLDOWN (retryAfterSeconds) when too soon.
+     */
+    @PostMapping("/api/public/auth/email/resend")
+    public ResponseEntity<Map<String, Object>> resendEmailCode(@RequestBody Map<String, String> body,
+                                                               jakarta.servlet.http.HttpServletRequest http) {
+        var issue = authService.resendVerification(body.get("email"), clientIp(http));
+        if (issue.throttled()) throw com.booksy.auth.service.EmailOtpService.throttled(issue);
+        return ResponseEntity.ok(Map.of("sent", true, "resendAfterSeconds", issue.retryAfterSeconds()));
+    }
+
+    /** The caller's address as the rate limiter sees it (first X-Forwarded-For hop behind the proxy). */
+    private static String clientIp(jakarta.servlet.http.HttpServletRequest r) {
+        if (r == null) return null;
+        String xff = r.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            int c = xff.indexOf(',');
+            return (c > 0 ? xff.substring(0, c) : xff).trim();
+        }
+        return r.getRemoteAddr();
     }
 
     /**
@@ -130,7 +182,8 @@ public class AuthController {
      * Returns 201 Created on success, 409 Conflict if email is taken.
      */
     @PostMapping("/api/public/auth/register/customer")
-    public ResponseEntity<AuthResponse> registerCustomer(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<Object> registerCustomer(@Valid @RequestBody RegisterRequest request,
+                                                   jakarta.servlet.http.HttpServletRequest http) {
         log.info("POST /api/public/auth/register/customer — email [{}]", com.booksy.platform.LogMask.email(request.email()));
         // Force role to CUSTOMER regardless of what the body contains
         RegisterRequest customerRequest = new RegisterRequest(
@@ -144,8 +197,7 @@ public class AuthController {
                 request.consent(),
                 request.referralCode()
         );
-        AuthResponse response = authService.register(customerRequest);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.signUp(customerRequest, clientIp(http)));
     }
 
     /**
@@ -198,7 +250,8 @@ public class AuthController {
      * Forces role to BUSINESS_OWNER regardless of request body.
      */
     @PostMapping("/api/auth/register/business")
-    public ResponseEntity<AuthResponse> registerBusiness(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<Object> registerBusiness(@Valid @RequestBody RegisterRequest request,
+                                                   jakarta.servlet.http.HttpServletRequest http) {
         log.info("POST /api/auth/register/business — email [{}]", com.booksy.platform.LogMask.email(request.email()));
         RegisterRequest ownerRequest = new RegisterRequest(
                 request.firstName(),
@@ -211,8 +264,7 @@ public class AuthController {
                 request.consent(),
                 request.referralCode()
         );
-        AuthResponse response = authService.register(ownerRequest);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.signUp(ownerRequest, clientIp(http)));
     }
 
     /**

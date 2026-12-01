@@ -33,6 +33,9 @@ public final class PublicRoutes {
                      // answered 401 and nobody who had forgotten a password could reset it.
                      || path.equals("/api/public/auth/password/forgot")
                      || path.equals("/api/public/auth/password/reset")
+                     || path.equals("/api/public/auth/password/reset-code")
+                     || path.equals("/api/public/auth/email/verify")
+                     || path.equals("/api/public/auth/email/resend")
                      // Unsubscribe link in a marketing email; guarded by its signed token.
                      || path.equals("/api/public/unsubscribe")
                      // SMS provider's STOP callback; guarded by a shared-secret header.

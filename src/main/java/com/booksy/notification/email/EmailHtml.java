@@ -290,6 +290,16 @@ public final class EmailHtml {
             return this;
         }
 
+        /** A one-time code, large and spaced, easy to read and to copy. */
+        public Doc code(String code) {
+            if (!notBlank(code)) return this;
+            html.append(row("24px 40px 0", "<div class=\"bg-soft t-ink\" style=\"display:inline-block;padding:16px 24px;"
+                    + "background:" + BRAND_SOFT + ";border-radius:16px;font-family:" + FONT + ";font-size:36px;line-height:44px;"
+                    + "font-weight:800;letter-spacing:10px;color:" + INK + ";\">" + esc(code) + "</div>"));
+            text.append(code).append("\n\n");
+            return this;
+        }
+
         /** The one call to action. Bulletproof: VML for Outlook, a padded link everywhere else. */
         public Doc button(String label, String url) {
             if (!notBlank(label) || !notBlank(url)) return this;

@@ -56,6 +56,18 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.growth.api.PlatformReferralApi platformReferral;
 
+    // Email codes. Optional so a bare AuthService (tests) still builds; without it nothing is sent.
+    private EmailOtpService otp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOtp(EmailOtpService otp) {
+        this.otp = otp;
+    }
+
+    /**
+     * Email OTP: when on, a password sign-up creates an unverified account and gets a code, not
+     * tokens; and an unverified account cannot sign in until it enters one (EMAIL_NOT_VERIFIED).
+     */
     @org.springframework.beans.factory.annotation.Value("${auth.require-email-verified:false}")
     private boolean requireEmailVerified;
 
@@ -78,11 +90,83 @@ public class AuthService {
     }
 
     /**
+     * Sign-up as the apps call it. With email verification on: the account is created
+     * unverified, a SIGNUP_VERIFY code is mailed, and the answer says so instead of carrying
+     * tokens ({@link #verifyEmail} hands them out). Off: exactly {@link #register}.
+     */
+    @Transactional
+    public Object signUp(RegisterRequest request, String ip) {
+        if (!requireEmailVerified || otp == null) {
+            return register(request);
+        }
+        User user = createAccount(request);
+        EmailOtpService.Issue issue = otp.issue(user.getEmail(), user.getId(), EmailOtpService.Purpose.SIGNUP_VERIFY, ip);
+        return verificationRequired(user.getEmail(), issue);
+    }
+
+    /** The body an app gets instead of tokens: go to the code screen. */
+    public Map<String, Object> verificationRequired(String email, EmailOtpService.Issue issue) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("verificationRequired", true);
+        m.put("email", email);
+        m.put("purpose", EmailOtpService.Purpose.SIGNUP_VERIFY.name());
+        m.put("codeLength", otp == null ? 6 : otp.codeLength());
+        m.put("expiresInSeconds", otp == null ? 600 : otp.ttlSeconds());
+        m.put("resendAfterSeconds", issue == null ? 0 : issue.retryAfterSeconds());
+        return m;
+    }
+
+    /**
+     * POST /api/public/auth/email/verify: the right code marks the address verified and signs
+     * the account in. Wrong codes are counted (noRollbackFor), five end the code.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public AuthResponse verifyEmail(String email, String code, String app) {
+        if (otp == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email codes are not enabled");
+        long userId = otp.verify(email, EmailOtpService.Purpose.SIGNUP_VERIFY, code);
+        User user = userRepository.findById(userId)
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && u.getDeletedAt() == null)
+                .orElseThrow(() -> new com.booksy.platform.web.CodedStatusException(HttpStatus.BAD_REQUEST,
+                        "The code has expired. Ask for a new one.", "OTP_EXPIRED"));
+        if (!Boolean.TRUE.equals(user.getEmailVerified())) {
+            user.setEmailVerified(true);
+            user = userRepository.save(user);
+            log.info("Email verified for user [{}]", user.getId());
+        }
+        requireApp(user, app);
+        return buildAuthResponse(user);
+    }
+
+    /**
+     * POST /api/public/auth/email/resend: a new sign-up code. Answers the same for an address
+     * with no account, or one already verified (a ghost row keeps the throttling identical).
+     */
+    @Transactional
+    public EmailOtpService.Issue resendVerification(String email, String ip) {
+        if (otp == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email codes are not enabled");
+        String address = email == null ? "" : email.trim().toLowerCase();
+        if (address.isBlank() || !address.contains("@")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        Long target = userRepository.findByEmail(address)
+                .filter(u -> Boolean.TRUE.equals(u.getIsActive()) && u.getDeletedAt() == null)
+                .filter(u -> !Boolean.TRUE.equals(u.getEmailVerified()))
+                .map(User::getId)
+                .orElse(null);
+        return otp.issue(address, target, EmailOtpService.Purpose.SIGNUP_VERIFY, ip);
+    }
+
+    /**
      * Registers a new user. Returns access + refresh tokens.
      * Throws 409 if the email is already taken.
      */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        return buildAuthResponse(createAccount(request));
+    }
+
+    /** Everything a sign-up does except handing out tokens. */
+    private User createAccount(RegisterRequest request) {
         String email = request.email() == null ? null : request.email().trim().toLowerCase();
         log.info("Registration attempt for [{}]", maskEmail(email));
 
@@ -180,7 +264,7 @@ public class AuthService {
             }
         }
 
-        return buildAuthResponse(user);
+        return user;
     }
 
     /**
@@ -245,13 +329,6 @@ public class AuthService {
             log.warn("Login failed — account inactive for [{}]", maskEmail(key));
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
-        // #86: optionally require a verified email before login (off by default so a
-        // rollout doesn't lock out already-registered unverified users).
-        if (requireEmailVerified && !Boolean.TRUE.equals(user.getEmailVerified())) {
-            log.warn("Login blocked — email not verified for [{}]", maskEmail(key));
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Email not verified");
-        }
-
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             registerFailedLogin(user, key);   // #88: increment + maybe lock, then 401
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
@@ -264,6 +341,19 @@ public class AuthService {
             userRepository.save(user);
         }
         requireApp(user, request.app());   // ISO-01: after the password, so it reveals nothing to a guesser
+        // #86 / email OTP: an unverified address signs in only after its code. Checked after the
+        // password so it tells a guesser nothing; a fresh code goes out (unless one just did).
+        if (requireEmailVerified && !Boolean.TRUE.equals(user.getEmailVerified())) {
+            log.info("Login held — email not verified for user [{}]", user.getId());
+            long retry = 0;
+            if (otp != null) {
+                EmailOtpService.Issue issue = otp.issue(user.getEmail(), user.getId(),
+                        EmailOtpService.Purpose.SIGNUP_VERIFY, null);
+                retry = issue.retryAfterSeconds();
+            }
+            throw new com.booksy.platform.web.CodedStatusException(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED",
+                    "EMAIL_NOT_VERIFIED", Map.of("email", user.getEmail(), "resendAfterSeconds", retry));
+        }
         log.info("Login successful for user [{}]", user.getId());
         return buildAuthResponse(user);
     }

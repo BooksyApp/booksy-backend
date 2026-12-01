@@ -93,6 +93,13 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendEmailCode(String email, String code, String purpose, long ttlMinutes) {
+        if (!deliverable(email)) return false;
+        String type = "PASSWORD_RESET".equals(purpose) ? "PASSWORD_RESET_CODE" : "EMAIL_VERIFY_CODE";
+        return queue(email, type, () -> templates.renderEmailCode(email.trim(), code, purpose, ttlMinutes));
+    }
+
+    @Override
     public boolean sendStaffInvite(String email, String staffName, String salonName, Long businessId,
                                    String link, long ttlDays) {
         if (!deliverable(email)) return false;

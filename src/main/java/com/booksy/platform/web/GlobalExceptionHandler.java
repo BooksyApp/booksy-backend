@@ -49,6 +49,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleCoded(CodedStatusException ex) {
         ProblemDetail pd = handleResponseStatus(ex);
         pd.setProperty("code", ex.getCode());
+        ex.getExtras().forEach(pd::setProperty);
         return pd;
     }
 

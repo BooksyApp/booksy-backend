@@ -38,6 +38,14 @@ public interface PlatformMessageApi {
      */
     boolean sendPasswordReset(String email, String link, long ttlMinutes);
 
+    /**
+     * A six-digit email code: {@code purpose} SIGNUP_VERIFY (prove the address after sign-up) or
+     * PASSWORD_RESET (the in-app reset). In the account's language; the code is in the subject.
+     *
+     * @return true when it was queued
+     */
+    boolean sendEmailCode(String email, String code, String purpose, long ttlMinutes);
+
     /** A salon's invitation to a new team member, in the member's (or the salon country's) language. */
     boolean sendStaffInvite(String email, String staffName, String salonName, Long businessId, String link, long ttlDays);
 

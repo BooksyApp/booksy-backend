@@ -995,6 +995,22 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /** The six-digit code mail: the code in the subject (so it shows in the notification) and as a big block. */
+    public Rendered renderEmailCode(String email, String code, String purpose, long ttlMinutes) {
+        String lang = accountLang(email, null);
+        boolean formal = isBusinessAccount(email);
+        String kind = "PASSWORD_RESET".equals(purpose) ? "reset" : "verify";
+        String subject = m(lang, "email.code.subject", code);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, mf(lang, formal, "email.code." + kind + ".preheader"), logoUrl())
+                .kicker(mf(lang, formal, "email.reset.eyebrow"))
+                .hero(mf(lang, formal, "email.code." + kind + ".headline"), mf(lang, formal, "email.code." + kind + ".lead"))
+                .code(code)
+                .paragraph(mf(lang, formal, "email.code.expiry", ttlMinutes))
+                .paragraph(mf(lang, formal, "email.code.ignore"))
+                .footer(footer(lang, "email.footer.account", null, formal, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     public Rendered renderStaffInvite(String email, String staffName, String salonName, Long businessId,
                                       String link, long ttlDays) {
         String lang = accountLang(email, businessId);
