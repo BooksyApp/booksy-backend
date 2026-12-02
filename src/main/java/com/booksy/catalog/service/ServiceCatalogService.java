@@ -98,8 +98,8 @@ public class ServiceCatalogService {
         entity.setServiceType(req.serviceType() != null ? req.serviceType() : "standard");
         entity.setColor(req.color());
         entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
-        entity.setPriceType(req.priceType() != null ? req.priceType() : "FIXED");
-        entity.setPriceMax(priceMaxOf(entity.getPriceType(), entity.getPrice(), req.priceMax(), true));   // M-02
+        entity.setPriceType(req.priceType() != null ? priceTypeOf(req.priceType()) : "FIXED");
+        entity.setPriceMax(priceMaxOf(entity.getPriceType(), entity.getPrice(), req.priceMax(), true, true));   // M-02
         entity.setIsActive(true);
         entity.setIsVisible(req.isVisible() != null ? req.isVisible() : true);
         entity.setMobileService(req.mobileService() != null ? req.mobileService() : false);
@@ -146,12 +146,46 @@ public class ServiceCatalogService {
         }
     }
 
+    /** The price types every client knows how to show; anything else is a 400, never stored. */
+    static final java.util.Set<String> PRICE_TYPES = java.util.Set.of("FIXED", "FROM", "RANGE");
+
+    /** An add-on has one price, no upper end: FIXED or FROM. */
+    static String addonPriceTypeOf(String priceType) {
+        String t = priceTypeOf(priceType);
+        if ("RANGE".equals(t)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An add-on price is FIXED or FROM");
+        }
+        return t;
+    }
+
+    static String priceTypeOf(String priceType) {
+        String t = priceType.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!PRICE_TYPES.contains(t)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceType must be FIXED, FROM or RANGE");
+        }
+        return t;
+    }
+
     /**
      * M-02: the stored upper end. Null unless the type is RANGE (a stale one is dropped silently when the type
      * changes; one the caller just sent with another type is a 400). Never below the lower end.
      */
     static BigDecimal priceMaxOf(String priceType, BigDecimal price, BigDecimal max, boolean sentNow) {
-        if (max == null) return null;
+        return priceMaxOf(priceType, price, max, sentNow, false);
+    }
+
+    /**
+     * As above; {@code requireForRange} makes a RANGE without an upper end a 400. It is set on create and
+     * whenever an update touches the price, so a range never ends up shown as one exact (minimum) number.
+     */
+    static BigDecimal priceMaxOf(String priceType, BigDecimal price, BigDecimal max, boolean sentNow,
+            boolean requireForRange) {
+        if (max == null) {
+            if (requireForRange && "RANGE".equalsIgnoreCase(priceType)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceMax is required for a RANGE price");
+            }
+            return null;
+        }
         if (!"RANGE".equalsIgnoreCase(priceType)) {
             if (sentNow) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "priceMax applies to RANGE prices only");
             return null;
@@ -189,10 +223,12 @@ public class ServiceCatalogService {
         if (req.categoryId() != null) entity.setCategoryId(req.categoryId());
         if (req.color() != null) entity.setColor(req.color());
         if (req.imageUrl() != null) entity.setImageUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(req.imageUrl()));   // #179, SEC-25
-        if (req.priceType() != null) entity.setPriceType(req.priceType());
+        if (req.priceType() != null) entity.setPriceType(priceTypeOf(req.priceType()));
         // M-02: the upper end follows the price type; an explicit one must fit the (new) lower end.
+        boolean pricingTouched = req.priceType() != null || req.price() != null || req.priceMax() != null;
         entity.setPriceMax(priceMaxOf(entity.getPriceType(), entity.getPrice(),
-                req.priceMax() != null ? req.priceMax() : entity.getPriceMax(), req.priceMax() != null));
+                req.priceMax() != null ? req.priceMax() : entity.getPriceMax(), req.priceMax() != null,
+                pricingTouched));
         if (req.isVisible() != null) entity.setIsVisible(req.isVisible());
         if (req.mobileService() != null) entity.setMobileService(req.mobileService());
         if (req.virtualAppointment() != null) entity.setVirtualAppointment(req.virtualAppointment());
@@ -484,7 +520,7 @@ public class ServiceCatalogService {
             addon.setPrice(req.price());
         }
         if (req.priceType() != null) {
-            addon.setPriceType(req.priceType());
+            addon.setPriceType(addonPriceTypeOf(req.priceType()));
         }
         if (req.duration() != null) {   // #272
             addon.setDuration(req.duration());
@@ -504,7 +540,7 @@ public class ServiceCatalogService {
         if (req.name() != null && !req.name().isBlank()) addon.setName(req.name().trim());
         if (req.description() != null) addon.setDescription(req.description());
         if (req.price() != null) addon.setPrice(req.price());
-        if (req.priceType() != null) addon.setPriceType(req.priceType());
+        if (req.priceType() != null) addon.setPriceType(addonPriceTypeOf(req.priceType()));
         if (req.duration() != null) addon.setDuration(req.duration());   // #272
         if (req.color() != null) addon.setColor(req.color());
         if (req.isActive() != null) addon.setIsActive(req.isActive());

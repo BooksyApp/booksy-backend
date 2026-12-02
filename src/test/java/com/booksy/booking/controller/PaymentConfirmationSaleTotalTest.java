@@ -163,4 +163,33 @@ class PaymentConfirmationSaleTotalTest {
                 .hasMessageContaining("409")
                 .hasMessageContaining("reschedule or cancel");
     }
+
+    @Test
+    @DisplayName("a FROM / RANGE service is sold at the price the salon entered, not the minimum")
+    void variablePriceServiceTakesTheEnteredFinalPrice() {
+        when(jdbc.query(contains("SELECT price_type FROM services"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), eq(5), eq(1)))
+                .thenReturn("RANGE");
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("items", List.of(item(5, 1, 45)));
+        controller.confirmPayment(body, null);
+
+        assertThat(subtotal()).isEqualByComparingTo("45.00");
+        assertThat(total()).isEqualByComparingTo("45.00");
+    }
+
+    @Test
+    @DisplayName("a FROM service with no entered price falls back to its minimum")
+    void variablePriceWithoutAnEnteredPriceUsesTheMinimum() {
+        when(jdbc.query(contains("SELECT price_type FROM services"),
+                any(org.springframework.jdbc.core.ResultSetExtractor.class), eq(5), eq(1)))
+                .thenReturn("FROM");
+        Map<String, Object> body = new HashMap<>();
+        body.put("businessId", 1);
+        body.put("items", List.of(item(5, 1, null)));
+        controller.confirmPayment(body, null);
+
+        assertThat(total()).isEqualByComparingTo("30.00");
+    }
 }

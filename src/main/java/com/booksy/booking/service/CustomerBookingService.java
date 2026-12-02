@@ -304,7 +304,7 @@ public class CustomerBookingService {
         // What the salon said to the customer about each service, and how it is delivered.
         Map<Long, Map<String, Object>> serviceInfo = lookupById(
                 appts.stream().map(Appointment::getServiceId).filter(id -> id > 0).distinct().toList(),
-                "SELECT id, message_to_client, mobile_service, virtual_appointment FROM services WHERE id IN (%s)");
+                "SELECT id, message_to_client, mobile_service, virtual_appointment, price_type, price_max FROM services WHERE id IN (%s)");
 
         // FG-W4-02: the open consent forms of this customer's own visits (the owner's list only).
         Map<Long, List<String>> formLinks = consentForms == null ? Map.of()
@@ -402,6 +402,13 @@ public class CustomerBookingService {
             // the saving, and a discount nobody can see is one the customer assumes was
             // never applied.
             row.put("listPrice", a.getListPrice());
+            // FROM / RANGE: the price above is the minimum until the salon rings up the final one;
+            // once paid it is what was charged (FIXED). The app says "from 30" / "30-50" meanwhile.
+            boolean paid = "PAID".equalsIgnoreCase(a.getPaymentStatus());
+            Object svcType = svcInfo == null ? null : svcInfo.get("price_type");
+            String priceType = paid || svcType == null ? "FIXED" : svcType.toString();
+            row.put("priceType", priceType);
+            row.put("priceMax", "RANGE".equals(priceType) ? svcInfo.get("price_max") : null);
 
             Map<String, Object> review = reviews.get(a.getId());
             row.put("reviewRating", review == null ? null : review.get("rating"));

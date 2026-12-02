@@ -800,6 +800,17 @@ public class PaymentConfirmationService {
                 appointmentUpdated = appointmentUpdated || rows > 0;
             } catch (Exception ignored) { /* non-fatal */ }
         }
+        // A FROM / RANGE visit was booked at its minimum; what the till charged is its price now,
+        // so revenue reports and staff targets (which read appointments.price) see the real sale.
+        List<VariablePriceSettlement.Line> soldLines = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            Long sid = toLongOrNull(item.get("serviceId"));
+            int q = Math.max(1, toInt(item.get("quantity")));
+            soldLines.add(new VariablePriceSettlement.Line(lineAppointment(item, refs, apptIds), sid,
+                    Objects.toString(item.get("serviceType"), null),
+                    ((BigDecimal) item.get("_resolvedUnitPrice")).multiply(BigDecimal.valueOf(q))));
+        }
+        VariablePriceSettlement.syncFinalPrices(jdbc, businessId, apptIds, soldLines);
 
         // Build response matching PaymentConfirmationResponse interface
         Map<String, Object> response = new LinkedHashMap<>();
@@ -862,6 +873,12 @@ public class PaymentConfirmationService {
                         "SELECT " + com.booksy.platform.pricing.ServicePricing.PAYABLE_PRICE_UNALIASED
                                 + " FROM services WHERE id = ? AND business_id = ?",
                         BigDecimal.class, serviceId, businessId);
+                // A FROM / RANGE price is only the minimum: the final one is known when the work is
+                // done, so the salon's entered price is the sale (the till warns outside the range).
+                if (item.get("unitPrice") != null && isVariablePrice(priceTypeOf(businessId, serviceId))) {
+                    return clampNonNegative(MoneyUtils.toBigDecimal(item.get("unitPrice")))
+                            .setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
+                }
                 if (catalogPrice != null) {
                     return catalogPrice.setScale(MoneyUtils.SCALE, MoneyUtils.ROUNDING);
                 }
@@ -873,6 +890,21 @@ public class PaymentConfirmationService {
             }
         }
         return clampNonNegative(MoneyUtils.toBigDecimal(item.get("unitPrice")));
+    }
+
+    private String priceTypeOf(int businessId, int serviceId) {
+        try {
+            return jdbc.query("SELECT price_type FROM services WHERE id = ? AND business_id = ?",
+                    rs -> rs.next() ? rs.getString(1) : null, serviceId, businessId);
+        } catch (Exception e) {
+            return null;   // unknown: priced as before, from the catalogue
+        }
+    }
+
+    /** FROM / RANGE: the catalogue price is a minimum, not the price. */
+    static boolean isVariablePrice(Object priceType) {
+        return priceType != null && ("FROM".equalsIgnoreCase(priceType.toString())
+                || "RANGE".equalsIgnoreCase(priceType.toString()));
     }
 
     private static BigDecimal clampNonNegative(BigDecimal v) {

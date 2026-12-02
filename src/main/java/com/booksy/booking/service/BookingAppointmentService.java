@@ -67,7 +67,13 @@ public class BookingAppointmentService {
         + "(CASE WHEN points_reserved > 0 AND NOT points_settled AND NOT points_released "
         + " THEN points_value ELSE 0 END) AS points_discount, "
         + "(SELECT SUM(COALESCE(s.total, 0) - COALESCE(s.tip_amount, 0)) FROM sales s "
-        + " WHERE s.appointment_id = appointments.id AND s.status = 'COMPLETED') AS paid_amount";
+        + " WHERE s.appointment_id = appointments.id AND s.status = 'COMPLETED') AS paid_amount, "
+        // FROM / RANGE: the stored price is the minimum until the till sets the final one, so the
+        // calendar can say "from 30" / "30-50". A paid visit's price is final: FIXED.
+        + "(CASE WHEN payment_status = 'PAID' THEN 'FIXED' ELSE (SELECT sv.price_type FROM services sv "
+        + " WHERE sv.id = appointments.service_id) END) AS price_type, "
+        + "(CASE WHEN payment_status = 'PAID' THEN NULL ELSE (SELECT CASE WHEN sv.price_type = 'RANGE' "
+        + " THEN sv.price_max END FROM services sv WHERE sv.id = appointments.service_id) END) AS price_max";
 
     private final JdbcTemplate jdbc;
     private final com.booksy.platform.audit.AuditLogService audit;
@@ -140,6 +146,8 @@ public class BookingAppointmentService {
             a.setPrepaidAmount(rs.getBigDecimal("prepaid_amount"));
             a.setPointsDiscount(rs.getBigDecimal("points_discount"));
             a.setPaidAmount(rs.getBigDecimal("paid_amount"));
+            a.setPriceType(rs.getString("price_type"));
+            a.setPriceMax(rs.getBigDecimal("price_max"));
             return a;
         }
     };

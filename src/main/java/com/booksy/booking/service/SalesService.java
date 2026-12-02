@@ -518,6 +518,15 @@ public class SalesService {
                     + "updated_at = NOW() WHERE id = ?", apptId);
             } catch (Exception ignored) { /* Non-fatal — appointment may not exist or be linked */ }
         }
+        // A FROM / RANGE booking was priced at its minimum; the line the till sold it for is its
+        // price now (only the visits the till named, never the auto-created walk-in row).
+        List<VariablePriceSettlement.Line> soldLines = new ArrayList<>();
+        for (SaleItemRequest item : items) {
+            soldLines.add(new VariablePriceSettlement.Line(null,
+                    item.serviceId() == null ? null : item.serviceId().longValue(), item.serviceType(),
+                    MoneyUtils.toBigDecimal(item.unitPrice()).multiply(BigDecimal.valueOf(Math.max(1, toInt(item.quantity()))))));
+        }
+        VariablePriceSettlement.syncFinalPrices(jdbc, businessId, visitIds, soldLines);
         if (visitIds.size() > 1) {
             for (Long apptId : visitIds) {
                 jdbc.update("INSERT INTO sale_appointments (sale_id, appointment_id) VALUES (?,?) "

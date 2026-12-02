@@ -145,6 +145,22 @@ public class Appointment {
     private BigDecimal price;
 
     /**
+     * FIXED / FROM / RANGE: how to read {@link #price}. For FROM / RANGE it is the minimum until the
+     * visit is paid (then FIXED: the till's final price). Read from the service; not a column.
+     */
+    @jakarta.persistence.Transient
+    private String priceType;
+
+    /** The upper end of a RANGE price while not yet paid; null otherwise. Not a column. */
+    @jakarta.persistence.Transient
+    private BigDecimal priceMax;
+
+    public String getPriceType() { return priceType; }
+    public void setPriceType(String priceType) { this.priceType = priceType; }
+    public BigDecimal getPriceMax() { return priceMax; }
+    public void setPriceMax(BigDecimal priceMax) { this.priceMax = priceMax; }
+
+    /**
      * What this would have cost without the salon's offer. Null when none was running.
      *
      * Written at the moment the booking is priced rather than derived later: comparing

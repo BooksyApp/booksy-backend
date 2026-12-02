@@ -114,9 +114,12 @@ public class EmailTemplateService {
     record Facts(String publicId, Long businessId, String currency, String businessName, String staffName,
                  String address, Number lat, Number lng, String timezone, String brandColor,
                  String countryLocale, String bookingLocale, String userLocale, Object visitId,
-                 String clientAnswers, String paymentPreference, String coverUrl) {}
+                 String clientAnswers, String paymentPreference, String coverUrl,
+                 String priceType, BigDecimal priceMax) {}
 
-    record VisitItem(String service, LocalTime start, LocalTime end, BigDecimal price, String staff, String status) {}
+    /** priceType / priceMax: FROM or RANGE while the visit is unpaid (price is then the minimum). */
+    record VisitItem(String service, LocalTime start, LocalTime end, BigDecimal price, String staff, String status,
+                     String priceType, BigDecimal priceMax) {}
 
     private record Cached(Facts facts, long at) {}
 
@@ -136,7 +139,8 @@ public class EmailTemplateService {
                     + "b.timezone, b.cover_image_url, COALESCE(b.brand_color, b.primary_color) AS brand_color, "
                     + "sc.default_locale AS country_locale, st.name AS staff_name, "
                     + "(SELECT u.preferred_locale FROM users u WHERE LOWER(u.email) = LOWER(a.client_email) "
-                    + " AND u.preferred_locale IS NOT NULL LIMIT 1) AS user_locale "
+                    + " AND u.preferred_locale IS NOT NULL LIMIT 1) AS user_locale, "
+                    + PRICE_TYPE_COLS
                     + "FROM appointments a JOIN businesses b ON b.id = a.business_id "
                     + "LEFT JOIN staff st ON st.id = a.staff_id "
                     + "LEFT JOIN supported_countries sc ON sc.code = b.country_code WHERE a.id = ?", bookingId);
@@ -148,7 +152,7 @@ public class EmailTemplateService {
                         str(r.get("timezone")), str(r.get("brand_color")), str(r.get("country_locale")),
                         str(r.get("preferred_locale")), str(r.get("user_locale")), r.get("visit_id"),
                         str(r.get("client_answers")), str(r.get("payment_preference")),
-                        str(r.get("cover_image_url")));
+                        str(r.get("cover_image_url")), str(r.get("price_type")), decimal(r.get("price_max")));
             }
         } catch (Exception ex) {
             f = null;
@@ -162,18 +166,47 @@ public class EmailTemplateService {
         try {
             List<VisitItem> out = new ArrayList<>();
             for (Map<String, Object> r : jdbc.queryForList(
-                    "SELECT a.service_name, a.start_time, a.end_time, a.price, a.status, st.name AS staff_name "
+                    "SELECT a.service_name, a.start_time, a.end_time, a.price, a.status, st.name AS staff_name, "
+                    + PRICE_TYPE_COLS
                     + "FROM appointments a LEFT JOIN staff st ON st.id = a.staff_id "
                     + "WHERE a.visit_id = ? ORDER BY a.start_time, a.id", f.visitId())) {
                 out.add(new VisitItem(str(r.get("service_name")), toTime(r.get("start_time")), toTime(r.get("end_time")),
                         r.get("price") instanceof BigDecimal b ? b : r.get("price") instanceof Number n
                                 ? new BigDecimal(n.toString()) : null,
-                        str(r.get("staff_name")), str(r.get("status"))));
+                        str(r.get("staff_name")), str(r.get("status")),
+                        str(r.get("price_type")), decimal(r.get("price_max"))));
             }
             return out;
         } catch (Exception ex) {
             return List.of();
         }
+    }
+
+    /** The service's price type and RANGE upper end; an already-paid visit's price is final (FIXED). */
+    private static final String PRICE_TYPE_COLS =
+            "(CASE WHEN a.payment_status = 'PAID' THEN 'FIXED' ELSE (SELECT sv.price_type FROM services sv "
+            + " WHERE sv.id = a.service_id) END) AS price_type, "
+            + "(CASE WHEN a.payment_status = 'PAID' THEN NULL ELSE (SELECT CASE WHEN sv.price_type = 'RANGE' "
+            + " THEN sv.price_max END FROM services sv WHERE sv.id = a.service_id) END) AS price_max ";
+
+    private static BigDecimal decimal(Object o) {
+        return o instanceof BigDecimal b ? b : o instanceof Number n ? new BigDecimal(n.toString()) : null;
+    }
+
+    /**
+     * One service's price as the customer should read it: "30 ₼", "ən azı 30 ₼" (FROM), "30–50 ₼"
+     * (RANGE), "Pulsuz" (FIXED 0). The stored FROM / RANGE price is a minimum, never an exact figure.
+     */
+    String priceText(BigDecimal price, String priceType, BigDecimal priceMax, String currency, String lang) {
+        if (price == null) return "";
+        if ("RANGE".equalsIgnoreCase(priceType) && priceMax != null && priceMax.compareTo(price) > 0) {
+            return EmailLocale.money(price, null, lang) + "–" + EmailLocale.money(priceMax, currency, lang);
+        }
+        if ("FROM".equalsIgnoreCase(priceType) || "RANGE".equalsIgnoreCase(priceType)) {
+            return m(lang, "email.price.from", EmailLocale.money(price, currency, lang));
+        }
+        if (price.signum() == 0) return m(lang, "email.price.free");
+        return EmailLocale.money(price, currency, lang);
     }
 
     private static LocalTime toTime(Object o) {
@@ -189,7 +222,19 @@ public class EmailTemplateService {
     private String money(BookingNotificationEvent e) {
         BigDecimal amount = e.price() != null ? e.price() : BigDecimal.ZERO;
         // The salon's own currency: this printed "50.00 USD" for every salon, Kraków or Baku.
-        return "%.2f %s".formatted(amount, currencyOf(facts(e.bookingId())));
+        Facts f = facts(e.bookingId());
+        String exact = "%.2f %s".formatted(amount, currencyOf(f));
+        if (f == null || !isVariable(f.priceType())) return exact;
+        // A FROM / RANGE price is the minimum, not what the visit will cost.
+        String lang = locale(e).getLanguage();
+        if ("RANGE".equalsIgnoreCase(f.priceType()) && f.priceMax() != null && f.priceMax().compareTo(amount) > 0) {
+            return "%.2f–%.2f %s".formatted(amount, f.priceMax(), currencyOf(f));
+        }
+        return m(lang, "email.price.from", exact);
+    }
+
+    private static boolean isVariable(String priceType) {
+        return "FROM".equalsIgnoreCase(priceType) || "RANGE".equalsIgnoreCase(priceType);
     }
 
     private String currencyOf(Facts f) {
@@ -636,6 +681,10 @@ public class EmailTemplateService {
         LocalTime from = null;
         LocalTime to = null;
         BigDecimal total = BigDecimal.ZERO;
+        // FROM / RANGE: the total is an estimate. totalMax is the upper end while every variable
+        // item is a RANGE; one FROM item leaves it open ("from X").
+        BigDecimal totalMax = BigDecimal.ZERO;
+        boolean variable = false;
         boolean totalKnown = true;
         // A whole cancelled booking is simply crossed out; the note is for one service of several.
         String struck = allStruck ? null : m(lang, "email.summary.cancelled");
@@ -647,12 +696,23 @@ public class EmailTemplateService {
                 boolean cancelled = "CANCELLED".equalsIgnoreCase(v.status());
                 long mins = v.start() != null && v.end() != null ? Duration.between(v.start(), v.end()).toMinutes() : 0;
                 items.add(new Item(v.service(), meta(v.staff(), mins, lang),
-                        EmailLocale.money(v.price(), currency, lang), cancelled, struck));
+                        priceText(v.price(), v.priceType(), v.priceMax(), currency, lang), cancelled, struck));
                 if (!cancelled || allStruck) {
                     if (v.start() != null && (from == null || v.start().isBefore(from))) from = v.start();
                     if (v.end() != null && (to == null || v.end().isAfter(to))) to = v.end();
                     if (v.price() == null) totalKnown = false;
-                    else total = total.add(v.price());
+                    else {
+                        total = total.add(v.price());
+                        if ("RANGE".equalsIgnoreCase(v.priceType()) && v.priceMax() != null) {
+                            totalMax = totalMax == null ? null : totalMax.add(v.priceMax());
+                            variable = true;
+                        } else if ("FROM".equalsIgnoreCase(v.priceType()) || "RANGE".equalsIgnoreCase(v.priceType())) {
+                            totalMax = null;
+                            variable = true;
+                        } else if (totalMax != null) {
+                            totalMax = totalMax.add(v.price());
+                        }
+                    }
                 }
             }
         } else {
@@ -661,10 +721,16 @@ public class EmailTemplateService {
             long mins = from != null && to != null ? Duration.between(from, to).toMinutes() : 0;
             String staff = e.staffName() != null && !e.staffName().isBlank() ? e.staffName()
                     : f != null ? f.staffName() : null;
+            String type = f != null ? f.priceType() : null;
+            BigDecimal max = f != null ? f.priceMax() : null;
             items.add(new Item(e.serviceName(), meta(staff, mins, lang),
-                    EmailLocale.money(e.price(), currency, lang), allStruck, struck));
+                    priceText(e.price(), type, max, currency, lang), allStruck, struck));
             if (e.price() == null) totalKnown = false;
-            else total = e.price();
+            else {
+                total = e.price();
+                variable = "FROM".equalsIgnoreCase(type) || "RANGE".equalsIgnoreCase(type);
+                totalMax = "RANGE".equalsIgnoreCase(type) ? max : variable ? null : total;
+            }
         }
         String timeLine = null;
         if (from != null) {
@@ -672,7 +738,10 @@ public class EmailTemplateService {
             timeLine = EmailLocale.time(from) + (to != null ? " – " + EmailLocale.time(to) : "")
                     + (mins > 0 ? " · " + EmailLocale.duration(mins, lang) : "");
         }
-        String totalText = !allStruck && totalKnown && total.signum() > 0 ? EmailLocale.money(total, currency, lang) : null;
+        String totalText = !allStruck && totalKnown && total.signum() > 0
+                ? (variable ? priceText(total, totalMax != null ? "RANGE" : "FROM", totalMax, currency, lang)
+                        : EmailLocale.money(total, currency, lang))
+                : null;
         String address = f != null ? f.address() : null;
         return new EmailHtml.Summary(labels(lang),
                 date == null ? e.appointmentDate() : EmailLocale.capitalize(EmailLocale.longDate(date, lang)),
@@ -1293,7 +1362,12 @@ public class EmailTemplateService {
         }
         if (!when.isBlank()) rows.add(new Row(m(lang, "salon.alert.label.when"), when));
         if (price != null && price.signum() > 0) {
-            rows.add(new Row(m(lang, "salon.alert.label.price"), EmailLocale.money(price, currencyOf(f), lang)));
+            // FROM / RANGE: the booked price is the minimum; the salon sets the final one at the till.
+            boolean variable = f != null && (isVariable(f.priceType())
+                    || visit(f).stream().anyMatch(v -> isVariable(v.priceType())));
+            rows.add(new Row(m(lang, "salon.alert.label.price"), variable
+                    ? m(lang, "email.price.from", EmailLocale.money(price, currencyOf(f), lang))
+                    : EmailLocale.money(price, currencyOf(f), lang)));
         }
         if (com.booksy.notification.api.SalonBookingAlert.LATE.equals(a.kind())
                 && a.cancelReason() != null && !a.cancelReason().isBlank()) {
