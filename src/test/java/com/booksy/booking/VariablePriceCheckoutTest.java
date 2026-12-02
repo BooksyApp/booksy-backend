@@ -75,7 +75,7 @@ class VariablePriceCheckoutTest {
 
     private long appointment(long serviceId, String price) {
         return jdbc.queryForObject("INSERT INTO appointments (business_id, service_id, appointment_date, start_time, "
-                + "end_time, status, price, client_name) VALUES (?, ?, CURRENT_DATE, TIME '00:00', TIME '00:30', "
+                + "end_time, status, price, client_name) VALUES (?, ?, CURRENT_DATE - 1, TIME '00:00', TIME '00:30', "
                 + "'CONFIRMED', ?::numeric, 'Test') RETURNING id", Long.class, SALON, serviceId, price);
     }
 
