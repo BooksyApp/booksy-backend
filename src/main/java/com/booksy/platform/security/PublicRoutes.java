@@ -50,6 +50,8 @@ public final class PublicRoutes {
                      || path.equals("/api/public/support/tickets")
                      // First-20 salon invite: anonymous interest form (honeypot + per-IP cap).
                      || path.equals("/api/public/salon-interest")
+                     // Salon acquisition funnel: anonymous app/landing steps (whitelisted, capped, no PII).
+                     || path.equals("/api/public/funnel/events")
                      || (path.startsWith("/api/public/support/tickets/") && path.endsWith("/replies"))
                      // A team member setting up the account a salon invited them to.
                      || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))

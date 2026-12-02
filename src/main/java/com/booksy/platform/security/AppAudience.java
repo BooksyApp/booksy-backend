@@ -104,6 +104,8 @@ public final class AppAudience {
         // is optional; a signed-in one must be a web token). Promotion reports are the salon panel's
         // (/api/businesses/{id}/promotion, the hub default below) and the back office's (/api/admin).
         if (under(path, "/api/public/promotions")) return ONLY_WEB;
+        // Salon acquisition funnel: anonymous by design; a token that happens to ride along may be any app's.
+        if (under(path, "/api/public/funnel")) return ANY;
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;
         // The signed-in customer's own personalised reads (recommendations).

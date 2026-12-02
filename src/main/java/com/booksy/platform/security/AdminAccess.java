@@ -45,6 +45,8 @@ public final class AdminAccess {
         String p = fullPath.startsWith(PREFIX) ? fullPath.substring(PREFIX.length()) : fullPath;
         boolean read = method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS");
         if (fullOnlyRead(p)) return false;
+        // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
+        if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
         // The salon-lead inbox is the one thing OPERATOR may also work (status, notes, follow-up).
         if (OPERATOR.equals(lvl)) return read || (!p.equals("/salon-leads/test-email") && (p.equals("/salon-leads") || p.startsWith("/salon-leads/")));
         if (SUPPORT.equals(lvl)) {

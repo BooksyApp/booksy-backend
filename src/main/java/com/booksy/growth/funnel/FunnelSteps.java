@@ -1,0 +1,52 @@
+package com.booksy.growth.funnel;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * The salon acquisition funnel, in order. A CLIENT step is reported by the apps / landing page
+ * (anonymous, counted by distinct anonId); a SERVER step is counted from the system's own tables and
+ * is never taken from a client. A step that is not "main" is shown beside the funnel (a side exit
+ * such as the demo or login tap) and is not part of the step-to-step conversion chain.
+ */
+public final class FunnelSteps {
+
+    public enum Kind { CLIENT, SERVER }
+
+    public record Step(String key, Kind kind, boolean main) {}
+
+    public static final List<Step> ALL = List.of(
+            new Step("landing_view", Kind.CLIENT, true),
+            new Step("landing_cta_click", Kind.CLIENT, true),
+            new Step("app_open", Kind.CLIENT, true),
+            new Step("welcome_shown", Kind.CLIENT, true),
+            new Step("welcome_register_tap", Kind.CLIENT, true),
+            new Step("register_form_started", Kind.CLIENT, true),
+            new Step("register_form_submitted", Kind.CLIENT, true),
+            new Step("signup_created", Kind.SERVER, true),
+            new Step("email_code_sent", Kind.SERVER, true),
+            new Step("email_verified", Kind.SERVER, true),
+            new Step("business_created", Kind.SERVER, true),
+            new Step("application_approved", Kind.SERVER, true),
+            new Step("first_staff_invited", Kind.SERVER, true),
+            new Step("first_booking_received", Kind.SERVER, true),
+            new Step("welcome_demo_tap", Kind.CLIENT, false),
+            new Step("welcome_login_tap", Kind.CLIENT, false),
+            new Step("login_failed_shown", Kind.CLIENT, false),
+            new Step("login_failed_register_tap", Kind.CLIENT, false),
+            new Step("application_rejected", Kind.SERVER, false));
+
+    public static final Map<String, Step> BY_KEY =
+            ALL.stream().collect(Collectors.toUnmodifiableMap(Step::key, Function.identity()));
+
+    /** The only event names a client may send. */
+    public static final Set<String> CLIENT_EVENTS = ALL.stream().filter(s -> s.kind() == Kind.CLIENT)
+            .map(Step::key).collect(Collectors.toUnmodifiableSet());
+
+    public static final Set<String> APPS = Set.of("ios_business", "android_business", "web_business", "landing");
+
+    private FunnelSteps() {}
+}

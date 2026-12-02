@@ -48,4 +48,11 @@ class AdminAccessTest {
         assertThat(AdminAccess.normalise("operator")).isEqualTo("OPERATOR");
         assertThat(ok("root", "GET", "/customers")).isFalse();
     }
+
+    @Test
+    void funnelIsForFullAdminsOnly() {
+        assertThat(ok("FULL", "GET", "/funnel")).isTrue();
+        assertThat(ok("OPERATOR", "GET", "/funnel")).isFalse();
+        assertThat(ok("SUPPORT", "GET", "/funnel")).isFalse();
+    }
 }

@@ -1,0 +1,99 @@
+package com.booksy.growth.funnel;
+
+import java.time.Duration;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+/**
+ * Takes one anonymous funnel event from an app or the landing page. Everything that is not exactly
+ * right is dropped without a word (the caller always gets 204): an unknown event or app, a bad anonId,
+ * an oversized body, a free-text field that does not look like a tag, or more than
+ * {@link #PER_MINUTE} events a minute from one IP. The IP is used only as the in-memory rate-limit key
+ * and is never written anywhere.
+ */
+@Service
+public class FunnelEventService {
+
+    static final int PER_MINUTE = 20;
+    static final int MAX_BODY_BYTES = 1024;
+
+    /** Tags only: no spaces, no '@', so an email or a sentence cannot land in a utm column. */
+    private static final Pattern TAG = Pattern.compile("^[a-z0-9][a-z0-9_.\\-]{0,63}$");
+    private static final Pattern VERSION = Pattern.compile("^[0-9A-Za-z][0-9A-Za-z._+\\-]{0,31}$");
+    private static final Pattern PLATFORM = Pattern.compile("^[a-z][a-z0-9_]{0,15}$");
+    /** A run of 7+ digits is a phone number, not a campaign tag. */
+    private static final Pattern PHONE_LIKE = Pattern.compile(".*\\d{7,}.*");
+
+    public record EventIn(String event, String app, String anonId, String appVersion, String platform,
+            String source, String utmSource, String utmMedium, String utmCampaign) {}
+
+    private final JdbcTemplate jdbc;
+    private final Cache<String, AtomicInteger> perIp = Caffeine.newBuilder()
+            .maximumSize(100_000)
+            .expireAfterWrite(Duration.ofMinutes(1))
+            .build();
+
+    public FunnelEventService(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** True when the event was stored. */
+    public boolean ingest(EventIn in, String ip) {
+        if (in == null) return false;
+        String event = lower(in.event());
+        String app = lower(in.app());
+        if (event == null || !FunnelSteps.CLIENT_EVENTS.contains(event)) return false;
+        if (app == null || !FunnelSteps.APPS.contains(app)) return false;
+        UUID anon = uuid(in.anonId());
+        if (anon == null) return false;
+        if (!allow(ip)) return false;
+        jdbc.update("INSERT INTO funnel_events (event, app, platform, app_version, anon_id, source, utm_source, "
+                        + "utm_medium, utm_campaign) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                event, app, match(lower(in.platform()), PLATFORM), match(trim(in.appVersion()), VERSION), anon,
+                tag(in.source()), tag(in.utmSource()), tag(in.utmMedium()), tag(in.utmCampaign()));
+        return true;
+    }
+
+    boolean allow(String ip) {
+        String key = ip == null || ip.isBlank() ? "unknown" : ip;
+        return perIp.get(key, k -> new AtomicInteger()).incrementAndGet() <= PER_MINUTE;
+    }
+
+    static String tag(String raw) {
+        String v = lower(raw);
+        if (v == null || PHONE_LIKE.matcher(v).matches()) return null;
+        return match(v, TAG);
+    }
+
+    private static UUID uuid(String raw) {
+        String v = trim(raw);
+        if (v == null || v.length() != 36) return null;
+        try {
+            return UUID.fromString(v);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String match(String v, Pattern p) {
+        return v != null && p.matcher(v).matches() ? v : null;
+    }
+
+    private static String trim(String v) {
+        if (v == null) return null;
+        String t = v.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static String lower(String v) {
+        String t = trim(v);
+        return t == null ? null : t.toLowerCase(Locale.ROOT);
+    }
+}
