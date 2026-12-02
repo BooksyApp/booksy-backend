@@ -26,6 +26,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequestMapping("/api/packages")
 public class PackageController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final PackageService packages;
 
     public PackageController(PackageService packages) {
@@ -36,12 +45,14 @@ public class PackageController {
     @PostMapping("/business/{businessId}")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@PathVariable long businessId, @Valid @RequestBody ServicePackageRequest body) {
+        requireFeature("packages", businessId);
         return packages.createPackage(businessId, body);
     }
 
     @GrowthIdsOut.Out(PublicIdKind.SERVICE_PACKAGE)
     @GetMapping("/business/{businessId}")
     public List<Map<String, Object>> list(@PathVariable long businessId) {
+        requireFeature("packages", businessId);
         return packages.listPackages(businessId);
     }
 
@@ -50,6 +61,7 @@ public class PackageController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void setActive(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SERVICE_PACKAGE) long id,
                           @RequestBody Map<String, Object> body) {
+        requireFeature("packages", businessId);
         packages.setActive(businessId, id, !Boolean.FALSE.equals(body.get("active")));
     }
 
@@ -57,12 +69,14 @@ public class PackageController {
     @PostMapping("/business/{businessId}/buy")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> buy(@PathVariable long businessId, @Valid @RequestBody BuyPackageRequest body) {
+        requireFeature("packages", businessId);
         return packages.buy(businessId, body.clientId(), body.packageId());
     }
 
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_PACKAGE)
     @GetMapping("/client/{clientId}")
     public List<Map<String, Object>> forClient(@PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
+        requireFeature("packages", null);
         return packages.listForClient(clientId);
     }
 }

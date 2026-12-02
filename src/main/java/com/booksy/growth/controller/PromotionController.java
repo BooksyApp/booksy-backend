@@ -58,6 +58,7 @@ public class PromotionController {
                                      java.math.BigDecimal dailyBudget,
                                      @org.springframework.web.bind.annotation.RequestParam(defaultValue = "7")
                                      int days) {
+        requireFeature("promotions", businessId);
         return promotions.quote(businessId, dailyBudget, days);
     }
 
@@ -116,6 +117,7 @@ public class PromotionController {
     @GrowthIdsOut.Out(PublicIdKind.SALON_PROMOTION)
     @PostMapping("/{promotionId}/resume")
     public Map<String, Object> resume(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.SALON_PROMOTION) long promotionId) {
+        requireFeature("promotions", businessId);
         return promotions.resume(businessId, promotionId);
     }
 

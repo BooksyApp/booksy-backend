@@ -36,6 +36,7 @@ public class PlatformReferralController {
 
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth) {
+        requireFeature("platform_referral", null);
         return referrals.summaryFor(requireEmail(auth));
     }
 

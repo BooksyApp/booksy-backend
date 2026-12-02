@@ -26,6 +26,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class TillBenefitsController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private boolean off(String key, long businessId) {
+        return com.booksy.platform.features.FeatureGate.off(features, key, businessId);
+    }
+
+
     private final JdbcTemplate jdbc;
     private final LoyaltyService loyalty;
 
@@ -39,7 +48,7 @@ public class TillBenefitsController {
         // business-wide stamp count. Only the old one was reported, so a client who had
         // filled a card showed "0 rewards" at the till and could not use what they had
         // earned — even though spending one (consumeVisitReward) already took cards first.
-        Integer cardRewards = jdbc.queryForObject(
+        Integer cardRewards = off("loyalty_cards", businessId) ? Integer.valueOf(0) : jdbc.queryForObject(
                 "SELECT COALESCE(SUM(clc.rewards_available), 0) FROM client_loyalty_cards clc "
                 + "JOIN loyalty_cards lc ON lc.id = clc.card_id "
                 + "WHERE clc.client_id = ? AND lc.business_id = ? AND lc.active",
@@ -62,16 +71,16 @@ public class TillBenefitsController {
                     "SELECT service_id FROM membership_services WHERE membership_id = ?",
                     Long.class, ((Number) m.get("membership_id")).longValue()));
         }
-        out.put("memberships", memberships);
+        out.put("memberships", off("memberships", businessId) ? List.of() : memberships);
 
-        out.put("packages", jdbc.queryForList(
+        out.put("packages", off("packages", businessId) ? List.of() : jdbc.queryForList(
                 "SELECT cp.id, cp.sessions_remaining, sp.name, sp.service_id "
                 + "FROM client_packages cp JOIN service_packages sp ON sp.id = cp.package_id "
                 + "WHERE cp.client_id = ? AND sp.business_id = ? AND cp.sessions_remaining > 0 "
                 + "AND (cp.expires_at IS NULL OR cp.expires_at > now())",
                 clientId, businessId));
 
-        out.put("giftCards", jdbc.queryForList(
+        out.put("giftCards", off("gift_cards", businessId) ? List.of() : jdbc.queryForList(
                 "SELECT code, balance FROM gift_cards WHERE business_id = ? AND status = 'ACTIVE' "
                 + "AND balance > 0 AND LOWER(issued_to_email) = "
                 + "(SELECT LOWER(email) FROM clients WHERE id = ?)",

@@ -22,10 +22,20 @@ import com.booksy.growth.service.LoyaltyCardService;
 @RequiredArgsConstructor
 public class CustomerLoyaltyCardController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final LoyaltyCardService cards;
 
     @GetMapping("/api/customer/loyalty-cards")
     public List<Map<String, Object>> mine(Authentication auth) {
+        if (com.booksy.platform.features.FeatureGate.off(features, "loyalty_cards", null)) return List.of();
         if (auth == null || auth.getName() == null || auth.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }

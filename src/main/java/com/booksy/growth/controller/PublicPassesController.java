@@ -20,6 +20,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RestController
 public class PublicPassesController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final MembershipService memberships;
     private final PackageService packages;
 
@@ -31,12 +40,14 @@ public class PublicPassesController {
     @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @GetMapping("/api/public/studios/{studioId}/memberships")
     public List<Map<String, Object>> memberships(@PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId) {
+        if (com.booksy.platform.features.FeatureGate.off(features, "memberships", studioId)) return List.of();
         return memberships.publicList(studioId);
     }
 
     @GrowthIdsOut.Out(PublicIdKind.SERVICE_PACKAGE)
     @GetMapping("/api/public/studios/{studioId}/prepaid-packages")
     public List<Map<String, Object>> packages(@PathVariable @IdOf(PublicIdKind.BUSINESS) long studioId) {
+        if (com.booksy.platform.features.FeatureGate.off(features, "packages", studioId)) return List.of();
         return packages.publicList(studioId);
     }
 }

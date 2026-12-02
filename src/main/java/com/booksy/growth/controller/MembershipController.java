@@ -49,6 +49,7 @@ public class MembershipController {
     @GetMapping("/api/businesses/{businessId}/memberships")
     public List<Map<String, Object>> list(@PathVariable long businessId,
                                           @RequestParam(defaultValue = "false") boolean activeOnly) {
+        requireFeature("memberships", businessId);
         return memberships.listForBusiness(businessId, activeOnly);
     }
 
@@ -65,6 +66,7 @@ public class MembershipController {
     @PutMapping("/api/businesses/{businessId}/memberships/{id}")
     public Map<String, Object> update(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                       @RequestBody Map<String, Object> body) {
+        requireFeature("memberships", businessId);
         return memberships.update(businessId, id,
                 GrowthIdsOut.in(publicIds, body, Map.of("serviceId", PublicIdKind.SERVICE), businessId));
     }
@@ -73,6 +75,7 @@ public class MembershipController {
     @PostMapping("/api/businesses/{businessId}/memberships/members/{id}/freeze")
     public Map<String, Object> freeze(@PathVariable long businessId,
             @PathVariable @IdOf(PublicIdKind.CLIENT_MEMBERSHIP) long id, @RequestBody Map<String, Object> body) {
+        requireFeature("memberships", businessId);
         if (!(body.get("days") instanceof Number days)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "days is required");
         }
@@ -81,6 +84,7 @@ public class MembershipController {
 
     @DeleteMapping("/api/businesses/{businessId}/memberships/{id}")
     public ResponseEntity<Void> deactivate(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
+        requireFeature("memberships", businessId);
         memberships.deactivate(businessId, id);
         return ResponseEntity.noContent().build();
     }
@@ -89,6 +93,7 @@ public class MembershipController {
     @GrowthIdsOut.Out(PublicIdKind.SERVICE)
     @GetMapping("/api/businesses/{businessId}/memberships/{id}/services")
     public List<Long> services(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id) {
+        requireFeature("memberships", businessId);
         return memberships.servicesOf(id);
     }
 
@@ -96,6 +101,7 @@ public class MembershipController {
     @PutMapping("/api/businesses/{businessId}/memberships/{id}/services")
     public List<Long> setServices(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.MEMBERSHIP) long id,
                                   @RequestBody Map<String, Object> body) {
+        requireFeature("memberships", businessId);
         Object ids = GrowthIdsOut.in(publicIds, body, Map.of("serviceIds", PublicIdKind.SERVICE), businessId)
                 .get("serviceIds");
         memberships.setServices(businessId, id,
@@ -106,6 +112,7 @@ public class MembershipController {
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @GetMapping("/api/businesses/{businessId}/memberships/members")
     public List<Map<String, Object>> members(@PathVariable long businessId) {
+        requireFeature("memberships", businessId);
         return memberships.membersOf(businessId);
     }
 
@@ -114,6 +121,7 @@ public class MembershipController {
     @GrowthIdsOut.Out(PublicIdKind.CLIENT_MEMBERSHIP)
     @GetMapping("/api/customer/memberships")
     public List<Map<String, Object>> mine(Authentication auth) {
+        if (com.booksy.platform.features.FeatureGate.off(features, "memberships", null)) return List.of();
         return memberships.forCustomer(requireEmail(auth));
     }
 
@@ -121,6 +129,7 @@ public class MembershipController {
     @GrowthIdsOut.Out(PublicIdKind.MEMBERSHIP)
     @GetMapping("/api/customer/memberships/offered")
     public List<Map<String, Object>> offered(Authentication auth, @RequestParam long businessId) {
+        if (com.booksy.platform.features.FeatureGate.off(features, "memberships", businessId)) return List.of();
         requireEmail(auth);
         return memberships.listForBusiness(businessId, true);
     }

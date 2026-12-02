@@ -30,6 +30,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequiredArgsConstructor
 public class LoyaltySettingsController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final JdbcTemplate jdbc;
     private final com.booksy.growth.service.LoyaltyService loyalty;
     private final com.booksy.platform.ids.api.PublicIds publicIds;
@@ -105,6 +114,7 @@ public class LoyaltySettingsController {
      */
     @GetMapping("/api/businesses/{businessId}/loyalty-card/clients")
     public List<Map<String, Object>> cardHolders(@PathVariable long businessId) {
+        requireFeature("loyalty_cards", businessId);
         return jdbc.queryForList(
                 "SELECT la.client_id, la.visits_count, la.rewards_available, la.rewards_used, "
                 + "la.points_balance, TRIM(CONCAT(c.first_name, ' ', COALESCE(c.last_name, ''))) AS client_name, "
@@ -118,6 +128,7 @@ public class LoyaltySettingsController {
     /** Puts a client on the card. Idempotent: an existing holder is left as they are. */
     @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}")
     public Map<String, Object> addHolder(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId) {
+        requireFeature("loyalty_cards", businessId);
         Integer exists = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM loyalty_accounts WHERE business_id = ? AND client_id = ?",
                 Integer.class, businessId, clientId);
@@ -135,6 +146,7 @@ public class LoyaltySettingsController {
     @PostMapping("/api/businesses/{businessId}/loyalty-card/clients/{clientId}/stamp")
     public Map<String, Object> stamp(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.CLIENT) long clientId,
                                      @RequestBody(required = false) Map<String, Object> body) {
+        requireFeature("loyalty_cards", businessId);
         int delta = body == null || body.get("delta") == null ? 1
                 : Integer.parseInt(String.valueOf(body.get("delta")).trim());
         if (delta > 0) {

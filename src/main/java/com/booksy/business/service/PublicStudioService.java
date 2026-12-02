@@ -32,6 +32,10 @@ public class PublicStudioService {
 
 
     private final JdbcTemplate jdbcTemplate;
+
+    /** ilk100_home off = no İlk 100 badge and no home rail (the admin's switch, read at request time). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
     private final ReviewService reviewService;
     private final com.booksy.growth.api.PromotionApi promotions;   // #128
 
@@ -78,6 +82,7 @@ public class PublicStudioService {
     private Map<Long, String> logosOf(java.util.Collection<Long> ids) {
         Map<Long, String> out = new java.util.HashMap<>();
         if (ids == null || ids.isEmpty()) return out;
+        if (com.booksy.platform.features.FeatureGate.off(features, "ilk100_home", null)) return out;
         Long[] arr = ids.toArray(new Long[0]);
         jdbcTemplate.query(con -> {
             var ps = con.prepareStatement(
@@ -695,6 +700,7 @@ public class PublicStudioService {
     private java.util.Set<Long> ilk100LiveOf(java.util.Collection<Long> ids) {
         java.util.Set<Long> out = new java.util.HashSet<>();
         if (ids == null || ids.isEmpty()) return out;
+        if (com.booksy.platform.features.FeatureGate.off(features, "ilk100_home", null)) return out;
         Long[] arr = ids.toArray(new Long[0]);
         try {
             jdbcTemplate.query(con -> {
@@ -712,6 +718,7 @@ public class PublicStudioService {
     private Map<Long, String> zonesOf(java.util.Collection<Long> ids) {
         Map<Long, String> out = new java.util.HashMap<>();
         if (ids == null || ids.isEmpty()) return out;
+        if (com.booksy.platform.features.FeatureGate.off(features, "ilk100_home", null)) return out;
         Long[] arr = ids.toArray(new Long[0]);
         jdbcTemplate.query(con -> {
             var ps = con.prepareStatement("SELECT id, timezone FROM businesses WHERE id = ANY(?)");

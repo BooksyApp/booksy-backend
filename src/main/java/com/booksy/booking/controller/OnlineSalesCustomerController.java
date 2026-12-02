@@ -63,7 +63,8 @@ public class OnlineSalesCustomerController {
         boolean stripe = payments.isOnlinePaymentsLive();
         OnlineSalesSettingsService.Settings s = settings.get(salonId);
         Map<String, Object> gift = new LinkedHashMap<>();
-        boolean giftOn = stripe && s.giftCardsEnabled();
+        boolean giftOn = stripe && s.giftCardsEnabled()
+                && !com.booksy.platform.features.FeatureGate.off(features, "gift_cards", salonId);
         gift.put("enabled", giftOn);
         if (giftOn) {
             gift.put("min", s.giftCardMin());

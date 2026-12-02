@@ -25,6 +25,15 @@ import com.booksy.platform.ids.api.PublicIdKind;
 @RequestMapping("/api/waitlist")
 public class BusinessWaitlistController {
 
+    /** Admin switches (feature_flags): switched off = 403 FEATURE_DISABLED; the clients hide the feature. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.platform.features.FeatureGate features;
+
+    private void requireFeature(String key, Long businessId) {
+        if (features != null) features.require(key, businessId);
+    }
+
+
     private final WaitlistService service;
 
     public BusinessWaitlistController(WaitlistService service) {
@@ -34,6 +43,7 @@ public class BusinessWaitlistController {
     /** Everyone waiting on this business, newest first. Tenant-scoped by the /api filter. */
     @GetMapping("/business/{businessId}")
     public List<java.util.Map<String, Object>> listForBusiness(@PathVariable Long businessId) {
+        requireFeature("waitlist", businessId);
         return service.listForBusinessDetailed(businessId);
     }
 
@@ -48,6 +58,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public java.util.Map<String, Object> add(@PathVariable Long businessId,
                                              @org.springframework.web.bind.annotation.RequestBody AddRequest body) {
+        requireFeature("waitlist", businessId);
         var saved = service.addBySalon(businessId, new WaitlistService.SalonAdd(body.serviceId(), body.staffId(),
                 body.clientName(), body.clientEmail(), body.clientPhone(), body.preferredDate(),
                 body.preferredEndDate(), body.timeOfDay(), body.preferredTime()));
@@ -59,6 +70,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.ResponseStatus(
             org.springframework.http.HttpStatus.NO_CONTENT)
     public void remove(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id) {
+        requireFeature("waitlist", businessId);
         service.removeForBusiness(businessId, id);
     }
 
@@ -69,6 +81,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     public void update(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id,
                        @org.springframework.web.bind.annotation.RequestBody AutoNotifyRequest body) {
+        requireFeature("waitlist", businessId);
         service.setAutoNotify(businessId, id, body.autoNotify());
     }
 
@@ -81,6 +94,7 @@ public class BusinessWaitlistController {
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     public void offer(@PathVariable Long businessId, @PathVariable @IdOf(PublicIdKind.WAITLIST_ENTRY) Long id,
                       @org.springframework.web.bind.annotation.RequestBody OfferRequest body) {
+        requireFeature("waitlist", businessId);
         service.offerSlots(businessId, id, body.slots() == null ? null
                 : body.slots().stream().map(s -> new WaitlistService.OfferSlot(s.staffId(), s.date(), s.startTime())).toList());
     }
