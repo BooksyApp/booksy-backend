@@ -73,6 +73,7 @@ public class PushNotificationSender {
 
     /** Whether a customer push to this device can go out right now (used to choose reminder channels). */
     public boolean canReach(com.booksy.notification.model.DeviceToken d) {
+        if ("BUSINESS".equals(d.getApp())) return false;   // a salon device never gets a customer push
         if (WebPushService.isSubscription(d.getToken())) return true;
         if (isNative(d)) {
             if (!"CUSTOMER".equals(d.getApp())) return false;
@@ -92,6 +93,9 @@ public class PushNotificationSender {
         if (email == null || email.isBlank()) return;
         for (var d : deviceTokens.findByOwnerEmailAndActiveTrue(email)) {
             try {
+                // MULTI-ROLE: one e-mail can be a customer and salon staff; the Business app's devices (native, Expo or
+                // browser) never receive customer pushes.
+                if ("BUSINESS".equals(d.getApp())) continue;
                 if (!isNative(d)) {
                     sendLegacy(d.getToken(), legacyTitle, legacyBody);
                     continue;
