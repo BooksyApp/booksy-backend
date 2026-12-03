@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.booksy.auth.api.StaffAccountApi;
 import com.booksy.notification.api.PlatformMessageApi;
+import com.booksy.staff.api.MembershipApi;
 
 /**
  * "ADD AND SEND INVITE": an emailed link a team member opens to get their own sign-in to
@@ -189,12 +190,11 @@ public class StaffInviteService {
         StaffAccountApi.Account existing = accounts.find(email);
         long userId;
         if (existing != null) {
-            if ("CUSTOMER".equals(existing.role())) {
-                // The customer app and the salon manager are different products; one
-                // sign-in cannot be both without one of them breaking.
+            // MULTI-ROLE: a customer account may take a team seat with the same sign-in (it used to be a 409).
+            // booqi's own back-office accounts stay separate.
+            if ("ADMIN".equals(existing.role())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "This email is already used for a booqi customer account. "
-                        + "Ask the salon to invite you with a different email.");
+                        "This email belongs to a booqi administrator account. Ask the salon to invite you with a different email.");
             }
             if (!accounts.passwordMatches(email, password)) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "That is not the password for this account");
@@ -205,7 +205,37 @@ public class StaffInviteService {
             if (first == null) first = String.valueOf(inv.get("staff_name"));
             userId = accounts.createStaffAccount(email, first, blankToNull(lastName), password, businessId);
         }
+        link(businessId, staffId, userId, sha256(token));
+        return Map.of("email", email, "businessId", businessId);
+    }
 
+    /**
+     * MULTI-ROLE: accept an invitation while already signed in. The invitation must be addressed to the signed-in
+     * account's own email, so a forwarded link cannot be used to take the seat. Back-office accounts are refused.
+     */
+    @Transactional
+    public MembershipApi.PendingInvite acceptSignedIn(long inviteId, long userId, String accountEmail) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT i.business_id, i.staff_id, i.email, i.expires_at, i.accepted_at, i.revoked_at, i.token_hash, "
+                + "s.name AS staff_name, s.is_active, b.name AS salon_name "
+                + "FROM staff_invites i JOIN staff s ON s.id = i.staff_id JOIN businesses b ON b.id = i.business_id "
+                + "WHERE i.id = ?", inviteId);
+        // One answer for "no such invite" and "someone else's invite": ids are guessable, the email is the key.
+        if (rows.isEmpty() || accountEmail == null
+                || !accountEmail.trim().equalsIgnoreCase(String.valueOf(rows.get(0).get("email")).trim())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This invitation is not valid");
+        }
+        Map<String, Object> inv = checkOpen(rows.get(0));
+        StaffAccountApi.Account account = accounts.find(accountEmail);
+        if (account == null || account.id() != userId || "ADMIN".equals(account.role())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account cannot join a salon team");
+        }
+        long businessId = ((Number) inv.get("business_id")).longValue();
+        link(businessId, ((Number) inv.get("staff_id")).longValue(), userId, String.valueOf(inv.get("token_hash")));
+        return new MembershipApi.PendingInvite(inviteId, businessId, String.valueOf(inv.get("salon_name")));
+    }
+
+    private void link(long businessId, long staffId, long userId, String tokenHash) {
         Integer clash = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM staff WHERE business_id = ? AND user_id = ? AND id <> ?",
                 Integer.class, businessId, userId, staffId);
@@ -213,9 +243,8 @@ public class StaffInviteService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This account is already on this salon's team");
         }
         jdbc.update("UPDATE staff SET user_id = ?, updated_at = NOW() WHERE id = ?", userId, staffId);
-        jdbc.update("UPDATE staff_invites SET accepted_at = NOW() WHERE token_hash = ?", sha256(token));
+        jdbc.update("UPDATE staff_invites SET accepted_at = NOW() WHERE token_hash = ?", tokenHash);
         log.info("Staff invite accepted: staff id={} business={} user={}", staffId, businessId, userId);
-        return Map.of("email", email, "businessId", businessId);
     }
 
     private Map<String, Object> openInvite(String token) {
@@ -230,7 +259,10 @@ public class StaffInviteService {
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This invitation link is not valid");
         }
-        Map<String, Object> inv = rows.get(0);
+        return checkOpen(rows.get(0));
+    }
+
+    private Map<String, Object> checkOpen(Map<String, Object> inv) {
         if (inv.get("accepted_at") != null) {
             throw new ResponseStatusException(HttpStatus.GONE, "This invitation was already used — sign in instead");
         }
