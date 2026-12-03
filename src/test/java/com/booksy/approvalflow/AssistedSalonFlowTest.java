@@ -156,10 +156,52 @@ class AssistedSalonFlowTest {
         var bad = new AssistedSalonService.ServiceInput("Pis", 2, new BigDecimal("15"), "FIXED", null, null);
         assertThatThrownBy(() -> assisted.create(new AssistedSalonService.CreateRequest("X", "Y Z", "bad" + DOMAIN, null, null, null, null, List.of(bad), null), "a", null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("müddəti");
-        assertThatThrownBy(() -> assisted.create(new AssistedSalonService.CreateRequest("X", "Y Z", "bad" + DOMAIN, null, null, null, null, null, null), "a", null))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("paketini");
+        assertThatThrownBy(() -> assisted.create(new AssistedSalonService.CreateRequest("X", "Y Z", "bad" + DOMAIN, null, null, null, "nope", null, null), "a", null))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("tanınmadı");
         assertThatThrownBy(() -> assisted.create(new AssistedSalonService.CreateRequest("X", "Y Z", "not-an-email", null, null, null, "spa", null, null), "a", null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("e-poçtu");
+    }
+
+    @Test
+    void anEmailAloneCreatesASalonWithADerivedNameAndDefaultHours() {
+        String email = "leyla.mammadova" + DOMAIN;
+        Map<String, Object> item = assisted.create(new AssistedSalonService.CreateRequest(null, null, email, null, null, null, null, null, null),
+                "ops@booqi.az", null);
+        long biz = bid(item);
+        assertThat(item.get("salonName")).isEqualTo("Salon Leyla Mammadova");
+        assertThat(item.get("ownerName")).isEqualTo("Leyla Mammadova");
+        assertThat(item.get("needsName")).isEqualTo(true);
+        assertThat(item.get("serviceCount")).isEqualTo(0L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_hours WHERE business_id = ? AND is_enabled AND start_time = '10:00' AND end_time = '19:00'",
+                Integer.class, biz)).isEqualTo(6);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE business_id = ? AND user_id IS NOT NULL", Integer.class, biz)).isEqualTo(1);
+
+        // The mail greets by the email's name, does not present the placeholder as the salon, and asks for the real name.
+        String body = jdbc.queryForObject("SELECT body FROM notification_log WHERE recipient_email = ? AND type = 'ASSISTED_SALON_INVITE'", String.class, email);
+        assertThat(body).contains("Salam, Leyla!").contains("real adını").doesNotContain("Salon Leyla Mammadova ·");
+
+        // Once the owner renames the salon the flag clears.
+        jdbc.update("UPDATE businesses SET name = 'Leyla Beauty' WHERE id = ?", biz);
+        assertThat(assisted.item(biz).get("needsName")).isEqualTo(false);
+        // A real name given up front is never flagged.
+        Map<String, Object> named = assisted.create(new AssistedSalonService.CreateRequest("Real Salon", null, "named" + DOMAIN, null, null, null, null, null, null),
+                "ops@booqi.az", null);
+        assertThat(named.get("needsName")).isEqualTo(false);
+        assertThat(named.get("salonName")).isEqualTo("Real Salon");
+    }
+
+    @Test
+    void bulkCreateReportsEachRowAndKeepsGoingPastFailures() {
+        jdbc.update("INSERT INTO users (email, password_hash, role, email_verified, is_active) VALUES (?, ?, 'CUSTOMER', TRUE, TRUE)",
+                "have" + DOMAIN, encoder.encode("secret-pass-1"));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> in = List.of("one" + DOMAIN, "have" + DOMAIN, "not-an-email", "ONE" + DOMAIN, "two" + DOMAIN);
+        List<Map<String, Object>> out = in.stream().map(e -> assisted.bulkRow(e, null, "ops@booqi.az", null, seen)).toList();
+        assertThat(out).extracting(r -> r.get("status")).containsExactly("created", "exists", "invalid", "exists", "created");
+        assertThat(out.get(0).get("id")).isNotNull();
+        assertThat(out.get(1).get("message").toString()).contains("artıq booqi hesabı var");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assisted_salons WHERE owner_email IN (?, ?)", Integer.class, "one" + DOMAIN, "two" + DOMAIN)).isEqualTo(2);
+        assertThat(mails("one" + DOMAIN)).isEqualTo(1);
     }
 
     @Test

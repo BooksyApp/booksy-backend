@@ -70,7 +70,7 @@ public class AssistedSalonService implements PasswordSetListener {
 
     private static final String LIST_SQL = "SELECT a.business_id AS id, b.name AS salon_name, b.public_code, b.district, b.phone, "
             + "a.owner_name, a.owner_email, a.service_template, a.created_by_email, a.created_at, a.invite_sent_at, "
-            + "a.invite_count, a.invite_queued, a.token_expires_at, a.claimed_at, a.revoked_at, "
+            + "a.invite_count, a.invite_queued, (a.needs_name AND b.name = a.placeholder_name) AS needs_name_now, a.token_expires_at, a.claimed_at, a.revoked_at, "
             + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id) AS service_count, "
             + "CASE WHEN a.claimed_at IS NOT NULL THEN 'claimed' WHEN a.revoked_at IS NOT NULL THEN 'revoked' "
             + "WHEN a.token_expires_at IS NULL OR a.token_expires_at < ? THEN 'expired' ELSE 'invited' END AS status "
@@ -81,6 +81,14 @@ public class AssistedSalonService implements PasswordSetListener {
     private final PlatformMessageApi messages;
     private final AuditLogService audit;
     private final SalonSlugs slugs;
+
+    /** The transactional proxy of this bean, so each row of a bulk create commits on its own. */
+    private AssistedSalonService self;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSelf(@org.springframework.context.annotation.Lazy AssistedSalonService self) {
+        this.self = self;
+    }
 
     @Value("${app.hub-url:https://business.getbooqi.tech}")
     private String hubUrl;
@@ -102,12 +110,15 @@ public class AssistedSalonService implements PasswordSetListener {
     @Transactional
     public Map<String, Object> create(CreateRequest req, String actorEmail, Long actorUserId) {
         if (req == null) throw bad("Sorğu boşdur");
-        String salon = clean(req.salonName(), 255);
-        String ownerName = clean(req.ownerName(), 200);
+        // The owner's email is the only required field; a name for the salon and the owner come from it when missing.
         String email = req.ownerEmail() == null ? "" : req.ownerEmail().trim().toLowerCase(Locale.ROOT);
-        if (salon == null) throw bad("Salonun adı vacibdir");
-        if (ownerName == null) throw bad("Sahibinin adı vacibdir");
         if (!EMAIL.matcher(email).matches() || email.length() > 255) throw bad("Sahibinin e-poçtu düzgün deyil");
+        String words = nameFromEmail(email);
+        String salon = clean(req.salonName(), 255);
+        boolean needsName = salon == null;
+        if (needsName) salon = "Salon " + words;
+        String ownerName = clean(req.ownerName(), 200);
+        if (ownerName == null) ownerName = words;
         String phone = clean(req.phone(), 50);
         String district = clean(req.district(), 100);
         String address = clean(req.address(), 300);
@@ -166,9 +177,9 @@ public class AssistedSalonService implements PasswordSetListener {
         }
 
         jdbc.update("INSERT INTO assisted_salons (business_id, owner_user_id, owner_email, owner_name, service_template, "
-                + "created_by_user_id, created_by_email) VALUES (?,?,?,?,?,?,?)", bid, ownerId, email, ownerName,
+                + "created_by_user_id, created_by_email, needs_name, placeholder_name) VALUES (?,?,?,?,?,?,?,?,?)", bid, ownerId, email, ownerName,
                 req.serviceTemplate() == null || req.serviceTemplate().isBlank() ? "custom" : req.serviceTemplate().trim().toLowerCase(Locale.ROOT),
-                actorUserId, actorEmail);
+                actorUserId, actorEmail, needsName, needsName ? salon : null);
 
         String token = issueToken(bid, ownerId);
         audit.record(bid, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/admin/assisted-salons", 201,
@@ -343,6 +354,7 @@ public class AssistedSalonService implements PasswordSetListener {
         m.put("phone", r.get("phone"));
         m.put("district", r.get("district"));
         m.put("serviceTemplate", r.get("service_template"));
+        m.put("needsName", Boolean.TRUE.equals(r.get("needs_name_now")));
         m.put("serviceCount", r.get("service_count"));
         m.put("status", r.get("status"));
         m.put("createdBy", r.get("created_by_email"));
@@ -391,11 +403,12 @@ public class AssistedSalonService implements PasswordSetListener {
 
     private void sendInvite(long businessId, String token) {
         try {
-            Map<String, Object> r = jdbc.queryForMap("SELECT a.owner_email, a.owner_name, b.name FROM assisted_salons a "
+            Map<String, Object> r = jdbc.queryForMap("SELECT a.owner_email, a.owner_name, b.name, "
+                    + "(a.needs_name AND b.name = a.placeholder_name) AS needs_name FROM assisted_salons a "
                     + "JOIN businesses b ON b.id = a.business_id WHERE a.business_id = ?", businessId);
             String link = hubUrl.replaceAll("/+$", "") + "/claim?token=" + token;
             boolean queued = messages.sendAssistedSalonInvite((String) r.get("owner_email"), (String) r.get("owner_name"), businessId,
-                    (String) r.get("name"), link, ttlDays);
+                    (String) r.get("name"), link, ttlDays, Boolean.TRUE.equals(r.get("needs_name")));
             jdbc.update("UPDATE assisted_salons SET invite_queued = ? WHERE business_id = ?", queued, businessId);
             if (!queued) log.warn("Assisted invite for salon {} could not be queued; resend from the admin", businessId);
         } catch (Exception e) {
@@ -430,8 +443,10 @@ public class AssistedSalonService implements PasswordSetListener {
             }
             return out;
         }
+        // No pack and no custom list: the salon starts without services and the owner adds their own.
+        if (tpl.isEmpty()) return out;
         ServicePacks.Pack pack = ServicePacks.ALL.get(tpl);
-        if (pack == null) throw bad("Xidmət paketini seçin və ya xidmətləri əlavə edin");
+        if (pack == null) throw bad("Xidmət paketi tanınmadı");
         pack.items().forEach(i -> out.add(new ServicesRow(i.category(), i.name(), i.durationMin(), i.priceValue(), null, i.priceType())));
         return out;
     }
@@ -447,7 +462,7 @@ public class AssistedSalonService implements PasswordSetListener {
         Map<String, HourRow> byDay = new LinkedHashMap<>();
         for (String d : DAYS) {
             boolean weekend = d.equals("SUNDAY");
-            byDay.put(d, new HourRow(d, !weekend, LocalTime.of(9, 0), LocalTime.of(20, 0)));
+            byDay.put(d, new HourRow(d, !weekend, LocalTime.of(10, 0), LocalTime.of(19, 0)));
         }
         if (in != null) {
             for (HourInput h : in) {
@@ -455,8 +470,8 @@ public class AssistedSalonService implements PasswordSetListener {
                 String d = h.day().trim().toUpperCase(Locale.ROOT);
                 boolean open = !Boolean.FALSE.equals(h.open());
                 try {
-                    LocalTime s = h.start() == null ? LocalTime.of(9, 0) : LocalTime.parse(h.start().trim());
-                    LocalTime e = h.end() == null ? LocalTime.of(20, 0) : LocalTime.parse(h.end().trim());
+                    LocalTime s = h.start() == null ? LocalTime.of(10, 0) : LocalTime.parse(h.start().trim());
+                    LocalTime e = h.end() == null ? LocalTime.of(19, 0) : LocalTime.parse(h.end().trim());
                     if (open && !s.isBefore(e)) throw bad("İş saatlarında başlama vaxtı bitmədən əvvəl olmalıdır: " + d);
                     byDay.put(d, new HourRow(d, open, s, e));
                 } catch (java.time.format.DateTimeParseException ex) {
@@ -465,6 +480,58 @@ public class AssistedSalonService implements PasswordSetListener {
             }
         }
         return new ArrayList<>(byDay.values());
+    }
+
+    /** "leyla.mammadova+x@mail.az" → "Leyla Mammadova": up to three capitalised words of the local part. */
+    static String nameFromEmail(String email) {
+        String local = email.substring(0, Math.max(0, email.indexOf('@')));
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+        for (String w : local.split("[^\\p{L}]+")) {
+            if (w.isEmpty() || n == 3) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(w.substring(0, 1).toUpperCase(Locale.ROOT)).append(w.substring(1).toLowerCase(Locale.ROOT));
+            n++;
+        }
+        return out.length() == 0 ? "Sahib" : out.toString();
+    }
+
+    /** One row of a bulk create. status: created, exists, invalid, limit, error. */
+    public Map<String, Object> bulkRow(String email, CreateRequest base, String actorEmail, Long actorUserId, java.util.Set<String> seen) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        out.put("email", e);
+        if (!EMAIL.matcher(e).matches() || e.length() > 255) {
+            out.put("status", "invalid");
+            out.put("message", "E-poçt düzgün deyil");
+            return out;
+        }
+        if (!seen.add(e)) {
+            out.put("status", "exists");
+            out.put("message", "Siyahıda təkrarlanır");
+            return out;
+        }
+        try {
+            CreateRequest r = new CreateRequest(null, null, e, base == null ? null : base.phone(), base == null ? null : base.district(),
+                    base == null ? null : base.address(), base == null ? null : base.serviceTemplate(),
+                    base == null ? null : base.services(), base == null ? null : base.hours());
+            Map<String, Object> item = createAndReturn(r, actorEmail, actorUserId);
+            out.put("status", "created");
+            out.put("id", item.get("id"));
+        } catch (ResponseStatusException ex) {
+            int code = ex.getStatusCode().value();
+            out.put("status", code == 409 ? "exists" : code == 429 ? "limit" : code == 400 ? "invalid" : "error");
+            out.put("message", ex.getReason());
+        } catch (RuntimeException ex) {
+            log.warn("Bulk assisted create for one row failed: {}", ex.toString());
+            out.put("status", "error");
+            out.put("message", "Gözlənilməz xəta");
+        }
+        return out;
+    }
+
+    private Map<String, Object> createAndReturn(CreateRequest r, String actorEmail, Long actorUserId) {
+        return self == null ? create(r, actorEmail, actorUserId) : self.create(r, actorEmail, actorUserId);
     }
 
     private static ResponseStatusException exists(String email) {

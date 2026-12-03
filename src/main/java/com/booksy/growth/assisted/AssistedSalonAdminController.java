@@ -59,6 +59,42 @@ public class AssistedSalonAdminController {
         return service.create(body, actor(auth), actorId(http));
     }
 
+    /** Several owners at once, one email per line in the admin: each row commits on its own and reports created / exists / invalid. */
+    @IdsOut(value = PublicIdKind.BUSINESS, nested = @IdsOut.Nest(key = "results", kind = PublicIdKind.BUSINESS))
+    @PostMapping("/bulk")
+    public Map<String, Object> bulk(Authentication auth, HttpServletRequest http, @RequestBody BulkRequest body) {
+        List<String> emails = body == null || body.emails() == null ? List.of() : body.emails();
+        if (emails.isEmpty() || emails.size() > MAX_BULK) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Bir dəfəyə 1 ilə " + MAX_BULK + " e-poçt göndərmək olar");
+        }
+        String actor = actor(auth);
+        Long actorId = actorId(http);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<Map<String, Object>> results = new java.util.ArrayList<>();
+        boolean stop = false;
+        for (String e : emails) {
+            if (stop) {
+                results.add(new java.util.LinkedHashMap<>(Map.of("email", e == null ? "" : e.trim(), "status", "limit",
+                        "message", "Saatlıq limit dolub, bu e-poçt işlənmədi")));
+                continue;
+            }
+            Map<String, Object> r = service.bulkRow(e, body.defaults(), actor, actorId, seen);
+            stop = "limit".equals(r.get("status"));
+            results.add(r);
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("results", results);
+        for (String s : List.of("created", "exists", "invalid", "limit", "error")) {
+            out.put(s, results.stream().filter(r -> s.equals(r.get("status"))).count());
+        }
+        return out;
+    }
+
+    public record BulkRequest(List<String> emails, AssistedSalonService.CreateRequest defaults) {}
+
+    private static final int MAX_BULK = 50;
+
     @IdsOut(PublicIdKind.BUSINESS)
     @PostMapping("/{id}/resend")
     public Map<String, Object> resend(Authentication auth, HttpServletRequest http,

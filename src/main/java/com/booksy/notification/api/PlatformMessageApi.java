@@ -81,12 +81,12 @@ public interface PlatformMessageApi {
 
     /**
      * Assisted onboarding: booqi's team built this salon for its owner; one button sets the password and opens it.
-     * Azerbaijani unless the owner has another language. {@code link} carries the single-use token.
+     * Azerbaijani unless the owner has another language. {@code needsName}: the salon still has a placeholder name the owner should replace. {@code link} carries the single-use token.
      *
      * @return true when it was queued
      */
     default boolean sendAssistedSalonInvite(String ownerEmail, String ownerName, Long businessId, String salonName,
-                                            String link, long ttlDays) {
+                                            String link, long ttlDays, boolean needsName) {
         return false;
     }
 

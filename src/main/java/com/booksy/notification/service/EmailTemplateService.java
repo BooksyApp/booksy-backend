@@ -1192,15 +1192,19 @@ public class EmailTemplateService {
      * Azerbaijani when the owner has no language yet.
      */
     public Rendered renderAssistedSalonInvite(String email, String ownerName, Long businessId, String salonName,
-                                              String link, long ttlDays) {
+                                              String link, long ttlDays, boolean needsName) {
         String lang = accountLang(email, businessId, "az");
         String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
-        String subject = m(lang, "email.assisted.subject", name);
-        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.assisted.preheader", name), logoUrl())
-                .kicker(m(lang, "email.assisted.eyebrow") + " · " + name)
-                .hero(m(lang, "email.assisted.headline", name), named(lang, "email.assisted.lead", firstName(ownerName)))
+        // A placeholder name ("Salon Leyla") is not shown as the salon's name: the mail greets the owner and asks for the real one.
+        String k = needsName ? "email.assisted.noname." : "email.assisted.";
+        String subject = m(lang, k + "subject", name);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, k + "preheader", name), logoUrl())
+                .kicker(needsName ? m(lang, "email.assisted.eyebrow") : m(lang, "email.assisted.eyebrow") + " · " + name)
+                .hero(m(lang, k + "headline", name), named(lang, k + "lead", firstName(ownerName)))
                 .button(m(lang, "email.assisted.button"), link)
-                .paragraph(m(lang, "email.assisted.expiry", ttlDays))
+                .paragraph(m(lang, "email.assisted.expiry", ttlDays));
+        if (needsName) doc.paragraph(m(lang, "email.assisted.noname.setname"));
+        doc
                 .fallbackLink(mf(lang, true, "email.button.fallback"), link);
         String ios = setting("app.ios_url");
         String android = setting("app.android_url");
