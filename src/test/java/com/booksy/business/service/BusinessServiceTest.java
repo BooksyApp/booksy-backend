@@ -38,10 +38,124 @@ class BusinessServiceTest {
                 .thenReturn(5L);
     }
 
+    /** The active catalog: slug or name (any case) -> {slug, name}. */
+    private void stubCatalog() {
+        Map<String, String> names = Map.of("barbershop", "Barbershop", "hair-salon", "Hair salon",
+                "nail-salon", "Nail salon", "massage", "Massage", "skin-care", "Skin care", "makeup", "Make-up");
+        when(jdbc.queryForList(contains("FROM business_categories"),
+                org.mockito.ArgumentMatchers.<Object>any(), org.mockito.ArgumentMatchers.<Object>any()))
+                .thenAnswer(inv -> {
+                    Object first = inv.getArgument(1);
+                    String t = first.toString().toLowerCase();
+                    return names.entrySet().stream()
+                            .filter(e -> e.getKey().equals(t) || e.getValue().toLowerCase().equals(t))
+                            .map(e -> Map.<String, Object>of("slug", e.getKey(), "name", e.getValue()))
+                            .toList();
+                });
+    }
+
+    private static BusinessCreateRequest create(String legacy, List<String> categories) {
+        return new BusinessCreateRequest(null, "X", legacy, "1 St", "Baku", "AZ", "555", null, null, null, null, null,
+                categories);
+    }
+
+    private void assertBad(Runnable r, String messageStart) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(r::run)
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode().value()).isEqualTo(400);
+                    assertThat(e.getReason()).startsWith(messageStart);
+                });
+    }
+
+    @Test
+    void createWithThreeCategoriesStoresThePrimaryNameAndOrderedLinks() {
+        stubCatalog();
+
+        svc.createBusiness(create(null, List.of("barbershop", "Hair salon", "massage")), "42");
+
+        // businesses.category = the primary's name, for installed apps
+        verify(jdbc).queryForObject(contains("INSERT INTO businesses"), eq(Long.class),
+                eq("X"), eq(42L), eq("Barbershop"), eq("1 St, Baku, AZ"), eq(null), eq(null), eq("555"),
+                eq(null), eq(null), eq(null), eq("AZ"));
+        verify(jdbc).update(contains("DELETE FROM business_category_links"), eq(5L));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("barbershop"), eq(0));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("hair-salon"), eq(1));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("massage"), eq(2));
+    }
+
+    @Test
+    void createWithOnlyTheLegacyCategoryIsOneLink() {
+        stubCatalog();
+
+        svc.createBusiness(create("Barbershop", null), "42");
+
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("barbershop"), eq(0));
+        verify(jdbc, org.mockito.Mockito.never())
+                .update(contains("INSERT INTO business_category_links"), eq(5L), any(), eq(1));
+    }
+
+    @Test
+    void anUnknownOrInactiveSlugIsA400AndNothingIsWritten() {
+        stubCatalog();
+
+        assertBad(() -> svc.createBusiness(create(null, List.of("barbershop", "not-a-category")), "42"),
+                "Naməlum və ya aktiv olmayan kateqoriya");
+        verify(jdbc, org.mockito.Mockito.never()).queryForObject(contains("INSERT INTO businesses"), eq(Long.class),
+                any(Object[].class));
+    }
+
+    @Test
+    void noCategoryAtAllAndMoreThanFiveAreRefused() {
+        stubCatalog();
+
+        assertBad(() -> svc.createBusiness(create(null, null), "42"), "Ən azı bir kateqoriya");
+        assertBad(() -> svc.createBusiness(create(null, List.of()), "42"), "Ən azı bir kateqoriya");
+        assertBad(() -> svc.createBusiness(create(null, List.of("barbershop", "hair-salon", "nail-salon", "massage",
+                "skin-care", "makeup")), "42"), "Ən çox 5 kateqoriya");
+    }
+
+    @Test
+    void duplicatesCollapseKeepingTheFirstPosition() {
+        stubCatalog();
+
+        svc.createBusiness(create(null, List.of("barbershop", "Barbershop", "massage", "BARBERSHOP")), "42");
+
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("barbershop"), eq(0));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("massage"), eq(1));
+        verify(jdbc, org.mockito.Mockito.times(2)).update(contains("INSERT INTO business_category_links"),
+                any(Object[].class));
+    }
+
+    @Test
+    void updateWithCategoriesReplacesTheLinksAndMovesThePrimaryName() {
+        stubCatalog();
+
+        svc.updateBusiness(5L, new BusinessUpdateRequest(null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, List.of("massage", "nail-salon")));
+
+        verify(jdbc).update(contains("UPDATE businesses SET name=COALESCE(?,name), category=COALESCE(?,category)"),
+                any(Object[].class));
+        verify(jdbc).update(contains("DELETE FROM business_category_links"), eq(5L));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("massage"), eq(0));
+        verify(jdbc).update(contains("INSERT INTO business_category_links"), eq(5L), eq("nail-salon"), eq(1));
+    }
+
+    @Test
+    void anOldHubEchoingTheCurrentPrimaryLeavesTheLinksAlone() {
+        stubCatalog();
+        when(jdbc.queryForList(contains("SELECT category FROM businesses"), eq(String.class), eq(5L)))
+                .thenReturn(List.of("Barbershop"));
+
+        svc.updateBusiness(5L, new BusinessUpdateRequest("New name", "Barbershop", null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+
+        verify(jdbc, org.mockito.Mockito.never()).update(contains("business_category_links"), any(Object[].class));
+    }
+
     @Test
     void createDefaultsNameAndFallsBackToCallerHeaderForOwner() {
-        when(jdbc.queryForList(contains("FROM business_categories"), eq(String.class), any(), any()))
-                .thenReturn(java.util.List.of("Barbershop"));
+        stubCatalog();
         var req = new BusinessCreateRequest(null, null, "barbershop", "1 St", "Baku", "AZ", "555", null, null);
 
         svc.createBusiness(req, "  42 ");

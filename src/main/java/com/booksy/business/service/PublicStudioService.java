@@ -291,11 +291,21 @@ public class PublicStudioService {
                     + " OR LOWER(COALESCE(b.category, '')) LIKE ?"
                     + " OR regexp_replace(LOWER(COALESCE(b.category, '')), '[^a-z0-9]', '', 'g')"
                     + "    = regexp_replace(LOWER(?), '[^a-z0-9]', '', 'g')"
+                    // V442: a salon with several categories is found under any of them. The
+                    // slug is compared as-is (the (business_id, slug) key and the slug index
+                    // serve it); the name only through the small catalog table.
+                    + " OR EXISTS (SELECT 1 FROM business_category_links l"
+                    + "            JOIN business_categories bc ON bc.slug = l.category_slug"
+                    + "            WHERE l.business_id = b.id AND (l.category_slug = ?"
+                    + "              OR regexp_replace(LOWER(bc.name), '[^a-z0-9]', '', 'g')"
+                    + "                 = regexp_replace(LOWER(?), '[^a-z0-9]', '', 'g')))"
                     + " OR EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
                     + "            AND COALESCE(s.is_active, true) AND LOWER(s.name) LIKE ?))");
             args.add(likeValue);
             args.add(likeValue);
             args.add(likeValue);
+            args.add(query.trim());
+            args.add(query.trim().toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", ""));
             args.add(query.trim());
             args.add(likeValue);
         }
@@ -444,6 +454,8 @@ public class PublicStudioService {
 
         // Step 6: Enrich each studio row into the final DTO.
         Map<Long, String> slugById = slugsOf(rows.stream().map(StudioRow::id).toList());
+        Map<Long, List<String>> categoriesById = com.booksy.platform.category.BusinessCategoryLinks.slugsFor(
+                jdbcTemplate, rows.stream().map(StudioRow::id).toList());
         Map<Long, String> logoById = logosOf(rows.stream().map(StudioRow::id).toList());
         Map<Long, String> zoneById = zonesOf(rows.stream().map(StudioRow::id).toList());
         java.util.Set<Long> ilk100Live = ilk100LiveOf(rows.stream().map(StudioRow::id).toList());
@@ -518,7 +530,8 @@ public class PublicStudioService {
                     ilk100Live.contains(row.id()) ? "live" : null,
                     promoTokens.get(row.id()),
                     extra.openNow(), extra.opensAt(), extra.opensOn(), extra.nextOpenAt(), extra.closesAt(),
-                    extra.topServices(), extra.photos(), extra.weeklyBookings());
+                    extra.topServices(), extra.photos(), extra.weeklyBookings(),
+                    categoriesById.getOrDefault(row.id(), List.of()));
         }).toList();
     }
 
@@ -654,7 +667,9 @@ public class PublicStudioService {
                 closuresOf(studioId),
                 weekBookingsOf(studioId),
                 withNextFree && discovery != null ? discovery.nextFreeSlots(studioId, 3) : List.of(),
-                avgOf(ratingRow), countOf(ratingRow)));
+                avgOf(ratingRow), countOf(ratingRow),
+                com.booksy.platform.category.BusinessCategoryLinks.slugsFor(jdbcTemplate, List.of(studioId))
+                        .getOrDefault(studioId, List.of())));
     }
 
     private int weekBookingsOf(long studioId) {

@@ -161,6 +161,7 @@ public class AssistedSalonService implements PasswordSetListener {
                 + "VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?, 'AZ', 'AZN', 'Asia/Baku', 'DONE', TRUE, 'APPROVED', now(), ?, now(), FALSE) "
                 + "RETURNING id", Long.class, salon, ownerId, addressText, district, phone, categoryOf(req.serviceTemplate()),
                 "assisted:" + actorEmail);
+        com.booksy.platform.category.BusinessCategoryLinks.linkPrimaryByName(jdbc, bid, categoryOf(req.serviceTemplate()));
         jdbc.update("UPDATE users SET business_id = ? WHERE id = ?", bid, ownerId);
 
         long staffId = jdbc.queryForObject("INSERT INTO staff (business_id, name, email, phone, position, role, user_id, is_active) "

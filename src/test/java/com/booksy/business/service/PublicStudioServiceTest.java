@@ -67,7 +67,22 @@ class PublicStudioServiceTest {
         // wrote it, and the service clause because someone tapping "Massage" wants a salon
         // that does one, not one that calls itself a massage salon.
         assertThat(args.getValue())
-                .containsExactly("%nails%", "%nails%", "%nails%", "Nails", "%nails%", 100);
+                .containsExactly("%nails%", "%nails%", "%nails%", "Nails", "nails", "Nails", "%nails%", 100);
+    }
+
+    @Test
+    void aCategorySearchMatchesAnyOfTheSalonsCategoriesThroughTheLinkTable() {
+        when(jdbc.query(anyString(), any(RowMapper.class), (Object[]) any())).thenReturn(List.of());
+
+        service.listStudios("Hair salon", null, null, null, null, null);
+
+        org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<Object[]> args = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), args.capture());
+        // any link of the salon counts, by slug as stored (indexed) or by the catalog name
+        assertThat(sql.getValue()).contains("FROM business_category_links l", "l.business_id = b.id",
+                "l.category_slug = ?");
+        assertThat(args.getValue()).contains("hair-salon");
     }
 
     @Test

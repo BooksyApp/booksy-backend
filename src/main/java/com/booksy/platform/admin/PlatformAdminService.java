@@ -574,7 +574,21 @@ public class PlatformAdminService {
                 "SELECT name FROM business_categories WHERE id = ?", String.class, id);
         if (names.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
         jdbc.update("UPDATE businesses SET category = NULL WHERE category = ?", names.get(0));
+        // V442: the salons that listed it among several keep the rest; the next one becomes primary.
+        List<Long> affected = jdbc.queryForList("SELECT l.business_id FROM business_category_links l "
+                + "JOIN business_categories c ON c.slug = l.category_slug WHERE c.id = ?", Long.class, id);
         jdbc.update("DELETE FROM business_categories WHERE id = ?", id);
+        if (affected != null && !affected.isEmpty()) {
+            String in = String.join(",", java.util.Collections.nCopies(affected.size(), "?"));
+            Object[] ids = affected.toArray();
+            jdbc.update("UPDATE business_category_links l SET position = x.rn - 1 FROM ("
+                    + "SELECT business_id, category_slug, row_number() OVER (PARTITION BY business_id ORDER BY position) AS rn "
+                    + "FROM business_category_links WHERE business_id IN (" + in + ")) x "
+                    + "WHERE l.business_id = x.business_id AND l.category_slug = x.category_slug", ids);
+            jdbc.update("UPDATE businesses b SET category = (SELECT c.name FROM business_category_links l "
+                    + "JOIN business_categories c ON c.slug = l.category_slug "
+                    + "WHERE l.business_id = b.id AND l.position = 0) WHERE b.id IN (" + in + ")", ids);
+        }
         audit(actor, "category.delete", "category", names.get(0), null);
     }
 

@@ -24,7 +24,8 @@ final class SalonLiveCheck {
 
     static Map<String, Object> of(JdbcTemplate jdbc, long businessId) {
         Map<String, Object> r = jdbc.queryForMap(
-                "SELECT b.category, b.online_booking_enabled, b.suspended_at, "
+                "SELECT (SELECT l.category_slug FROM business_category_links l WHERE l.business_id = b.id "
+                        + "   ORDER BY l.position LIMIT 1) AS category, b.online_booking_enabled, b.suspended_at, "
                         + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active "
                         + "   AND COALESCE(s.is_visible, TRUE)) AS services, "
                         + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "

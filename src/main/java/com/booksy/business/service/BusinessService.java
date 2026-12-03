@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.booksy.business.dto.BranchCreateRequest;
 import com.booksy.business.dto.BusinessCreateRequest;
 import com.booksy.business.dto.BusinessUpdateRequest;
+import com.booksy.platform.category.BusinessCategoryLinks;
 
 @Slf4j
 @Service
@@ -40,7 +41,9 @@ public class BusinessService {
      */
     public Map<String, Object> readiness(Long businessId) {
         Map<String, Object> row = jdbc.queryForMap(
-                "SELECT b.category, b.online_booking_enabled, b.suspended_at, b.verification_status, "
+                "SELECT (SELECT l.category_slug FROM business_category_links l WHERE l.business_id = b.id "
+                        + "   ORDER BY l.position LIMIT 1) AS category, "
+                        + "b.online_booking_enabled, b.suspended_at, b.verification_status, "
                         + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active "
                         + "   AND COALESCE(s.is_visible, TRUE)) AS services, "
                         + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "
@@ -64,22 +67,16 @@ public class BusinessService {
     }
 
     /**
-     * The canonical (English) category name for what the client sent, which may be the name
-     * or the slug in any case. Blank or unknown is a 400: the list is owned by the backend.
+     * The categories a request asks for, in order (first = primary). {@code categories} wins when
+     * sent; otherwise the legacy single {@code category} (name or slug) is {@code [category]}.
+     * Blank, unknown, inactive or more than 5 is a 400 with an Azerbaijani message.
      */
-    String resolveCategory(String raw, boolean required) {
-        if (raw == null || raw.isBlank()) {
-            if (required) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A category is required");
-            return null;
+    List<BusinessCategoryLinks.Cat> resolveCategories(String legacy, List<String> categories) {
+        if (categories != null) return BusinessCategoryLinks.resolve(jdbc, categories);
+        if (legacy == null || legacy.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ən azı bir kateqoriya seçilməlidir");
         }
-        String c = raw.trim();
-        List<String> hit = jdbc.queryForList(
-                "SELECT name FROM business_categories WHERE active AND (lower(name) = lower(?) OR slug = lower(?)) LIMIT 1",
-                String.class, c, c);
-        if (hit == null || hit.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown category");
-        }
-        return hit.get(0);
+        return BusinessCategoryLinks.resolve(jdbc, List.of(legacy));
     }
 
     /**
@@ -101,7 +98,8 @@ public class BusinessService {
 
         String name = req.name() != null ? req.name() : "My Business";
         // Founder decision 2026-11-15: a salon always has a category.
-        String category = resolveCategory(req.category(), true);
+        List<BusinessCategoryLinks.Cat> cats = resolveCategories(req.category(), req.categories());
+        String category = cats.get(0).name();
 
         String fullAddress = foldAddress(req.address(), req.city(), req.country());
 
@@ -118,6 +116,7 @@ public class BusinessService {
                 req.buildingNumber(), req.apartmentNumber(), req.zipCode(),
                 req.country() == null || req.country().isBlank() ? null : req.country().trim());
 
+        BusinessCategoryLinks.replace(jdbc, businessId, cats);
         country.ifPresent(c -> applyCountry(businessId, c));
         if (approvals != null) approvals.applyInitialStatus(businessId, ownerId);
 
@@ -156,7 +155,23 @@ public class BusinessService {
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
         }
-        return toDto(rows.get(0));
+        Map<String, Object> dto = toDto(rows.get(0));
+        withCategories(List.of(dto));
+        return dto;
+    }
+
+    /**
+     * V442: adds {@code categories} (slugs, first = primary) next to the legacy {@code category}
+     * (the primary's name) to each business map. One query for the whole list.
+     */
+    private void withCategories(List<Map<String, Object>> dtos) {
+        List<Long> ids = dtos.stream().map(d -> d.get("id")).filter(java.util.Objects::nonNull)
+                .map(v -> ((Number) v).longValue()).toList();
+        Map<Long, List<String>> byId = BusinessCategoryLinks.slugsFor(jdbc, ids);
+        for (Map<String, Object> d : dtos) {
+            Object id = d.get("id");
+            d.put("categories", id == null ? List.of() : byId.getOrDefault(((Number) id).longValue(), List.of()));
+        }
     }
 
     /**
@@ -210,6 +225,7 @@ public class BusinessService {
             dto.put("myStaffId", r.get("my_staff_id"));
             out.add(dto);
         }
+        withCategories(out);
         return out;
     }
 
@@ -249,15 +265,26 @@ public class BusinessService {
                 && req.acceptedPaymentMethods().replace(",", "").isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one payment method is required");
         }
-        // A category, when sent, must be a real one (blank would silently keep the old value
-        // through COALESCE, so it is refused instead). Absent = unchanged.
+        // Categories, when sent, must be real ones (blank would silently keep the old value
+        // through COALESCE, so it is refused instead). Absent = unchanged. `categories` wins;
+        // the legacy single `category` means [category], except that an old hub echoing the
+        // current primary back leaves the salon's other categories alone.
         String category = null;
-        if (req.category() != null) {
+        List<BusinessCategoryLinks.Cat> cats = null;
+        if (req.categories() != null) {
+            cats = BusinessCategoryLinks.resolve(jdbc, req.categories());
+            category = cats.get(0).name();
+        } else if (req.category() != null) {
             List<String> current = jdbc.queryForList("SELECT category FROM businesses WHERE id = ?", String.class, id);
             // A salon that already carries a legacy value keeps it when the form echoes it back.
             boolean unchanged = !current.isEmpty() && current.get(0) != null
                     && current.get(0).equalsIgnoreCase(req.category().trim());
-            category = unchanged ? current.get(0) : resolveCategory(req.category(), true);
+            if (unchanged) {
+                category = current.get(0);
+            } else {
+                cats = resolveCategories(req.category(), null);
+                category = cats.get(0).name();
+            }
         }
         // Before anything is written: an unsupported country refuses the whole update.
         Optional<BusinessCountryResolver.Country> country =
@@ -313,6 +340,7 @@ public class BusinessService {
                 req.buildingNumber(), req.apartmentNumber(), req.zipCode(), req.country(), id);
 
         country.ifPresent(c -> applyCountry(id, c));
+        if (cats != null) BusinessCategoryLinks.replace(jdbc, id, cats);
 
         log.info("Updated business id={}", id);
         return getBusinessById(id);
@@ -339,6 +367,11 @@ public class BusinessService {
         if (branchId == null) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create branch");
         }
+
+        // A branch shows under the same categories as its parent.
+        jdbc.update("INSERT INTO business_category_links (business_id, category_slug, position) "
+                + "SELECT ?, category_slug, position FROM business_category_links WHERE business_id = ?",
+                branchId, businessId);
 
         log.info("Created branch id={} for business id={}", branchId, businessId);
         Map<String, Object> dto = getBusinessById(branchId);

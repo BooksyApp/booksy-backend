@@ -77,7 +77,9 @@ public record PublicStudioDetailDto(
         /** M-12: average of the visible reviews, 1 decimal (same as the directory card); null when there are none. */
         Double ratingAverage,
         /** M-12: number of visible rated reviews (same as the directory card). */
-        int reviewCount
+        int reviewCount,
+        /** V442: every category slug of the salon, first = primary ({@link #category} is the primary's name). */
+        List<String> categories
 ) {
     /** One exception: a closed range, or (closed=false) custom open/close times on those dates. */
     public record Closure(String startDate, String endDate, boolean closed, String openTime, String closeTime) {}
