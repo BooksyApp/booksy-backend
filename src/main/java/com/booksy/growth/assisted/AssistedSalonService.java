@@ -66,9 +66,32 @@ public class AssistedSalonService implements PasswordSetListener {
 
     public record CreateRequest(String salonName, String ownerName, String ownerEmail, String phone, String district,
                                 String address, String serviceTemplate, List<ServiceInput> services,
-                                List<HourInput> hours) {}
+                                List<HourInput> hours, Double latitude, Double longitude) {
+        /** Without a map pin (kept so older callers and tests compile unchanged). */
+        public CreateRequest(String salonName, String ownerName, String ownerEmail, String phone, String district,
+                             String address, String serviceTemplate, List<ServiceInput> services, List<HourInput> hours) {
+            this(salonName, ownerName, ownerEmail, phone, district, address, serviceTemplate, services, hours, null, null);
+        }
+    }
 
-    private static final String LIST_SQL = "SELECT a.business_id AS id, b.name AS salon_name, b.public_code, b.district, b.phone, "
+    /** Generous Azerbaijan box: a pin outside it is almost certainly a typo or a swapped lat/lng. */
+    static final double AZ_LAT_MIN = 38.0, AZ_LAT_MAX = 42.0, AZ_LON_MIN = 44.0, AZ_LON_MAX = 51.5;
+
+    /** Both-or-none, finite, within the world range and the Azerbaijan box; returns {lat, lng} or null for no pin. */
+    static double[] validatePin(Double lat, Double lng) {
+        if (lat == null && lng == null) return null;
+        if (lat == null || lng == null) throw bad("Enlik və uzunluq birlikdə göndərilməlidir");
+        if (lat.isNaN() || lng.isNaN() || lat.isInfinite() || lng.isInfinite()
+                || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            throw bad("Koordinatlar düzgün deyil");
+        }
+        if (lat < AZ_LAT_MIN || lat > AZ_LAT_MAX || lng < AZ_LON_MIN || lng > AZ_LON_MAX) {
+            throw bad("Nöqtə Azərbaycan hüdudlarından kənardadır");
+        }
+        return new double[] {lat, lng};
+    }
+
+    private static final String LIST_SQL = "SELECT a.business_id AS id, b.name AS salon_name, b.public_code, b.district, b.phone, b.latitude, b.longitude, "
             + "a.owner_name, a.owner_email, a.service_template, a.created_by_email, a.created_at, a.invite_sent_at, "
             + "a.invite_count, a.invite_queued, (a.needs_name AND b.name = a.placeholder_name) AS needs_name_now, a.token_expires_at, a.claimed_at, a.revoked_at, "
             + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id) AS service_count, "
@@ -124,6 +147,7 @@ public class AssistedSalonService implements PasswordSetListener {
         String address = clean(req.address(), 300);
         List<ServicesRow> services = resolveServices(req);
         List<HourRow> hours = resolveHours(req.hours());
+        double[] pin = validatePin(req.latitude(), req.longitude());   // no geocoding: no pin given means none stored
 
         // Throttle: a runaway script or a slip cannot mint hundreds of accounts and mails.
         Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM assisted_salons WHERE created_by_user_id IS NOT DISTINCT FROM ? "
@@ -155,11 +179,12 @@ public class AssistedSalonService implements PasswordSetListener {
 
         String addressText = address != null ? address : district;
         if (addressText != null && !addressText.contains(",")) addressText = addressText + ", Bakı";
-        long bid = jdbc.queryForObject("INSERT INTO businesses (name, owner_id, status, address, district, phone, category, "
+        long bid = jdbc.queryForObject("INSERT INTO businesses (name, owner_id, status, address, district, phone, category, latitude, longitude, "
                 + "country_code, currency, timezone, onboarding_step, onboarding_completed, approval_status, approved_at, "
                 + "approved_by, approval_mail_queued_at, online_booking_enabled) "
-                + "VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?, 'AZ', 'AZN', 'Asia/Baku', 'DONE', TRUE, 'APPROVED', now(), ?, now(), FALSE) "
+                + "VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, 'AZ', 'AZN', 'Asia/Baku', 'DONE', TRUE, 'APPROVED', now(), ?, now(), FALSE) "
                 + "RETURNING id", Long.class, salon, ownerId, addressText, district, phone, categoryOf(req.serviceTemplate()),
+                pin == null ? null : pin[0], pin == null ? null : pin[1],
                 "assisted:" + actorEmail);
         jdbc.update("UPDATE users SET business_id = ? WHERE id = ?", bid, ownerId);
 
@@ -360,6 +385,8 @@ public class AssistedSalonService implements PasswordSetListener {
         m.put("ownerEmail", r.get("owner_email"));
         m.put("phone", r.get("phone"));
         m.put("district", r.get("district"));
+        m.put("latitude", r.get("latitude"));
+        m.put("longitude", r.get("longitude"));
         m.put("serviceTemplate", r.get("service_template"));
         m.put("needsName", Boolean.TRUE.equals(r.get("needs_name_now")));
         m.put("serviceCount", r.get("service_count"));
@@ -521,7 +548,8 @@ public class AssistedSalonService implements PasswordSetListener {
         try {
             CreateRequest r = new CreateRequest(null, null, e, base == null ? null : base.phone(), base == null ? null : base.district(),
                     base == null ? null : base.address(), base == null ? null : base.serviceTemplate(),
-                    base == null ? null : base.services(), base == null ? null : base.hours());
+                    base == null ? null : base.services(), base == null ? null : base.hours(),
+                    null, null);   // a shared default pin would stack every salon on one point
             Map<String, Object> item = createAndReturn(r, actorEmail, actorUserId);
             out.put("status", "created");
             out.put("id", item.get("id"));

@@ -356,4 +356,18 @@ class AssistedSalonFlowTest {
     private static Map<String, Object> step(Map<String, Object> report, String key) {
         return ((List<Map<String, Object>>) report.get("steps")).stream().filter(s -> key.equals(s.get("key"))).findFirst().orElseThrow();
     }
+
+    @Test
+    void pinIsStoredOnTheBusinessAndReturned() {
+        var r = new AssistedSalonService.CreateRequest("Pin Salon", "Pin Owner", "pin" + DOMAIN, null, "Nəsimi", "Nizami küç. 10",
+                null, null, null, 40.4093, 49.8671);
+        Map<String, Object> item = assisted.create(r, "admin@booqi.az", null);
+        assertThat(((Number) item.get("latitude")).doubleValue()).isEqualTo(40.4093);
+        assertThat(((Number) item.get("longitude")).doubleValue()).isEqualTo(49.8671);
+        Map<String, Object> noPin = assisted.create(new AssistedSalonService.CreateRequest("No Pin", "No Pin", "nopin" + DOMAIN,
+                null, null, "Nizami küç. 10", null, null, null), "admin@booqi.az", null);
+        assertThat(noPin.get("latitude")).isNull();
+        assertThatThrownBy(() -> assisted.create(new AssistedSalonService.CreateRequest("Far", "Far Far", "far" + DOMAIN,
+                null, null, null, null, null, null, 52.2, 21.0), "admin@booqi.az", null)).isInstanceOf(ResponseStatusException.class);
+    }
 }
