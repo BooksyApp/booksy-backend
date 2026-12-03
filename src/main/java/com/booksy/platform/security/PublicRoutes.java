@@ -69,6 +69,8 @@ public final class PublicRoutes {
                         path.startsWith("/api/public/support/tickets/")
                      || path.equals("/api/public/studios")
                      || path.startsWith("/api/public/staff-invites/")
+                     // Assisted onboarding: whose salon the emailed set-password link is for.
+                     || path.startsWith("/api/public/auth/assisted-claim/")
                      // The share link /r/<code>: is the code real, and whose is it.
                      || path.startsWith("/api/public/referral/")
                      // FG-B-07: the tracked link in a campaign message (the signed token is the credential).

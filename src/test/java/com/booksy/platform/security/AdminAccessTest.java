@@ -55,4 +55,15 @@ class AdminAccessTest {
         assertThat(ok("OPERATOR", "GET", "/funnel")).isFalse();
         assertThat(ok("SUPPORT", "GET", "/funnel")).isFalse();
     }
+
+    @Test
+    void assistedOnboardingIsForFullAdminsOnly() {
+        assertThat(ok("FULL", "POST", "/assisted-salons")).isTrue();
+        assertThat(ok("FULL", "POST", "/assisted-salons/abc/revoke")).isTrue();
+        for (String level : new String[] {"OPERATOR", "SUPPORT"}) {
+            assertThat(ok(level, "GET", "/assisted-salons")).isFalse();
+            assertThat(ok(level, "POST", "/assisted-salons")).isFalse();
+            assertThat(ok(level, "POST", "/assisted-salons/abc/resend")).isFalse();
+        }
+    }
 }

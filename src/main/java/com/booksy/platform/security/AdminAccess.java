@@ -47,6 +47,8 @@ public final class AdminAccess {
         if (fullOnlyRead(p)) return false;
         // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
         if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
+        // Assisted onboarding creates accounts and mails owners, and lists their emails: FULL admins only.
+        if (p.equals("/assisted-salons") || p.startsWith("/assisted-salons/")) return false;
         // The salon-lead inbox is the one thing OPERATOR may also work (status, notes, follow-up).
         if (OPERATOR.equals(lvl)) return read || (!p.equals("/salon-leads/test-email") && (p.equals("/salon-leads") || p.startsWith("/salon-leads/")));
         if (SUPPORT.equals(lvl)) {

@@ -1,0 +1,504 @@
+package com.booksy.growth.assisted;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.business.api.SalonSlugs;
+import com.booksy.notification.api.PlatformMessageApi;
+import com.booksy.platform.audit.AuditLogService;
+import com.booksy.platform.security.PasswordSetListener;
+
+/**
+ * Assisted onboarding: the team builds a salon for an owner (account without a password, an APPROVED salon with a
+ * public page, services, hours, the owner as first team member) and mails a single-use link; setting a password
+ * through it (or any password reset) is the claim.
+ *
+ * <p>The link's token is a normal {@code password_reset_tokens} row so the existing set-password endpoint and
+ * its guards are reused as they are; {@code assisted_salons} keeps who created the salon, the token hash (to retire it
+ * on resend or revoke) and the claimed / revoked stamps. Until claimed the salon is visible but closed to online
+ * booking, and the owner account is unusable (random password hash).
+ */
+@Service
+public class AssistedSalonService implements PasswordSetListener {
+
+    private static final Logger log = LoggerFactory.getLogger(AssistedSalonService.class);
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
+    private static final List<String> DAYS = List.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
+    private static final Set<String> PRICE_TYPES = Set.of("FIXED", "FROM", "RANGE");
+    static final int MAX_SERVICES = 40;
+    static final int CREATES_PER_HOUR = 30;
+    static final int MAX_INVITES = 10;
+    static final long RESEND_COOLDOWN_SECONDS = 60;
+
+    public record ServiceInput(String name, Integer durationMin, BigDecimal price, String priceType, BigDecimal priceMax,
+                               String category) {}
+
+    public record HourInput(String day, Boolean open, String start, String end) {}
+
+    public record CreateRequest(String salonName, String ownerName, String ownerEmail, String phone, String district,
+                                String address, String serviceTemplate, List<ServiceInput> services,
+                                List<HourInput> hours) {}
+
+    private static final String LIST_SQL = "SELECT a.business_id AS id, b.name AS salon_name, b.public_code, b.district, b.phone, "
+            + "a.owner_name, a.owner_email, a.service_template, a.created_by_email, a.created_at, a.invite_sent_at, "
+            + "a.invite_count, a.invite_queued, a.token_expires_at, a.claimed_at, a.revoked_at, "
+            + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id) AS service_count, "
+            + "CASE WHEN a.claimed_at IS NOT NULL THEN 'claimed' WHEN a.revoked_at IS NOT NULL THEN 'revoked' "
+            + "WHEN a.token_expires_at IS NULL OR a.token_expires_at < ? THEN 'expired' ELSE 'invited' END AS status "
+            + "FROM assisted_salons a JOIN businesses b ON b.id = a.business_id ";
+
+    private final JdbcTemplate jdbc;
+    private final PasswordEncoder encoder;
+    private final PlatformMessageApi messages;
+    private final AuditLogService audit;
+    private final SalonSlugs slugs;
+
+    @Value("${app.hub-url:https://business.getbooqi.tech}")
+    private String hubUrl;
+
+    @Value("${assisted.invite.ttl-days:7}")
+    private int ttlDays;
+
+    public AssistedSalonService(JdbcTemplate jdbc, PasswordEncoder encoder, PlatformMessageApi messages,
+                                AuditLogService audit, SalonSlugs slugs) {
+        this.jdbc = jdbc;
+        this.encoder = encoder;
+        this.messages = messages;
+        this.audit = audit;
+        this.slugs = slugs;
+    }
+
+    // ------------------------------------------------------------------ create
+
+    @Transactional
+    public Map<String, Object> create(CreateRequest req, String actorEmail, Long actorUserId) {
+        if (req == null) throw bad("Sorğu boşdur");
+        String salon = clean(req.salonName(), 255);
+        String ownerName = clean(req.ownerName(), 200);
+        String email = req.ownerEmail() == null ? "" : req.ownerEmail().trim().toLowerCase(Locale.ROOT);
+        if (salon == null) throw bad("Salonun adı vacibdir");
+        if (ownerName == null) throw bad("Sahibinin adı vacibdir");
+        if (!EMAIL.matcher(email).matches() || email.length() > 255) throw bad("Sahibinin e-poçtu düzgün deyil");
+        String phone = clean(req.phone(), 50);
+        String district = clean(req.district(), 100);
+        String address = clean(req.address(), 300);
+        List<ServicesRow> services = resolveServices(req);
+        List<HourRow> hours = resolveHours(req.hours());
+
+        // Throttle: a runaway script or a slip cannot mint hundreds of accounts and mails.
+        Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM assisted_salons WHERE created_by_user_id IS NOT DISTINCT FROM ? "
+                + "AND created_at > ?", Integer.class, actorUserId, Timestamp.valueOf(LocalDateTime.now().minusHours(1)));
+        if (recent != null && recent >= CREATES_PER_HOUR) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Saatda ən çox " + CREATES_PER_HOUR + " salon yaratmaq olar");
+        }
+
+        // Idempotent on the owner's address: an existing account (any kind, even closed) is refused, never merged.
+        Integer taken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email) = ?", Integer.class, email);
+        if (taken != null && taken > 0) throw exists(email);
+
+        String[] parts = ownerName.split("\\s+", 2);
+        long ownerId;
+        try {
+            ownerId = jdbc.queryForObject("INSERT INTO users (email, password_hash, first_name, last_name, phone, role, is_active, "
+                    + "email_verified, preferred_locale) VALUES (?, ?, ?, ?, ?, 'BUSINESS_OWNER', TRUE, FALSE, 'az') RETURNING id",
+                    Long.class, email, encoder.encode(randomToken()), parts[0], parts.length > 1 ? parts[1] : null, phone);
+        } catch (DuplicateKeyException race) {
+            throw exists(email);
+        }
+
+        String addressText = address != null ? address : district;
+        if (addressText != null && !addressText.contains(",")) addressText = addressText + ", Bakı";
+        long bid = jdbc.queryForObject("INSERT INTO businesses (name, owner_id, status, address, district, phone, category, "
+                + "country_code, currency, timezone, onboarding_step, onboarding_completed, approval_status, approved_at, "
+                + "approved_by, approval_mail_queued_at, online_booking_enabled) "
+                + "VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?, 'AZ', 'AZN', 'Asia/Baku', 'DONE', TRUE, 'APPROVED', now(), ?, now(), FALSE) "
+                + "RETURNING id", Long.class, salon, ownerId, addressText, district, phone, categoryOf(req.serviceTemplate()),
+                "assisted:" + actorEmail);
+        jdbc.update("UPDATE users SET business_id = ? WHERE id = ?", bid, ownerId);
+
+        long staffId = jdbc.queryForObject("INSERT INTO staff (business_id, name, email, phone, position, role, user_id, is_active) "
+                + "VALUES (?, ?, ?, ?, 'Sahib', 'OWNER', ?, TRUE) RETURNING id", Long.class, bid, ownerName, email, phone, ownerId);
+
+        for (HourRow h : hours) {
+            jdbc.update("INSERT INTO business_hours (business_id, day_of_week, start_time, end_time, is_enabled) VALUES (?,?,?,?,?)",
+                    bid, h.day, h.start, h.end, h.open);
+            jdbc.update("INSERT INTO staff_working_hours (staff_id, day_of_week, start_time, end_time, is_working) VALUES (?,?,?,?,?)",
+                    staffId, h.day, h.start, h.end, h.open);
+        }
+
+        Map<String, Long> categories = new LinkedHashMap<>();
+        for (ServicesRow s : services) {
+            Long cat = categories.computeIfAbsent(s.category, c -> jdbc.queryForObject(
+                    "INSERT INTO categories (business_id, name) VALUES (?, ?) RETURNING id", Long.class, bid, c));
+            long sid = jdbc.queryForObject("INSERT INTO services (business_id, category_id, name, duration, price, price_max, price_type, "
+                    + "is_active, is_visible) VALUES (?,?,?,?,?,?,?,TRUE,TRUE) RETURNING id", Long.class,
+                    bid, cat, s.name, s.durationMin, s.price, s.priceMax, s.priceType);
+            jdbc.update("INSERT INTO service_staff_assignments (service_id, staff_id) VALUES (?, ?)", sid, staffId);
+        }
+
+        jdbc.update("INSERT INTO assisted_salons (business_id, owner_user_id, owner_email, owner_name, service_template, "
+                + "created_by_user_id, created_by_email) VALUES (?,?,?,?,?,?,?)", bid, ownerId, email, ownerName,
+                req.serviceTemplate() == null || req.serviceTemplate().isBlank() ? "custom" : req.serviceTemplate().trim().toLowerCase(Locale.ROOT),
+                actorUserId, actorEmail);
+
+        String token = issueToken(bid, ownerId);
+        audit.record(bid, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/admin/assisted-salons", 201,
+                trim("Assisted salon created by " + actorEmail + " for " + email, 250));
+        afterCommit(() -> sendInvite(bid, token));
+        return item(bid);
+    }
+
+    // ------------------------------------------------------------------ resend / revoke
+
+    @Transactional
+    public Map<String, Object> resend(long businessId, String actorEmail, Long actorUserId) {
+        Map<String, Object> a = row(businessId);
+        if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        int sent = a.get("invite_count") == null ? 0 : ((Number) a.get("invite_count")).intValue();
+        if (sent >= MAX_INVITES) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Dəvət limiti dolub (" + MAX_INVITES + ")");
+        Object at = a.get("invite_sent_at");
+        if (at instanceof Timestamp ts && ts.toLocalDateTime().isAfter(LocalDateTime.now().minusSeconds(RESEND_COOLDOWN_SECONDS))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Bir dəqiqə gözləyin, sonra yenidən göndərin");
+        }
+        long ownerId = ((Number) a.get("owner_user_id")).longValue();
+        jdbc.update("UPDATE users SET is_active = TRUE WHERE id = ?", ownerId);   // a revoked invite is brought back by a resend
+        jdbc.update("UPDATE assisted_salons SET revoked_at = NULL, revoked_by_email = NULL WHERE business_id = ?", businessId);
+        String token = issueToken(businessId, ownerId);
+        audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
+                "/api/admin/assisted-salons/resend", 200, trim("Assisted invite re-sent by " + actorEmail, 250));
+        afterCommit(() -> sendInvite(businessId, token));
+        return item(businessId);
+    }
+
+    @Transactional
+    public Map<String, Object> revoke(long businessId, String actorEmail, Long actorUserId) {
+        Map<String, Object> a = row(businessId);
+        if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        retire((String) a.get("token_hash"));
+        jdbc.update("UPDATE assisted_salons SET revoked_at = now(), revoked_by_email = ? WHERE business_id = ?", actorEmail, businessId);
+        // The account has no password anyone knows; closing it also shuts the "forgot password" side door.
+        jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", ((Number) a.get("owner_user_id")).longValue());
+        audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
+                "/api/admin/assisted-salons/revoke", 200, trim("Assisted invite revoked by " + actorEmail, 250));
+        return item(businessId);
+    }
+
+    // ------------------------------------------------------------------ claim (listener + preview)
+
+    /** The owner set a password (invite link, or the forgot-password flow): the salon is theirs, booking opens. */
+    @Override
+    @Transactional
+    public void onPasswordSet(long userId) {
+        List<Long> open = jdbc.queryForList("SELECT business_id FROM assisted_salons WHERE owner_user_id = ? AND claimed_at IS NULL",
+                Long.class, userId);
+        for (Long bid : open) {
+            jdbc.update("UPDATE assisted_salons SET claimed_at = now(), revoked_at = NULL WHERE business_id = ?", bid);
+            jdbc.update("UPDATE users SET is_active = TRUE, email_verified = TRUE WHERE id = ?", userId);
+            jdbc.update("UPDATE businesses SET online_booking_enabled = TRUE WHERE id = ?", bid);
+            audit.record(bid, userId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/public/auth/password/reset", 200,
+                    "Assisted salon claimed by its owner");
+            log.info("Assisted salon {} claimed by owner user {}", bid, userId);
+        }
+    }
+
+    /** What the set-password page shows before asking for a password; 404 for an unknown link, 410 for a dead one. */
+    public Map<String, Object> preview(String token) {
+        if (token == null || token.isBlank() || token.length() > 200) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Link tapılmadı");
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT b.name AS salon_name, a.owner_name, a.owner_email, "
+                + "CASE WHEN a.claimed_at IS NOT NULL THEN 'claimed' WHEN a.revoked_at IS NOT NULL THEN 'revoked' "
+                + "WHEN a.token_expires_at IS NULL OR a.token_expires_at < ? THEN 'expired' ELSE 'invited' END AS status "
+                + "FROM assisted_salons a JOIN businesses b ON b.id = a.business_id WHERE a.token_hash = ?",
+                Timestamp.valueOf(LocalDateTime.now()), sha256(token));
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Link tapılmadı");
+        Map<String, Object> r = rows.get(0);
+        if (!"invited".equals(r.get("status"))) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Bu linkin vaxtı bitib və ya istifadə olunub. Komandamızdan yenisini istəyin.");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("salonName", r.get("salon_name"));
+        out.put("ownerName", r.get("owner_name"));
+        out.put("email", r.get("owner_email"));
+        return out;
+    }
+
+    // ------------------------------------------------------------------ read
+
+    public Map<String, Object> list(String status, String q, int page, int size) {
+        String st = status == null || status.isBlank() ? null : status.trim().toLowerCase(Locale.ROOT);
+        if (st != null && !List.of("invited", "claimed", "expired", "revoked").contains(st)) {
+            throw bad("status invited, claimed, expired və ya revoked olmalıdır");
+        }
+        int sz = Math.max(1, Math.min(size, 100));
+        int pg = Math.max(0, page);
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now());
+        StringBuilder where = new StringBuilder("WHERE TRUE");
+        List<Object> args = new ArrayList<>();
+        if (q != null && !q.isBlank()) {
+            where.append(" AND (b.name ILIKE ? OR a.owner_email ILIKE ? OR COALESCE(a.owner_name, '') ILIKE ?)");
+            String like = "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        String wrap = "SELECT * FROM (" + LIST_SQL + where + ") x " + (st == null ? "" : "WHERE x.status = ? ");
+        List<Object> all = new ArrayList<>();
+        all.add(now);
+        all.addAll(args);
+        if (st != null) all.add(st);
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + wrap + ") c", Long.class, all.toArray());
+        List<Object> pageArgs = new ArrayList<>(all);
+        pageArgs.add(sz);
+        pageArgs.add((long) pg * sz);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList(wrap + "ORDER BY x.created_at DESC, x.id DESC LIMIT ? OFFSET ?", pageArgs.toArray())) {
+            items.add(toItem(r));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", total == null ? 0 : total);
+        out.put("page", pg);
+        out.put("size", sz);
+        out.put("counts", counts());
+        return out;
+    }
+
+    public Map<String, Long> counts() {
+        Map<String, Long> out = new LinkedHashMap<>();
+        for (String s : List.of("invited", "claimed", "expired", "revoked")) out.put(s, 0L);
+        jdbc.queryForList("SELECT status, COUNT(*) AS n FROM (" + LIST_SQL + ") x GROUP BY status", Timestamp.valueOf(LocalDateTime.now()))
+                .forEach(r -> out.put(String.valueOf(r.get("status")), ((Number) r.get("n")).longValue()));
+        return out;
+    }
+
+    public Map<String, Object> item(long businessId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(LIST_SQL + "WHERE a.business_id = ?", Timestamp.valueOf(LocalDateTime.now()), businessId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Köməkli salon tapılmadı");
+        return toItem(rows.get(0));
+    }
+
+    public List<Map<String, Object>> packs() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        ServicePacks.ALL.values().forEach(p -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("key", p.key());
+            m.put("label", p.label());
+            List<Map<String, Object>> items = new ArrayList<>();
+            p.items().forEach(i -> {
+                Map<String, Object> s = new LinkedHashMap<>();
+                s.put("category", i.category());
+                s.put("name", i.name());
+                s.put("durationMin", i.durationMin());
+                s.put("price", i.priceValue());
+                s.put("priceType", i.priceType());
+                items.add(s);
+            });
+            m.put("services", items);
+            out.add(m);
+        });
+        return out;
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private Map<String, Object> toItem(Map<String, Object> r) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.get("id"));
+        m.put("salonName", r.get("salon_name"));
+        m.put("ownerName", r.get("owner_name"));
+        m.put("ownerEmail", r.get("owner_email"));
+        m.put("phone", r.get("phone"));
+        m.put("district", r.get("district"));
+        m.put("serviceTemplate", r.get("service_template"));
+        m.put("serviceCount", r.get("service_count"));
+        m.put("status", r.get("status"));
+        m.put("createdBy", r.get("created_by_email"));
+        m.put("createdAt", r.get("created_at"));
+        m.put("inviteSentAt", r.get("invite_sent_at"));
+        m.put("inviteCount", r.get("invite_count"));
+        m.put("inviteQueued", Boolean.TRUE.equals(r.get("invite_queued")));
+        m.put("expiresAt", r.get("token_expires_at"));
+        m.put("claimedAt", r.get("claimed_at"));
+        m.put("revokedAt", r.get("revoked_at"));
+        Object code = r.get("public_code");
+        m.put("publicPath", code == null ? null : "/salon/" + SalonSlugs.slug(String.valueOf(r.get("salon_name")), String.valueOf(code)));
+        return m;
+    }
+
+    private Map<String, Object> row(long businessId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM assisted_salons WHERE business_id = ? FOR UPDATE", businessId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Köməkli salon tapılmadı");
+        return rows.get(0);
+    }
+
+    /** A fresh single-use token; any earlier one stops working. Returns the raw token (never stored). */
+    private String issueToken(long businessId, long ownerId) {
+        String old = jdbc.query("SELECT token_hash FROM assisted_salons WHERE business_id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, businessId);
+        retire(old);
+        String token = randomToken();
+        LocalDateTime expires = LocalDateTime.now().plusDays(ttlDays);
+        jdbc.update("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
+                ownerId, sha256(token), Timestamp.valueOf(expires));
+        jdbc.update("UPDATE assisted_salons SET token_hash = ?, token_expires_at = ?, invite_sent_at = now(), "
+                + "invite_count = invite_count + 1, invite_queued = FALSE WHERE business_id = ?", sha256(token),
+                Timestamp.valueOf(expires), businessId);
+        return token;
+    }
+
+    private void retire(String tokenHash) {
+        if (tokenHash != null) jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() WHERE token_hash = ? AND used_at IS NULL", tokenHash);
+    }
+
+    private void sendInvite(long businessId, String token) {
+        try {
+            Map<String, Object> r = jdbc.queryForMap("SELECT a.owner_email, a.owner_name, b.name FROM assisted_salons a "
+                    + "JOIN businesses b ON b.id = a.business_id WHERE a.business_id = ?", businessId);
+            String link = hubUrl.replaceAll("/+$", "") + "/claim?token=" + token;
+            boolean queued = messages.sendAssistedSalonInvite((String) r.get("owner_email"), (String) r.get("owner_name"), businessId,
+                    (String) r.get("name"), link, ttlDays);
+            jdbc.update("UPDATE assisted_salons SET invite_queued = ? WHERE business_id = ?", queued, businessId);
+            if (!queued) log.warn("Assisted invite for salon {} could not be queued; resend from the admin", businessId);
+        } catch (Exception e) {
+            log.warn("Assisted invite for salon {} failed: {}; resend from the admin", businessId, e.toString());
+        }
+    }
+
+    private record ServicesRow(String category, String name, int durationMin, BigDecimal price, BigDecimal priceMax, String priceType) {}
+
+    private List<ServicesRow> resolveServices(CreateRequest req) {
+        List<ServicesRow> out = new ArrayList<>();
+        boolean hasCustom = req.services() != null && !req.services().isEmpty();
+        String tpl = req.serviceTemplate() == null ? "" : req.serviceTemplate().trim().toLowerCase(Locale.ROOT);
+        if (hasCustom) {
+            if (req.services().size() > MAX_SERVICES) throw bad("Ən çox " + MAX_SERVICES + " xidmət əlavə etmək olar");
+            for (ServiceInput s : req.services()) {
+                String name = s == null ? null : clean(s.name(), 255);
+                if (name == null) throw bad("Hər xidmətin adı olmalıdır");
+                int dur = s.durationMin() == null ? 0 : s.durationMin();
+                if (dur < 5 || dur > 720) throw bad("Xidmətin müddəti 5 ilə 720 dəqiqə arasında olmalıdır: " + name);
+                BigDecimal price = s.price();
+                if (price == null || price.signum() < 0 || price.compareTo(new BigDecimal("100000")) > 0) throw bad("Xidmətin qiyməti düzgün deyil: " + name);
+                String type = s.priceType() == null || s.priceType().isBlank() ? "FIXED" : s.priceType().trim().toUpperCase(Locale.ROOT);
+                if (!PRICE_TYPES.contains(type)) throw bad("Qiymət növü FIXED, FROM və ya RANGE olmalıdır");
+                BigDecimal max = null;
+                if ("RANGE".equals(type)) {
+                    max = s.priceMax();
+                    if (max == null || max.compareTo(price) < 0) throw bad("Qiymət aralığının yuxarı həddi düzgün deyil: " + name);
+                }
+                String cat = clean(s.category(), 255);
+                out.add(new ServicesRow(cat == null ? "Xidmətlər" : cat, name, dur, price, max, type));
+            }
+            return out;
+        }
+        ServicePacks.Pack pack = ServicePacks.ALL.get(tpl);
+        if (pack == null) throw bad("Xidmət paketini seçin və ya xidmətləri əlavə edin");
+        pack.items().forEach(i -> out.add(new ServicesRow(i.category(), i.name(), i.durationMin(), i.priceValue(), null, i.priceType())));
+        return out;
+    }
+
+    private static String categoryOf(String template) {
+        ServicePacks.Pack p = template == null ? null : ServicePacks.ALL.get(template.trim().toLowerCase(Locale.ROOT));
+        return p == null ? "Other" : p.businessCategory();
+    }
+
+    private record HourRow(String day, boolean open, LocalTime start, LocalTime end) {}
+
+    private List<HourRow> resolveHours(List<HourInput> in) {
+        Map<String, HourRow> byDay = new LinkedHashMap<>();
+        for (String d : DAYS) {
+            boolean weekend = d.equals("SUNDAY");
+            byDay.put(d, new HourRow(d, !weekend, LocalTime.of(9, 0), LocalTime.of(20, 0)));
+        }
+        if (in != null) {
+            for (HourInput h : in) {
+                if (h == null || h.day() == null || !DAYS.contains(h.day().trim().toUpperCase(Locale.ROOT))) throw bad("Həftənin günü düzgün deyil");
+                String d = h.day().trim().toUpperCase(Locale.ROOT);
+                boolean open = !Boolean.FALSE.equals(h.open());
+                try {
+                    LocalTime s = h.start() == null ? LocalTime.of(9, 0) : LocalTime.parse(h.start().trim());
+                    LocalTime e = h.end() == null ? LocalTime.of(20, 0) : LocalTime.parse(h.end().trim());
+                    if (open && !s.isBefore(e)) throw bad("İş saatlarında başlama vaxtı bitmədən əvvəl olmalıdır: " + d);
+                    byDay.put(d, new HourRow(d, open, s, e));
+                } catch (java.time.format.DateTimeParseException ex) {
+                    throw bad("İş saatı HH:mm formatında olmalıdır");
+                }
+            }
+        }
+        return new ArrayList<>(byDay.values());
+    }
+
+    private static ResponseStatusException exists(String email) {
+        return new ResponseStatusException(HttpStatus.CONFLICT,
+                "Bu e-poçtla (" + email + ") artıq booqi hesabı var. Köməkli qeydiyyat yalnız yeni e-poçt üçündür.");
+    }
+
+    private static ResponseStatusException bad(String m) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, m);
+    }
+
+    private static String clean(String s, int max) {
+        if (s == null || s.isBlank()) return null;
+        String t = s.trim();
+        if (t.length() > max) throw bad("Mətn çox uzundur (ən çox " + max + " simvol)");
+        return t;
+    }
+
+    private static String trim(String s, int max) {
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    private static String randomToken() {
+        byte[] raw = new byte[32];
+        RANDOM.nextBytes(raw);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    }
+
+    static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception impossible) {
+            throw new IllegalStateException("SHA-256 is required by the platform", impossible);
+        }
+    }
+
+    private static void afterCommit(Runnable r) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    r.run();
+                }
+            });
+        } else {
+            r.run();
+        }
+    }
+}

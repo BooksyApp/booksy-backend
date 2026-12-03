@@ -37,7 +37,10 @@ public final class FunnelSteps {
             new Step("welcome_login_tap", Kind.CLIENT, false),
             new Step("login_failed_shown", Kind.CLIENT, false),
             new Step("login_failed_register_tap", Kind.CLIENT, false),
-            new Step("application_rejected", Kind.SERVER, false));
+            new Step("application_rejected", Kind.SERVER, false),
+            // Assisted onboarding runs beside the self-serve funnel: the team creates the salon, the owner claims it.
+            new Step("assisted_created", Kind.SERVER, false),
+            new Step("assisted_claimed", Kind.SERVER, false));
 
     public static final Map<String, Step> BY_KEY =
             ALL.stream().collect(Collectors.toUnmodifiableMap(Step::key, Function.identity()));

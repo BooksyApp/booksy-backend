@@ -80,6 +80,17 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * Assisted onboarding: booqi's team built this salon for its owner; one button sets the password and opens it.
+     * Azerbaijani unless the owner has another language. {@code link} carries the single-use token.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendAssistedSalonInvite(String ownerEmail, String ownerName, Long businessId, String salonName,
+                                            String link, long ttlDays) {
+        return false;
+    }
+
+    /**
      * FG-W4-04: "you have a new message". Names the sender and links to the conversation; never quotes
      * the text. {@code toSalon} picks the salon's inbox link, otherwise the customer's message page.
      * The caller limits this to once per 15 minutes per conversation side.

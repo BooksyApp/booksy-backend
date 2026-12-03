@@ -121,6 +121,8 @@ public class SecurityConfig {
                         "/api/public/impersonation/exchange",
                         "/api/public/staff-invites/*/accept").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/staff-invites/*").permitAll()
+                // Assisted onboarding: the set-password page asks whose salon the emailed link is for (the token is the credential).
+                .requestMatchers(HttpMethod.GET, "/api/public/auth/assisted-claim/*").permitAll()
                 // The share link https://getbooqi.tech/r/<code> asks whether a code is real.
                 .requestMatchers(HttpMethod.GET, "/api/public/referral/*").permitAll()
                 // FG-B-07: the tracked link in a campaign message; the signed token is the credential.

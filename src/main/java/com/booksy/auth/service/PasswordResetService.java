@@ -55,6 +55,24 @@ public class PasswordResetService {
         this.otp = otp;
     }
 
+    // Modules that care when an owner takes over an account they were given (assisted onboarding).
+    private java.util.List<com.booksy.platform.security.PasswordSetListener> listeners = java.util.List.of();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setListeners(java.util.List<com.booksy.platform.security.PasswordSetListener> listeners) {
+        this.listeners = listeners == null ? java.util.List.of() : listeners;
+    }
+
+    private void passwordSet(long userId) {
+        for (var l : listeners) {
+            try {
+                l.onPasswordSet(userId);
+            } catch (RuntimeException e) {
+                log.warn("Password-set listener failed for user {}: {}", userId, e.toString());
+            }
+        }
+    }
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
@@ -159,12 +177,15 @@ public class PasswordResetService {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         // The lockout counter is part of being locked out; taking the account back clears it.
         user.setFailedLoginCount(0);
+        // The link came to this inbox, so the address is proven (as with an emailed code).
+        user.setEmailVerified(true);
         userRepository.save(user);
 
         jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() WHERE token_hash = ?", sha256(token));
         refreshTokenRepository.deleteByUserId(user.getId());
         // Someone who had the account keeps nothing: their access token is refused too.
         if (sessionState != null) sessionState.revokeAll(user.getId());
+        passwordSet(user.getId());
         log.info("Password reset completed for user {}", user.getId());
     }
 
@@ -206,6 +227,7 @@ public class PasswordResetService {
         userRepository.save(user);
         refreshTokenRepository.deleteByUserId(user.getId());
         if (sessionState != null) sessionState.revokeAll(user.getId());
+        passwordSet(user.getId());
         log.info("Password reset by email code for user {}", user.getId());
     }
 

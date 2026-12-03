@@ -41,7 +41,8 @@ public class FunnelReportService {
 
     static {
         SERVER_SQL.put("signup_created", "SELECT u.created_at AS ts, u.id AS k FROM users u "
-                + "WHERE u.role = 'BUSINESS_OWNER' AND NOT COALESCE(u.is_test, FALSE)");
+                + "WHERE u.role = 'BUSINESS_OWNER' AND NOT COALESCE(u.is_test, FALSE) "
+                + "AND NOT EXISTS (SELECT 1 FROM assisted_salons x WHERE x.owner_user_id = u.id)");
         SERVER_SQL.put("email_code_sent", "SELECT c.created_at AS ts, c.user_id AS k FROM email_otp_codes c "
                 + "JOIN users u ON u.id = c.user_id WHERE c.purpose = 'SIGNUP_VERIFY' "
                 + "AND u.role = 'BUSINESS_OWNER' AND NOT COALESCE(u.is_test, FALSE)");
@@ -49,12 +50,19 @@ public class FunnelReportService {
                 + "JOIN users u ON u.id = c.user_id WHERE c.purpose = 'SIGNUP_VERIFY' AND c.consumed_at IS NOT NULL "
                 + "AND u.role = 'BUSINESS_OWNER' AND NOT COALESCE(u.is_test, FALSE)");
         SERVER_SQL.put("business_created", "SELECT b.created_at AS ts, b.id AS k FROM businesses b "
-                + "WHERE NOT COALESCE(b.is_test, FALSE)");
+                + "WHERE NOT COALESCE(b.is_test, FALSE) "
+                + "AND NOT EXISTS (SELECT 1 FROM assisted_salons x WHERE x.business_id = b.id)");
         SERVER_SQL.put("application_approved", "SELECT b.approved_at AS ts, b.id AS k FROM businesses b "
                 + "WHERE b.approval_status = 'APPROVED' AND b.approved_at IS NOT NULL "
-                + "AND COALESCE(b.approved_by, '') NOT LIKE 'grandfathered%' AND NOT COALESCE(b.is_test, FALSE)");
+                + "AND COALESCE(b.approved_by, '') NOT LIKE 'grandfathered%' AND NOT COALESCE(b.is_test, FALSE) "
+                + "AND NOT EXISTS (SELECT 1 FROM assisted_salons x WHERE x.business_id = b.id)");
         SERVER_SQL.put("application_rejected", "SELECT b.rejected_at AS ts, b.id AS k FROM businesses b "
                 + "WHERE b.approval_status = 'REJECTED' AND b.rejected_at IS NOT NULL AND NOT COALESCE(b.is_test, FALSE)");
+        // The team built these salons for the owner (assisted onboarding), so they sit beside the self-serve steps.
+        SERVER_SQL.put("assisted_created", "SELECT a.created_at AS ts, a.business_id AS k FROM assisted_salons a "
+                + "JOIN businesses b ON b.id = a.business_id WHERE NOT COALESCE(b.is_test, FALSE)");
+        SERVER_SQL.put("assisted_claimed", "SELECT a.claimed_at AS ts, a.business_id AS k FROM assisted_salons a "
+                + "JOIN businesses b ON b.id = a.business_id WHERE a.claimed_at IS NOT NULL AND NOT COALESCE(b.is_test, FALSE)");
         SERVER_SQL.put("first_staff_invited", "SELECT MIN(si.created_at) AS ts, si.business_id AS k "
                 + "FROM staff_invites si JOIN businesses b ON b.id = si.business_id "
                 + "WHERE NOT COALESCE(b.is_test, FALSE) GROUP BY si.business_id");

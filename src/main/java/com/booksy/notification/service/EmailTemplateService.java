@@ -1187,6 +1187,42 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /**
+     * Assisted onboarding: "your salon is ready", one button to set a password, then the store links.
+     * Azerbaijani when the owner has no language yet.
+     */
+    public Rendered renderAssistedSalonInvite(String email, String ownerName, Long businessId, String salonName,
+                                              String link, long ttlDays) {
+        String lang = accountLang(email, businessId, "az");
+        String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String subject = m(lang, "email.assisted.subject", name);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.assisted.preheader", name), logoUrl())
+                .kicker(m(lang, "email.assisted.eyebrow") + " · " + name)
+                .hero(m(lang, "email.assisted.headline", name), named(lang, "email.assisted.lead", firstName(ownerName)))
+                .button(m(lang, "email.assisted.button"), link)
+                .paragraph(m(lang, "email.assisted.expiry", ttlDays))
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        String ios = setting("app.ios_url");
+        String android = setting("app.android_url");
+        if (!ios.isEmpty() || !android.isEmpty()) {
+            doc.paragraph(m(lang, "email.assisted.apps"));
+            if (!ios.isEmpty()) doc.paragraph("iPhone: " + ios);
+            if (!android.isEmpty()) doc.paragraph("Android: " + android);
+        }
+        doc.footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    private String setting(String key) {
+        if (jdbc == null) return "";
+        try {
+            List<String> v = jdbc.queryForList("SELECT value FROM platform_settings WHERE key = ?", String.class, key);
+            return v.isEmpty() || v.get(0) == null ? "" : v.get(0).trim();
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
     /** The language of a purchase email: the buyer's pick (az/en/ru), else the salon country's, else English. */
     private String purchaseLang(String locale, Long businessId) {
         String country = null;
