@@ -34,7 +34,7 @@ class InviteStoreButtonsTest {
         return s;
     }
 
-    private static final String NOTE = "test mərhələsindədir";
+    private static final String NOTE = "Android is still in testing";
 
     @Test
     void staffInviteLinksStraightToStoresWithNoteWhenNoOptin() {
