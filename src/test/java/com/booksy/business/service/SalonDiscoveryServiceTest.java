@@ -17,7 +17,7 @@ class SalonDiscoveryServiceTest {
     private static PublicStudioDto studio(long id, String category, int weekly) {
         return new PublicStudioDto(id, "s" + id, null, null, null, null, false, false, null, null, 0, null, 0, category,
                 true, false, false, null, null, "AZN", null, null, null, null, null, null, null, null, false, null,
-                null, null, null, java.util.List.of(), java.util.List.of(), weekly);
+                null, null, null, java.util.List.of(), java.util.List.of(), weekly, java.util.List.of());
     }
 
     @Test

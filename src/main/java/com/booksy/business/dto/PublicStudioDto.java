@@ -111,7 +111,9 @@ public record PublicStudioDto(
         /** Up to 3 photo URLs: the gallery, then approved looks. Empty when there are none. */
         java.util.List<String> photos,
         /** Bookings (not cancelled) in the last 7 days. */
-        int weeklyBookings
+        int weeklyBookings,
+        /** V442: every category slug of the salon, first = primary ({@link #category} is the primary's name). */
+        java.util.List<String> categories
 ) {
     /** A service picked out because it matches the search text; price is what the customer pays. */
     public record MatchedService(String name, double price, int durationMinutes) {}
