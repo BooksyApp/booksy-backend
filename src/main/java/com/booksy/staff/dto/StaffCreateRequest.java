@@ -46,6 +46,8 @@ public record StaffCreateRequest(
          * the record had no field for it, so Jackson dropped it and the switch did
          * nothing — the same silent-drop as inviteAndCreateAccount above (#55).
          */
-        Boolean isActive
+        Boolean isActive,
+        /** Optional phone platform: IOS or ANDROID (case-insensitive); anything else = legacy. */
+        @Size(max = 20) String platform
 ) {
 }

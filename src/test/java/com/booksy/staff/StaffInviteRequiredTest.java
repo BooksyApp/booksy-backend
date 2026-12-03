@@ -85,7 +85,7 @@ class StaffInviteRequiredTest {
     }
 
     private static StaffCreateRequest req(String name, String email) {
-        return new StaffCreateRequest(SALON, name, email, null, null, null, null, null, null);
+        return new StaffCreateRequest(SALON, name, email, null, null, null, null, null, null, null);
     }
 
     private int invitesFor(long staffId) {
@@ -176,18 +176,18 @@ class StaffInviteRequiredTest {
     void changingTheEmailOfAMemberWhoHasNotJoinedReInvitesTheNewAddress() {
         StaffDto d = staff.create(req("Aysel", "aysel@inv-test.example"), owner);
         StaffDto u = staff.update(d.id(), new StaffCreateRequest(null, null, "aysel.new@inv-test.example",
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null));
         assertThat(u.inviteStatus()).isEqualTo("SENT");
         assertThat(mails("aysel.new@inv-test.example")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT email FROM staff_invites WHERE staff_id = ? AND revoked_at IS NULL",
                 String.class, d.id())).isEqualTo("aysel.new@inv-test.example");
         // Same address again (other case): no new mail.
         staff.update(d.id(), new StaffCreateRequest(null, null, "AYSEL.NEW@inv-test.example",
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null));
         assertThat(mails("aysel.new@inv-test.example")).isEqualTo(1);
         // The address can be changed, not removed.
         assertThatThrownBy(() -> staff.update(d.id(), new StaffCreateRequest(null, null, "",
-                null, null, null, null, null, null))).isInstanceOf(CodedStatusException.class);
+                null, null, null, null, null, null, null))).isInstanceOf(CodedStatusException.class);
     }
 
     @Test

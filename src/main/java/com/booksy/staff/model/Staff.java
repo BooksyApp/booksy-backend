@@ -66,6 +66,10 @@ public class Staff {
     @Builder.Default
     private String role = "STAFF";
 
+    /** Phone platform of the member (IOS | ANDROID), chosen when invited; null = legacy. */
+    @Column(name = "platform", length = 7)
+    private String platform;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

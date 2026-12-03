@@ -119,7 +119,7 @@ public class StaffController {
         StaffCreateRequest withBiz = request.businessId() != null ? request
                 : new StaffCreateRequest(businessId, request.name(), request.email(),
                         request.phone(), request.position(), request.avatarUrl(), request.schedule(),
-                        request.inviteAndCreateAccount(), request.isActive());
+                        request.inviteAndCreateAccount(), request.isActive(), request.platform());
         return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(withBiz, parseUserId(userId)));
     }
 

@@ -23,8 +23,9 @@ public class StaffInviteController {
 
     /** Owner/manager: (re)send the invitation. Tenant-checked through the /api/staff mapping. */
     @PostMapping("/api/staff/{id}/invite")
-    public Map<String, Object> invite(@PathVariable @IdOf(PublicIdKind.STAFF) Long id) {
-        return invites.invite(id);
+    public Map<String, Object> invite(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
+            @RequestBody(required = false) Map<String, String> body) {
+        return invites.invite(id, body == null ? null : body.get("platform"));
     }
 
     @GetMapping("/api/public/staff-invites/{token}")

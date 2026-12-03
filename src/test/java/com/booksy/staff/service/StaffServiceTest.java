@@ -65,7 +65,7 @@ class StaffServiceTest {
             st.setId(42L);
             return st;
         });
-        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, false, null));
+        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, false, null, null));
         verify(invites).linkOwnerIfSelf(42L);
     }
 
@@ -77,14 +77,14 @@ class StaffServiceTest {
             return st;
         });
         when(invites.linkOwnerIfSelf(43L)).thenReturn(true);
-        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, true, null));
-        verify(invites, never()).invite(anyLong());
+        svc.create(new StaffCreateRequest(3L, "Owner", "owner@x.test", null, null, null, null, true, null, null));
+        verify(invites, never()).invite(anyLong(), any());
     }
 
     @Test
     void createWithoutEmailIsRejectedWithACode() { // founder rule: no silent team members
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                svc.create(new StaffCreateRequest(3L, "Aysel", " ", null, null, null, null, null, null), 7L))
+                svc.create(new StaffCreateRequest(3L, "Aysel", " ", null, null, null, null, null, null, null), 7L))
                 .isInstanceOf(com.booksy.platform.web.CodedStatusException.class)
                 .satisfies(e -> assertThat(((com.booksy.platform.web.CodedStatusException) e).getCode())
                         .isEqualTo("STAFF_EMAIL_REQUIRED"));
@@ -98,9 +98,9 @@ class StaffServiceTest {
             st.setId(44L);
             return st;
         });
-        when(invites.invite(44L)).thenReturn(Map.of("status", "SENT", "expiresAt", "2026-12-08T10:00"));
-        StaffDto d = svc.create(new StaffCreateRequest(3L, "Aysel", "aysel@x.test", null, null, null, null, false, null));
-        verify(invites).invite(44L);
+        when(invites.invite(44L, null)).thenReturn(Map.of("status", "SENT", "expiresAt", "2026-12-08T10:00"));
+        StaffDto d = svc.create(new StaffCreateRequest(3L, "Aysel", "aysel@x.test", null, null, null, null, false, null, null));
+        verify(invites).invite(44L, null);
         assertThat(d.inviteStatus()).isEqualTo("SENT");
     }
 
@@ -111,7 +111,7 @@ class StaffServiceTest {
                 List.of(StaffWorkingHours.builder().staffId(1L).dayOfWeek("MONDAY")
                         .startTime(LocalTime.of(9, 0)).endTime(LocalTime.of(17, 0)).isWorking(true).build()));
 
-        StaffCreateRequest request = new StaffCreateRequest(null, null, null, null, null, null, null, null, null);
+        StaffCreateRequest request = new StaffCreateRequest(null, null, null, null, null, null, null, null, null, null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("aylin@x.test");
@@ -128,7 +128,7 @@ class StaffServiceTest {
 
         StaffCreateRequest request = new StaffCreateRequest(
                 null, null, null, null, null, null,
-                Map.of("TUESDAY", new String[]{"10:00", "18:00"}), null, null);
+                Map.of("TUESDAY", new String[]{"10:00", "18:00"}), null, null, null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("aylin@x.test");
@@ -143,7 +143,7 @@ class StaffServiceTest {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
 
         StaffCreateRequest request = new StaffCreateRequest(
-                null, null, null, null, null, null, Map.of(), null, null);
+                null, null, null, null, null, null, Map.of(), null, null, null);
         StaffDto result = svc.update(1L, request);
 
         verify(hoursRepo).deleteByStaffId(1L);
@@ -155,7 +155,7 @@ class StaffServiceTest {
         when(staffRepo.findById(1L)).thenReturn(Optional.of(existingStaff()));
 
         StaffCreateRequest request = new StaffCreateRequest(
-                null, null, "new@x.test", "509998877", "Colorist", null, null, null, null);
+                null, null, "new@x.test", "509998877", "Colorist", null, null, null, null, null);
         StaffDto result = svc.update(1L, request);
 
         assertThat(result.email()).isEqualTo("new@x.test");

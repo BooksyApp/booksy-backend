@@ -123,6 +123,7 @@ public class StaffService {
                 .position(request.position())
                 .avatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()))   // SEC-25
                 .isActive(true)
+                .platform(StaffInviteService.normalizePlatform(request.platform()))
                 .build();
         staff = staffRepository.save(staff);
 
@@ -137,7 +138,7 @@ public class StaffService {
         }
         // Always invite (inviteAndCreateAccount is no longer optional). A mail that cannot be
         // queued keeps the member and answers FAILED so the client can offer "resend".
-        return withInviteResult(dto, staffInvites.invite(staff.getId()));
+        return withInviteResult(dto, staffInvites.invite(staff.getId(), request.platform()));
     }
 
     private static StaffDto withInviteResult(StaffDto dto, Map<String, Object> r) {
@@ -243,6 +244,9 @@ public class StaffService {
         if (request.isActive() != null) {
             staff.setIsActive(request.isActive());
         }
+        if (StaffInviteService.normalizePlatform(request.platform()) != null) {
+            staff.setPlatform(StaffInviteService.normalizePlatform(request.platform()));
+        }
         staff = staffRepository.save(staff);
 
         // #13 (salon-hub): only replace working hours when the request actually
@@ -262,7 +266,7 @@ public class StaffService {
         if (emailChanged && Boolean.TRUE.equals(staff.getIsActive())) {
             staffRepository.flush();   // invite() reads the row over JDBC
             if (!staffInvites.hasAccount(id)) {
-                return withInviteResult(dto, staffInvites.invite(id));
+                return withInviteResult(dto, staffInvites.invite(id, request.platform()));
             }
         }
         return dto;
@@ -402,7 +406,8 @@ public class StaffService {
                 staff.getAvatarUrl(),
                 startMap.isEmpty() ? null : startMap,
                 endMap.isEmpty() ? null : endMap,
-                null, null, null
+                null, null, null,
+                staff.getPlatform()
         );
     }
 }

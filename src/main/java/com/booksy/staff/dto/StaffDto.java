@@ -21,10 +21,12 @@ public record StaffDto(
         /** NONE / SENT / ACCEPTED / EXPIRED / FAILED — only on the salon's own team endpoints. */
         String inviteStatus,
         String inviteSentAt,
-        String inviteExpiresAt
+        String inviteExpiresAt,
+        /** IOS / ANDROID, null when not chosen (legacy). */
+        String platform
 ) {
     public StaffDto withInvite(String status, String sentAt, String expiresAt) {
         return new StaffDto(id, businessId, role, name, email, phone, position, avatarUrl,
-                workingHoursStart, workingHoursEnd, status, sentAt, expiresAt);
+                workingHoursStart, workingHoursEnd, status, sentAt, expiresAt, platform);
     }
 }
