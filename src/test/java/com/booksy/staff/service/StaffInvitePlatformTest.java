@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -54,28 +55,17 @@ class StaffInvitePlatformTest {
     }
 
     @Test
-    void iosIsNotQueuedForAndroidTesters() {
-        Map<String, Object> r = service(null).invite(5L, "ios");
-        verify(testers, never()).queueQuietly(anyString(), anyString(), anyString(), anyString());
-        assertThat(r.get("platform")).isEqualTo("IOS");
-    }
-
-    @Test
-    void androidIsQueued() {
-        service(null).invite(5L, "ANDROID");
-        verify(testers).queueQuietly(eq("n@example.test"), eq("Nigar"), eq("BUSINESS"), eq("STAFF_INVITE"));
-    }
-
-    @Test
-    void absentPlatformKeepsLegacyQueueing() {
-        Map<String, Object> r = service(null).invite(5L, null);
-        verify(testers).queueQuietly(eq("n@example.test"), eq("Nigar"), eq("BUSINESS"), eq("STAFF_INVITE"));
-        assertThat(r.get("platform")).isNull();
-    }
-
-    @Test
-    void reInviteWithoutPlatformReusesStoredOne() {
+    void everyPlatformIsQueuedForAndroidTesters() {
+        for (String requested : new String[] {"ios", "ANDROID", null}) {
+            service(null).invite(5L, requested);
+        }
         service("IOS").invite(5L, null);
-        verify(testers, never()).queueQuietly(anyString(), anyString(), anyString(), anyString());
+        verify(testers, times(4)).queueQuietly(eq("n@example.test"), eq("Nigar"), eq("BUSINESS"), eq("STAFF_INVITE"));
+    }
+
+    @Test
+    void requestedPlatformIsIgnoredNotStored() {
+        service(null).invite(5L, "ios");
+        verify(jdbc, never()).update(eq("UPDATE staff SET platform = ? WHERE id = ?"), anyString(), anyLong());
     }
 }

@@ -55,7 +55,7 @@ public class StaffInviteService {
         return invite(staffId, null);
     }
 
-    /** IOS / ANDROID (case-insensitive), anything else is null (legacy). */
+    /** IOS / ANDROID (case-insensitive), anything else is null (legacy). Kept for the stored column; no longer decides anything. */
     public static String normalizePlatform(String platform) {
         if (platform == null) return null;
         String p = platform.trim().toUpperCase(java.util.Locale.ROOT);
@@ -63,16 +63,13 @@ public class StaffInviteService {
     }
 
     /**
-     * As {@link #invite(long)} with the member's phone platform. Only ANDROID/legacy queue the
-     * Android tester list; IOS does not. The email always shows both store buttons. A missing
-     * or unknown platform falls back to the one stored on the staff row.
+     * As {@link #invite(long)}. The platform argument is accepted and ignored (older hub builds still send it):
+     * every invited address is queued for the Android tester list, whatever phone the member has.
      */
     @Transactional
-    public Map<String, Object> invite(long staffId, String requestedPlatform) {
+    public Map<String, Object> invite(long staffId, String ignoredPlatform) {
         Map<String, Object> staff = staffRow(staffId);
-        String platform = normalizePlatform(requestedPlatform);
-        if (platform == null) platform = normalizePlatform((String) staff.get("platform"));
-        else jdbc.update("UPDATE staff SET platform = ? WHERE id = ?", platform, staffId);
+        String platform = normalizePlatform((String) staff.get("platform"));
         String email = staff.get("email") == null ? "" : String.valueOf(staff.get("email")).trim().toLowerCase();
         if (email.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add an email address to invite this team member");
@@ -90,13 +87,13 @@ public class StaffInviteService {
         RANDOM.nextBytes(raw);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
         LocalDateTime expires = LocalDateTime.now().plusDays(ttlDays);
-        jdbc.update("INSERT INTO staff_invites (business_id, staff_id, email, token_hash, expires_at, platform) "
-                + "VALUES (?,?,?,?,?,?)",
-                businessId, staffId, email, sha256(token), expires, platform);
+        jdbc.update("INSERT INTO staff_invites (business_id, staff_id, email, token_hash, expires_at) "
+                + "VALUES (?,?,?,?,?)",
+                businessId, staffId, email, sha256(token), expires);
 
         String salon = String.valueOf(staff.get("salon_name"));
         String link = hubUrl.replaceAll("/+$", "") + "/accept-invite?token=" + token;
-        if (!"IOS".equals(platform)) queueAndroidTester(email, String.valueOf(staff.get("name")));
+        queueAndroidTester(email, String.valueOf(staff.get("name")));
         // Rendered in the member's (or the salon country's) language by the notification module.
         // queue() swallows its own failures and answers false, so a mail problem never rolls
         // back the team member: the row stays and the invite is marked FAILED for a resend.

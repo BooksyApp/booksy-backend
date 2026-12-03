@@ -47,7 +47,7 @@ public record StaffCreateRequest(
          * nothing — the same silent-drop as inviteAndCreateAccount above (#55).
          */
         Boolean isActive,
-        /** Optional phone platform: IOS or ANDROID (case-insensitive); anything else = legacy. */
+        /** Deprecated and ignored: every invited member is queued for Android testing. Accepted so older hub builds do not break. */
         @Size(max = 20) String platform
 ) {
 }

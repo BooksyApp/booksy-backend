@@ -34,7 +34,7 @@ class InviteStoreButtonsTest {
         return s;
     }
 
-    private static final String NOTE = "Android is still in testing";
+    private static final String NOTE = "Android download link will be active";
 
     @Test
     void staffInviteLinksStraightToStoresWithNoteWhenNoOptin() {
@@ -42,7 +42,10 @@ class InviteStoreButtonsTest {
                 "app.android_url", "https://play.google.com/biz"));
         String html = s.renderStaffInvite("n@example.test", "Nigar", "Studio", null, "http://x/accept", 7).html();
         assertThat(html).contains("https://apps.apple.com/biz").contains("https://play.google.com/biz")
-                .doesNotContain("android-test").contains(NOTE);
+                .doesNotContain("android-test").contains(NOTE)
+                .contains("<img src=\"http://localhost:5173/badges/app-store-badge-en.png\"")
+                .contains("<img src=\"http://localhost:5173/badges/google-play-badge-az.png\"")
+                .contains("height=\"40\"").contains("alt=\"Download on the App Store\"");
     }
 
     @Test

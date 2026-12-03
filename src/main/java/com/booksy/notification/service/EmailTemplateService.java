@@ -1139,20 +1139,21 @@ public class EmailTemplateService {
     }
 
     /**
-     * iOS and Android as plain buttons straight to the store. Android: the closed-test opt-in link when set, else the
-     * Play link; the muted "test stage" line shows only when no opt-in link is set.
+     * iOS and Android as the official store badges (linked images). Android: the closed-test opt-in link when set, else
+     * the Play link; the "your email is added to the test list" explanation shows only when no opt-in link is set.
      */
     private void appendStoreButtons(EmailHtml.Doc doc, String lang, String iosKey, String optinKey, String storeKey) {
         String ios = setting(iosKey);
         String optin = setting(optinKey);
         String android = optin.isEmpty() ? setting(storeKey) : optin;
         if (ios.isEmpty() && android.isEmpty()) return;
+        String hub = hubUrl == null ? "" : hubUrl.replaceAll("/+$", "");
         doc.paragraph(m(lang, "email.invite.apps.title"));
-        if (!ios.isEmpty()) doc.button(m(lang, "email.invite.apps.ios"), ios);
-        if (!android.isEmpty()) {
-            doc.button(m(lang, "email.invite.apps.android"), android);
-            if (optin.isEmpty()) doc.paragraph(m(lang, "email.invite.apps.androidnote"));
-        }
+        List<EmailHtml.Doc.Badge> badges = new java.util.ArrayList<>();
+        if (!ios.isEmpty()) badges.add(new EmailHtml.Doc.Badge(hub + "/badges/app-store-badge-en.png", ios, m(lang, "email.invite.apps.ios")));
+        if (!android.isEmpty()) badges.add(new EmailHtml.Doc.Badge(hub + "/badges/google-play-badge-az.png", android, m(lang, "email.invite.apps.android")));
+        doc.badges(badges);
+        if (!android.isEmpty() && optin.isEmpty()) doc.paragraph(m(lang, "email.invite.apps.androidnote"));
     }
 
     /** Android closed test: the opt-in (or install) link, one button. */

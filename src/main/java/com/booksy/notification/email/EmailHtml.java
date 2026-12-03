@@ -320,6 +320,37 @@ public final class EmailHtml {
             return this;
         }
 
+        /** One store badge: the official image, where it links, and its alt text. */
+        public record Badge(String imageUrl, String url, String alt) {}
+
+        /**
+         * Official store badges as linked images side by side (table layout for Gmail and Outlook),
+         * with a text-link fallback line below for clients that block images.
+         */
+        public Doc badges(List<Badge> badges) {
+            List<Badge> ok = new ArrayList<>();
+            if (badges != null) for (Badge b : badges) if (b != null && notBlank(b.url()) && notBlank(b.imageUrl())) ok.add(b);
+            if (ok.isEmpty()) return this;
+            StringBuilder cells = new StringBuilder();
+            StringBuilder fallback = new StringBuilder();
+            for (int i = 0; i < ok.size(); i++) {
+                Badge b = ok.get(i);
+                cells.append("<td style=\"padding:0 ").append(i < ok.size() - 1 ? "12px" : "0").append(" 8px 0;\">")
+                        .append("<a href=\"").append(esc(b.url())).append("\" target=\"_blank\" style=\"text-decoration:none;\">")
+                        .append("<img src=\"").append(esc(b.imageUrl())).append("\" alt=\"").append(esc(b.alt()))
+                        .append("\" height=\"40\" style=\"display:block;height:40px;border:0;outline:none;\"></a></td>");
+                if (i > 0) fallback.append("<span class=\"t-muted\" style=\"color:").append(MUTED).append(";\">&nbsp;&nbsp;·&nbsp;&nbsp;</span>");
+                fallback.append("<a href=\"").append(esc(b.url())).append("\" target=\"_blank\" class=\"t-muted\" style=\"color:")
+                        .append(MUTED).append(";text-decoration:underline;\">").append(esc(b.alt())).append("</a>");
+                text.append(b.alt()).append(": ").append(b.url()).append("\n");
+            }
+            text.append("\n");
+            html.append(row("24px 40px 0", "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>"
+                    + cells + "</tr></table><div style=\"font-family:" + FONT + ";font-size:13px;line-height:20px;color:" + MUTED
+                    + ";\">" + fallback + "</div>"));
+            return this;
+        }
+
         /** For one-time links (password, invitation): the address in full, for when the button fails. */
         public Doc fallbackLink(String hint, String url) {
             if (!notBlank(url)) return this;

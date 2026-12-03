@@ -123,7 +123,6 @@ public class StaffService {
                 .position(request.position())
                 .avatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()))   // SEC-25
                 .isActive(true)
-                .platform(StaffInviteService.normalizePlatform(request.platform()))
                 .build();
         staff = staffRepository.save(staff);
 
@@ -243,9 +242,6 @@ public class StaffService {
         }
         if (request.isActive() != null) {
             staff.setIsActive(request.isActive());
-        }
-        if (StaffInviteService.normalizePlatform(request.platform()) != null) {
-            staff.setPlatform(StaffInviteService.normalizePlatform(request.platform()));
         }
         staff = staffRepository.save(staff);
 

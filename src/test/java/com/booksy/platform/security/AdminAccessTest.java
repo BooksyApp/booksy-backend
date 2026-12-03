@@ -50,6 +50,13 @@ class AdminAccessTest {
     }
 
     @Test
+    void staffListIsForFullAdminsOnly() {
+        assertThat(ok("FULL", "GET", "/staff")).isTrue();
+        assertThat(ok("OPERATOR", "GET", "/staff")).isFalse();
+        assertThat(ok("SUPPORT", "GET", "/staff")).isFalse();
+    }
+
+    @Test
     void funnelIsForFullAdminsOnly() {
         assertThat(ok("FULL", "GET", "/funnel")).isTrue();
         assertThat(ok("OPERATOR", "GET", "/funnel")).isFalse();
