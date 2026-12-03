@@ -45,6 +45,10 @@ public class NotificationService {
     // Native push to the customer app (short AZ text + route data); null in unit tests, which keep the plain path.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CustomerPush customerPush;
+    // The single channel decision (email by default, push when the person has the app; SMS/WhatsApp off).
+    // Null only in unit tests, which keep the plain path.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationChannelPolicy policy;
 
     /** Reminder and change messages are the customer's to switch off; confirmation and cancellation are not. */
     private static String prefType(String eventType) {
@@ -296,12 +300,32 @@ public class NotificationService {
             return new NotificationResult(true, "Switched off by the customer");
         }
         if (reminderEvent && reminderRouter != null && settingsBusinessId != null) {
-            // One reminder, on the first channel that works (push, WhatsApp, SMS, email by default).
+            // One reminder, on the first allowed channel that works (push, then email; SMS/WhatsApp only if the platform enables them).
             var routed = reminderRouter.route(event, settingsBusinessId, subject, body, prefEmail, prefPush, prefSms);
             if (routed.duplicate()) return new NotificationResult(true, "Duplicate suppressed");
             if (routed.chosen() == null) return new NotificationResult(false, "No reminder channel available");
-            if (!"email".equals(routed.chosen())) return new NotificationResult(true, "Reminder sent via " + routed.chosen());
+            if (!"email".equals(routed.chosen())) {
+                logNonEmail(event.bookingId(), event.clientEmail(), event.eventType(), subject, routed.chosen());
+                return new NotificationResult(true, "Reminder sent via " + routed.chosen());
+            }
             // email chosen: falls through to the usual queued email below
+        } else if (policy != null) {
+            // The channel policy: PUSH when the person has the app and push is allowed, else EMAIL; never SMS/WhatsApp.
+            var channel = policy.resolve(settingsBusinessId, event.clientEmail(),
+                    NotificationChannelPolicy.Audience.CUSTOMER, event.eventType());
+            if (channel == NotificationChannelPolicy.Channel.PUSH && prefPush && customerPush != null) {
+                if (customerPush.booking(event, settingsBusinessId, subject, body)) {
+                    logNonEmail(event.bookingId(), event.clientEmail(), event.eventType(), subject, "PUSH");
+                    return new NotificationResult(true, "Sent via push");
+                }
+                log.info("Push for booking {} was not delivered — falling back to email", event.bookingId());
+            }
+            if (channel == null || !policy.emailAllowed(settingsBusinessId)) {
+                return new NotificationResult(true, "No channel allowed for this salon");
+            }
+            if (prefSms && policy.smsAllowed(settingsBusinessId)) {
+                sendSmsIfAllowed(event.clientEmail(), event.clientPhone(), body, settingsBusinessId, event.bookingId());
+            }
         } else {
             // App push is free and the customer has their own switch for it, so the salon's "push"
             // channel switch (business_notification_settings.push_enabled) no longer silences it: a salon
@@ -347,6 +371,22 @@ public class NotificationService {
         return new NotificationResult(true, "Notification queued");
     }
 
+    /** A notification that did not go by email still gets its notification_log row (channel PUSH), which also dedups it. */
+    private void logNonEmail(Long bookingId, String recipient, String type, String subject, String channel) {
+        try {
+            NotificationLog l = new NotificationLog();
+            l.setBookingId(bookingId);
+            l.setRecipientEmail(recipient);
+            l.setType(type == null ? "UNKNOWN" : type);
+            l.setSubject(subject);
+            l.setStatus("SENT");
+            l.setChannel(channel == null ? "PUSH" : channel.toUpperCase(java.util.Locale.ROOT));
+            logRepository.save(l);
+        } catch (Exception ex) {
+            log.warn("Could not log {} notification for booking {}: {}", channel, bookingId, ex.toString());
+        }
+    }
+
     /**
      * LR-01: the salon hears about a customer's own booking, cancellation or reschedule by
      * email — owner, plus the booked staff member when that is a different address. A
@@ -354,6 +394,22 @@ public class NotificationService {
      * check as the customer's confirmation). The salon can switch these off (salon_alerts).
      */
     public NotificationResult sendSalonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+        return sendSalonAlert(a, java.util.Set.of());
+    }
+
+    /** {@code pushed}: recipients (lower-case e-mails) whose phone already took this alert as a push; they get no email. */
+    public NotificationResult sendSalonAlert(com.booksy.notification.api.SalonBookingAlert a, java.util.Set<String> pushed) {
+        this.salonAlertPushed.set(pushed == null ? java.util.Set.of() : pushed);
+        try {
+            return sendSalonAlertInner(a);
+        } finally {
+            this.salonAlertPushed.remove();
+        }
+    }
+
+    private final ThreadLocal<java.util.Set<String>> salonAlertPushed = ThreadLocal.withInitial(java.util.Set::of);
+
+    private NotificationResult sendSalonAlertInner(com.booksy.notification.api.SalonBookingAlert a) {
         String kind = a.kind() == null ? com.booksy.notification.api.SalonBookingAlert.NEW : a.kind();
         String type = "SALON_" + kind;
         if (!notificationSettings.isEnabled(a.businessId(), "SALON_ALERT")) {
@@ -470,6 +526,11 @@ public class NotificationService {
         };
         for (String email : to) {
             if (salonPrefs != null && !salonPrefs.emailAllowed(email, prefType)) continue;   // switched off by this person
+            if (salonAlertPushed.get().contains(email)) {   // their phone already has it: push replaces email
+                logNonEmail(a.bookingId(), email, type, type, "PUSH");
+                continue;
+            }
+            if (policy != null && !policy.emailAllowed(a.businessId())) continue;   // the admin closed email for this salon
             EmailTemplateService.Rendered r = templateService.renderSalonAlert(email, a, services, start, end, price);
             NotificationLog logEntry = new NotificationLog();
             logEntry.setBookingId(a.bookingId());
@@ -504,14 +565,29 @@ public class NotificationService {
         boolean v2 = n.kind() != null;   // the v2 text already carries the slot / preferences
         if (!v2 && n.offerNote() != null && !n.offerNote().isBlank()) body = body + "\n\n" + n.offerNote();
 
-        if (customerPush != null) customerPush.waitlist(n, subject, body);
-        else pushToDevices(n.clientEmail(), subject, body);
-        // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
-        // A freed slot goes to whoever books it first, so the one message that most needs
-        // to arrive immediately was the one missing its fastest channel. The "you joined"
-        // confirmation is not urgent: no SMS for it.
-        if (!com.booksy.notification.api.WaitlistNotification.JOINED.equals(n.kind())) {
-            sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body, null, null);
+        String waitlistType = com.booksy.notification.api.WaitlistNotification.JOINED.equals(n.kind()) ? "WAITLIST_JOINED"
+                : com.booksy.notification.api.WaitlistNotification.OFFER.equals(n.kind()) ? "WAITLIST_OFFER"
+                : "WAITLIST_AVAILABLE";
+        if (policy != null) {
+            var channel = policy.resolve(n.businessId(), n.clientEmail(), NotificationChannelPolicy.Audience.CUSTOMER, waitlistType);
+            if (channel == NotificationChannelPolicy.Channel.PUSH && customerPush != null
+                    && customerPush.waitlist(n, subject, body)) {
+                logNonEmail(null, n.clientEmail(), waitlistType, subject, "PUSH");
+                return new NotificationResult(true, "Sent via push");
+            }
+            if (channel == null || !policy.emailAllowed(n.businessId())) {
+                return new NotificationResult(true, "No channel allowed for this salon");
+            }
+        } else {
+            if (customerPush != null) customerPush.waitlist(n, subject, body);
+            else pushToDevices(n.clientEmail(), subject, body);
+            // #287: this path sent email and push but not SMS, unlike sendBookingNotification.
+            // A freed slot goes to whoever books it first, so the one message that most needs
+            // to arrive immediately was the one missing its fastest channel. The "you joined"
+            // confirmation is not urgent: no SMS for it.
+            if (!com.booksy.notification.api.WaitlistNotification.JOINED.equals(n.kind())) {
+                sendSmsIfAllowed(n.clientEmail(), n.clientPhone(), body, null, null);
+            }
         }
 
         NotificationLog logEntry = new NotificationLog();
@@ -600,6 +676,9 @@ public class NotificationService {
      */
     private void sendSmsIfAllowed(String recipientEmail, String phone, String body, Long businessId, Long bookingId) {
         if (phone == null || phone.isBlank()) return;
+        // SMS does not exist yet: only the platform switch (admin, notify.sms_enabled) opens it, never a salon.
+        if (policy != null && !(businessId == null ? policy.platformAllows(NotificationChannelPolicy.Channel.SMS)
+                : policy.smsAllowed(businessId))) return;
         Boolean allowed;
         try {
             allowed = jdbc.queryForObject(

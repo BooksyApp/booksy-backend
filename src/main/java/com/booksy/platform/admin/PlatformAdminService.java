@@ -390,6 +390,14 @@ public class PlatformAdminService {
                                     : "Google Analytics id: G-XXXXXXXXXX");
                 }
             }
+            // Channel switches (admin only): strictly true or false; SMS/WhatsApp stay false until a provider exists.
+            if (key.equals("notify.sms_enabled") || key.equals("notify.whatsapp_enabled")) {
+                value = value.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!value.equals("true") && !value.equals("false")) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.BAD_REQUEST, key + ": true or false");
+                }
+            }
             if (key.equals("sms.provider") && !Set.of("off", "test", "http").contains(value.trim().toLowerCase())) {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST, "SMS provider: off, test or http");

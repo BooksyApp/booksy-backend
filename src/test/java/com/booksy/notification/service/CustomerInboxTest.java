@@ -41,7 +41,7 @@ class CustomerInboxTest {
 
         var title = ArgumentCaptor.forClass(String.class);
         var body = ArgumentCaptor.forClass(String.class);
-        verify(sender).sendToCustomer(eq("Ana@Mail.COM"), eq("bookings"), title.capture(), body.capture(), eq("t"), eq("b"), any());
+        verify(sender).sendToCustomerNow(eq("Ana@Mail.COM"), eq("bookings"), title.capture(), body.capture(), eq("t"), eq("b"), any());
         ArgumentCaptor<Object> a = ArgumentCaptor.forClass(Object.class);
         verify(jdbc, times(1)).update(eq(SQL), a.capture(), a.capture(), a.capture(), a.capture(), a.capture(), a.capture());
         var v = a.getAllValues();

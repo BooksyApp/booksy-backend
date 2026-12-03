@@ -37,6 +37,10 @@ public class CustomerPush {
     private final PublicIds publicIds;
     private final JdbcTemplate jdbc;
 
+    // The salon's channel set (admin override); absent in unit tests, which keep the plain path.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationChannelPolicy policy;
+
     /** Title and body of a booking event, or null for a kind that has no customer push. */
     public static Msg bookingMsg(BookingNotificationEvent e) {
         return bookingMsg(e, null);
@@ -110,11 +114,11 @@ public class CustomerPush {
     }
 
     /** A booking event for the customer; {@code legacy*} is what browsers and old Expo builds keep getting. */
-    public void booking(BookingNotificationEvent e, Long salonId, String legacyTitle, String legacyBody) {
+    public boolean booking(BookingNotificationEvent e, Long salonId, String legacyTitle, String legacyBody) {
         Visit v = e.selfService() ? visitOf(e.bookingId()) : null;
         Msg m = bookingMsg(e, v);
-        if (m == null) return;   // their own action is confirmed to them too: selfService only changes the wording
-        send(e.clientEmail(), e.eventType(), m, legacyTitle, legacyBody,
+        if (m == null) return false;   // their own action is confirmed to them too: selfService only changes the wording
+        return sendNow(e.clientEmail(), e.eventType(), m, legacyTitle, legacyBody,
                 data(e.eventType(), e.bookingId(), v == null ? null : v.firstBookingId(), salonId, null), salonId, !e.selfService());
     }
 
@@ -137,12 +141,12 @@ public class CustomerPush {
     }
 
     /** A slot opened or was offered; the customer joining the list is their own action and stays quiet. */
-    public void waitlist(WaitlistNotification n, String legacyTitle, String legacyBody) {
-        if (WaitlistNotification.JOINED.equals(n.kind())) return;
+    public boolean waitlist(WaitlistNotification n, String legacyTitle, String legacyBody) {
+        if (WaitlistNotification.JOINED.equals(n.kind())) return false;
         boolean offer = WaitlistNotification.OFFER.equals(n.kind());
         String type = offer ? "WAITLIST_OFFER" : "WAITLIST_AVAILABLE";
         Msg m = new Msg(offer ? "Sizə vaxt ayrıldı" : "Boş vaxt açıldı", join(" · ", n.businessName(), n.serviceName()));
-        send(n.clientEmail(), type, m, legacyTitle, legacyBody, data(type, null, n.businessId(), null), n.businessId(), true);
+        return sendNow(n.clientEmail(), type, m, legacyTitle, legacyBody, data(type, null, n.businessId(), null), n.businessId(), true);
     }
 
     /** A new chat message from the salon. */
@@ -166,8 +170,23 @@ public class CustomerPush {
     private void send(String email, String type, Msg m, String legacyTitle, String legacyBody, Map<String, String> data,
                       Long salonId, boolean inbox) {
         if (email == null || email.isBlank()) return;
-        sender.sendToCustomer(email, channelOf(type), m.title(), m.body(), legacyTitle, legacyBody, data);
+        if (pushAllowed(salonId)) sender.sendToCustomer(email, channelOf(type), m.title(), m.body(), legacyTitle, legacyBody, data);
         if (inbox) inbox(email, type, m.title(), m.body(), data, salonId);
+    }
+
+    /** Booking and waitlist pushes run on the notification thread; true when a phone took the push (else the caller sends email). */
+    private boolean sendNow(String email, String type, Msg m, String legacyTitle, String legacyBody, Map<String, String> data,
+                            Long salonId, boolean inbox) {
+        if (email == null || email.isBlank()) return false;
+        boolean delivered = pushAllowed(salonId)
+                && sender.sendToCustomerNow(email, channelOf(type), m.title(), m.body(), legacyTitle, legacyBody, data);
+        if (inbox) inbox(email, type, m.title(), m.body(), data, salonId);
+        return delivered;
+    }
+
+    /** The admin can close push for a salon; without a policy bean (unit tests) it is open. */
+    private boolean pushAllowed(Long salonId) {
+        return policy == null || salonId == null || policy.pushAllowed(salonId);
     }
 
     /**

@@ -32,6 +32,8 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     private final com.booksy.notification.channel.SmsGateway smsGateway;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CustomerNotificationPrefs customerPrefs;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationChannelPolicy policy;
 
     private boolean customerOff(String email, String type) {
         return customerPrefs != null && !customerPrefs.allows(email, type, "email");
@@ -243,6 +245,7 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     @Override
     public boolean sendSms(String phone, String body) {
         if (phone == null || phone.isBlank() || !smsSender.isConfigured()) return false;
+        if (policy != null && !policy.platformAllows(NotificationChannelPolicy.Channel.SMS)) return false;   // SMS is off until the admin enables it
         smsSender.send(phone.trim(), body);
         return true;
     }

@@ -41,6 +41,10 @@ public class ReminderRouter {
     private final WhatsAppGateway whatsapp;
     private final com.booksy.notification.service.CustomerPush customerPush;
 
+    // The channel policy (admin sets what a salon may use; salons no longer choose). Absent in unit tests.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.service.NotificationChannelPolicy policy;
+
     @Value("${app.site-url:https://getbooqi.tech}")
     private String siteUrl;
 
@@ -78,23 +82,29 @@ public class ReminderRouter {
         Long booking = e.bookingId();
         if (booking == null) return new Outcome(null, false);
         if (alreadySent(booking)) return new Outcome(null, true);
-        for (String channel : parseOrder(settings.channelOrder(businessId))) {
+        for (String channel : order(businessId)) {
             String why = null;
             boolean ok = false;
             switch (channel) {
                 case "push" -> {
                     why = pushOk ? pushUnavailable(e, businessId) : "customer_off";
+                    if (why == null && policy != null && !policy.hasMobileDevice(e.clientEmail(),
+                            com.booksy.notification.service.NotificationChannelPolicy.Audience.CUSTOMER)) why = "not_subscribed";
                     if (why == null) {
                         var m = com.booksy.notification.service.CustomerPush.bookingMsg(e);
-                        push.sendToCustomer(e.clientEmail(), "bookings", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
-                                pushTitle, pushBody, customerPush.data("BOOKING_REMINDER", booking, businessId, null));
+                        var data = customerPush.data("BOOKING_REMINDER", booking, businessId, null);
+                        // Synchronous: when the provider rejects the token the reminder falls through to email, once.
+                        boolean delivered = push.sendToCustomerNow(e.clientEmail(), "bookings", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
+                                pushTitle, pushBody, data);
                         customerPush.inbox(e.clientEmail(), "BOOKING_REMINDER", m == null ? pushTitle : m.title(), m == null ? pushBody : m.body(),
-                                customerPush.data("BOOKING_REMINDER", booking, businessId, null), businessId);
-                        ok = true;
+                                data, businessId);
+                        ok = delivered;
+                        if (!ok) why = "provider_failed";
                     }
                 }
                 case "whatsapp" -> {
-                    why = smsOk ? phoneChannelUnavailable(e, businessId, "whatsapp") : "customer_off";
+                    why = policy != null && !policy.platformAllows(com.booksy.notification.service.NotificationChannelPolicy.Channel.WHATSAPP) ? "platform_off" : null;
+                    if (why == null) why = smsOk ? phoneChannelUnavailable(e, businessId, "whatsapp") : "customer_off";
                     if (why == null && !whatsapp.available()) why = "not_configured";
                     if (why == null && whatsapp.balance(businessId) < 1) why = "no_balance";
                     if (why == null) {
@@ -104,7 +114,8 @@ public class ReminderRouter {
                     }
                 }
                 case "sms" -> {
-                    why = smsOk ? phoneChannelUnavailable(e, businessId, "sms") : "customer_off";
+                    why = policy != null && !policy.platformAllows(com.booksy.notification.service.NotificationChannelPolicy.Channel.SMS) ? "platform_off" : null;
+                    if (why == null) why = smsOk ? phoneChannelUnavailable(e, businessId, "sms") : "customer_off";
                     if (why == null && !sms.available()) why = "not_configured";
                     String text = MessageTemplates.sms(MessageTemplates.lang(e.locale()), params(e));
                     if (why == null && sms.balance(businessId) < MessageText.analyse(text).segments()) why = "no_balance";
@@ -116,6 +127,7 @@ public class ReminderRouter {
                 }
                 case "email" -> {
                     if (!emailOk) why = "customer_off";
+                    else if (policy != null && !policy.emailAllowed(businessId)) why = "channel_off";
                     else if (e.clientEmail() == null || e.clientEmail().isBlank()) why = "no_email";
                     else ok = true;
                 }
@@ -130,6 +142,22 @@ public class ReminderRouter {
         return new Outcome(null, false);
     }
 
+    /**
+     * The reminder channels to try, in order. With the policy in place the salon's own order and switches
+     * are ignored: push first, then email, plus WhatsApp/SMS only when the platform has enabled them and the
+     * salon's effective set contains them. Without it (unit tests) the salon's saved order applies.
+     */
+    private List<String> order(long businessId) {
+        if (policy == null) return parseOrder(settings.channelOrder(businessId));
+        var allowed = policy.allowedChannels(businessId);
+        List<String> out = new ArrayList<>();
+        if (allowed.contains(com.booksy.notification.service.NotificationChannelPolicy.Channel.PUSH)) out.add("push");
+        if (allowed.contains(com.booksy.notification.service.NotificationChannelPolicy.Channel.WHATSAPP)) out.add("whatsapp");
+        if (allowed.contains(com.booksy.notification.service.NotificationChannelPolicy.Channel.SMS)) out.add("sms");
+        if (allowed.contains(com.booksy.notification.service.NotificationChannelPolicy.Channel.EMAIL)) out.add("email");
+        return out;
+    }
+
     private String pushUnavailable(BookingNotificationEvent e, long businessId) {
         // The salon's push switch does not apply to the customer app: push is free and the customer opts in.
         if (e.clientEmail() == null || e.clientEmail().isBlank()) return "not_subscribed";
@@ -140,7 +168,7 @@ public class ReminderRouter {
 
     /** Why a phone channel cannot be used for this client, or null when it can. */
     private String phoneChannelUnavailable(BookingNotificationEvent e, long businessId, String channel) {
-        if (!settings.isChannelEnabled(businessId, channel)) return "salon_off";
+        if (policy == null && !settings.isChannelEnabled(businessId, channel)) return "salon_off";   // with the policy, only the admin decides
         String digits = Phones.digits(e.clientPhone());
         if (digits == null) return "no_phone";
         String column = "sms".equals(channel) ? "allow_sms_notifications" : "allow_whatsapp_notifications";

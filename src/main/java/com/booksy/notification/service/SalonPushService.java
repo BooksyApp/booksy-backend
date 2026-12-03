@@ -46,6 +46,10 @@ public class SalonPushService implements SalonPushApi {
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
+    // Admin's per-salon channel override; absent in unit tests (push stays open).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationChannelPolicy policy;
+
     @Value("${notification.push.expo.enabled:true}")
     private boolean expoEnabled;
 
@@ -123,12 +127,28 @@ public class SalonPushService implements SalonPushApi {
     @Override
     @Async
     public void notifyTeam(long businessId, Long staffId, String type, String title, String body, Map<String, String> data) {
+        notifyTeamNow(businessId, staffId, type, title, body, data);
+    }
+
+    /**
+     * Same as {@link #notifyTeam}, on the caller's thread. Returns the (lower-case) e-mails whose phone took
+     * the push, so an e-mail for the same event can be skipped for them and kept for everyone else.
+     */
+    public Set<String> notifyTeamNow(long businessId, Long staffId, String type, String title, String body, Map<String, String> data) {
+        Set<String> delivered = new LinkedHashSet<>();
         try {
             LocalTime now = LocalTime.now(zone(businessId));
-            for (String email : recipients(businessId, staffId)) deliver(email, businessId, staffId, type, title, body, data, now, true);
+            for (String email : recipients(businessId, staffId)) {
+                if (deliver(email, businessId, staffId, type, title, body, data, now, true)) delivered.add(email);
+            }
         } catch (Exception e) {
             log.warn("Team notification {} for business {} failed: {}", type, businessId, e.toString());
         }
+        return delivered;
+    }
+
+    private boolean pushOpen(long businessId) {
+        return policy == null || policy.pushAllowed(businessId);
     }
 
     @Override
@@ -143,7 +163,7 @@ public class SalonPushService implements SalonPushApi {
                     "conversationId", conversationId == null ? "" : conversationId, "businessId", String.valueOf(businessId));
             for (String email : recipients(businessId, null)) {
                 Prefs p = prefs(email);
-                if (!p.pushOn(CHAT_MESSAGE) || p.quiet(now)) continue;
+                if (!p.pushOn(CHAT_MESSAGE) || p.quiet(now) || !pushOpen(businessId)) continue;
                 pushTo(email, CHAT_MESSAGE, title, body, data);   // the conversation list is the inbox: no inbox row
             }
         } catch (Exception e) {
@@ -168,10 +188,10 @@ public class SalonPushService implements SalonPushApi {
         }
     }
 
-    private void deliver(String email, long businessId, Long staffId, String type, String title, String body,
-                         Map<String, String> data, LocalTime now, boolean checkStaff) {
+    private boolean deliver(String email, long businessId, Long staffId, String type, String title, String body,
+                            Map<String, String> data, LocalTime now, boolean checkStaff) {
         Prefs p = prefs(email);
-        if (checkStaff && staffId != null && !p.follows(staffId)) return;
+        if (checkStaff && staffId != null && !p.follows(staffId)) return false;
         if (p.inboxOn(type)) {
             try {
                 jdbc.update("INSERT INTO inbox_notifications (owner_email, business_id, type, title, body, data) VALUES (?,?,?,?,?,?)",
@@ -180,18 +200,20 @@ public class SalonPushService implements SalonPushApi {
                 log.warn("Inbox row for {} failed: {}", com.booksy.platform.LogMask.email(email), e.toString());
             }
         }
-        if (!p.pushOn(type) || p.quiet(now)) return;
-        pushTo(email, type, title, body, data);
+        if (!p.pushOn(type) || p.quiet(now) || !pushOpen(businessId)) return false;
+        return pushTo(email, type, title, body, data);
     }
 
-    private void pushTo(String email, String type, String title, String body, Map<String, String> data) {
+    /** True when at least one phone accepted the push. */
+    private boolean pushTo(String email, String type, String title, String body, Map<String, String> data) {
         List<Map<String, Object>> rows;
         try {
             rows = jdbc.queryForList("SELECT token, platform FROM device_tokens WHERE owner_email = ? AND active AND (app IS NULL OR app <> 'CUSTOMER')", email);
         } catch (Exception e) {
             log.warn("Device tokens of {} unreadable: {}", com.booksy.platform.LogMask.email(email), e.toString());
-            return;
+            return false;
         }
+        boolean delivered = false;
         List<String> expo = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             String t = String.valueOf(row.get("token"));
@@ -203,13 +225,16 @@ public class SalonPushService implements SalonPushApi {
                 default -> NativePushSender.Outcome.NOT_CONFIGURED;   // browsers have their own path
             };
             if (o == NativePushSender.Outcome.UNREGISTERED) jdbc.update("UPDATE device_tokens SET active = FALSE WHERE token = ?", t);
+            if (o == NativePushSender.Outcome.SENT) delivered = true;
         }
-        if (!expo.isEmpty()) expoPush(expo, type, title, body, data);
+        if (!expo.isEmpty() && expoPush(expo, type, title, body, data)) delivered = true;
+        return delivered;
     }
 
     /** Expo-issued tokens (the customer app) still go through Expo's service. */
-    private void expoPush(List<String> tokens, String type, String title, String body, Map<String, String> data) {
-        if (!expoEnabled) return;
+    private boolean expoPush(List<String> tokens, String type, String title, String body, Map<String, String> data) {
+        if (!expoEnabled) return false;
+        boolean any = false;
         try {
             List<Map<String, Object>> msgs = new ArrayList<>();
             for (String t : tokens) {
@@ -226,17 +251,22 @@ public class SalonPushService implements SalonPushApi {
                     .timeout(Duration.ofSeconds(10));
             if (expoAccessToken != null && !expoAccessToken.isBlank()) rb.header("Authorization", "Bearer " + expoAccessToken);
             HttpResponse<String> r = http.send(rb.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(msgs))).build(), HttpResponse.BodyHandlers.ofString());
-            if (r.statusCode() / 100 != 2) { log.warn("Expo push answered {}: {}", r.statusCode(), r.body()); return; }
+            if (r.statusCode() / 100 != 2) { log.warn("Expo push answered {}: {}", r.statusCode(), r.body()); return false; }
             JsonNode res = json.readTree(r.body()).path("data");
             for (int i = 0; i < res.size() && i < tokens.size(); i++) {
                 JsonNode t = res.get(i);
-                if ("error".equals(t.path("status").asText()) && "DeviceNotRegistered".equals(t.path("details").path("error").asText())) {
-                    jdbc.update("UPDATE device_tokens SET active = FALSE WHERE token = ?", tokens.get(i));
+                if ("error".equals(t.path("status").asText())) {
+                    if ("DeviceNotRegistered".equals(t.path("details").path("error").asText())) {
+                        jdbc.update("UPDATE device_tokens SET active = FALSE WHERE token = ?", tokens.get(i));
+                    }
+                } else {
+                    any = true;
                 }
             }
         } catch (Exception e) {
             log.warn("Expo push failed: {}", e.toString());
         }
+        return any;
     }
 
     /** Android channel ids the app creates: bookings, stock, reviews, messages (everything else rides on bookings). */

@@ -93,6 +93,16 @@ public class NotificationSettingsService implements NotificationSettingsApi {
      * flags still apply on top, in the senders.
      */
     public boolean isChannelEnabled(long businessId, String channel) {
+        if (policy != null) {
+            // The salon's saved switches no longer decide anything: the admin's set does.
+            var allowed = policy.allowedChannels(businessId);
+            return switch (channel == null ? "" : channel) {
+                case "sms" -> allowed.contains(NotificationChannelPolicy.Channel.SMS);
+                case "whatsapp" -> allowed.contains(NotificationChannelPolicy.Channel.WHATSAPP);
+                case "push" -> allowed.contains(NotificationChannelPolicy.Channel.PUSH);
+                default -> true;
+            };
+        }
         String column = "sms".equals(channel) ? "sms_enabled" : "push".equals(channel) ? "push_enabled"
                 : "whatsapp".equals(channel) ? "whatsapp_enabled" : null;
         if (column == null) return true;
@@ -194,8 +204,42 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         }
     }
 
-    /** Current settings, with the defaults filled in for a business that has never saved any. */
+    /** Admin-controlled channel policy; absent in unit tests (then the platform default applies). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationChannelPolicy policy;
+
+    /**
+     * Current settings as they are in effect: the salon's own preferences (events, reminder timing, sender
+     * identity) plus the channels the admin allows for it, read-only ({@code channelsManagedByAdmin}).
+     */
     public Map<String, Object> get(long businessId) {
+        Map<String, Object> out = raw(businessId);
+        java.util.Set<NotificationChannelPolicy.Channel> allowed = policy == null
+                ? java.util.EnumSet.of(NotificationChannelPolicy.Channel.EMAIL, NotificationChannelPolicy.Channel.PUSH)
+                : policy.allowedChannels(businessId);
+        boolean sms = allowed.contains(NotificationChannelPolicy.Channel.SMS);
+        boolean wa = allowed.contains(NotificationChannelPolicy.Channel.WHATSAPP);
+        // What is in effect, not what the salon once saved: salons cannot switch channels any more.
+        out.put("smsEnabled", sms);
+        out.put("pushEnabled", allowed.contains(NotificationChannelPolicy.Channel.PUSH));
+        out.put("whatsappEnabled", wa);
+        out.put("emailEnabled", allowed.contains(NotificationChannelPolicy.Channel.EMAIL));
+        out.put("smsAvailable", sms && Boolean.TRUE.equals(out.get("smsAvailable")));
+        out.put("whatsappAvailable", wa && Boolean.TRUE.equals(out.get("whatsappAvailable")));
+        java.util.List<String> eff = new java.util.ArrayList<>();
+        for (NotificationChannelPolicy.Channel c : NotificationChannelPolicy.Channel.values()) {
+            if (allowed.contains(c)) eff.add(c.name());
+        }
+        out.put("effectiveChannels", eff);
+        out.put("channelsManagedByAdmin", true);
+        // Push first for people with the app, then email; the salon's saved order no longer applies.
+        out.put("channelOrder", String.join(",", eff.stream().map(c -> c.toLowerCase(java.util.Locale.ROOT))
+                .sorted(java.util.Comparator.comparingInt(c -> java.util.List.of("push", "whatsapp", "sms", "email").indexOf(c))).toList()));
+        return out;
+    }
+
+    /** The stored row with defaults filled in for a business that has never saved any. */
+    private Map<String, Object> raw(long businessId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT * FROM business_notification_settings WHERE business_id = ?", businessId);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -237,7 +281,7 @@ public class NotificationSettingsService implements NotificationSettingsApi {
         }
         // Review R-9: a field the PUT leaves out keeps its saved value. Defaulting it (salonAlerts
         // to true, SMS to false...) silently undid a choice made on another screen or client.
-        Map<String, Object> cur = get(businessId);
+        Map<String, Object> cur = raw(businessId);
         java.util.function.Function<String, Boolean> flag = k ->
                 bool(body.containsKey(k) ? body.get(k) : cur.get(k), Boolean.TRUE.equals(cur.get(k)));
         jdbc.update(
@@ -268,14 +312,13 @@ public class NotificationSettingsService implements NotificationSettingsApi {
                 flag.apply("emailWaitlist"),
                 flag.apply("emailReviewRequest"),
                 hours(body.containsKey("reminderHoursBefore") ? body.get("reminderHoursBefore") : cur.get("reminderHoursBefore")),
-                flag.apply("smsEnabled"),
-                flag.apply("pushEnabled"),
+                false,   // channels belong to the platform admin: a salon's SMS switch is ignored
+                Boolean.TRUE.equals(cur.get("pushEnabled")),   // kept, not read from the body
                 str(body.containsKey("senderName") ? body.get("senderName") : cur.get("senderName")),
                 str(body.containsKey("replyTo") ? body.get("replyTo") : cur.get("replyTo")),
                 flag.apply("salonAlerts"),
-                flag.apply("whatsappEnabled"),
-                String.join(",", com.booksy.notification.channel.ReminderRouter.parseOrder(String.valueOf(
-                        body.containsKey("channelOrder") ? body.get("channelOrder") : cur.get("channelOrder")))),
+                false,   // WhatsApp too
+                String.join(",", com.booksy.notification.channel.ReminderRouter.parseOrder(String.valueOf(cur.get("channelOrder")))),   // order is not the salon's to change
                 flag.apply("aiReceptionistEnabled"));
         return get(businessId);
     }
