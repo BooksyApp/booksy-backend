@@ -188,7 +188,8 @@ public class AuthService {
 
     /** Everything a sign-up does except handing out tokens. */
     private User createAccount(RegisterRequest request) {
-        String email = request.email() == null ? null : request.email().trim().toLowerCase();
+        String email = com.booksy.platform.identity.IdentityNormalizer.email(request.email());
+        String phone = com.booksy.platform.identity.IdentityNormalizer.phone(request.phone());
         log.info("Registration attempt for [{}]", maskEmail(email));
 
         if (email == null || email.isBlank()) {
@@ -202,7 +203,7 @@ public class AuthService {
         // A ban that only knows an email address is not a ban — the same person signs up
         // again in ten seconds. Checked before the duplicate-email check so a blocked
         // person gets the same generic answer either way, and learns nothing from it.
-        if (blocklist.isBlocked(email, request.phone())) {
+        if (blocklist.isBlocked(email, phone != null ? phone : request.phone())) {
             log.warn("Registration rejected — blocklisted [{}]", maskEmail(email));
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
         }
@@ -212,6 +213,11 @@ public class AuthService {
             // #84: don't confirm to the caller that this specific email has an account —
             // that's an enumeration oracle. Generic message; the /api/public/auth/ path
             // is also throttled to the strict AUTH rate-limit bucket.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
+        }
+        // One phone number, one account. Public endpoint: same generic answer as the email path.
+        if (phone != null && userRepository.existsByPhone(phone)) {
+            log.warn("Registration rejected — phone already in use");
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
         }
 
@@ -244,13 +250,19 @@ public class AuthService {
                 .passwordHash(passwordEncoder.encode(request.password()))
                 .firstName(blankToNull(request.firstName()))
                 .lastName(blankToNull(request.lastName()))
-                .phone(blankToNull(request.phone()))
+                .phone(phone)
                 .role(role)
                 .isActive(true)
                 .emailVerified(false)
                 .build();
 
-        user = userRepository.save(user);
+        try {
+            user = userRepository.save(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            // Two sign-ups with the same email/phone at once: the unique index decides. Same generic answer.
+            log.warn("Registration rejected — unique index (race) for [{}]", maskEmail(email));
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Registration could not be completed");
+        }
         // Every account is in the referral programme from the moment it exists, customer
         // or owner. Minting the code lazily meant a brand-new user opened the referral
         // screen and found nothing to share.
@@ -332,8 +344,11 @@ public class AuthService {
         String key = request.emailOrPhone() == null ? "" : request.emailOrPhone().trim();
         log.info("Login attempt for [{}]", maskEmail(key));
 
-        User user = userRepository.findByEmail(key.toLowerCase())
+        User user = userRepository.findByEmail(key.toLowerCase(java.util.Locale.ROOT))
                 .or(() -> userRepository.findByPhone(key))
+                .or(() -> key.contains("@") ? java.util.Optional.empty()
+                        : java.util.Optional.ofNullable(com.booksy.platform.identity.IdentityNormalizer.phone(key))
+                                .flatMap(userRepository::findByPhone))
                 .orElseThrow(() -> {
                     log.warn("Login failed — no account for [{}]", maskEmail(key));
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
@@ -391,7 +406,7 @@ public class AuthService {
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthResponse oauthLogin(OAuthIdentity id, String firstName, String lastName, String app) {
         String requestedApp = parseApp(app);
-        String email = id.email();
+        String email = com.booksy.platform.identity.IdentityNormalizer.email(id.email());
         log.info("OAuth {} sign-in for [{}]", id.provider(), maskEmail(email));
         User user = userRepository.findByEmail(email).orElse(null);
         if (user == null) {
@@ -644,13 +659,23 @@ public class AuthService {
         }
         if (firstName != null && !firstName.isBlank()) user.setFirstName(firstName.trim());
         if (lastName != null && !lastName.isBlank()) user.setLastName(lastName.trim());
-        if (phone != null) user.setPhone(phone.isBlank() ? null : phone.trim());
+        if (phone != null) {
+            String normalized = com.booksy.platform.identity.IdentityNormalizer.phone(phone);
+            if (normalized != null && userRepository.existsByPhoneAndIdNot(normalized, user.getId())) {
+                throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+            }
+            user.setPhone(normalized);
+        }
         if (preferredLocale != null) {
             user.setPreferredLocale(preferredLocale.isBlank()
                     ? null
                     : com.booksy.util.LocaleSupport.normalize(preferredLocale));
         }
-        user = userRepository.save(user);
+        try {
+            user = userRepository.saveAndFlush(user);
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+        }
         log.info("Profile updated for user [{}]", user.getId());
         return profileMap(user);
     }

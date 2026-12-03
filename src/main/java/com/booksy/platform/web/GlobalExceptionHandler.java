@@ -116,6 +116,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleConflict(DataIntegrityViolationException ex) {
+        // Race backstop for the one-account-per-email/phone rule: same coded 409 as the service checks.
+        String text = String.valueOf(ex.getMostSpecificCause().getMessage());
+        if (text.contains("uq_users_email_lower") || text.contains("users_email_key")) {
+            return handleCoded(com.booksy.platform.identity.IdentityNormalizer.emailTaken());
+        }
+        if (text.contains("uq_users_phone")) {
+            return handleCoded(com.booksy.platform.identity.IdentityNormalizer.phoneTaken());
+        }
         log.warn("409 data integrity violation", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "The request conflicts with the current state of the resource");

@@ -39,9 +39,9 @@ public class StaffAccountApiImpl implements StaffAccountApi {
     @Override
     @Transactional
     public long createStaffAccount(String email, String firstName, String lastName, String password, long businessId) {
-        String normalized = email.trim().toLowerCase();
+        String normalized = com.booksy.platform.identity.IdentityNormalizer.email(email);
         if (users.existsByEmail(normalized)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists");
+            throw com.booksy.platform.identity.IdentityNormalizer.emailTaken();
         }
         if (password == null || password.length() < 8) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at least 8 characters");
@@ -57,6 +57,10 @@ public class StaffAccountApiImpl implements StaffAccountApi {
                 .emailVerified(true)
                 .isActive(true)
                 .build();
-        return users.save(user).getId();
+        try {
+            return users.saveAndFlush(user).getId();
+        } catch (org.springframework.dao.DataIntegrityViolationException race) {
+            throw com.booksy.platform.identity.IdentityNormalizer.emailTaken();
+        }
     }
 }

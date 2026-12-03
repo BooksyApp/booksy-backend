@@ -301,7 +301,7 @@ public class PlatformSupportService {
      */
     @Transactional
     public void changeEmail(String actor, long userId, String email) {
-        String next = email == null ? null : email.trim().toLowerCase();
+        String next = com.booksy.platform.identity.IdentityNormalizer.email(email);
         if (next == null || !next.contains("@") || next.length() < 5) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That is not an email address");
         }
@@ -314,9 +314,13 @@ public class PlatformSupportService {
         Long taken = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM users WHERE LOWER(email) = ? AND id <> ?", Long.class, next, userId);
         if (taken != null && taken > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another account already uses that address");
+            throw com.booksy.platform.identity.IdentityNormalizer.emailTaken();
         }
-        jdbc.update("UPDATE users SET email = ?, updated_at = now() WHERE id = ?", next, userId);
+        try {
+            jdbc.update("UPDATE users SET email = ?, updated_at = now() WHERE id = ?", next, userId);
+        } catch (org.springframework.dao.DuplicateKeyException race) {
+            throw com.booksy.platform.identity.IdentityNormalizer.emailTaken();
+        }
         carryEmail("appointments", "client_email", current, next);
         carryEmail("sales", "client_email", current, next);
         carryEmail("gift_cards", "issued_to_email", current, next);
