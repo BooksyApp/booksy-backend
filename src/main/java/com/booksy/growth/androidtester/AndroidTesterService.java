@@ -37,12 +37,16 @@ public class AndroidTesterService {
     static final int PER_MINUTE = 10;
     static final String OPTIN_KEY = "app.android_optin_url";
     static final String STORE_KEY = "app.android_url";
+    static final String CUSTOMER_OPTIN_KEY = "app.customer_android_optin_url";
+    static final String CUSTOMER_STORE_KEY = "app.customer_android_url";
+    static final String BUSINESS = "BUSINESS";
+    static final String CUSTOMER = "CUSTOMER";
     private static final Set<String> SOURCES = Set.of("STAFF_INVITE", "OWNER", "OTHER");
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private static final String SELECT_ONE = "SELECT id, status, name, "
             + "(last_sent_at IS NULL OR last_sent_at < NOW() - INTERVAL '10 minutes') AS due "
-            + "FROM android_tester_requests WHERE lower(email) = ?";
+            + "FROM android_tester_requests WHERE lower(email) = ? AND app = ?";
 
     private final JdbcTemplate jdbc;
     private final PlatformMessageApi messages;
@@ -56,7 +60,25 @@ public class AndroidTesterService {
         this.messages = messages;
     }
 
-    public record RequestIn(String email, String name, String source) {}
+    /** {@code app}: BUSINESS (default) or CUSTOMER; anything else counts as BUSINESS. */
+    public record RequestIn(String email, String name, String source, String app) {}
+
+    static String appOf(String raw) {
+        return raw != null && raw.trim().equalsIgnoreCase(CUSTOMER) ? CUSTOMER : BUSINESS;
+    }
+
+    /** Opt-in link: the customer one when set, else the shared one (BUSINESS always uses the shared one). */
+    String optinFor(String app) {
+        if (CUSTOMER.equals(app)) {
+            String own = setting(CUSTOMER_OPTIN_KEY);
+            if (!own.isEmpty()) return own;
+        }
+        return setting(OPTIN_KEY);
+    }
+
+    String storeFor(String app) {
+        return setting(CUSTOMER.equals(app) ? CUSTOMER_STORE_KEY : STORE_KEY);
+    }
 
     // ---- public side -------------------------------------------------------------------------------------
 
@@ -69,18 +91,19 @@ public class AndroidTesterService {
             String name = clip(in.name(), 200);
             String source = in.source() == null ? "OTHER" : in.source().trim().toUpperCase(Locale.ROOT);
             if (!SOURCES.contains(source)) source = "OTHER";
-            String optin = setting(OPTIN_KEY);
+            String app = appOf(in.app());
+            String optin = optinFor(app);
             boolean auto = !optin.isEmpty();
 
-            List<Map<String, Object>> rows = jdbc.queryForList(SELECT_ONE, email);
+            List<Map<String, Object>> rows = jdbc.queryForList(SELECT_ONE, email, app);
             if (rows.isEmpty()) {
                 try {
                     if (auto) {
-                        jdbc.update("INSERT INTO android_tester_requests (email, name, source, status, added_at, last_sent_at) "
-                                + "VALUES (?, ?, ?, 'ADDED', NOW(), NOW())", email, name, source);
+                        jdbc.update("INSERT INTO android_tester_requests (email, name, source, app, status, added_at, last_sent_at) "
+                                + "VALUES (?, ?, ?, ?, 'ADDED', NOW(), NOW())", email, name, source, app);
                     } else {
-                        jdbc.update("INSERT INTO android_tester_requests (email, name, source, status) "
-                                + "VALUES (?, ?, ?, 'PENDING')", email, name, source);
+                        jdbc.update("INSERT INTO android_tester_requests (email, name, source, app, status) "
+                                + "VALUES (?, ?, ?, ?, 'PENDING')", email, name, source, app);
                     }
                 } catch (DuplicateKeyException race) {
                     return true; // a parallel request won; it sends the mail
@@ -93,7 +116,7 @@ public class AndroidTesterService {
             boolean added = "ADDED".equals(row.get("status"));
             boolean due = Boolean.TRUE.equals(row.get("due"));
             if (added && due) {
-                String link = auto ? optin : setting(STORE_KEY);
+                String link = auto ? optin : storeFor(app);
                 if (!link.isEmpty()) {
                     jdbc.update("UPDATE android_tester_requests SET last_sent_at = NOW() WHERE id = ?", id);
                     messages.sendAndroidTesterReady(email, name != null ? name : (String) row.get("name"), link);
@@ -118,14 +141,22 @@ public class AndroidTesterService {
 
     // ---- admin side --------------------------------------------------------------------------------------
 
-    public Map<String, Object> list(String status) {
+    public Map<String, Object> list(String status, String app) {
         String st = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         if (st != null && !st.equals("PENDING") && !st.equals("ADDED")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status: PENDING or ADDED");
         }
-        String sql = "SELECT id, email, name, source, status, created_at, added_at FROM android_tester_requests"
-                + (st == null ? "" : " WHERE status = ?") + " ORDER BY created_at DESC LIMIT 1000";
-        List<Map<String, Object>> rows = st == null ? jdbc.queryForList(sql) : jdbc.queryForList(sql, st);
+        String ap = app == null || app.isBlank() ? null : app.trim().toUpperCase(Locale.ROOT);
+        if (ap != null && !ap.equals(BUSINESS) && !ap.equals(CUSTOMER)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "app: BUSINESS or CUSTOMER");
+        }
+        List<String> where = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        if (st != null) { where.add("status = ?"); args.add(st); }
+        if (ap != null) { where.add("app = ?"); args.add(ap); }
+        String sql = "SELECT id, email, name, source, app, status, created_at, added_at FROM android_tester_requests"
+                + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where)) + " ORDER BY created_at DESC LIMIT 1000";
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, args.toArray());
         List<Map<String, Object>> items = new ArrayList<>();
         for (Map<String, Object> r : rows) {
             Map<String, Object> o = new LinkedHashMap<>();
@@ -133,6 +164,7 @@ public class AndroidTesterService {
             o.put("email", r.get("email"));
             o.put("name", r.get("name"));
             o.put("source", r.get("source"));
+            o.put("app", r.get("app"));
             o.put("status", r.get("status"));
             o.put("createdAt", iso(r.get("created_at")));
             o.put("addedAt", iso(r.get("added_at")));
@@ -141,7 +173,9 @@ public class AndroidTesterService {
         Map<String, Object> counts = new LinkedHashMap<>();
         counts.put("PENDING", 0L);
         counts.put("ADDED", 0L);
-        for (Map<String, Object> c : jdbc.queryForList("SELECT status, COUNT(*) AS n FROM android_tester_requests GROUP BY status")) {
+        for (Map<String, Object> c : ap == null
+                ? jdbc.queryForList("SELECT status, COUNT(*) AS n FROM android_tester_requests GROUP BY status")
+                : jdbc.queryForList("SELECT status, COUNT(*) AS n FROM android_tester_requests WHERE app = ? GROUP BY status", ap)) {
             counts.put(String.valueOf(c.get("status")), ((Number) c.get("n")).longValue());
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -153,7 +187,7 @@ public class AndroidTesterService {
     /** Admin added the email in Play Console: mark ADDED and send the install email. */
     public void markAdded(long id) {
         Map<String, Object> row = require(id);
-        String link = installLink();
+        String link = installLink(appOf((String) row.get("app")));
         jdbc.update("UPDATE android_tester_requests SET status = 'ADDED', added_at = COALESCE(added_at, NOW()), "
                 + "last_sent_at = NOW() WHERE id = ?", id);
         messages.sendAndroidTesterReady((String) row.get("email"), (String) row.get("name"), link);
@@ -164,7 +198,7 @@ public class AndroidTesterService {
         if (!"ADDED".equals(row.get("status"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Əvvəlcə əlavə edilmiş kimi işarələyin");
         }
-        String link = installLink();
+        String link = installLink(appOf((String) row.get("app")));
         jdbc.update("UPDATE android_tester_requests SET last_sent_at = NOW() WHERE id = ?", id);
         messages.sendAndroidTesterReady((String) row.get("email"), (String) row.get("name"), link);
     }
@@ -179,17 +213,20 @@ public class AndroidTesterService {
 
     private Map<String, Object> require(long id) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, email, name, status FROM android_tester_requests WHERE id = ?", id);
+                "SELECT id, email, name, status, app FROM android_tester_requests WHERE id = ?", id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tapılmadı");
         return rows.get(0);
     }
 
     /** The opt-in link when there is one, else the Play Store link; both empty is the admin's to fix. */
-    private String installLink() {
-        String optin = setting(OPTIN_KEY);
+    private String installLink(String app) {
+        String optin = optinFor(app);
         if (!optin.isEmpty()) return optin;
-        String store = setting(STORE_KEY);
-        if (store.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "app.android_url boşdur");
+        String store = storeFor(app);
+        if (store.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    (CUSTOMER.equals(app) ? CUSTOMER_STORE_KEY : STORE_KEY) + " boşdur");
+        }
         return store;
     }
 

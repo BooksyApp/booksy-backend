@@ -37,6 +37,9 @@ public class ClientService {
     private final BusinessClientDirectory businessClients;  // #153
     private final IdempotencyGuard idempotency;             // #160
     private final com.booksy.invitation.api.InvitationApi invitations;  // #55
+    // Optional so a bare ClientService (tests) still builds.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.notification.api.PlatformMessageApi platformMessages;
 
     public ClientService(JdbcTemplate jdbc, BusinessClientDirectory businessClients, IdempotencyGuard idempotency,
                          com.booksy.invitation.api.InvitationApi invitations) {
@@ -108,6 +111,10 @@ public class ClientService {
                         (long) businessId, email, (firstName.trim() + " " + (lastName == null ? "" : lastName)).trim(), null);
                 log.info("Client id={} invite requested, invitationId={}", clientId, invitationId);
             }
+            // sendInvite wins over the older sendInvitation; neither given = invite (when there is an email).
+            Boolean wantInvite = req.sendInvite() != null ? req.sendInvite()
+                    : req.sendInvitation() != null ? req.sendInvitation() : Boolean.TRUE;
+            if (wantInvite) inviteToBooqi(clientId, businessId, firstName.trim(), lastName, email);
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM clients WHERE id = ?", clientId);
             return rows.isEmpty()
                     ? buildMinimalClient(clientId, businessId, firstName, lastName, email, phone)
@@ -123,6 +130,32 @@ public class ClientService {
             // breaking every later reference to that id.
             log.error("Failed to create client for business {}", businessId, e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to create client");
+        }
+    }
+
+    /**
+     * A salon added a client with an email: invite them to register as a booqi customer. Skipped when the address
+     * already has an account or this client was invited in the last 7 days. Never throws: the client is saved.
+     */
+    void inviteToBooqi(long clientId, int businessId, String firstName, String lastName, String email) {
+        try {
+            if (platformMessages == null || email == null || email.isBlank()) return;
+            String e = email.trim();
+            if (!e.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) return;
+            Boolean hasAccount = jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?))", Boolean.class, e);
+            if (Boolean.TRUE.equals(hasAccount)) return;
+            int claimed = jdbc.update("UPDATE clients SET invite_sent_at = NOW() WHERE id = ? "
+                    + "AND (invite_sent_at IS NULL OR invite_sent_at < NOW() - INTERVAL '7 days')", clientId);
+            if (claimed == 0) return;
+            List<String> n = jdbc.queryForList("SELECT name FROM businesses WHERE id = ?", String.class, businessId);
+            String salon = n.isEmpty() || n.get(0) == null ? "booqi" : n.get(0);
+            String full = (firstName + " " + (lastName == null ? "" : lastName)).trim();
+            if (!platformMessages.sendClientInvite(e, full, salon, (long) businessId)) {
+                jdbc.update("UPDATE clients SET invite_sent_at = NULL WHERE id = ?", clientId);
+            }
+        } catch (Exception ex) {
+            log.warn("Client invite email failed for client {}: {}", clientId, ex.toString());
         }
     }
 

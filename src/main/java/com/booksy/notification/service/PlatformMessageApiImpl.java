@@ -132,6 +132,13 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendClientInvite(String email, String clientName, String salonName, Long businessId) {
+        if (!deliverable(email)) return false;
+        return queue(email, "CLIENT_INVITE",
+                () -> templates.renderClientInvite(email.trim(), clientName, salonName, businessId));
+    }
+
+    @Override
     public boolean sendAndroidTesterReady(String email, String name, String link) {
         if (!deliverable(email)) return false;
         return queue(email, "ANDROID_TESTER_READY", () -> templates.renderAndroidTesterReady(email.trim(), name, link));

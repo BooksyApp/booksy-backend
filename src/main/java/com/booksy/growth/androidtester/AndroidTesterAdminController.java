@@ -26,8 +26,9 @@ public class AndroidTesterAdminController {
     }
 
     @GetMapping
-    public Map<String, Object> list(@RequestParam(required = false) String status) {
-        return service.list(status);
+    public Map<String, Object> list(@RequestParam(required = false) String status,
+            @RequestParam(required = false) String app) {
+        return service.list(status, app);
     }
 
     @PostMapping("/{id}/added")

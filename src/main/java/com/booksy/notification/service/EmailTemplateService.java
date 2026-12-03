@@ -1113,6 +1113,35 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /**
+     * A salon added this person as a client: "register on booqi" (sign-up prefilled with the email) and the customer
+     * phone apps. iOS opens the store; Android goes through the customer site's request page (closed test).
+     */
+    public Rendered renderClientInvite(String email, String clientName, String salonName, Long businessId) {
+        String lang = accountLang(email, businessId, "az");
+        String salon = salonName == null || salonName.isBlank() ? "booqi" : salonName.trim();
+        String enc = java.net.URLEncoder.encode(email == null ? "" : email.trim(), java.nio.charset.StandardCharsets.UTF_8);
+        String register = base() + "/signin?mode=register&email=" + enc;
+        String subject = m(lang, "email.clientinvite.subject", salon);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.clientinvite.preheader", salon), logoUrl())
+                .kicker(m(lang, "email.clientinvite.eyebrow"))
+                .hero(m(lang, "email.clientinvite.headline", salon), named(lang, "email.clientinvite.lead", firstName(clientName), salon))
+                .button(m(lang, "email.clientinvite.button"), register)
+                .fallbackLink(mf(lang, true, "email.button.fallback"), register);
+        String ios = setting("app.customer_ios_url");
+        String android = base().isEmpty() ? "" : base() + "/android-test?email=" + enc + "&app=customer";
+        if (!ios.isEmpty() || !android.isEmpty()) {
+            doc.paragraph(m(lang, "email.invite.apps.title"));
+            if (!ios.isEmpty()) doc.button(m(lang, "email.invite.apps.ios"), ios);
+            if (!android.isEmpty()) {
+                doc.button(m(lang, "email.invite.apps.android"), android);
+                doc.paragraph(m(lang, "email.invite.apps.androidnote"));
+            }
+        }
+        doc.footer(footer(lang, "email.footer.account", null, false, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     /** Staff invite: "Phone app" section. iOS opens the store; Android goes through the hub's request page (closed test). */
     private void appendPhoneApps(EmailHtml.Doc doc, String lang, String email) {
         String ios = setting("app.ios_url");
