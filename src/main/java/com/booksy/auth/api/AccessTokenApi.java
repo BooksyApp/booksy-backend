@@ -15,8 +15,20 @@ public interface AccessTokenApi {
      *
      * @return the token and what it carries, or null when no such account exists
      */
-    IssuedToken issueFor(String email);
+    default IssuedToken issueFor(String email) {
+        return issueFor(email, null);
+    }
+
+    /**
+     * MULTI-ROLE: as {@link #issueFor(String)} for an explicit context. {@code app} is {@code web}, {@code hub} or
+     * {@code admin}; null means the account's own app. The role and salon in the answer are that context's legacy ones.
+     */
+    IssuedToken issueFor(String email, String app);
 
     /** What was minted, so the caller can record and route it without parsing the JWT. */
-    record IssuedToken(String token, String email, String role, Long userId, Long businessId) {}
+    record IssuedToken(String token, String email, String role, Long userId, Long businessId, String app) {
+        public IssuedToken(String token, String email, String role, Long userId, Long businessId) {
+            this(token, email, role, userId, businessId, null);
+        }
+    }
 }

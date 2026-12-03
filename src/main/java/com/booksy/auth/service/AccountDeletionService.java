@@ -90,20 +90,20 @@ public class AccountDeletionService {
         List<Long> billingOpen = new ArrayList<>();
         List<Long> closedIds = new ArrayList<>();
 
-        if (!"CUSTOMER".equals(role)) {
-            // Salons first, while the owner is still the owner: off the marketplace and no new
-            // bookings, then the bookings already made, then the team's way in.
-            for (BusinessClosureApi.OwnedBusiness b : businesses.ownedBy(id)) {
-                if (!businesses.closeByOwner(b.id(), CLOSED_REASON)) continue;
-                closed++;
-                closedIds.add(b.id());
-                cancelled += bookings.cancelUpcomingForClosedSalon(b.id(), CLOSED_REASON);
-                teamLogins.unlinkBusiness(b.id());
-                if (subscriptions.willStillCharge(b.id())) billingOpen.add(b.id());
-            }
-            // Their own seats on any team, including another owner's salon.
-            teamLogins.unlinkUser(id);
+        // MULTI-ROLE: one account is one deletion, whatever it was. The role label no longer says what it owns (a
+        // customer-born account may own a salon or sit on a team), so this reads the memberships themselves.
+        // Salons first, while the owner is still the owner: off the marketplace and no new
+        // bookings, then the bookings already made, then the team's way in.
+        for (BusinessClosureApi.OwnedBusiness b : businesses.ownedBy(id)) {
+            if (!businesses.closeByOwner(b.id(), CLOSED_REASON)) continue;
+            closed++;
+            closedIds.add(b.id());
+            cancelled += bookings.cancelUpcomingForClosedSalon(b.id(), CLOSED_REASON);
+            teamLogins.unlinkBusiness(b.id());
+            if (subscriptions.willStillCharge(b.id())) billingOpen.add(b.id());
         }
+        // Their own seats on any team, including another owner's salon.
+        teamLogins.unlinkUser(id);
 
         anonymise(user);
 

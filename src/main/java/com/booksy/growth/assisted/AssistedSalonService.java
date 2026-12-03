@@ -95,7 +95,9 @@ public class AssistedSalonService implements PasswordSetListener {
             + "a.owner_name, a.owner_email, a.service_template, a.created_by_email, a.created_at, a.invite_sent_at, "
             + "a.invite_count, a.invite_queued, (a.needs_name AND b.name = a.placeholder_name) AS needs_name_now, a.token_expires_at, a.claimed_at, a.revoked_at, "
             + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id) AS service_count, "
+            + "a.existing_account, "
             + "CASE WHEN a.claimed_at IS NOT NULL THEN 'claimed' WHEN a.revoked_at IS NOT NULL THEN 'revoked' "
+            + "WHEN a.existing_account THEN 'invited' "
             + "WHEN a.token_expires_at IS NULL OR a.token_expires_at < ? THEN 'expired' ELSE 'invited' END AS status "
             + "FROM assisted_salons a JOIN businesses b ON b.id = a.business_id ";
 
@@ -160,25 +162,42 @@ public class AssistedSalonService implements PasswordSetListener {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Saatda ən çox " + CREATES_PER_HOUR + " salon yaratmaq olar");
         }
 
-        // Idempotent on the owner's address: an existing account (any kind, even closed) is refused, never merged.
-        Integer taken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email) = ?", Integer.class, email);
-        if (taken != null && taken > 0) throw exists(email);
-        if (phone != null) {
-            Integer phoneTaken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = ?", Integer.class, phone);
-            if (phoneTaken != null && phoneTaken > 0) throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
-        }
-
-        String[] parts = ownerName.split("\\s+", 2);
+        // MULTI-ROLE: an address that already has a live booqi account (a customer, or a team member) gets the salon
+        // attached to THAT account: the owner signs in with their own password and nothing is reset. A closed or
+        // back-office account is still refused, and a brand-new address creates the account as before.
+        List<Map<String, Object>> found = jdbc.queryForList(
+                "SELECT id, role, is_active, deleted_at, first_name, last_name FROM users WHERE LOWER(email) = ?", email);
+        boolean existingAccount = !found.isEmpty();
         long ownerId;
-        try {
-            ownerId = jdbc.queryForObject("INSERT INTO users (email, password_hash, first_name, last_name, phone, role, is_active, "
-                    + "email_verified, preferred_locale) VALUES (?, ?, ?, ?, ?, 'BUSINESS_OWNER', TRUE, FALSE, 'az') RETURNING id",
-                    Long.class, email, encoder.encode(randomToken()), parts[0], parts.length > 1 ? parts[1] : null, phone);
-        } catch (DuplicateKeyException race) {
-            if (String.valueOf(race.getMostSpecificCause().getMessage()).contains("uq_users_phone")) {
-                throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+        if (existingAccount) {
+            Map<String, Object> u = found.get(0);
+            if (u.get("deleted_at") != null || !Boolean.TRUE.equals(u.get("is_active")) || "ADMIN".equals(u.get("role"))) {
+                throw exists(email);
             }
-            throw exists(email);
+            ownerId = ((Number) u.get("id")).longValue();
+            Integer already = jdbc.queryForObject("SELECT COUNT(*) FROM assisted_salons WHERE owner_user_id = ?", Integer.class, ownerId);
+            if (already != null && already > 0) throw exists(email);
+            if (req.ownerName() == null || req.ownerName().isBlank()) {
+                String known = ((u.get("first_name") == null ? "" : u.get("first_name") + " ")
+                        + (u.get("last_name") == null ? "" : u.get("last_name"))).trim();
+                if (!known.isEmpty()) ownerName = known;
+            }
+        } else {
+            if (phone != null) {
+                Integer phoneTaken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = ?", Integer.class, phone);
+                if (phoneTaken != null && phoneTaken > 0) throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+            }
+            String[] parts = ownerName.split("\\s+", 2);
+            try {
+                ownerId = jdbc.queryForObject("INSERT INTO users (email, password_hash, first_name, last_name, phone, role, is_active, "
+                        + "email_verified, preferred_locale) VALUES (?, ?, ?, ?, ?, 'BUSINESS_OWNER', TRUE, FALSE, 'az') RETURNING id",
+                        Long.class, email, encoder.encode(randomToken()), parts[0], parts.length > 1 ? parts[1] : null, phone);
+            } catch (DuplicateKeyException race) {
+                if (String.valueOf(race.getMostSpecificCause().getMessage()).contains("uq_users_phone")) {
+                    throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+                }
+                throw exists(email);
+            }
         }
 
         String addressText = address != null ? address : district;
@@ -191,7 +210,7 @@ public class AssistedSalonService implements PasswordSetListener {
                 pin == null ? null : pin[0], pin == null ? null : pin[1],
                 "assisted:" + actorEmail);
         com.booksy.platform.category.BusinessCategoryLinks.linkPrimaryByName(jdbc, bid, categoryOf(req.serviceTemplate()));
-        jdbc.update("UPDATE users SET business_id = ? WHERE id = ?", bid, ownerId);
+        jdbc.update("UPDATE users SET business_id = ? WHERE id = ? AND (business_id IS NULL OR ?)", bid, ownerId, !existingAccount);
 
         long staffId = jdbc.queryForObject("INSERT INTO staff (business_id, name, email, phone, position, role, user_id, is_active, visible) "
                 + "VALUES (?, ?, ?, ?, 'Sahib', 'OWNER', ?, TRUE, FALSE) RETURNING id", Long.class, bid, ownerName, email, phone, ownerId);
@@ -214,14 +233,21 @@ public class AssistedSalonService implements PasswordSetListener {
         }
 
         jdbc.update("INSERT INTO assisted_salons (business_id, owner_user_id, owner_email, owner_name, service_template, "
-                + "created_by_user_id, created_by_email, needs_name, placeholder_name) VALUES (?,?,?,?,?,?,?,?,?)", bid, ownerId, email, ownerName,
+                + "created_by_user_id, created_by_email, needs_name, placeholder_name, existing_account) VALUES (?,?,?,?,?,?,?,?,?,?)", bid, ownerId, email, ownerName,
                 req.serviceTemplate() == null || req.serviceTemplate().isBlank() ? "custom" : req.serviceTemplate().trim().toLowerCase(Locale.ROOT),
-                actorUserId, actorEmail, needsName, needsName ? salon : null);
+                actorUserId, actorEmail, needsName, needsName ? salon : null, existingAccount);
 
-        String token = issueToken(bid, ownerId);
         audit.record(bid, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/admin/assisted-salons", 201,
-                trim("Assisted salon created by " + actorEmail + " for " + email, 250));
-        sendInvite(bid, token);   // only queues the mail row; delivery waits for the commit
+                trim("Assisted salon created by " + actorEmail + " for " + email + (existingAccount ? " (existing account)" : ""), 250));
+        if (existingAccount) {
+            // No token and no set-password link: that link would reset the password of an account that already has one.
+            // The salon is attached; the owner just signs in to the salon app with their booqi account (the claim
+            // happens at that first sign-in). The admin passes this on (item.existingAccount = true).
+            log.info("Assisted salon {} attached to existing account {}", bid, ownerId);
+        } else {
+            String token = issueToken(bid, ownerId);
+            sendInvite(bid, token);   // only queues the mail row; delivery waits for the commit
+        }
         return item(bid);
     }
 
@@ -231,6 +257,10 @@ public class AssistedSalonService implements PasswordSetListener {
     public Map<String, Object> resend(long businessId, String actorEmail, Long actorUserId) {
         Map<String, Object> a = row(businessId);
         if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        if (Boolean.TRUE.equals(a.get("existing_account"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Sahibin booqi hesabı artıq var: şifrə linki göndərilmir. Ona öz hesabı ilə daxil olmasını deyin.");
+        }
         int sent = a.get("invite_count") == null ? 0 : ((Number) a.get("invite_count")).intValue();
         if (sent >= MAX_INVITES) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Dəvət limiti dolub (" + MAX_INVITES + ")");
         Object at = a.get("invite_sent_at");
@@ -255,7 +285,10 @@ public class AssistedSalonService implements PasswordSetListener {
         retire((String) a.get("token_hash"));
         jdbc.update("UPDATE assisted_salons SET revoked_at = now(), revoked_by_email = ? WHERE business_id = ?", actorEmail, businessId);
         // The account has no password anyone knows; closing it also shuts the "forgot password" side door.
-        jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", ((Number) a.get("owner_user_id")).longValue());
+        // An owner who already had a booqi account keeps it: only the salon is taken away.
+        if (!Boolean.TRUE.equals(a.get("existing_account"))) {
+            jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", ((Number) a.get("owner_user_id")).longValue());
+        }
         // A revoked salon is not shown to customers (the admin's own suspension switch, with a marker reason).
         jdbc.update("UPDATE businesses SET suspended_at = now(), suspended_reason = ? WHERE id = ? AND suspended_at IS NULL",
                 REVOKED_REASON, businessId);
@@ -280,6 +313,21 @@ public class AssistedSalonService implements PasswordSetListener {
             audit.record(bid, userId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/public/auth/password/reset", 200,
                     "Assisted salon claimed by its owner");
             log.info("Assisted salon {} claimed by owner user {}", bid, userId);
+        }
+    }
+
+    /** The owner of a salon attached to an account that already existed signed in to the salon panel: it is theirs. */
+    @Override
+    @Transactional
+    public void onHubSignIn(long userId) {
+        List<Long> open = jdbc.queryForList("SELECT business_id FROM assisted_salons WHERE owner_user_id = ? "
+                + "AND claimed_at IS NULL AND revoked_at IS NULL AND existing_account", Long.class, userId);
+        for (Long bid : open) {
+            jdbc.update("UPDATE assisted_salons SET claimed_at = now() WHERE business_id = ?", bid);
+            jdbc.update("UPDATE businesses SET online_booking_enabled = TRUE WHERE id = ?", bid);
+            audit.record(bid, userId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/auth/login", 200,
+                    "Assisted salon claimed by its owner at first sign-in (existing account)");
+            log.info("Assisted salon {} claimed at first sign-in by existing account {}", bid, userId);
         }
     }
 
@@ -402,6 +450,7 @@ public class AssistedSalonService implements PasswordSetListener {
         m.put("inviteCount", r.get("invite_count"));
         m.put("inviteQueued", Boolean.TRUE.equals(r.get("invite_queued")));
         m.put("expiresAt", r.get("token_expires_at"));
+        m.put("existingAccount", Boolean.TRUE.equals(r.get("existing_account")));
         m.put("claimedAt", r.get("claimed_at"));
         m.put("revokedAt", r.get("revoked_at"));
         Object code = r.get("public_code");

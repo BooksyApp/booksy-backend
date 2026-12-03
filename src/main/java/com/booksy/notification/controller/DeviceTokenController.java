@@ -36,7 +36,8 @@ public class DeviceTokenController {
     }
 
     @PostMapping
-    public ResponseEntity<DeviceToken> register(Authentication auth, @Valid @RequestBody DeviceTokenRequest req) {
+    public ResponseEntity<DeviceToken> register(Authentication auth, @Valid @RequestBody DeviceTokenRequest req,
+                                                @RequestHeader(value = "X-User-App", required = false) String tokenApp) {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         // A browser subscription is JSON that names the push service to call: only real ones are kept.
         if ("WEB".equals(req.platform()) && !WebPushService.validSubscription(req.token())) {
@@ -47,10 +48,21 @@ public class DeviceTokenController {
         entry.setOwnerEmail(auth.getName());
         entry.setToken(req.token());
         entry.setPlatform(req.platform());
-        entry.setApp(req.app() == null || req.app().isBlank() ? "BUSINESS" : req.app());
+        entry.setApp(appOf(req.app(), tokenApp));
         entry.setActive(true);
         entry.setLastSeenAt(LocalDateTime.now());
         return ResponseEntity.status(HttpStatus.CREATED).body(repository.save(entry));
+    }
+
+    /**
+     * Which app owns this device. The client's own marker wins; without one the signed-in context decides (a customer
+     * session = the customer app, a salon-panel session = the Business app), so one account that is both a customer and
+     * salon staff never has its customer phone treated as a salon device. No marker and no context: the Business app,
+     * as before.
+     */
+    public static String appOf(String sent, String tokenApp) {
+        if (sent != null && !sent.isBlank()) return sent;
+        return "web".equals(tokenApp) ? "CUSTOMER" : "BUSINESS";
     }
 
     @DeleteMapping

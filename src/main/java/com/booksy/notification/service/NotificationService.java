@@ -662,6 +662,7 @@ public class NotificationService {
     private void pushToDevices(String recipientEmail, String title, String body) {
         if (recipientEmail == null || recipientEmail.isBlank()) return;
         for (var device : deviceTokenRepository.findByOwnerEmailAndActiveTrue(recipientEmail)) {
+            if ("BUSINESS".equals(device.getApp())) continue;   // a client's push is for their customer devices only
             pushSender.send(device.getToken(), title, body);
         }
     }

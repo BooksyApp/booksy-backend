@@ -33,7 +33,7 @@ class OAuthLoginTest {
         AuthService auth = new AuthService(users, refresh, jwt, enc, blocklist,
                 mock(AccessTokenDenylist.class), mock(com.booksy.business.api.BusinessProvisioningApi.class));
         when(enc.encode(any())).thenReturn("hash");
-        when(jwt.generateAccessToken(any(), any(), any(), any())).thenReturn("access");
+        when(jwt.generateAccessToken(any(), any(), any(), any(), any())).thenReturn("access");
         when(jwt.generateRefreshTokenValue()).thenReturn("refresh");
         when(jwt.getRefreshExpirationMs()).thenReturn(3_600_000L);
 

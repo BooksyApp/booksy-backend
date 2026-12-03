@@ -68,8 +68,9 @@ class AccountDeletionServiceTest {
     }
 
     @Test
-    void customerIsAnonymisedAndTouchesNoSalon() {
+    void customerWithNoSalonIsAnonymisedAndTouchesNoSalon() {
         User u = user(1L, "c@example.com", "CUSTOMER");
+        when(businesses.ownedBy(1L)).thenReturn(List.of());
 
         AccountDeletionService.Result r = service.deleteAccount("c@example.com", "right");
 
@@ -77,7 +78,26 @@ class AccountDeletionServiceTest {
         assertAnonymised(u);
         verify(jdbc).update("DELETE FROM device_tokens WHERE owner_email = ?", "c@example.com");
         verify(refreshTokens).deleteByUserId(1L);
-        verifyNoInteractions(businesses, bookings, teamLogins, subscriptions);
+        verify(businesses, never()).closeByOwner(anyLong(), anyString());
+        verifyNoInteractions(bookings, subscriptions);
+    }
+
+    /** MULTI-ROLE regression 8: the role label is CUSTOMER but the account owns a salon and sits on a team. */
+    @Test
+    void customerBornOwnerAndStaffClosesSalonsUnlinksSeatsAndAnonymisesOnce() {
+        User u = user(7L, "dual@example.com", "CUSTOMER");
+        when(businesses.ownedBy(7L)).thenReturn(List.of(new BusinessClosureApi.OwnedBusiness(20L, "Mine")));
+        when(businesses.closeByOwner(20L, AccountDeletionService.CLOSED_REASON)).thenReturn(true);
+        when(bookings.cancelUpcomingForClosedSalon(20L, AccountDeletionService.CLOSED_REASON)).thenReturn(2);
+
+        AccountDeletionService.Result r = service.deleteAccount("dual@example.com", "right");
+
+        assertThat(r.businessesClosed()).isEqualTo(1);
+        assertThat(r.appointmentsCancelled()).isEqualTo(2);
+        verify(teamLogins).unlinkBusiness(20L);
+        verify(teamLogins).unlinkUser(7L);
+        assertAnonymised(u);
+        verify(refreshTokens).deleteByUserId(7L);
     }
 
     @Test

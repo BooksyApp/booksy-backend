@@ -1,14 +1,15 @@
 package com.booksy.auth.model;
 
+import java.time.LocalDateTime;
+
 import jakarta.persistence.*;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-import lombok.NoArgsConstructor;
-
-import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "refresh_tokens")
@@ -41,6 +42,10 @@ public class RefreshToken {
     // replay — the whole family is then revoked.
     @Column(name = "used_at")
     private LocalDateTime usedAt;
+
+    // MULTI-ROLE: the app this token family was issued for (web | hub | admin); null = a row from before V450.
+    @Column(name = "app", length = 8)
+    private String app;
 
     @PrePersist
     protected void onCreate() {

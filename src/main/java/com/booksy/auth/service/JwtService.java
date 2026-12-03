@@ -43,11 +43,18 @@ public class JwtService {
      * Claims include "role", "userId", and "businessId" as expected by all downstream services.
      */
     public String generateAccessToken(String email, String role, Long userId, Long businessId) {
+        return generateAccessToken(email, com.booksy.platform.security.AppAudience.forRole(role), role, userId, businessId);
+    }
+
+    /**
+     * MULTI-ROLE: the app (web | hub | admin) is chosen by the caller (the context being signed in to), and
+     * {@code role} is the legacy role claim for that context, kept so installed apps read the same shape.
+     */
+    public String generateAccessToken(String email, String app, String role, Long userId, Long businessId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtExpirationMs);
 
         // ISO: the app this token is for (web | hub | admin) sits next to the API audience.
-        String app = com.booksy.platform.security.AppAudience.forRole(role);
         var aud = Jwts.builder().issuer(issuer).audience().add(audience);
         if (app != null) aud.add(app);
         String token = aud.and()
