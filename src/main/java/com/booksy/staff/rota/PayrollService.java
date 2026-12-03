@@ -158,6 +158,27 @@ public class PayrollService {
     }
 
     /**
+     * Throws a draft away (hard delete, lines included). Only a DRAFT: approved and paid runs are
+     * payslips and stay. A draft holds nothing — advances are only settled (repaid) on approval,
+     * and tips and commission are only marked paid then — so deleting one leaves every advance
+     * outstanding and available to the next run, with nothing to release.
+     */
+    @Transactional
+    public void deleteDraft(long businessId, long runId) {
+        Map<String, Object> run = get(businessId, runId);
+        if (!"DRAFT".equals(String.valueOf(run.get("status")))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yalnız qaralama silinə bilər");
+        }
+        jdbc.update("DELETE FROM payroll_lines WHERE run_id = ?", runId);
+        int rows = jdbc.update("DELETE FROM payroll_runs WHERE id = ? AND business_id = ? AND status = 'DRAFT'",
+                runId, businessId);
+        if (rows == 0) {
+            // Approved between the read and the delete.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yalnız qaralama silinə bilər");
+        }
+    }
+
+    /**
      * Sign it off. Settles the tips it counted in the same transaction, so the same money
      * cannot be paid again by the tips screen next week.
      */

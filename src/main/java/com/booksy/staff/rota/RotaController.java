@@ -152,6 +152,12 @@ public class RotaController {
         return payroll.build(businessId, from, to);
     }
 
+    /** Deletes a DRAFT run (409 once approved or paid). Needs payroll.run (any non-read /payroll/** write). */
+    @DeleteMapping("/payroll/{runId}")
+    public void deletePayrollDraft(@PathVariable long businessId, @PathVariable @IdOf(PublicIdKind.PAYROLL_RUN) long runId) {
+        payroll.deleteDraft(businessId, runId);
+    }
+
     @PutMapping("/payroll/{runId}/lines/{lineId}")
     // Returns the whole run (like approve/paid), so its own id is a run id and its lines nest.
     @IdsOut(value = PublicIdKind.PAYROLL_RUN, nested = {@IdsOut.Nest(key = "lines", kind = PublicIdKind.PAYROLL_LINE)})

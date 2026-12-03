@@ -92,6 +92,29 @@ class PayrollAdvancesTest {
     }
 
     @Test
+    void deletingADraftRemovesItAndLeavesAdvancesOutstandingButApprovedOrPaidRunsAreRefused() {
+        payroll.addAdvance(SALON, staff, new java.math.BigDecimal("300"), FROM.plusDays(3), null);
+        long draft = ((Number) payroll.build(SALON, FROM, TO).get("id")).longValue();
+
+        payroll.deleteDraft(SALON, draft);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payroll_runs WHERE id = ?", Integer.class, draft)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payroll_lines WHERE run_id = ?", Integer.class, draft)).isZero();
+        // nothing was settled by the draft: the advance is whole again for the next run
+        assertThat(payroll.advances(SALON, staff)).extracting(a -> n(a.get("outstanding"))).containsExactly(300.0);
+        assertThat(n(payroll.build(SALON, FROM, TO).get("total_amount"))).isEqualTo(700.0);
+
+        long run = ((Number) jdbc.queryForObject("SELECT id FROM payroll_runs WHERE business_id = ?", Long.class, SALON)).longValue();
+        payroll.approve(SALON, run, null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> payroll.deleteDraft(SALON, run))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        payroll.markPaid(SALON, run, TO, "cash");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> payroll.deleteDraft(SALON, run))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+    }
+
+    @Test
     void anAdvanceThatWasPartlyTakenCannotBeDeletedAndAnotherSalonsStaffIsRefused() {
         payroll.addAdvance(SALON, staff, new java.math.BigDecimal("100"), FROM, null);
         long id = ((Number) payroll.advances(SALON, staff).get(0).get("id")).longValue();
