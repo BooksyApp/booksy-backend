@@ -732,7 +732,9 @@ public class PlatformAdminService {
             created = true;
         } else {
             String role = String.valueOf(existing.get(0).get("role"));
-            if (!"ADMIN".equals(role) && !"CUSTOMER".equals(role)) {
+            // MULTI-ROLE: the role label is legacy; a customer-born account may own a salon or sit on a team.
+            if (!"ADMIN".equals(role) && (!"CUSTOMER".equals(role)
+                    || hasSalonMembership(((Number) existing.get(0).get("id")).longValue(), address))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "That address belongs to a salon account; use another one");
             }
             jdbc.update("UPDATE users SET role = 'ADMIN', admin_level = ? WHERE LOWER(email) = ?", l, address);
@@ -756,6 +758,9 @@ public class PlatformAdminService {
         if (!isAdmin && emails.get(0).equalsIgnoreCase(actor)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You cannot remove your own access");
         }
+        if (isAdmin && hasSalonMembership(userId, emails.get(0))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That account owns or works at a salon; use another address");
+        }
         if (!isAdmin) {
             Integer left = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND id <> ?", Integer.class, userId);
@@ -765,6 +770,15 @@ public class PlatformAdminService {
         }
         jdbc.update("UPDATE users SET role = ? WHERE id = ?", isAdmin ? "ADMIN" : "CUSTOMER", userId);
         audit(actor, isAdmin ? "admin.grant" : "admin.revoke", "user", String.valueOf(userId), emails.get(0));
+    }
+
+    /** Owns a salon, is on a team, or has an open team invitation: not an account that can become a back-office one. */
+    private boolean hasSalonMembership(long userId, String email) {
+        Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM businesses WHERE owner_id = ?) "
+                + "+ (SELECT COUNT(*) FROM staff WHERE user_id = ? AND is_active = TRUE) "
+                + "+ (SELECT COUNT(*) FROM staff_invites i WHERE LOWER(i.email) = LOWER(?) AND i.accepted_at IS NULL "
+                + "AND i.revoked_at IS NULL AND i.expires_at > NOW())", Integer.class, userId, userId, email);
+        return n != null && n > 0;
     }
 
     // ----- audit -----
