@@ -371,7 +371,7 @@ public class PlatformAdminService {
                 }
             }
             // Store links are opened by the apps' "update" button: https only, never javascript:.
-            if (key.equals("app.ios_url") || key.equals("app.android_url")) {
+            if (key.equals("app.ios_url") || key.equals("app.android_url") || key.equals("app.android_optin_url")) {
                 value = value.trim();
                 if (!value.isEmpty() && !value.matches("^https://[^\\s<>\"']+$")) {
                     throw new org.springframework.web.server.ResponseStatusException(

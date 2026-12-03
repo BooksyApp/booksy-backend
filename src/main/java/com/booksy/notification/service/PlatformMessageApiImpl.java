@@ -132,6 +132,12 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendAndroidTesterReady(String email, String name, String link) {
+        if (!deliverable(email)) return false;
+        return queue(email, "ANDROID_TESTER_READY", () -> templates.renderAndroidTesterReady(email.trim(), name, link));
+    }
+
+    @Override
     public boolean sendLowStockDigest(String ownerEmail, Long businessId, String salonName, List<String> products) {
         if (!deliverable(ownerEmail) || products == null || products.isEmpty()) return false;
         return queue(ownerEmail, "LOW_STOCK_DIGEST",

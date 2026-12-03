@@ -52,6 +52,8 @@ public final class PublicRoutes {
                      || path.equals("/api/public/salon-interest")
                      // Salon acquisition funnel: anonymous app/landing steps (whitelisted, capped, no PII).
                      || path.equals("/api/public/funnel/events")
+                     // Android closed test: anonymous tester request.
+                     || path.equals("/api/public/android-tester")
                      || (path.startsWith("/api/public/support/tickets/") && path.endsWith("/replies"))
                      // A team member setting up the account a salon invited them to.
                      || (path.startsWith("/api/public/staff-invites/") && path.endsWith("/accept"))

@@ -1107,8 +1107,39 @@ public class EmailTemplateService {
                 .hero(m(lang, "email.invite.headline", salonName), named(lang, "email.invite.lead", first))
                 .button(m(lang, "email.invite.button"), link)
                 .paragraph(m(lang, "email.invite.expiry", ttlDays))
+                .fallbackLink(mf(lang, true, "email.button.fallback"), link);
+        appendPhoneApps(doc, lang, email);
+        doc.footer(footer(lang, "email.footer.staff", salonName, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
+    /** Staff invite: "Phone app" section. iOS opens the store; Android goes through the hub's request page (closed test). */
+    private void appendPhoneApps(EmailHtml.Doc doc, String lang, String email) {
+        String ios = setting("app.ios_url");
+        String hub = hubUrl == null ? "" : hubUrl.replaceAll("/+$", "");
+        String android = hub.isEmpty() ? "" : hub + "/android-test?email="
+                + java.net.URLEncoder.encode(email == null ? "" : email.trim(), java.nio.charset.StandardCharsets.UTF_8)
+                + "&src=staff";
+        if (ios.isEmpty() && android.isEmpty()) return;
+        doc.paragraph(m(lang, "email.invite.apps.title"));
+        if (!ios.isEmpty()) doc.button(m(lang, "email.invite.apps.ios"), ios);
+        if (!android.isEmpty()) {
+            doc.button(m(lang, "email.invite.apps.android"), android);
+            doc.paragraph(m(lang, "email.invite.apps.androidnote"));
+        }
+    }
+
+    /** Android closed test: the opt-in (or install) link, one button. */
+    public Rendered renderAndroidTesterReady(String email, String name, String link) {
+        String lang = accountLang(email, null, "az");
+        String subject = m(lang, "email.androidtester.subject");
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.androidtester.preheader"), logoUrl())
+                .kicker(m(lang, "email.androidtester.eyebrow"))
+                .hero(m(lang, "email.androidtester.headline"), named(lang, "email.androidtester.lead", firstName(name)))
+                .button(m(lang, "email.androidtester.button"), link)
+                .paragraph(m(lang, "email.androidtester.note"))
                 .fallbackLink(mf(lang, true, "email.button.fallback"), link)
-                .footer(footer(lang, "email.footer.staff", salonName, true, null));
+                .footer(footer(lang, "email.footer.account", null, true, null));
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 

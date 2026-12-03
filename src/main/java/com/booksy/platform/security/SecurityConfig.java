@@ -131,6 +131,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/public/salon-interest").permitAll()
                 // Salon acquisition funnel: anonymous app/landing steps (whitelisted, capped, no PII).
                 .requestMatchers(HttpMethod.POST, "/api/public/funnel/events").permitAll()
+                // Android closed test: anonymous tester request (always 204, per-IP cap).
+                .requestMatchers(HttpMethod.POST, "/api/public/android-tester").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/public/support/tickets",
                         "/api/public/support/tickets/*/replies").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/public/support/tickets/*").permitAll()

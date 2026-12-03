@@ -91,6 +91,15 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * Android closed test: "ready for Android" with the opt-in or install link. Azerbaijani unless the account has another language.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendAndroidTesterReady(String email, String name, String link) {
+        return false;
+    }
+
+    /**
      * FG-W4-04: "you have a new message". Names the sender and links to the conversation; never quotes
      * the text. {@code toSalon} picks the salon's inbox link, otherwise the customer's message page.
      * The caller limits this to once per 15 minutes per conversation side.
