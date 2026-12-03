@@ -53,8 +53,9 @@ public class AssistedSalonService implements PasswordSetListener {
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
     private static final List<String> DAYS = List.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
     private static final Set<String> PRICE_TYPES = Set.of("FIXED", "FROM", "RANGE");
+    static final String REVOKED_REASON = "Assisted invite revoked";
     static final int MAX_SERVICES = 40;
-    static final int CREATES_PER_HOUR = 30;
+    public static final int CREATES_PER_HOUR = 30;
     static final int MAX_INVITES = 10;
     static final long RESEND_COOLDOWN_SECONDS = 60;
 
@@ -172,7 +173,7 @@ public class AssistedSalonService implements PasswordSetListener {
         String token = issueToken(bid, ownerId);
         audit.record(bid, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/admin/assisted-salons", 201,
                 trim("Assisted salon created by " + actorEmail + " for " + email, 250));
-        afterCommit(() -> sendInvite(bid, token));
+        sendInvite(bid, token);   // only queues the mail row; delivery waits for the commit
         return item(bid);
     }
 
@@ -190,11 +191,12 @@ public class AssistedSalonService implements PasswordSetListener {
         }
         long ownerId = ((Number) a.get("owner_user_id")).longValue();
         jdbc.update("UPDATE users SET is_active = TRUE WHERE id = ?", ownerId);   // a revoked invite is brought back by a resend
+        unhide(businessId);
         jdbc.update("UPDATE assisted_salons SET revoked_at = NULL, revoked_by_email = NULL WHERE business_id = ?", businessId);
         String token = issueToken(businessId, ownerId);
         audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
                 "/api/admin/assisted-salons/resend", 200, trim("Assisted invite re-sent by " + actorEmail, 250));
-        afterCommit(() -> sendInvite(businessId, token));
+        sendInvite(businessId, token);
         return item(businessId);
     }
 
@@ -206,6 +208,9 @@ public class AssistedSalonService implements PasswordSetListener {
         jdbc.update("UPDATE assisted_salons SET revoked_at = now(), revoked_by_email = ? WHERE business_id = ?", actorEmail, businessId);
         // The account has no password anyone knows; closing it also shuts the "forgot password" side door.
         jdbc.update("UPDATE users SET is_active = FALSE WHERE id = ?", ((Number) a.get("owner_user_id")).longValue());
+        // A revoked salon is not shown to customers (the admin's own suspension switch, with a marker reason).
+        jdbc.update("UPDATE businesses SET suspended_at = now(), suspended_reason = ? WHERE id = ? AND suspended_at IS NULL",
+                REVOKED_REASON, businessId);
         audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
                 "/api/admin/assisted-salons/revoke", 200, trim("Assisted invite revoked by " + actorEmail, 250));
         return item(businessId);
@@ -223,6 +228,7 @@ public class AssistedSalonService implements PasswordSetListener {
             jdbc.update("UPDATE assisted_salons SET claimed_at = now(), revoked_at = NULL WHERE business_id = ?", bid);
             jdbc.update("UPDATE users SET is_active = TRUE, email_verified = TRUE WHERE id = ?", userId);
             jdbc.update("UPDATE businesses SET online_booking_enabled = TRUE WHERE id = ?", bid);
+            unhide(bid);
             audit.record(bid, userId, "POST", "ASSISTED_SALON", String.valueOf(bid), "/api/public/auth/password/reset", 200,
                     "Assisted salon claimed by its owner");
             log.info("Assisted salon {} claimed by owner user {}", bid, userId);
@@ -352,6 +358,12 @@ public class AssistedSalonService implements PasswordSetListener {
         return m;
     }
 
+    /** Undo the revoke's hiding, and only that: a suspension an admin set for another reason stays. */
+    private void unhide(long businessId) {
+        jdbc.update("UPDATE businesses SET suspended_at = NULL, suspended_reason = NULL WHERE id = ? AND suspended_reason = ?",
+                businessId, REVOKED_REASON);
+    }
+
     private Map<String, Object> row(long businessId) {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM assisted_salons WHERE business_id = ? FOR UPDATE", businessId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Köməkli salon tapılmadı");
@@ -367,9 +379,9 @@ public class AssistedSalonService implements PasswordSetListener {
         LocalDateTime expires = LocalDateTime.now().plusDays(ttlDays);
         jdbc.update("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
                 ownerId, sha256(token), Timestamp.valueOf(expires));
-        jdbc.update("UPDATE assisted_salons SET token_hash = ?, token_expires_at = ?, invite_sent_at = now(), "
+        jdbc.update("UPDATE assisted_salons SET token_hash = ?, token_expires_at = ?, invite_sent_at = ?, "
                 + "invite_count = invite_count + 1, invite_queued = FALSE WHERE business_id = ?", sha256(token),
-                Timestamp.valueOf(expires), businessId);
+                Timestamp.valueOf(expires), Timestamp.valueOf(LocalDateTime.now()), businessId);
         return token;
     }
 

@@ -1,4 +1,4 @@
-package com.booksy.growth.assisted;
+package com.booksy.approvalflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,6 +25,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.booksy.auth.service.PasswordResetService;
 import com.booksy.business.service.SalonDiscoveryService;
+import com.booksy.growth.assisted.AssistedSalonService;
 import com.booksy.growth.funnel.FunnelReportService;
 import com.booksy.platform.approval.SalonApprovalState;
 
@@ -67,6 +68,7 @@ class AssistedSalonFlowTest {
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM notification_log WHERE recipient_email LIKE ?", "%" + DOMAIN);
+        jdbc.update("DELETE FROM staff WHERE business_id IN (SELECT id FROM businesses WHERE owner_id IN (SELECT id FROM users WHERE email LIKE ?))", "%" + DOMAIN);
         jdbc.update("DELETE FROM businesses WHERE owner_id IN (SELECT id FROM users WHERE email LIKE ?)", "%" + DOMAIN);
         jdbc.update("UPDATE users SET business_id = NULL WHERE email LIKE ?", "%" + DOMAIN);
         jdbc.update("DELETE FROM users WHERE email LIKE ?", "%" + DOMAIN);
@@ -199,7 +201,7 @@ class AssistedSalonFlowTest {
         assertThat(assisted.list("expired", null, 0, 20).get("total")).isEqualTo(1L);
 
         // A resend gives a fresh link that works (after the cool-down).
-        jdbc.update("UPDATE assisted_salons SET invite_sent_at = now() - INTERVAL '5 minutes' WHERE business_id = ?", biz);
+        jdbc.update("UPDATE assisted_salons SET invite_sent_at = ? WHERE business_id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(5)), biz);
         assisted.resend(biz, "ops@booqi.az", null);
         assertThat(assisted.item(biz).get("status")).isEqualTo("invited");
         String fresh = tokenFromMail(email);
@@ -220,11 +222,24 @@ class AssistedSalonFlowTest {
         assertThatThrownBy(() -> assisted.preview(token)).isInstanceOf(ResponseStatusException.class).hasMessageContaining("vaxtı");
         assertThat(jdbc.queryForObject("SELECT is_active FROM users WHERE email = ?", Boolean.class, email)).isFalse();
 
-        jdbc.update("UPDATE assisted_salons SET invite_sent_at = now() - INTERVAL '5 minutes' WHERE business_id = ?", biz);
+        jdbc.update("UPDATE assisted_salons SET invite_sent_at = ? WHERE business_id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(5)), biz);
         assertThat(assisted.resend(biz, "ops@booqi.az", null).get("status")).isEqualTo("invited");
         assertThat(jdbc.queryForObject("SELECT is_active FROM users WHERE email = ?", Boolean.class, email)).isTrue();
         passwordReset.reset(tokenFromMail(email), "yeni-sifre-1");
         assertThat(assisted.item(biz).get("status")).isEqualTo("claimed");
+    }
+
+    @Test
+    void aRevokedSalonIsHiddenFromCustomersUntilResent() {
+        String email = "hide" + DOMAIN;
+        long biz = bid(create(email));
+        approval.evict();
+        assertThat(discovery.listed(biz)).isTrue();
+        assisted.revoke(biz, "ops@booqi.az", null);
+        assertThat(discovery.listed(biz)).isFalse();
+        jdbc.update("UPDATE assisted_salons SET invite_sent_at = ? WHERE business_id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(5)), biz);
+        assisted.resend(biz, "ops@booqi.az", null);
+        assertThat(discovery.listed(biz)).isTrue();
     }
 
     @Test
@@ -236,7 +251,7 @@ class AssistedSalonFlowTest {
         assertThatThrownBy(() -> assisted.resend(biz, "ops@booqi.az", null)).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("gözləyin");
 
-        jdbc.update("UPDATE assisted_salons SET invite_sent_at = now() - INTERVAL '5 minutes' WHERE business_id = ?", biz);
+        jdbc.update("UPDATE assisted_salons SET invite_sent_at = ? WHERE business_id = ?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(5)), biz);
         assisted.resend(biz, "ops@booqi.az", null);
         assertThat(mails(email)).isEqualTo(2);
         assertThatThrownBy(() -> passwordReset.reset(first, "yeni-sifre-1")).isInstanceOf(ResponseStatusException.class);
