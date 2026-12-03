@@ -113,6 +113,10 @@ public class AssistedSalonService implements PasswordSetListener {
         this.self = self;
     }
 
+    /** Optional so a bare service (tests) still builds. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.growth.api.AndroidTesterApi androidTesters;
+
     @Value("${app.hub-url:https://business.getbooqi.tech}")
     private String hubUrl;
 
@@ -442,6 +446,13 @@ public class AssistedSalonService implements PasswordSetListener {
                     + "(a.needs_name AND b.name = a.placeholder_name) AS needs_name FROM assisted_salons a "
                     + "JOIN businesses b ON b.id = a.business_id WHERE a.business_id = ?", businessId);
             String link = hubUrl.replaceAll("/+$", "") + "/claim?token=" + token;
+            try {
+                if (androidTesters != null) {
+                    androidTesters.queueQuietly((String) r.get("owner_email"), (String) r.get("owner_name"), "BUSINESS", "OWNER");
+                }
+            } catch (RuntimeException e) {
+                log.warn("Android tester auto-queue failed for salon {}: {}", businessId, e.toString());
+            }
             boolean queued = messages.sendAssistedSalonInvite((String) r.get("owner_email"), (String) r.get("owner_name"), businessId,
                     (String) r.get("name"), link, ttlDays, Boolean.TRUE.equals(r.get("needs_name")));
             jdbc.update("UPDATE assisted_salons SET invite_queued = ? WHERE business_id = ?", queued, businessId);

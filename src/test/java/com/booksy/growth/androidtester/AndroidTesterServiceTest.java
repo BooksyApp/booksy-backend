@@ -100,4 +100,36 @@ class AndroidTesterServiceTest {
         service.request(new AndroidTesterService.RequestIn("a@b.az", "Aysel", "OTHER", "customer"), "7.7.7.7");
         org.mockito.Mockito.verify(messages).sendAndroidTesterReady("a@b.az", "Aysel", "https://play.google.com/cust");
     }
+
+    @Test
+    void queueQuietlyStoresPendingWithoutMailWhenNoOptin() {
+        settings("", "https://store");
+        service.queueQuietly(" A@B.az ", "Aysel", "business", "staff_invite");
+        verify(jdbc).update(contains("ON CONFLICT DO NOTHING"), eq("a@b.az"), eq("Aysel"), eq("STAFF_INVITE"), eq("BUSINESS"));
+        verify(messages, never()).sendAndroidTesterReady(anyString(), any(), anyString());
+    }
+
+    @Test
+    void queueQuietlyDoesNothingWhenOptinSetOrEmailBad() {
+        settings("https://optin", "");
+        service.queueQuietly("a@b.az", null, "BUSINESS", "OWNER");
+        settings("", "");
+        service.queueQuietly("nope", null, "BUSINESS", "OWNER");
+        verify(jdbc, never()).update(contains("INSERT"), any(Object[].class));
+    }
+
+    @Test
+    void queueQuietlyUsesCustomerOptinForCustomerApp() {
+        settings("https://biz-optin", "");
+        when(jdbc.queryForList(anyString(), eq(String.class), eq("app.customer_android_optin_url"))).thenReturn(List.of(""));
+        service.queueQuietly("a@b.az", null, "CUSTOMER", null);
+        verify(jdbc).update(contains("ON CONFLICT"), eq("a@b.az"), eq(null), eq("OTHER"), eq("CUSTOMER"));
+    }
+
+    @Test
+    void queueQuietlyNeverThrows() {
+        settings("", "");
+        when(jdbc.update(contains("INSERT"), any(Object[].class))).thenThrow(new RuntimeException("db down"));
+        service.queueQuietly("a@b.az", null, "BUSINESS", "OWNER");
+    }
 }

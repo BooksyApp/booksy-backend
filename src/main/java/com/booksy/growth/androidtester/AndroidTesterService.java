@@ -30,7 +30,7 @@ import com.booksy.notification.api.PlatformMessageApi;
  * {@code app.android_url}. The public side never says whether an email is known.
  */
 @Service
-public class AndroidTesterService {
+public class AndroidTesterService implements com.booksy.growth.api.AndroidTesterApi {
 
     private static final Logger log = LoggerFactory.getLogger(AndroidTesterService.class);
 
@@ -129,6 +129,26 @@ public class AndroidTesterService {
         } catch (Exception e) {
             log.warn("android tester request failed: {}", e.getClass().getSimpleName());
             return false;
+        }
+    }
+
+    /**
+     * Invite emails call this so the recipient is on the tester list before they open the Play link. Only in queue
+     * mode (no opt-in link for the app); stores PENDING, never mails, never throws, never touches an existing row.
+     */
+    @Override
+    public void queueQuietly(String email, String name, String app, String source) {
+        try {
+            String e = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+            if (e.length() > 320 || !EMAIL.matcher(e).matches()) return;
+            String ap = appOf(app);
+            if (!optinFor(ap).isEmpty()) return;
+            String src = source == null ? "OTHER" : source.trim().toUpperCase(Locale.ROOT);
+            if (!SOURCES.contains(src)) src = "OTHER";
+            jdbc.update("INSERT INTO android_tester_requests (email, name, source, app, status) "
+                    + "VALUES (?, ?, ?, ?, 'PENDING') ON CONFLICT DO NOTHING", e, clip(name, 200), src, ap);
+        } catch (Exception ex) {
+            log.warn("android tester auto-queue failed: {}", ex.getClass().getSimpleName());
         }
     }
 

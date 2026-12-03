@@ -39,6 +39,10 @@ public class StaffInviteService {
     private final PlatformMessageApi messages;
     private final StaffAccountApi accounts;
 
+    /** Optional so a bare service (tests) still builds. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.growth.api.AndroidTesterApi androidTesters;
+
     @Value("${app.hub-url:https://business.getbooqi.tech}")
     private String hubUrl;
 
@@ -71,6 +75,7 @@ public class StaffInviteService {
 
         String salon = String.valueOf(staff.get("salon_name"));
         String link = hubUrl.replaceAll("/+$", "") + "/accept-invite?token=" + token;
+        queueAndroidTester(email, String.valueOf(staff.get("name")));
         // Rendered in the member's (or the salon country's) language by the notification module.
         // queue() swallows its own failures and answers false, so a mail problem never rolls
         // back the team member: the row stays and the invite is marked FAILED for a resend.
@@ -94,6 +99,15 @@ public class StaffInviteService {
         out.put("sentAt", LocalDateTime.now().toString());
         out.put("expiresAt", expires.toString());
         return out;
+    }
+
+    /** Puts the invitee on the Android tester list (closed test); a failure here never blocks the invite. */
+    private void queueAndroidTester(String email, String name) {
+        try {
+            if (androidTesters != null) androidTesters.queueQuietly(email, name, "BUSINESS", "STAFF_INVITE");
+        } catch (RuntimeException e) {
+            log.warn("Android tester auto-queue failed for a staff invite: {}", e.toString());
+        }
     }
 
     /** What the team list shows per member. NONE = never invited; FAILED = the email could not be queued. */

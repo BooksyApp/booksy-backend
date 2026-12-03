@@ -1115,7 +1115,7 @@ public class EmailTemplateService {
 
     /**
      * A salon added this person as a client: "register on booqi" (sign-up prefilled with the email) and the customer
-     * phone apps. iOS opens the store; Android goes through the customer site's request page (closed test).
+     * phone apps. iOS and Android are plain buttons to the store.
      */
     public Rendered renderClientInvite(String email, String clientName, String salonName, Long businessId) {
         String lang = accountLang(email, businessId, "az");
@@ -1128,33 +1128,30 @@ public class EmailTemplateService {
                 .hero(m(lang, "email.clientinvite.headline", salon), named(lang, "email.clientinvite.lead", firstName(clientName), salon))
                 .button(m(lang, "email.clientinvite.button"), register)
                 .fallbackLink(mf(lang, true, "email.button.fallback"), register);
-        String ios = setting("app.customer_ios_url");
-        String android = base().isEmpty() ? "" : base() + "/android-test?email=" + enc + "&app=customer";
-        if (!ios.isEmpty() || !android.isEmpty()) {
-            doc.paragraph(m(lang, "email.invite.apps.title"));
-            if (!ios.isEmpty()) doc.button(m(lang, "email.invite.apps.ios"), ios);
-            if (!android.isEmpty()) {
-                doc.button(m(lang, "email.invite.apps.android"), android);
-                doc.paragraph(m(lang, "email.invite.apps.androidnote"));
-            }
-        }
+        appendStoreButtons(doc, lang, "app.customer_ios_url", "app.customer_android_optin_url", "app.customer_android_url");
         doc.footer(footer(lang, "email.footer.account", null, false, null));
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
-    /** Staff invite: "Phone app" section. iOS opens the store; Android goes through the hub's request page (closed test). */
+    /** Staff invite: "Phone app" section, plain store buttons (Business app). */
     private void appendPhoneApps(EmailHtml.Doc doc, String lang, String email) {
-        String ios = setting("app.ios_url");
-        String hub = hubUrl == null ? "" : hubUrl.replaceAll("/+$", "");
-        String android = hub.isEmpty() ? "" : hub + "/android-test?email="
-                + java.net.URLEncoder.encode(email == null ? "" : email.trim(), java.nio.charset.StandardCharsets.UTF_8)
-                + "&src=staff";
+        appendStoreButtons(doc, lang, "app.ios_url", "app.android_optin_url", "app.android_url");
+    }
+
+    /**
+     * iOS and Android as plain buttons straight to the store. Android: the closed-test opt-in link when set, else the
+     * Play link; the muted "test stage" line shows only when no opt-in link is set.
+     */
+    private void appendStoreButtons(EmailHtml.Doc doc, String lang, String iosKey, String optinKey, String storeKey) {
+        String ios = setting(iosKey);
+        String optin = setting(optinKey);
+        String android = optin.isEmpty() ? setting(storeKey) : optin;
         if (ios.isEmpty() && android.isEmpty()) return;
         doc.paragraph(m(lang, "email.invite.apps.title"));
         if (!ios.isEmpty()) doc.button(m(lang, "email.invite.apps.ios"), ios);
         if (!android.isEmpty()) {
             doc.button(m(lang, "email.invite.apps.android"), android);
-            doc.paragraph(m(lang, "email.invite.apps.androidnote"));
+            if (optin.isEmpty()) doc.paragraph(m(lang, "email.invite.apps.androidnote"));
         }
     }
 
@@ -1266,13 +1263,7 @@ public class EmailTemplateService {
         if (needsName) doc.paragraph(m(lang, "email.assisted.noname.setname"));
         doc
                 .fallbackLink(mf(lang, true, "email.button.fallback"), link);
-        String ios = setting("app.ios_url");
-        String android = setting("app.android_url");
-        if (!ios.isEmpty() || !android.isEmpty()) {
-            doc.paragraph(m(lang, "email.assisted.apps"));
-            if (!ios.isEmpty()) doc.paragraph("iPhone: " + ios);
-            if (!android.isEmpty()) doc.paragraph("Android: " + android);
-        }
+        appendStoreButtons(doc, lang, "app.ios_url", "app.android_optin_url", "app.android_url");
         doc.footer(footer(lang, "email.footer.account", null, true, null));
         return new Rendered(subject, doc.text(), doc.html(), null);
     }

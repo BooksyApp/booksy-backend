@@ -40,6 +40,8 @@ public class ClientService {
     // Optional so a bare ClientService (tests) still builds.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.notification.api.PlatformMessageApi platformMessages;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.booksy.growth.api.AndroidTesterApi androidTesters;
 
     public ClientService(JdbcTemplate jdbc, BusinessClientDirectory businessClients, IdempotencyGuard idempotency,
                          com.booksy.invitation.api.InvitationApi invitations) {
@@ -151,6 +153,11 @@ public class ClientService {
             List<String> n = jdbc.queryForList("SELECT name FROM businesses WHERE id = ?", String.class, businessId);
             String salon = n.isEmpty() || n.get(0) == null ? "booqi" : n.get(0);
             String full = (firstName + " " + (lastName == null ? "" : lastName)).trim();
+            try {
+                if (androidTesters != null) androidTesters.queueQuietly(e, full, "CUSTOMER", "OTHER");
+            } catch (RuntimeException ex) {
+                log.warn("Android tester auto-queue failed for client {}: {}", clientId, ex.toString());
+            }
             if (!platformMessages.sendClientInvite(e, full, salon, (long) businessId)) {
                 jdbc.update("UPDATE clients SET invite_sent_at = NULL WHERE id = ?", clientId);
             }
