@@ -47,6 +47,8 @@ public final class AdminAccess {
         if (fullOnlyRead(p)) return false;
         // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
         if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
+        // Channel overrides decide how a salon's customers are reached (and what it costs): FULL admins only, reads included.
+        if (p.matches("^/businesses/[^/]+/notification-channels/?$")) return false;
         // Android tester requests list people's emails and mail them: FULL admins only.
         if (p.equals("/android-testers") || p.startsWith("/android-testers/")) return false;
         // Assisted onboarding creates accounts and mails owners, and lists their emails: FULL admins only.

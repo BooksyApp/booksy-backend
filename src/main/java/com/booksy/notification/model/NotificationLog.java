@@ -68,6 +68,10 @@ public class NotificationLog {
     @Column(name = "routed_to")
     private String routedTo;
 
+    /** EMAIL (default) or PUSH: the channel this notification went out on (V435). */
+    @Column(name = "channel", nullable = false)
+    private String channel = "EMAIL";
+
     @PrePersist
     public void prePersist() {
         if (createdAt == null) {

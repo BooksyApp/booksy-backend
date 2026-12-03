@@ -27,7 +27,7 @@ public class MessagingSettings {
         if (System.currentTimeMillis() - cachedAt > CACHE_MS) {
             try {
                 Map<String, String> fresh = new HashMap<>();
-                jdbc.query("SELECT key, value FROM platform_settings WHERE key LIKE 'sms.%' OR key LIKE 'whatsapp.%' OR key LIKE 'ai.%'",
+                jdbc.query("SELECT key, value FROM platform_settings WHERE key LIKE 'sms.%' OR key LIKE 'whatsapp.%' OR key LIKE 'ai.%' OR key LIKE 'notify.%'",
                         rs -> { fresh.put(rs.getString(1), rs.getString(2) == null ? "" : rs.getString(2).trim()); });
                 cached = m = fresh;
                 cachedAt = System.currentTimeMillis();
@@ -42,12 +42,19 @@ public class MessagingSettings {
         cachedAt = 0;
     }
 
+    /** The admin's platform switch for a channel (notify.sms_enabled / notify.whatsapp_enabled); off unless 'true'. */
+    private boolean channelOn(String key) {
+        return "true".equalsIgnoreCase(get(key));
+    }
+
     public String smsProvider() {
+        if (!channelOn("notify.sms_enabled")) return "off";   // SMS does not exist yet: the admin switch gates every sender
         String p = get("sms.provider").toLowerCase();
         return p.isEmpty() ? "off" : p;
     }
 
     public String whatsappProvider() {
+        if (!channelOn("notify.whatsapp_enabled")) return "off";
         String p = get("whatsapp.provider").toLowerCase();
         return p.isEmpty() ? "off" : p;
     }

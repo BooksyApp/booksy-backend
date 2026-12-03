@@ -91,16 +91,17 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
     @Override
     @Async
     public void salonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+        // Push first: whoever's phone took it gets no email; everyone else (no app, push failed, push off) does.
+        java.util.Set<String> pushed = pushSalonAlert(a);
         try {
-            notificationService.sendSalonAlert(a);
+            notificationService.sendSalonAlert(a, pushed);
         } catch (Exception ex) {
             log.warn("Salon alert ({}) for booking {} failed: {}", a.kind(), a.bookingId(), ex.toString());
         }
-        pushSalonAlert(a);
     }
 
     /** The same event as a push + inbox entry for the owner and the booked specialist (Azerbaijani, the salon-facing language). */
-    private void pushSalonAlert(com.booksy.notification.api.SalonBookingAlert a) {
+    private java.util.Set<String> pushSalonAlert(com.booksy.notification.api.SalonBookingAlert a) {
         try {
             String kind = a.kind() == null ? com.booksy.notification.api.SalonBookingAlert.NEW : a.kind();
             String type;
@@ -115,11 +116,12 @@ public class BookingNotificationApiImpl implements BookingNotificationApi {
             String when = a.date() == null ? "" : a.date() + (a.start() == null ? "" : " " + a.start().toString().substring(0, 5));
             String body = java.util.stream.Stream.of(a.clientName(), a.serviceName(), when).filter(s -> s != null && !s.isBlank())
                     .collect(java.util.stream.Collectors.joining(" · "));
-            salonPush.notifyTeam(a.businessId(), a.staffId(), type, title, body,
+            return salonPush.notifyTeamNow(a.businessId(), a.staffId(), type, title, body,
                     java.util.Map.of("bookingId", String.valueOf(a.bookingId()), "route", "/booking/" + a.bookingId(),
                             "action", com.booksy.notification.api.SalonBookingAlert.PENDING.equals(kind) ? "confirm" : "view"));
         } catch (Exception ex) {
             log.warn("Salon push for booking {} failed: {}", a.bookingId(), ex.toString());
+            return java.util.Set.of();
         }
     }
 

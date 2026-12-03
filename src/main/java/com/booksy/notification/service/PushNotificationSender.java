@@ -89,11 +89,28 @@ public class PushNotificationSender {
     @Async
     public void sendToCustomer(String email, String channelId, String title, String body,
                                String legacyTitle, String legacyBody, java.util.Map<String, String> data) {
-        if (email == null || email.isBlank()) return;
+        sendToCustomerNow(email, channelId, title, body, legacyTitle, legacyBody, data);
+    }
+
+    private static boolean isMobile(com.booksy.notification.model.DeviceToken d) {
+        String p = d.getPlatform() == null ? "" : d.getPlatform().toUpperCase(java.util.Locale.ROOT);
+        return "IOS".equals(p) || "ANDROID".equals(p);
+    }
+
+    /**
+     * Same fan-out, run on the caller's thread. True when the provider accepted the push on at least one
+     * phone (browser subscriptions are still sent but do not count): the caller falls back to email when
+     * this is false, e.g. every token was unregistered or push is not configured.
+     */
+    public boolean sendToCustomerNow(String email, String channelId, String title, String body,
+                                     String legacyTitle, String legacyBody, java.util.Map<String, String> data) {
+        if (email == null || email.isBlank()) return false;
+        boolean delivered = false;
         for (var d : deviceTokens.findByOwnerEmailAndActiveTrue(email)) {
             try {
                 if (!isNative(d)) {
-                    sendLegacy(d.getToken(), legacyTitle, legacyBody);
+                    boolean ok = sendLegacy(d.getToken(), legacyTitle, legacyBody);
+                    if (ok && isMobile(d)) delivered = true;
                     continue;
                 }
                 if (!"CUSTOMER".equals(d.getApp())) continue;
@@ -101,10 +118,12 @@ public class PushNotificationSender {
                         ? nativePush.sendIos(d.getToken(), title, body, data, "CUSTOMER")
                         : nativePush.sendAndroid(d.getToken(), title, body, channelId, data);
                 if (o == NativePushSender.Outcome.UNREGISTERED) deactivate(d.getToken());
+                if (o == NativePushSender.Outcome.SENT) delivered = true;
             } catch (Exception ex) {
                 log.warn("Customer push to {} failed: {}", mask(d.getToken()), ex.toString());
             }
         }
+        return delivered;
     }
 
     private void deactivate(String token) {
@@ -114,7 +133,7 @@ public class PushNotificationSender {
         }
     }
 
-    private void sendLegacy(String deviceToken, String title, String body) {
+    private boolean sendLegacy(String deviceToken, String title, String body) {
         if (WebPushService.isSubscription(deviceToken)) {
             int status = webPush.send(deviceToken, title, body);
             if (status == 404 || status == 410) {
@@ -124,18 +143,18 @@ public class PushNotificationSender {
                     deviceTokens.save(d);
                 }
             }
-            return;
+            return status / 100 == 2;
         }
         if (!pushEnabled) {
             log.info("Push disabled. Would send '{}' to device token {}", title, mask(deviceToken));
-            return;
+            return false;
         }
         boolean expo = deviceToken != null
                 && (deviceToken.startsWith("ExponentPushToken[") || deviceToken.startsWith("ExpoPushToken["));
         if (!expo && (fcmServerKey == null || fcmServerKey.isBlank())) {
             log.warn("Push enabled but notification.push.fcm-server-key is not set — skipping send to {}",
                     mask(deviceToken));
-            return;
+            return false;
         }
         try {
             String payload = expo
@@ -154,12 +173,18 @@ public class PushNotificationSender {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 == 2) {
+                if (expo && response.body() != null && response.body().contains("DeviceNotRegistered")) {
+                    deactivate(deviceToken);   // Expo answers 200 with a per-ticket error: the token is dead
+                    return false;
+                }
                 log.info("Sent push '{}' to {}", title, mask(deviceToken));
-            } else {
-                log.warn("Push send to {} failed with status {}: {}", mask(deviceToken), response.statusCode(), response.body());
+                return true;
             }
+            log.warn("Push send to {} failed with status {}: {}", mask(deviceToken), response.statusCode(), response.body());
+            return false;
         } catch (Exception ex) {
             log.error("Push send to {} failed: {}", mask(deviceToken), ex.getMessage());
+            return false;
         }
     }
 

@@ -41,7 +41,7 @@ class NotificationSettingsPartialSaveTest {
         assertThat(v.get(1)).isEqualTo(false); // emailConfirmation: sent
         assertThat(v.get(2)).isEqualTo(false); // emailReminder: kept
         assertThat(v.get(7)).isEqualTo(48);    // reminder hours: kept
-        assertThat(v.get(8)).isEqualTo(true);  // SMS: kept (was reset to false)
+        assertThat(v.get(8)).isEqualTo(false); // SMS: a salon cannot hold a channel switch any more, stored value is ignored
         assertThat(v.get(10)).isEqualTo("Studio");
         assertThat(v.get(12)).isEqualTo(false); // salonAlerts: kept (was reset to true)
         assertThat(v.get(13)).isEqualTo(false); // WhatsApp: off unless chosen
