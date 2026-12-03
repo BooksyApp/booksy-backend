@@ -67,12 +67,10 @@ public class AndroidTesterService {
         return raw != null && raw.trim().equalsIgnoreCase(CUSTOMER) ? CUSTOMER : BUSINESS;
     }
 
-    /** Opt-in link: the customer one when set, else the shared one (BUSINESS always uses the shared one). */
+    /** Opt-in link: each app has its own (empty = queue mode). */
     String optinFor(String app) {
-        if (CUSTOMER.equals(app)) {
-            String own = setting(CUSTOMER_OPTIN_KEY);
-            if (!own.isEmpty()) return own;
-        }
+        // The customer app never falls back to the Business opt-in link (different app).
+        if (CUSTOMER.equals(app)) return setting(CUSTOMER_OPTIN_KEY);
         return setting(OPTIN_KEY);
     }
 
