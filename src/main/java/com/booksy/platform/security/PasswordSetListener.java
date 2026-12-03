@@ -8,4 +8,10 @@ package com.booksy.platform.security;
 public interface PasswordSetListener {
 
     void onPasswordSet(long userId);
+
+    /**
+     * An account signed in to the salon panel (password proven, or a switch from another app). Lets a module that
+     * attached a salon to an account that already existed learn that the owner has arrived.
+     */
+    default void onHubSignIn(long userId) {}
 }

@@ -54,7 +54,7 @@ class AuthServiceTest {
 
         lenient().when(blocklist.isBlocked(any(), any())).thenReturn(false);
         lenient().when(encoder.matches(any(), any())).thenReturn(true);
-        lenient().when(jwt.generateAccessToken(any(), any(), any(), any())).thenReturn("access");
+        lenient().when(jwt.generateAccessToken(any(), any(), any(), any(), any())).thenReturn("access");
         lenient().when(jwt.generateRefreshTokenValue()).thenReturn("refresh");
         lenient().when(jwt.getRefreshExpirationMs()).thenReturn(3_600_000L);
     }

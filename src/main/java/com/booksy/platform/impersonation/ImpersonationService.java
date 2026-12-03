@@ -113,7 +113,8 @@ public class ImpersonationService {
         } catch (Exception e) {
             throw invalid();
         }
-        AccessTokenApi.IssuedToken issued = accessTokens.issueFor(email);
+        // MULTI-ROLE: a salon was named -> open it in the salon panel; otherwise the account's own app.
+        AccessTokenApi.IssuedToken issued = accessTokens.issueFor(email, claim.businessId() != null ? "hub" : null);
         if (issued == null || "ADMIN".equalsIgnoreCase(issued.role())) {
             throw invalid();
         }

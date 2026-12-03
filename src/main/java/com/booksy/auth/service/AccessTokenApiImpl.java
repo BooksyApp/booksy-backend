@@ -1,42 +1,46 @@
 package com.booksy.auth.service;
 
-import java.util.List;
-import java.util.Map;
-
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.booksy.auth.api.AccessTokenApi;
+import com.booksy.auth.model.User;
+import com.booksy.auth.repository.UserRepository;
+import com.booksy.platform.security.AppAudience;
 
 /**
  * Wires {@link AccessTokenApi} to the same token factory a real sign-in uses.
  *
  * Deliberately identical to signing in: an impersonated session that behaved differently
  * from a real one would be useless for reproducing what a user is actually seeing, which
- * is the only reason support ever needs one.
+ * is the only reason support ever needs one. MULTI-ROLE: the app is explicit (an account can be a customer
+ * and salon staff), and the role and salon in the token are that context's, exactly as at sign-in.
  */
 @Service
 @RequiredArgsConstructor
 public class AccessTokenApiImpl implements AccessTokenApi {
 
     private final JwtService jwtService;
-    private final JdbcTemplate jdbc;
+    private final UserRepository users;
+    private final AccountContextService contexts;
 
     @Override
-    public IssuedToken issueFor(String email) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, email, role, business_id FROM users WHERE LOWER(email) = LOWER(?)", email);
-        if (rows.isEmpty()) return null;
-        Map<String, Object> user = rows.get(0);
-
-        Long userId = ((Number) user.get("id")).longValue();
-        Long businessId = user.get("business_id") == null ? null : ((Number) user.get("business_id")).longValue();
-        String role = String.valueOf(user.get("role"));
-        String actualEmail = String.valueOf(user.get("email"));
-
+    @Transactional(readOnly = true)
+    public IssuedToken issueFor(String email, String app) {
+        if (email == null) return null;
+        User user = users.findByEmail(email.trim().toLowerCase()).orElse(null);
+        if (user == null) return null;
+        String wanted;
+        try {
+            wanted = AppAudience.parse(app);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (wanted == null) wanted = AccountContextService.nativeApp(user);
+        var ctx = contexts.tokenContext(user, wanted);
         return new IssuedToken(
-                jwtService.generateAccessToken(actualEmail, role, userId, businessId),
-                actualEmail, role, userId, businessId);
+                jwtService.generateAccessToken(user.getEmail(), ctx.app(), ctx.legacyRole(), user.getId(), ctx.businessId()),
+                user.getEmail(), ctx.legacyRole(), user.getId(), ctx.businessId(), ctx.app());
     }
 }

@@ -16,8 +16,8 @@ import io.jsonwebtoken.Claims;
  *   <li>{@code admin}: booqi ops (booqi-admin)</li>
  * </ul>
  *
- * A user has one role, so the app follows from the role. A token from before this change has no
- * app in its aud and is read as its role's app until it expires (24 h).
+ * The app a token is issued for is chosen at sign-in ({@link #eligible}); {@link #forRole} is only the
+ * account's native app (error codes, very old clients that send no app, tokens with no app in the aud).
  */
 public final class AppAudience {
 
@@ -44,6 +44,27 @@ public final class AppAudience {
             case "BUSINESS_OWNER", "STAFF" -> HUB;
             case "ADMIN" -> ADMIN;
             default -> null;
+        };
+    }
+
+    /**
+     * MULTI-ROLE (2026-12): may this account sign in to, or switch to, {@code app}? An account is no longer one
+     * role: every non-admin account is a customer, and also a salon person when it owns a salon, is on a team,
+     * has a pending team invitation, or the (new) client says it handles several contexts.
+     *
+     * @param role         {@code users.role}, now legacy (ADMIN vs not, and the native owner/staff accounts)
+     * @param salonAccess  owns at least one salon, or has an active staff row, or a pending invitation
+     * @param multiContext the client sent the {@code multiContext} capability (a build that shows the no-salon screen)
+     */
+    public static boolean eligible(String role, boolean salonAccess, boolean multiContext, String app) {
+        if (role == null || app == null) return false;
+        String r = role.toUpperCase(Locale.ROOT);
+        boolean admin = "ADMIN".equals(r);
+        return switch (app) {
+            case ADMIN -> admin;
+            case WEB -> !admin;
+            case HUB -> !admin && ("BUSINESS_OWNER".equals(r) || "STAFF".equals(r) || salonAccess || multiContext);
+            default -> false;
         };
     }
 

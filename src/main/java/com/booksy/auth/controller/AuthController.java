@@ -222,15 +222,15 @@ public class AuthController {
      * LoginRequest uses emailOrPhone — accept both field names via raw map.
      */
     @PostMapping("/api/auth/login")
-    public ResponseEntity<?> loginAlias(@RequestBody java.util.Map<String, String> body) {
-        String emailOrPhone = body.getOrDefault("emailOrPhone", body.get("email"));
-        String password = body.get("password");
+    public ResponseEntity<?> loginAlias(@RequestBody java.util.Map<String, Object> body) {
+        String emailOrPhone = str(body.getOrDefault("emailOrPhone", body.get("email")));
+        String password = str(body.get("password"));
         if (emailOrPhone == null || emailOrPhone.isBlank() || password == null) {
             return ResponseEntity.badRequest().build();
         }
         log.info("POST /api/auth/login (alias) — [{}]", com.booksy.platform.LogMask.email(emailOrPhone));
         try {
-            AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password, body.get("app")));
+            AuthResponse response = authService.login(new LoginRequest(emailOrPhone, password, str(body.get("app")), caps(body.get("caps"))));
             return ResponseEntity.ok(response);
         } catch (org.springframework.web.server.ResponseStatusException ex) {
             // A real auth failure — return its status (401), don't let Security turn it into 403.
@@ -241,6 +241,16 @@ public class AuthController {
             return ResponseEntity.status(ex.getStatusCode()).build();
         }
         // #103: anything else is a server error — let it propagate as 500, not a fake 401.
+    }
+
+    private static String str(Object o) {
+        return o instanceof String s ? s : null;
+    }
+
+    /** MULTI-ROLE: the optional {@code caps} array of a sign-in body (strings only; anything else is ignored). */
+    private static java.util.List<String> caps(Object o) {
+        if (!(o instanceof java.util.List<?> l)) return null;
+        return l.stream().filter(String.class::isInstance).map(String.class::cast).toList();
     }
 
     /**
@@ -307,10 +317,52 @@ public class AuthController {
      * Personal info screen. Principal (JWT subject) is the user's email.
      */
     @GetMapping("/api/auth/me")
-    public ResponseEntity<Map<String, Object>> getMe(Authentication auth) {
+    public ResponseEntity<Map<String, Object>> getMe(Authentication auth, jakarta.servlet.http.HttpServletRequest http) {
         if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         log.info("GET /api/auth/me — [{}]", auth.getName());
-        return ResponseEntity.ok(authService.getProfile(auth.getName()));
+        return ResponseEntity.ok(authService.getProfile(auth.getName(), http.getHeader("X-User-App")));
+    }
+
+    /**
+     * GET /api/auth/contexts (any app): everything this one account can be. {@code customer}, the salons it can open
+     * (owner or team, with the role name and permissions), open team invitations addressed to its email, and whether
+     * it may open a salon of its own. {@code app} echoes the calling token's app.
+     */
+    @GetMapping("/api/auth/contexts")
+    public ResponseEntity<ContextsResponse> contexts(Authentication auth, jakarta.servlet.http.HttpServletRequest http) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(authService.contexts(auth.getName(), http.getHeader("X-User-App")));
+    }
+
+    /**
+     * POST /api/auth/switch {"app":"web|hub"} (any app): a new session (access + refresh) for another context of the
+     * same account, with no password. 403 ACCOUNT_IS_CUSTOMER / ACCOUNT_IS_BUSINESS when the account is not eligible.
+     */
+    @PostMapping("/api/auth/switch")
+    public ResponseEntity<AuthResponse> switchContext(Authentication auth, @RequestBody Map<String, String> body) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(authService.switchContext(auth.getName(), body.get("app")));
+    }
+
+    /**
+     * POST /api/auth/me/salon {"businessName","consent":{...}} (any app): the signed-in account opens a salon of its own
+     * (it waits for booqi's approval like any new salon). Answers a hub session for it. 409 ALREADY_OWNS_SALON.
+     */
+    @PostMapping("/api/auth/me/salon")
+    public ResponseEntity<AuthResponse> openOwnSalon(Authentication auth, @RequestBody OpenSalonRequest body) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(authService.openOwnSalon(auth.getName(), body.businessName(), body.consent()));
+    }
+
+    /**
+     * POST /api/auth/invites/{inviteId}/accept (any app): accept a team invitation (id from /api/auth/contexts)
+     * while signed in. The invitation must be addressed to this account's own email. Answers a hub session.
+     */
+    @PostMapping("/api/auth/invites/{inviteId}/accept")
+    public ResponseEntity<AuthResponse> acceptInvite(Authentication auth, @PathVariable long inviteId) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(authService.acceptInvite(auth.getName(), inviteId));
     }
 
     /**

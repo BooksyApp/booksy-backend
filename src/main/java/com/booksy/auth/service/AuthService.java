@@ -77,6 +77,23 @@ public class AuthService {
         return salonApproval(userRepository.findByEmail(email).map(User::getId).orElse(null));
     }
 
+    // MULTI-ROLE: which app an account may sign in to, and what legacy role/salon each carries. Optional so a
+    // bare AuthService (tests) keeps the single-role behaviour.
+    private AccountContextService contexts;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setContexts(AccountContextService contexts) {
+        this.contexts = contexts;
+    }
+
+    // Modules that care when an owner's account signs in to the salon panel (assisted salons for an existing account).
+    private java.util.List<com.booksy.platform.security.PasswordSetListener> signInListeners = java.util.List.of();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSignInListeners(java.util.List<com.booksy.platform.security.PasswordSetListener> l) {
+        this.signInListeners = l == null ? java.util.List.of() : l;
+    }
+
     // Email codes. Optional so a bare AuthService (tests) still builds; without it nothing is sent.
     private EmailOtpService otp;
 
@@ -154,8 +171,7 @@ public class AuthService {
             user = userRepository.save(user);
             log.info("Email verified for user [{}]", user.getId());
         }
-        requireApp(user, app);
-        return buildAuthResponse(user);
+        return buildAuthResponse(user, resolveApp(user, app, false));
     }
 
     /**
@@ -183,7 +199,7 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        return buildAuthResponse(createAccount(request));
+        return buildAuthResponse(createAccount(request), null);
     }
 
     /** Everything a sign-up does except handing out tokens. */
@@ -361,7 +377,8 @@ public class AuthService {
             user.setLockedUntil(null);
             userRepository.save(user);
         }
-        requireApp(user, request.app());   // ISO-01: after the password, so it reveals nothing to a guesser
+        // ISO-01: after the password, so it reveals nothing to a guesser
+        String app = resolveApp(user, request.app(), request.caps() != null && request.caps().contains(CAP_MULTI_CONTEXT));
         // #86 / email OTP: an unverified address signs in only after its code. Checked after the
         // password so it tells a guesser nothing; a fresh code goes out (unless one just did).
         if (requireEmailVerified && !Boolean.TRUE.equals(user.getEmailVerified())) {
@@ -376,7 +393,8 @@ public class AuthService {
                     "EMAIL_NOT_VERIFIED", Map.of("email", user.getEmail(), "resendAfterSeconds", retry));
         }
         log.info("Login successful for user [{}]", user.getId());
-        return buildAuthResponse(user);
+        if (AppAudience.HUB.equals(app)) onHubSignIn(user.getId());
+        return buildAuthResponse(user, app);
     }
 
     /**
@@ -422,13 +440,13 @@ public class AuthService {
             user.setReferralCode(referralCode(user.getId()));
             user = userRepository.save(user);
             log.info("New OAuth user created with id [{}]", user.getId());
-            return buildAuthResponse(user);
+            return buildAuthResponse(user, AppAudience.WEB);
         }
         if (!Boolean.TRUE.equals(user.getIsActive()) || user.getDeletedAt() != null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid sign-in token");
         }
         // ISO-01: before anything below changes the account (it may invalidate a password).
-        requireApp(user, requestedApp);
+        String oauthApp = resolveApp(user, requestedApp, false);
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Account temporarily locked due to repeated failed logins. Try again later.");
@@ -442,7 +460,8 @@ public class AuthService {
         user.setFailedLoginCount(0);
         user.setLockedUntil(null);
         userRepository.save(user);
-        return buildAuthResponse(user);
+        if (AppAudience.HUB.equals(oauthApp)) onHubSignIn(user.getId());
+        return buildAuthResponse(user, oauthApp);
     }
 
     /** A client-sent app name; 400 when it is not one of ours. */
@@ -454,15 +473,20 @@ public class AuthService {
         }
     }
 
+    /** The capability a build sends when it can show the "no salon yet" screen (Business app, hub). */
+    public static final String CAP_MULTI_CONTEXT = "multiContext";
+
     /**
-     * ISO-01: each app signs in only its own accounts. The reason is a code the app turns into
-     * its own words and a link to the right app ("this is a business account — sign in at ...").
+     * ISO-01 + MULTI-ROLE: the app a sign-in is for. No app sent (a very old client): the account's own, as before.
+     * An app sent: it must be one this account is eligible for ({@link AppAudience#eligible}); otherwise the reason
+     * is a code the app turns into its own words and a link to the right app ("this is a business account ...").
      */
-    private void requireApp(User user, String app) {
+    private String resolveApp(User user, String app, boolean multiContext) {
         String requested = parseApp(app);
-        if (requested == null) return;
         String own = AppAudience.forRole(user.getRole());
-        if (requested.equals(own)) return;
+        if (requested == null) return own;
+        boolean ok = contexts == null ? requested.equals(own) : contexts.eligible(user, requested, multiContext);
+        if (ok) return requested;
         String code = own == null ? "ACCOUNT_NOT_FOR_THIS_APP" : switch (own) {
             case AppAudience.WEB -> "ACCOUNT_IS_CUSTOMER";
             case AppAudience.HUB -> "ACCOUNT_IS_BUSINESS";
@@ -470,6 +494,16 @@ public class AuthService {
         };
         log.info("Sign-in refused for user [{}]: {} account on the {} app", user.getId(), own, requested);
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, code);
+    }
+
+    private void onHubSignIn(long userId) {
+        for (var l : signInListeners) {
+            try {
+                l.onHubSignIn(userId);
+            } catch (RuntimeException e) {
+                log.warn("Hub sign-in listener failed for user {}: {}", userId, e.toString());
+            }
+        }
     }
 
     private String unusablePasswordHash() {
@@ -540,7 +574,10 @@ public class AuthService {
         refreshTokenRepository.save(storedToken);
         log.info("Refresh token rotated for user [{}]", user.getId());
 
-        return buildAuthResponse(user);
+        // MULTI-ROLE: the new pair keeps the app this token family was issued for. Without this a customer-born
+        // staff member's hub session would come back as a web token and loop on WRONG_APP.
+        String app = storedToken.getApp() != null ? storedToken.getApp() : AppAudience.forRole(user.getRole());
+        return buildAuthResponse(user, app);
     }
 
     /**
@@ -621,9 +658,15 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getProfile(String email) {
+        return getProfile(email, null);
+    }
+
+    /** MULTI-ROLE: {@code app} = the app of the calling token; the legacy role and approval follow that context. */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getProfile(String email, String app) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-        return profileMap(user);
+        return profileMap(user, app);
     }
 
     /**
@@ -672,6 +715,12 @@ public class AuthService {
     }
 
     private Map<String, Object> profileMap(User user) {
+        return profileMap(user, null);
+    }
+
+    private Map<String, Object> profileMap(User user, String app) {
+        String role = user.getRole();
+        if (contexts != null && app != null) role = contexts.tokenContext(user, app).legacyRole();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", user.getId());
         m.put("email", user.getEmail());
@@ -679,10 +728,11 @@ public class AuthService {
         m.put("lastName", user.getLastName());
         m.put("fullName", displayName(user));
         m.put("phone", user.getPhone());
-        m.put("role", user.getRole());
+        m.put("role", role);
+        if (contexts != null) m.put("contexts", contexts.summary(user));
         m.put("preferredLocale", user.getPreferredLocale());
         m.put("photoUrl", user.getPhotoUrl());
-        if (!"CUSTOMER".equals(user.getRole())) {
+        if (!"CUSTOMER".equals(role)) {
             var approval = salonApproval(user.getId());
             m.put("approvalStatus", approval.status());
             m.put("approvalRejectedReason", approval.rejectedReason());
@@ -694,11 +744,24 @@ public class AuthService {
     // Internal helpers
     // -------------------------------------------------------------------------
 
-    private AuthResponse buildAuthResponse(User user) {
-        // #113: businessId is now stored on the user (their primary owned business).
+    /** @param app the context being signed in to (web | hub | admin); null = the account's own app */
+    private AuthResponse buildAuthResponse(User user, String app) {
+        // #113: businessId is stored on the user (their primary owned business); MULTI-ROLE: the legacy role and
+        // salon hint are per context (see AccountContextService#tokenContext).
+        String effectiveApp = app != null ? app : AppAudience.forRole(user.getRole());
+        String legacyRole = user.getRole();
+        Long businessId = user.getBusinessId();
+        ContextsResponse.Summary summary = null;
+        if (contexts != null) {
+            var ctx = contexts.tokenContext(user, effectiveApp);
+            effectiveApp = ctx.app();
+            legacyRole = ctx.legacyRole();
+            businessId = ctx.businessId();
+            summary = contexts.summary(user);
+        }
         String accessToken = jwtService.generateAccessToken(
-                user.getEmail(), user.getRole(), user.getId(), user.getBusinessId());
-        String refreshTokenValue = issueRefreshToken(user.getId());
+                user.getEmail(), effectiveApp, legacyRole, user.getId(), businessId);
+        String refreshTokenValue = issueRefreshToken(user.getId(), effectiveApp);
         String fullName = displayName(user);
 
         return new AuthResponse(
@@ -707,19 +770,101 @@ public class AuthService {
                 user.getId(),
                 fullName,
                 user.getEmail(),
-                user.getRole(),
-                user.getBusinessId(),
-                "CUSTOMER".equals(user.getRole()) ? null : salonApproval(user.getId()).status()
+                legacyRole,
+                businessId,
+                "CUSTOMER".equals(legacyRole) ? null : salonApproval(user.getId()).status(),
+                effectiveApp,
+                summary
         );
     }
 
-    private String issueRefreshToken(Long userId) {
+    /**
+     * POST /api/auth/switch: a new session for another context of the same account, no password (the caller is
+     * already signed in as it). Only for an app the account is eligible for.
+     */
+    @Transactional
+    public AuthResponse switchContext(String email, String app) {
+        User user = activeUser(email);
+        String requested = parseApp(app);
+        if (requested == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "app is required");
+        String granted = resolveApp(user, requested, false);
+        if (AppAudience.HUB.equals(granted)) onHubSignIn(user.getId());
+        return buildAuthResponse(user, granted);
+    }
+
+    /** GET /api/auth/contexts */
+    @Transactional(readOnly = true)
+    public ContextsResponse contexts(String email, String app) {
+        User user = activeUser(email);
+        if (contexts == null) {
+            return new ContextsResponse(!"ADMIN".equalsIgnoreCase(user.getRole()), java.util.List.of(), java.util.List.of(),
+                    java.util.List.of(), false, app);
+        }
+        return contexts.contexts(user, app);
+    }
+
+    /**
+     * POST /api/auth/me/salon: an existing account (a customer, or a team member) opens a salon of its own with the
+     * same sign-in. Consent is logged, the sign-up gate applies, the new salon waits for booqi's approval like any
+     * new salon, and the answer is a hub session for it.
+     */
+    @Transactional
+    public AuthResponse openOwnSalon(String email, String businessName, RegisterRequest.Consent consent) {
+        User user = activeUser(email);
+        if ("ADMIN".equalsIgnoreCase(user.getRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "booqi administrator accounts cannot open a salon");
+        }
+        if (contexts != null && contexts.ownsSalon(user)) {
+            throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                    "This account already owns a salon", "ALREADY_OWNS_SALON");
+        }
+        if (businessName == null || businessName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Salon name is required");
+        }
+        if (signupGate != null) signupGate.requireOpen("BUSINESS_OWNER");
+        long businessId = businessProvisioning.provisionForOwner(user.getId(), businessName);
+        if (user.getBusinessId() == null) user.setBusinessId(businessId);
+        if (consentLog != null && consent != null) {
+            String source = consent.source() != null ? consent.source() : "me_salon";
+            if (Boolean.TRUE.equals(consent.acceptTerms())) {
+                consentLog.recordTermsAcceptance(user.getId(), user.getEmail(), businessId, consent.termsVersion(), source, true);
+            }
+            if (consent.marketingOptIn() != null) {
+                consentLog.record(user.getId(), user.getEmail(), businessId, "owner_tips",
+                        consent.marketingOptIn(), consent.termsVersion(), source);
+            }
+        }
+        log.info("User [{}] opened own salon {}", user.getId(), businessId);
+        return buildAuthResponse(user, AppAudience.HUB);
+    }
+
+    /** POST /api/auth/invites/{id}/accept: take a team seat while signed in; answers a hub session. */
+    @Transactional
+    public AuthResponse acceptInvite(String email, long inviteId) {
+        User user = activeUser(email);
+        if (contexts == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Not available");
+        contexts.acceptInvite(user, inviteId);
+        onHubSignIn(user.getId());
+        return buildAuthResponse(user, AppAudience.HUB);
+    }
+
+    /** The signed-in account (by the token's email), or 401. */
+    private User activeUser(String email) {
+        User user = email == null ? null : userRepository.findByEmail(email).orElse(null);
+        if (user == null || !Boolean.TRUE.equals(user.getIsActive()) || user.getDeletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid account");
+        }
+        return user;
+    }
+
+    private String issueRefreshToken(Long userId, String app) {
         String tokenValue = jwtService.generateRefreshTokenValue();
         long expiryMs = jwtService.getRefreshExpirationMs();
         LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(expiryMs / 1000);
 
         RefreshToken refreshToken = RefreshToken.builder()
                 .userId(userId)
+                .app(app)
                 .token(hashToken(tokenValue))  // store only the SHA-256 hash, never the raw value
                 .expiresAt(expiresAt)
                 .build();

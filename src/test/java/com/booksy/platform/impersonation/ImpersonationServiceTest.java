@@ -64,7 +64,7 @@ class ImpersonationServiceTest {
         when(jdbc.queryForList(anyString(), eq(id))).thenReturn(
                 List.of(Map.of("id", id, "email", "o" + id + "@qa.test", "role", role)));
         when(jdbc.queryForObject(anyString(), eq(String.class), eq(id))).thenReturn("o" + id + "@qa.test");
-        when(tokens.issueFor("o" + id + "@qa.test")).thenReturn(
+        when(tokens.issueFor(org.mockito.ArgumentMatchers.eq("o" + id + "@qa.test"), org.mockito.ArgumentMatchers.any())).thenReturn(
                 new AccessTokenApi.IssuedToken("jwt-" + id, "o" + id + "@qa.test", role, id, 5L));
     }
 
