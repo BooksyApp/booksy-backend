@@ -33,7 +33,7 @@ class RolePresetMatrixTest {
             "RECEPTIONIST, GET,    /api/analytics/business/1/overview,        403",
             "CASHIER,      GET,    /api/businesses/1/custom-reports,          403",
             // clients: export, block, records
-            "MANAGER,      GET,    /api/clients/business/1/export,            200",
+            "MANAGER,      GET,    /api/clients/business/1/export,            403",
             "RECEPTIONIST, GET,    /api/clients/business/1/export,            403",
             "MANAGER,      PUT,    /api/businesses/1/clients/9/block,         200",
             "RECEPTIONIST, PUT,    /api/businesses/1/clients/9/block,         403",
@@ -50,8 +50,6 @@ class RolePresetMatrixTest {
             "MANAGER,      PUT,    /api/staff/4/role,                         403",
             "MANAGER,      GET,    /api/businesses/1/billing,                 403",
             "MANAGER,      GET,    /api/businesses/1/api-keys,                403",
-            "MANAGER,      GET,    /api/businesses/1/audit-log,               200",
-            "SPECIALIST,   GET,    /api/businesses/1/audit-log,               403",
             // sales: create, void, refund
             "SPECIALIST,   POST,   /api/sales,                                200",
             "SPECIALIST,   DELETE, /api/sales/77,                             403",
@@ -72,7 +70,7 @@ class RolePresetMatrixTest {
             // PERMS-2026-12: granular actions
             "SPECIALIST,   PUT,    /api/bookings/12/no-show,                  200",
             "CASHIER,      PUT,    /api/bookings/12/no-show,                  403",
-            "SPECIALIST,   DELETE, /api/clients/9,                            200",
+            "SPECIALIST,   DELETE, /api/clients/9,                            403",
             "CASHIER,      GET,    /api/businesses/1/cash-drawer,             200",
             "CASHIER,      GET,    /api/businesses/1/cash-drawer/history,     403",
             "RECEPTIONIST, POST,   /api/waitlist/business/1,                  200",
@@ -84,7 +82,7 @@ class RolePresetMatrixTest {
             "CASHIER,      GET,    /api/analytics/business/1/revenue,         403",
             "MANAGER,      GET,    /api/businesses/1/subscription,            403",
             "MANAGER,      DELETE, /api/businesses/1,                         403",
-            "RECEPTIONIST, POST,   /api/clients/business/1/import,            200",
+            "RECEPTIONIST, POST,   /api/clients/business/1/import,            403",
             "CASHIER,      POST,   /api/clients/business/1,                   403",
             "SPECIALIST,   POST,   /api/marketing/campaigns/business/1/5/queue, 403",
             "MANAGER,      POST,   /api/marketing/campaigns/business/1/5/queue, 200",

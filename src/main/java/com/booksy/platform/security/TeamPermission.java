@@ -14,7 +14,9 @@ import java.util.Map;
  * bundle of granular keys they stood for ({@link LegacyPermissions}).
  *
  * <p>{@link #ownerOnly()} keys are listed so the matrix shows them, but no role can hold them:
- * the salon owner alone has them.
+ * the salon owner alone has them. {@link #adminOnly()} keys (client edit, delete, erase, import,
+ * export, fields; founder rule 2026-12-04) are listed the same way but nobody in a salon has them,
+ * the owner included: only a platform ADMIN may.
  */
 public enum TeamPermission {
     // ---- Calendar
@@ -108,23 +110,23 @@ public enum TeamPermission {
             "Add clients", "Create a new client.",
             "Müştəri əlavə edir", "Yeni müştəri yaradır.",
             "Добавляет клиентов", "Создаёт нового клиента."),
-    CLIENT_EDIT("client.edit", "clients", 0,
+    CLIENT_EDIT("client.edit", "clients", TeamPermission.ADMIN_ONLY,
             "Edit clients", "Change a client's name, contacts and details.",
             "Müştərini redaktə edir", "Müştərinin adını, əlaqə və digər məlumatlarını dəyişir.",
             "Редактирует клиентов", "Меняет имя, контакты и данные клиента."),
-    CLIENT_DELETE("client.delete", "clients", TeamPermission.SENSITIVE,
+    CLIENT_DELETE("client.delete", "clients", TeamPermission.ADMIN_ONLY,
             "Delete clients", "Remove a client from the list.",
             "Müştərini silir", "Müştərini siyahıdan silir.",
             "Удаляет клиентов", "Удаляет клиента из списка."),
-    CLIENT_ERASE("client.erase", "clients", TeamPermission.SENSITIVE,
+    CLIENT_ERASE("client.erase", "clients", TeamPermission.ADMIN_ONLY,
             "Erase personal data", "Wipe a client's personal data on request.",
             "Şəxsi məlumatları silir", "Müştərinin istəyi ilə şəxsi məlumatlarını tamamilə silir.",
             "Стирает персональные данные", "По запросу клиента удаляет его персональные данные."),
-    CLIENT_IMPORT("client.import", "clients", TeamPermission.SENSITIVE,
+    CLIENT_IMPORT("client.import", "clients", TeamPermission.ADMIN_ONLY,
             "Import clients", "Upload a client list from a file.",
             "Müştəriləri idxal edir", "Müştəri siyahısını fayldan yükləyir.",
             "Импортирует клиентов", "Загружает список клиентов из файла."),
-    CLIENT_EXPORT("client.export", "clients", TeamPermission.SENSITIVE,
+    CLIENT_EXPORT("client.export", "clients", TeamPermission.ADMIN_ONLY,
             "Export clients", "Download clients with contact details as a file.",
             "Müştəriləri ixrac edir", "Müştəriləri əlaqə məlumatları ilə fayl kimi yükləyir.",
             "Экспортирует клиентов", "Скачивает клиентов с контактами в файл."),
@@ -140,7 +142,7 @@ public enum TeamPermission {
             "Client tags", "Tag clients and manage the salon's tags.",
             "Müştəri etiketləri", "Müştərilərə etiket qoyur və salonun etiketlərini idarə edir.",
             "Теги клиентов", "Ставит теги клиентам и управляет тегами салона."),
-    CLIENT_FIELDS("client.fields", "clients", 0,
+    CLIENT_FIELDS("client.fields", "clients", TeamPermission.ADMIN_ONLY,
             "Custom client fields", "Fill and set up the salon's own client fields.",
             "Əlavə müştəri sahələri", "Salonun öz müştəri sahələrini doldurur və qurur.",
             "Свои поля клиента", "Заполняет и настраивает собственные поля клиента."),
@@ -750,7 +752,7 @@ public enum TeamPermission {
             "Google review link", "Where happy clients are sent to review.",
             "Google rəy linki", "Razı müştərilərin rəy yazmağa göndərildiyi link.",
             "Ссылка на отзывы Google", "Куда отправлять довольных клиентов за отзывом."),
-    BUSINESS_AUDIT_LOG("business.audit_log", "business", TeamPermission.SENSITIVE,
+    BUSINESS_AUDIT_LOG("business.audit_log", "business", TeamPermission.ADMIN_ONLY,
             "Activity log", "Who did what in the salon.",
             "Fəaliyyət jurnalı", "Salonda kim nə edib.",
             "Журнал действий", "Кто что делал в салоне."),
@@ -791,6 +793,8 @@ public enum TeamPermission {
 
     static final int SENSITIVE = 1;
     static final int OWNER_ONLY = 2;
+    /** Only a platform ADMIN may do it: no salon user, owner included, and no role can hold it. */
+    static final int ADMIN_ONLY = 4;
 
     /** Modules in display order: key -> {EN, AZ, RU}. */
     public static final Map<String, String[]> MODULES = new LinkedHashMap<>();
@@ -852,6 +856,9 @@ public enum TeamPermission {
     public String module() { return module; }
     public boolean sensitive() { return (flags & SENSITIVE) != 0; }
     public boolean ownerOnly() { return (flags & OWNER_ONLY) != 0; }
+    public boolean adminOnly() { return (flags & ADMIN_ONLY) != 0; }
+    /** True when no salon role may hold the key (owner-only or admin-only). */
+    public boolean ungrantable() { return (flags & (OWNER_ONLY | ADMIN_ONLY)) != 0; }
     public String label() { return label; }
     public String description() { return description; }
     public String labelAz() { return labelAz; }

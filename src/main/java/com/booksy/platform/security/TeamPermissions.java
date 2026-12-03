@@ -28,7 +28,7 @@ public final class TeamPermissions {
     /** READ = GET/HEAD; WRITE = any other method; POST, PUT (PUT or PATCH) and DELETE single ones out. */
     enum On { READ, WRITE, POST, PUT, DELETE, ANY }
 
-    enum Need { ALL, ANY, MEMBER, OWNER }
+    enum Need { ALL, ANY, MEMBER, OWNER, ADMIN }
 
     /** One line of the table. */
     record Rule(On on, Pattern path, Need need, TeamPermission[] keys) {}
@@ -39,7 +39,7 @@ public final class TeamPermissions {
     /** Keys checked by the filter itself (the column limits), not by a rule. */
     static final Set<TeamPermission> FILTER_CHECKED = EnumSet.of(
             CALENDAR_VIEW_ALL, BOOKING_MANAGE_ALL, BOOKING_CONFLICT_OVERRIDE, SALE_DISCOUNT, CALENDAR_SYNC_ALL,
-            TIMEOFF_MANAGE);
+            TIMEOFF_MANAGE, BUSINESS_AUDIT_LOG);
 
     private static Rule all(On on, String regex, TeamPermission... keys) {
         return new Rule(on, Pattern.compile(regex), Need.ALL, keys);
@@ -55,6 +55,11 @@ public final class TeamPermissions {
 
     private static Rule owner(On on, String regex, TeamPermission key) {
         return new Rule(on, Pattern.compile(regex), Need.OWNER, new TeamPermission[] {key});
+    }
+
+    /** Platform ADMIN only: refused to every salon user, the owner included. */
+    private static Rule admin(On on, String regex, TeamPermission key) {
+        return new Rule(on, Pattern.compile(regex), Need.ADMIN, new TeamPermission[] {key});
     }
 
     private static final String B = "^/api/businesses/\\d+";
@@ -196,8 +201,8 @@ public final class TeamPermissions {
             member(On.READ, B + "/my-day/earnings$"),
 
             // ---- Clients
-            all(On.READ, "^/api/clients/business/\\d+/export$", CLIENT_EXPORT),
-            all(On.READ, "^/api/clients/[^/]+/export$", CLIENT_EXPORT),
+            admin(On.READ, "^/api/clients/business/\\d+/export$", CLIENT_EXPORT),
+            admin(On.READ, "^/api/clients/[^/]+/export$", CLIENT_EXPORT),
             all(On.READ, B + "/(client-visits|clients/filter|clients/[^/]+/(crm|fields|record|appointments))$", CLIENT_VIEW),
             all(On.READ, B + "/(loyalty-card/clients|loyalty-cards/[^/]+/holders)$", CLIENT_VIEW),
             all(On.READ, B + "/memberships/members$", MEMBERSHIP_MEMBERS),
@@ -206,18 +211,18 @@ public final class TeamPermissions {
             all(On.WRITE, B + "/(clients/[^/]+/notes|client-notes/[^/]+)$", CLIENT_NOTES),
             all(On.WRITE, B + "/(clients/[^/]+/photos|client-photos/[^/]+)$", CLIENT_PHOTOS),
             all(On.WRITE, B + "/(clients/[^/]+/tags|client-tags(/[^/]+)?)$", CLIENT_TAGS),
-            all(On.WRITE, B + "/(clients/[^/]+/fields|client-fields(/[^/]+)?)$", CLIENT_FIELDS),
+            admin(On.WRITE, B + "/(clients/[^/]+/fields|client-fields(/[^/]+)?)$", CLIENT_FIELDS),
             member(On.READ, B + "/(client-tags|client-fields|clients/[^/]+/(alerts|benefits))$"),
             all(On.READ, "^/api/businesses/[^/]+/messages(/.*)?$", MESSAGE_READ),
             all(On.WRITE, "^/api/businesses/[^/]+/messages/conversations/[^/]+/reports$", MESSAGE_REPORT),
             all(On.WRITE, "^/api/businesses/[^/]+/messages(/.*)?$", MESSAGE_SEND),
             all(On.READ, "^/api/clients(/.*)?$", CLIENT_VIEW),
-            all(On.WRITE, "^/api/clients/business/\\d+/import(/preview)?$", CLIENT_IMPORT),
+            admin(On.WRITE, "^/api/clients/business/\\d+/import(/preview)?$", CLIENT_IMPORT),
             all(On.WRITE, "^/api/clients/business/\\d+$", CLIENT_CREATE),
-            all(On.DELETE, "^/api/clients/[^/]+/personal-data$", CLIENT_ERASE),
+            admin(On.DELETE, "^/api/clients/[^/]+/personal-data$", CLIENT_ERASE),
             all(On.WRITE, "^/api/clients/[^/]+/balance/settle$", CLIENT_BALANCE),
-            all(On.DELETE, "^/api/clients/[^/]+$", CLIENT_DELETE),
-            all(On.WRITE, "^/api/clients/[^/]+$", CLIENT_EDIT),
+            admin(On.DELETE, "^/api/clients/[^/]+$", CLIENT_DELETE),
+            admin(On.WRITE, "^/api/clients/[^/]+$", CLIENT_EDIT),
             all(On.ANY, "^/api/invitations(/.*)?$", CLIENT_INVITE),
 
             // ---- Marketing
@@ -311,7 +316,7 @@ public final class TeamPermissions {
 
             // ---- Business settings
             all(On.READ, B + "/notification-settings$", BUSINESS_NOTIFICATIONS),
-            all(On.READ, B + "/audit-log$", BUSINESS_AUDIT_LOG),
+            any(On.READ, B + "/audit-log$", CALENDAR_VIEW_OWN, CALENDAR_VIEW_ALL),
             member(On.ANY, B + "/hub-events(/read)?$"),
             all(On.WRITE, B + "/(notification-settings|settings/notification-texts)$", BUSINESS_NOTIFICATIONS),
             all(On.WRITE, B + "/google-review-link$", BUSINESS_GOOGLE_REVIEW),
@@ -344,6 +349,7 @@ public final class TeamPermissions {
         if (rule == null) return new Denial(null, "Your role does not include this");
         return switch (rule.need()) {
             case OWNER -> new Denial(rule.keys()[0].key(), "Only the salon owner can do this");
+            case ADMIN -> adminDenial(rule);
             case MEMBER -> null;
             case ALL -> {
                 for (TeamPermission k : rule.keys()) {
@@ -359,6 +365,35 @@ public final class TeamPermissions {
             }
         };
     }
+
+    private static Denial adminDenial(Rule rule) {
+        return new Denial(rule.keys()[0].key(), "Only booqi support (platform admin) can do this");
+    }
+
+    /**
+     * The refusal for a request only a platform ADMIN may make, whoever the salon user is (the
+     * owner is checked by the filter too: owners skip the permission table otherwise). Null for
+     * every other request. Cheap pre-test first: the filter calls this on every salon request.
+     */
+    @Nullable public static Denial adminOnlyDenial(String method, String path) {
+        return adminOnlyDenial(method, path, false);
+    }
+
+    /**
+     * {@code scopedToEntity}: the request names one entity ({@code ?entityId=}), which is how
+     * a booking's own history is read. Only the salon-wide activity log listing (no entityId)
+     * is admin-only; the controller limits an entityId read to appointment rows.
+     */
+    @Nullable public static Denial adminOnlyDenial(String method, String path, boolean scopedToEntity) {
+        if (path.endsWith("/audit-log") && AUDIT_LOG.matcher(path).matches()) {
+            return scopedToEntity ? null : adminDenial(new Rule(On.ANY, AUDIT_LOG, Need.ADMIN, new TeamPermission[] {BUSINESS_AUDIT_LOG}));
+        }
+        if (!path.contains("client")) return null;
+        Rule rule = ruleFor(method, path);
+        return rule != null && rule.need() == Need.ADMIN ? adminDenial(rule) : null;
+    }
+
+    private static final Pattern AUDIT_LOG = Pattern.compile("^/api/businesses/\\d+/audit-log$");
 
     static Denial missing(TeamPermission k) {
         return new Denial(k.key(), "Your role does not include \"" + k.label() + "\"");

@@ -37,7 +37,9 @@ public class AuditLogService {
                 + "FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.business_id = ?");
         List<Object> args = new java.util.ArrayList<>(List.of(businessId));
         if (entityId != null && !entityId.isBlank()) {
-            sql.append(" AND a.entity_id = ?");
+            // One entity's history is only for appointments (a booking's own history); the
+            // salon-wide log is admin-only (founder rule 2026-12-04).
+            sql.append(" AND a.entity_type IN ('bookings', 'appointments') AND a.entity_id = ?");
             args.add(entityId.trim());
         }
         if (actor != null && !actor.isBlank()) {

@@ -239,8 +239,11 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
                     }
                     return;
                 }
-                TeamPermissions.Denial denied = null;
-                if (access.level() == Level.TEAM) {
+                // Founder rule 2026-12-04: client edit / delete / erase / import / export is for a
+                // platform ADMIN alone (it skipped this filter above), owner and team alike.
+                TeamPermissions.Denial denied = TeamPermissions.adminOnlyDenial(method, Resolution.shapePath(idPath),
+                        request.getParameter("entityId") != null && !request.getParameter("entityId").isBlank());
+                if (denied == null && access.level() == Level.TEAM) {
                     denied = TeamPermissions.denial(access.permissions(), method, Resolution.shapePath(idPath));
                     if (denied == null) {
                         denied = ownBookingDenial(access, method, idPath, json, res);
@@ -604,6 +607,7 @@ public class TenantAuthorizationFilter extends OncePerRequestFilter {
             body.put("permissionLabelAz", p.labelAz());
             body.put("permissionLabelRu", p.labelRu());
             body.put("ownerOnly", p.ownerOnly());
+            body.put("adminOnly", p.adminOnly());
         }
         body.put("error", "Forbidden");
         body.put("message", denied.message());

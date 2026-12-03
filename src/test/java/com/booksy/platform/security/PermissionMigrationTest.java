@@ -69,7 +69,8 @@ class PermissionMigrationTest {
         }
         assertThat(before).hasSizeGreaterThan(450);
 
-        flyway("422").migrate();
+        // V422 translates the old keys; V435 then strips the six client keys only a platform admin may hold.
+        flyway("435").migrate();
 
         for (Map.Entry<Long, Set<String>> e : before.entrySet()) {
             assertThat(keys(jdbc, e.getKey())).as("role " + e.getKey() + " " + e.getValue())
@@ -79,6 +80,11 @@ class PermissionMigrationTest {
                 .as("the Owner role is untouched").isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_roles r, unnest(r.permissions) p WHERE p NOT LIKE '%.%'",
                 Integer.class)).as("no coarse key is left in storage").isZero();
+
+        // V435: client edit / delete / erase / import / export / fields leave every role.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_roles r, unnest(r.permissions) p WHERE p IN "
+                + "('client.edit','client.delete','client.erase','client.import','client.export','client.fields','business.audit_log')",
+                Integer.class)).as("admin-only client keys are stripped from every stored role").isZero();
 
         // A salon created now is seeded with the granular presets.
         long fresh = jdbc.queryForObject("INSERT INTO businesses (name, status, owner_id) VALUES ('New salon', 'ACTIVE', ?) "

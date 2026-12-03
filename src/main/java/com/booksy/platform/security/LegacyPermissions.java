@@ -100,11 +100,11 @@ public final class LegacyPermissions {
             Set<TeamPermission> bundle = BUNDLES.get(k);
             if (bundle != null) {
                 legacy = true;
-                for (TeamPermission p : bundle) out.add(p.key());
+                for (TeamPermission p : bundle) if (!p.ungrantable()) out.add(p.key());
                 continue;
             }
             TeamPermission p = TeamPermission.ofKey(k);
-            if (p != null && !p.ownerOnly()) out.add(p.key());
+            if (p != null && !p.ungrantable()) out.add(p.key());
         }
         if (legacy) {
             for (TeamPermission p : BASE) out.add(p.key());

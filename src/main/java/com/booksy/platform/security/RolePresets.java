@@ -54,14 +54,14 @@ public final class RolePresets {
     /** Every key a role may hold (all but the owner-only ones). */
     public static Set<String> assignable() {
         Set<String> out = new TreeSet<>();
-        for (TeamPermission p : EnumSet.allOf(TeamPermission.class)) if (!p.ownerOnly()) out.add(p.key());
+        for (TeamPermission p : EnumSet.allOf(TeamPermission.class)) if (!p.ungrantable()) out.add(p.key());
         return out;
     }
 
     /** Every key, for the Owner role. */
     public static Set<String> everything() {
         Set<String> out = new TreeSet<>();
-        Arrays.stream(TeamPermission.values()).forEach(p -> out.add(p.key()));
+        Arrays.stream(TeamPermission.values()).filter(p -> !p.adminOnly()).forEach(p -> out.add(p.key()));
         return out;
     }
 }

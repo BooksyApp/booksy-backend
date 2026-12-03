@@ -84,6 +84,7 @@ public class BusinessRoleService {
         m.put("descriptionRu", p.descriptionRu());
         m.put("sensitive", p.sensitive());
         m.put("ownerOnly", p.ownerOnly());
+        m.put("adminOnly", p.adminOnly());
         return m;
     }
 
@@ -242,6 +243,10 @@ public class BusinessRoleService {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown permission: " + key);
                 }
                 TeamPermission p = TeamPermission.ofKey(key);
+                if (p != null && p.adminOnly()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "\"" + p.label() + "\" is only for booqi support and cannot be given to a role");
+                }
                 if (p != null && p.ownerOnly()) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                             "\"" + p.label() + "\" belongs to the salon owner and cannot be given to a role");

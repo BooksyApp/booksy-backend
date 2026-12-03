@@ -75,6 +75,8 @@ class PermissionEquivalenceTest {
             for (HubRoutes.Route r : routes) {
                 if (KNOWN_FIXES.containsKey(r.key()) || NO_SALON.matcher(r.path()).matches()) continue;
                 String path = TenantAuthorizationFilter.Resolution.shapePath(r.path());
+                // 2026-12-04: client edit / delete / erase / import / export are platform-admin only now.
+                if (TeamPermissions.adminOnlyDenial(r.method(), path) != null) continue;
                 boolean before = LegacyTeamPermissions.denial(shape.getValue(), r.method(), path) == null;
                 boolean after = TeamPermissions.denial(granular, r.method(), path) == null;
                 checks++;

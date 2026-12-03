@@ -35,7 +35,7 @@ class TeamPermissionsTest {
     void clientListExportNeedsItsOwnPermission() {
         assertThat(allowed(STAFF, "GET", "/api/clients/business/1/export")).isFalse();
         assertThat(allowed(Set.of("CLIENTS_VIEW", "MARKETING"), "GET", "/api/clients/business/1/export")).isFalse();
-        assertThat(allowed(Set.of("CLIENTS_VIEW", "CLIENTS_EXPORT"), "GET", "/api/clients/business/1/export")).isTrue();
+        assertThat(allowed(Set.of("CLIENTS_VIEW", "CLIENTS_EXPORT"), "GET", "/api/clients/business/1/export")).isFalse();
         assertThat(allowed(STAFF, "GET", "/api/clients/business/1")).isTrue();
     }
 
