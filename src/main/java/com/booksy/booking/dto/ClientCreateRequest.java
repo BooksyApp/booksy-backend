@@ -26,6 +26,11 @@ public record ClientCreateRequest(
          * was no way to record an opt-in or an opt-out.
          */
         Boolean allowMarketingEmails,
-        Boolean allowSmsNotifications
+        Boolean allowSmsNotifications,
+        /**
+         * Invite the client to register as a booqi customer (email with sign-up + customer app links).
+         * Only applies when {@code email} is set; null means true, send {@code false} to opt out.
+         */
+        Boolean sendInvite
 ) {
 }

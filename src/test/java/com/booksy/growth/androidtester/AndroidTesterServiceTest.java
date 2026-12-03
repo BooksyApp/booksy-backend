@@ -32,23 +32,23 @@ class AndroidTesterServiceTest {
     }
 
     void existing(String status, boolean due) {
-        when(jdbc.queryForList(contains("lower(email)"), eq("a@b.az")))
+        when(jdbc.queryForList(contains("lower(email)"), eq("a@b.az"), eq("BUSINESS")))
                 .thenReturn(List.of(Map.of("id", 7L, "status", status, "name", "Aysel", "due", due)));
     }
 
     @Test
     void autoModeStoresAddedAndMailsTheOptInLink() {
         settings("https://play.google.com/apps/testing/az.booqi", "");
-        assertThat(service.request(new AndroidTesterService.RequestIn(" A@B.az ", "Aysel", "staff_invite"), "1.1.1.1")).isTrue();
-        verify(jdbc).update(contains("'ADDED'"), eq("a@b.az"), eq("Aysel"), eq("STAFF_INVITE"));
+        assertThat(service.request(new AndroidTesterService.RequestIn(" A@B.az ", "Aysel", "staff_invite", null), "1.1.1.1")).isTrue();
+        verify(jdbc).update(contains("'ADDED'"), eq("a@b.az"), eq("Aysel"), eq("STAFF_INVITE"), eq("BUSINESS"));
         verify(messages).sendAndroidTesterReady("a@b.az", "Aysel", "https://play.google.com/apps/testing/az.booqi");
     }
 
     @Test
     void queueModeStoresPendingAndSendsNothing() {
         settings("", "https://play.google.com/store/apps/details?id=az.booqi");
-        service.request(new AndroidTesterService.RequestIn("a@b.az", null, "nonsense"), "1.1.1.1");
-        verify(jdbc).update(contains("'PENDING'"), eq("a@b.az"), eq(null), eq("OTHER"));
+        service.request(new AndroidTesterService.RequestIn("a@b.az", null, "nonsense", null), "1.1.1.1");
+        verify(jdbc).update(contains("'PENDING'"), eq("a@b.az"), eq(null), eq("OTHER"), eq("BUSINESS"));
         verify(messages, never()).sendAndroidTesterReady(anyString(), any(), anyString());
     }
 
@@ -56,23 +56,23 @@ class AndroidTesterServiceTest {
     void repeatRequestIsIdempotentAndResendsOnlyAddedAfterTenMinutes() {
         settings("", "https://store");
         existing("PENDING", true);
-        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null), "2.2.2.2");
+        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null, null), "2.2.2.2");
         existing("ADDED", false);
-        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null), "2.2.2.2");
+        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null, null), "2.2.2.2");
         verify(messages, never()).sendAndroidTesterReady(anyString(), any(), anyString());
         verify(jdbc, never()).update(contains("INSERT"), any(Object[].class));
 
         existing("ADDED", true);
-        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null), "2.2.2.2");
+        service.request(new AndroidTesterService.RequestIn("a@b.az", null, null, null), "2.2.2.2");
         verify(messages).sendAndroidTesterReady("a@b.az", "Aysel", "https://store");
     }
 
     @Test
     void invalidEmailAndRateLimitAreSilentlyIgnored() {
         settings("", "");
-        assertThat(service.request(new AndroidTesterService.RequestIn("nope", null, null), "3.3.3.3")).isFalse();
+        assertThat(service.request(new AndroidTesterService.RequestIn("nope", null, null, null), "3.3.3.3")).isFalse();
         for (int i = 0; i < AndroidTesterService.PER_MINUTE; i++) service.allow("4.4.4.4");
-        assertThat(service.request(new AndroidTesterService.RequestIn("a@b.az", null, null), "4.4.4.4")).isFalse();
+        assertThat(service.request(new AndroidTesterService.RequestIn("a@b.az", null, null, null), "4.4.4.4")).isFalse();
     }
 
     @Test
@@ -88,5 +88,16 @@ class AndroidTesterServiceTest {
         settings("", "https://store");
         service.markAdded(7L);
         verify(messages).sendAndroidTesterReady("a@b.az", "Aysel", "https://store");
+    }
+
+    @Test
+    void customerAppUsesCustomerStoreLinkInQueueMode() {
+        settings("", "https://play.google.com/biz");
+        when(jdbc.queryForList(anyString(), eq(String.class), eq("app.customer_android_optin_url"))).thenReturn(List.of(""));
+        when(jdbc.queryForList(anyString(), eq(String.class), eq("app.customer_android_url"))).thenReturn(List.of("https://play.google.com/cust"));
+        when(jdbc.queryForList(contains("lower(email)"), eq("a@b.az"), eq("CUSTOMER")))
+                .thenReturn(List.of(Map.of("id", 8L, "status", "ADDED", "name", "Aysel", "due", true)));
+        service.request(new AndroidTesterService.RequestIn("a@b.az", "Aysel", "OTHER", "customer"), "7.7.7.7");
+        org.mockito.Mockito.verify(messages).sendAndroidTesterReady("a@b.az", "Aysel", "https://play.google.com/cust");
     }
 }

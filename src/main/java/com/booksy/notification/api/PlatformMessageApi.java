@@ -100,6 +100,16 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * A salon added this person as a client: invitation to register as a booqi customer, with the register link and
+     * the customer iOS / Android app links. Transactional (always EMAIL). Azerbaijani unless the address has a language.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendClientInvite(String email, String clientName, String salonName, Long businessId) {
+        return false;
+    }
+
+    /**
      * FG-W4-04: "you have a new message". Names the sender and links to the conversation; never quotes
      * the text. {@code toSalon} picks the salon's inbox link, otherwise the customer's message page.
      * The caller limits this to once per 15 minutes per conversation side.

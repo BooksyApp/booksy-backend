@@ -84,7 +84,10 @@ public class PlatformSettingsController {
         out.put("appStoreUrls", Map.of(
                 "ios", settings.getOrDefault("app.ios_url", "").trim(),
                 "android", settings.getOrDefault("app.android_url", "").trim(),
-                "androidOptin", settings.getOrDefault("app.android_optin_url", "").trim()));
+                "androidOptin", settings.getOrDefault("app.android_optin_url", "").trim(),
+                "customerIos", settings.getOrDefault("app.customer_ios_url", "").trim(),
+                "customerAndroid", settings.getOrDefault("app.customer_android_url", "").trim(),
+                "customerAndroidOptin", settings.getOrDefault("app.customer_android_optin_url", "").trim()));
         out.put("webMaintenance", "true".equalsIgnoreCase(settings.getOrDefault("web.maintenance", "false")));
         out.put("webMaintenanceMessage", settings.getOrDefault("web.maintenance_message", ""));
         out.put("announcement", settings.getOrDefault("announcement", ""));
