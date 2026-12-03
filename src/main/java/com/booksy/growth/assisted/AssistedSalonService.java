@@ -119,7 +119,7 @@ public class AssistedSalonService implements PasswordSetListener {
         if (needsName) salon = "Salon " + words;
         String ownerName = clean(req.ownerName(), 200);
         if (ownerName == null) ownerName = words;
-        String phone = clean(req.phone(), 50);
+        String phone = com.booksy.platform.identity.IdentityNormalizer.phone(clean(req.phone(), 50));
         String district = clean(req.district(), 100);
         String address = clean(req.address(), 300);
         List<ServicesRow> services = resolveServices(req);
@@ -135,6 +135,10 @@ public class AssistedSalonService implements PasswordSetListener {
         // Idempotent on the owner's address: an existing account (any kind, even closed) is refused, never merged.
         Integer taken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(email) = ?", Integer.class, email);
         if (taken != null && taken > 0) throw exists(email);
+        if (phone != null) {
+            Integer phoneTaken = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE phone = ?", Integer.class, phone);
+            if (phoneTaken != null && phoneTaken > 0) throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+        }
 
         String[] parts = ownerName.split("\\s+", 2);
         long ownerId;
@@ -143,6 +147,9 @@ public class AssistedSalonService implements PasswordSetListener {
                     + "email_verified, preferred_locale) VALUES (?, ?, ?, ?, ?, 'BUSINESS_OWNER', TRUE, FALSE, 'az') RETURNING id",
                     Long.class, email, encoder.encode(randomToken()), parts[0], parts.length > 1 ? parts[1] : null, phone);
         } catch (DuplicateKeyException race) {
+            if (String.valueOf(race.getMostSpecificCause().getMessage()).contains("uq_users_phone")) {
+                throw com.booksy.platform.identity.IdentityNormalizer.phoneTaken();
+            }
             throw exists(email);
         }
 
@@ -535,8 +542,9 @@ public class AssistedSalonService implements PasswordSetListener {
     }
 
     private static ResponseStatusException exists(String email) {
-        return new ResponseStatusException(HttpStatus.CONFLICT,
-                "Bu e-poçtla (" + email + ") artıq booqi hesabı var. Köməkli qeydiyyat yalnız yeni e-poçt üçündür.");
+        return new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                "Bu e-poçt artıq qeydiyyatdadır: bu e-poçtla (" + email + ") artıq booqi hesabı var. Köməkli qeydiyyat yalnız yeni e-poçt üçündür.",
+                com.booksy.platform.identity.IdentityNormalizer.EMAIL_TAKEN);
     }
 
     private static ResponseStatusException bad(String m) {

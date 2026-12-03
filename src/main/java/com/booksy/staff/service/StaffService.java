@@ -113,6 +113,7 @@ public class StaffService {
                 throw emailRequired();
             }
         }
+        staffInvites.requireNoExistingAccount(request.businessId(), email);
         requireUniqueContact(request.businessId(), email, request.phone(), null);   // #271
         Staff staff = Staff.builder()
                 .businessId(request.businessId())
@@ -210,6 +211,9 @@ public class StaffService {
         }
         boolean emailChanged = request.email() != null && !request.email().isBlank()
                 && !request.email().trim().equalsIgnoreCase(oldEmail);
+        if (emailChanged) {
+            staffInvites.requireNoExistingAccount(staff.getBusinessId(), request.email());
+        }
 
         // Partial-update safe: every field here is only overwritten when the request
         // actually provides it. This used to unconditionally overwrite email/phone/

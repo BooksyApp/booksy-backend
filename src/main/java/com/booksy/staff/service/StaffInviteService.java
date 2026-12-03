@@ -57,6 +57,7 @@ public class StaffInviteService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This team member already has an account");
         }
         long businessId = ((Number) staff.get("business_id")).longValue();
+        requireNoExistingAccount(businessId, email);
 
         jdbc.update("UPDATE staff_invites SET revoked_at = NOW() "
                 + "WHERE staff_id = ? AND accepted_at IS NULL AND revoked_at IS NULL", staffId);
@@ -160,6 +161,28 @@ public class StaffInviteService {
                 + "AND NOT EXISTS (SELECT 1 FROM staff s WHERE s.business_id = b.id AND s.is_active = TRUE)",
                 String.class, businessId, callerUserId);
         return rows.isEmpty() || rows.get(0) == null ? java.util.Optional.empty() : java.util.Optional.of(rows.get(0));
+    }
+
+    /**
+     * One email, one account: a team member cannot be added (or re-pointed) to an address that
+     * already signs in to booqi. The salon owner's own address is exempt: that row is the
+     * owner's own profile and is linked to their account, not invited. (Joining a second salon
+     * with the same account is a later feature; until then the salon is told plainly.)
+     */
+    @Transactional(readOnly = true)
+    public void requireNoExistingAccount(Long businessId, String email) {
+        String address = com.booksy.platform.identity.IdentityNormalizer.email(email);
+        if (address == null) return;
+        StaffAccountApi.Account existing = accounts.find(address);
+        if (existing == null) return;
+        if (businessId != null) {
+            Integer owns = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM businesses WHERE id = ? AND owner_id = ?", Integer.class, businessId, existing.id());
+            if (owns != null && owns > 0) return;
+        }
+        throw new com.booksy.platform.web.CodedStatusException(HttpStatus.CONFLICT,
+                "Bu e-poçt artıq qeydiyyatdadır: bu şəxsin artıq booqi hesabı var. Başqa e-poçt istifadə edin.",
+                com.booksy.platform.identity.IdentityNormalizer.EMAIL_TAKEN);
     }
 
     /** What the accept page shows before asking for a password. */
