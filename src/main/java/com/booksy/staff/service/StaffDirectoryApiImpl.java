@@ -39,7 +39,9 @@ public class StaffDirectoryApiImpl implements StaffDirectoryApi {
     @Override
     @Transactional(readOnly = true)
     public List<StaffInfo> activeStaff(long businessId) {
-        return staffService.getAllByBusiness(businessId).stream().map(StaffDirectoryApiImpl::toInfo).toList();
+        // Hidden members are not part of the bookable pool.
+        return staffService.getAllByBusiness(businessId).stream().map(StaffDirectoryApiImpl::toInfo)
+                .filter(StaffInfo::visible).toList();
     }
 
     @Override
@@ -64,6 +66,7 @@ public class StaffDirectoryApiImpl implements StaffDirectoryApi {
     }
 
     private static StaffInfo toInfo(StaffDto d) {
-        return new StaffInfo(d.id(), d.businessId(), d.name(), d.workingHoursStart(), d.workingHoursEnd());
+        return new StaffInfo(d.id(), d.businessId(), d.name(), d.workingHoursStart(), d.workingHoursEnd(),
+                !Boolean.FALSE.equals(d.visible()));
     }
 }

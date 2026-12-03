@@ -650,7 +650,8 @@ public class AvailabilityCalculationService {
         List<Long> ids = serviceCatalogApi.assignedStaffIds(serviceId);
         List<AvailableMaster> masters = new ArrayList<>();
         for (Long id : ids) {
-            staffDirectoryApi.findStaff(id).ifPresent(s -> masters.add(toMaster(s.id(), s.name())));
+            staffDirectoryApi.findStaff(id).filter(StaffInfo::visible)
+                    .ifPresent(s -> masters.add(toMaster(s.id(), s.name())));
         }
         if (masters.isEmpty()) {
             // Fall back to every active staff member at the studio.

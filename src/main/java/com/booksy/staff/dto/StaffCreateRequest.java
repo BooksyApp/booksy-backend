@@ -48,6 +48,15 @@ public record StaffCreateRequest(
          */
         Boolean isActive,
         /** Deprecated and ignored: every invited member is queued for Android testing. Accepted so older hub builds do not break. */
-        @Size(max = 20) String platform
+        @Size(max = 20) String platform,
+        /** Optional: false hides the member from calendar columns, public page and online booking. */
+        Boolean visible
 ) {
+    /** Pre-visibility shape (callers that never set it). */
+    public StaffCreateRequest(Long businessId, String name, String email, String phone, String position,
+            String avatarUrl, Map<String, String[]> schedule, Boolean inviteAndCreateAccount, Boolean isActive,
+            String platform) {
+        this(businessId, name, email, phone, position, avatarUrl, schedule, inviteAndCreateAccount, isActive,
+                platform, null);
+    }
 }

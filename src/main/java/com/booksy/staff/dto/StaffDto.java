@@ -23,10 +23,12 @@ public record StaffDto(
         String inviteSentAt,
         String inviteExpiresAt,
         /** IOS / ANDROID, null when not chosen (legacy). */
-        String platform
+        String platform,
+        /** false = hidden specialist (not in calendar columns / public page / online booking). */
+        Boolean visible
 ) {
     public StaffDto withInvite(String status, String sentAt, String expiresAt) {
         return new StaffDto(id, businessId, role, name, email, phone, position, avatarUrl,
-                workingHoursStart, workingHoursEnd, status, sentAt, expiresAt, platform);
+                workingHoursStart, workingHoursEnd, status, sentAt, expiresAt, platform, visible);
     }
 }

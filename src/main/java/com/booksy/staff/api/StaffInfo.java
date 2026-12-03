@@ -13,8 +13,15 @@ public record StaffInfo(
         Long businessId,
         String name,
         Map<DayOfWeek, LocalTime> workStart,
-        Map<DayOfWeek, LocalTime> workEnd
+        Map<DayOfWeek, LocalTime> workEnd,
+        /** false = hidden specialist: never offered for online booking / public page. */
+        boolean visible
 ) {
+    public StaffInfo(long id, Long businessId, String name, Map<DayOfWeek, LocalTime> workStart,
+            Map<DayOfWeek, LocalTime> workEnd) {
+        this(id, businessId, name, workStart, workEnd, true);
+    }
+
     public boolean worksOn(DayOfWeek day) {
         return workStart != null && workStart.containsKey(day);
     }

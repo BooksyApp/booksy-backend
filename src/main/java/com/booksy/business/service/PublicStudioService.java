@@ -241,7 +241,7 @@ public class PublicStudioService {
             + " AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id"
             + "             AND COALESCE(s.is_active, TRUE) AND COALESCE(s.is_visible, TRUE))"
             + " AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id"
-            + "             AND COALESCE(st.is_active, TRUE))";
+            + "             AND COALESCE(st.is_active, TRUE) AND COALESCE(st.visible, TRUE))";
 
     private List<PublicStudioDto> listStudiosUnfiltered(
             String query, Double minLat, Double maxLat, Double minLng, Double maxLng, Integer limit,
@@ -423,7 +423,7 @@ public class PublicStudioService {
                 "SELECT id, business_id "
                         + "FROM staff "
                         + "WHERE business_id IN (" + inClause + ") "
-                        + "  AND COALESCE(is_active, true) = true");
+                        + "  AND COALESCE(is_active, true) = true AND COALESCE(visible, true) = true");
 
         // Ratings and recent booking counts, batched the same way — the app was inventing
         // both because nothing here supplied them.
@@ -978,7 +978,8 @@ public class PublicStudioService {
     private List<PublicStaffDto> fetchStaff(long studioId) {
         String sql =
                 "SELECT id, name, position, avatar_url FROM staff "
-                        + "WHERE business_id = ? AND COALESCE(is_active, true) = true ORDER BY id ASC";
+                        + "WHERE business_id = ? AND COALESCE(is_active, true) = true "
+                        + "AND COALESCE(visible, true) = true ORDER BY id ASC";
         Map<Long, List<Long>> servicesByStaff = new java.util.HashMap<>();
         jdbcTemplate.query(
                 "SELECT st.id AS staff_id, v.id AS service_id FROM staff st "
