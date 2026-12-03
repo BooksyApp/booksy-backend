@@ -53,7 +53,7 @@ public class PlatformOperationsService {
         List<Map<String, Object>> stalled = rows(
                 "SELECT b.id, b.name, b.country_code, b.created_at, b.online_booking_enabled, b.category, "
                 + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active) AS services, "
-                + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "
+                + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active AND st.visible) AS staff, "
                 + "(SELECT COUNT(*) FROM business_hours h WHERE h.business_id = b.id AND h.is_enabled) AS hours, "
                 + "(SELECT COUNT(*) FROM appointments a WHERE a.business_id = b.id) AS bookings, "
                 + "u.email AS owner_email, u.phone AS owner_phone "

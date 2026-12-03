@@ -80,6 +80,27 @@ class AvailabilityCalculationServiceTest {
     }
 
     @Test
+    @DisplayName("visibility: a hidden member is never offered, assigned or as the studio fallback")
+    void hiddenStaffIsNeverOffered() {
+        when(staff.findStaff(7L)).thenReturn(java.util.Optional.of(new StaffInfo(
+                7L, 10L, "Owner",
+                Map.of(DayOfWeek.MONDAY, LocalTime.of(9, 0)),
+                Map.of(DayOfWeek.MONDAY, LocalTime.of(17, 0)), false)));
+        when(staff.activeStaff(5L)).thenReturn(List.of());   // the directory drops hidden members
+
+        assertThat(svc.staffForService(5, 1)).isEmpty();
+        assertThat(svc.calculateDailySlots(5, 1, day, 7).getAvailableSlots()).isEmpty();
+        assertThat(svc.calculateDailySlots(5, 1, day, null).getAvailableSlots()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("visibility: making the owner visible again puts him back in availability")
+    void visibleOwnerAppearsInAvailability() {
+        assertThat(svc.staffForService(5, 1)).extracting(m -> m.getId()).containsExactly(7);
+        assertThat(svc.calculateDailySlots(5, 1, day, 7).getAvailableSlots()).contains("09:00");
+    }
+
+    @Test
     @DisplayName("slots: a fully-open day yields real hourly start times (not the empty fallback)")
     void openDayYieldsSlots() {
         DailySlots slots = svc.calculateDailySlots(5, 1, day, null);

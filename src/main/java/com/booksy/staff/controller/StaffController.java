@@ -119,7 +119,7 @@ public class StaffController {
         StaffCreateRequest withBiz = request.businessId() != null ? request
                 : new StaffCreateRequest(businessId, request.name(), request.email(),
                         request.phone(), request.position(), request.avatarUrl(), request.schedule(),
-                        request.inviteAndCreateAccount(), request.isActive(), request.platform());
+                        request.inviteAndCreateAccount(), request.isActive(), request.platform(), request.visible());
         return ResponseEntity.status(HttpStatus.CREATED).body(staffService.create(withBiz, parseUserId(userId)));
     }
 
@@ -151,6 +151,18 @@ public class StaffController {
         long rid = roleId != null ? IdRefs.toId(publicIds, PublicIdKind.BUSINESS_ROLE, roleId)
                 : roles.roleIdForTier(id, body.get("role") == null ? null : String.valueOf(body.get("role")));
         return ResponseEntity.ok(roles.assign(id, rid));
+    }
+
+    /** PATCH /api/staff/{id}/visibility {visible} — show/hide a member as a specialist (staff.edit). */
+    @PatchMapping("/{id}/visibility")
+    public ResponseEntity<StaffDto> setVisibility(@PathVariable @IdOf(PublicIdKind.STAFF) Long id,
+                                                  @RequestBody java.util.Map<String, Object> body) {
+        Object v = body == null ? null : body.get("visible");
+        if (!(v instanceof Boolean visible)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "visible (boolean) is required");
+        }
+        log.info("PATCH /api/staff/{}/visibility visible={}", id, visible);
+        return ResponseEntity.ok(staffService.withInviteStatus(staffService.setVisibility(id, visible)));
     }
 
     @PutMapping("/{id}")

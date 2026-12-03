@@ -123,6 +123,7 @@ public class StaffService {
                 .position(request.position())
                 .avatarUrl(com.booksy.platform.storage.ImageStorage.requireUploadUrl(request.avatarUrl()))   // SEC-25
                 .isActive(true)
+                .visible(request.visible() == null || request.visible())
                 .platform(StaffInviteService.normalizePlatform(request.platform()))
                 .build();
         staff = staffRepository.save(staff);
@@ -132,6 +133,10 @@ public class StaffService {
         // LR-03: the owner as their own staff. Already linked, so no invite: inviting the
         // owner's own account threw 409 ("already on this team") and rolled the row back (R-1).
         boolean ownerSelf = staffInvites.linkOwnerIfSelf(staff.getId());
+        if (ownerSelf && request.visible() == null) {
+            // Founder rule: the owner's own profile is not a specialist unless the owner says so.
+            staff.setVisible(false);
+        }
         StaffDto dto = toDto(staff, hours);
         if (ownerSelf) {
             return dto.withInvite(StaffInviteService.InviteStatus.ACCEPTED.name(), null, null);
@@ -244,6 +249,9 @@ public class StaffService {
         if (request.isActive() != null) {
             staff.setIsActive(request.isActive());
         }
+        if (request.visible() != null) {
+            staff.setVisible(request.visible());
+        }
         if (StaffInviteService.normalizePlatform(request.platform()) != null) {
             staff.setPlatform(StaffInviteService.normalizePlatform(request.platform()));
         }
@@ -293,6 +301,19 @@ public class StaffService {
             int cancelled = bookingAppointments.cancelFutureAppointmentsForStaff(businessId, id);
             log.info("Deactivated staff id={}; cancelled {} future appointment(s)", id, cancelled);
         }
+    }
+
+    /**
+     * Show or hide a team member as a specialist (calendar column, public page, online booking).
+     * Hidden members stay in the team list and keep their history.
+     */
+    @Transactional
+    public StaffDto setVisibility(Long id, boolean visible) {
+        Staff staff = staffRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff not found with id: " + id));
+        staff.setVisible(visible);
+        staff = staffRepository.save(staff);
+        return toDto(staff, staffWorkingHoursRepository.findByStaffId(id));
     }
 
     /** #293: assign a role tier (OWNER | MANAGER | STAFF) to a staff member. */
@@ -407,7 +428,8 @@ public class StaffService {
                 startMap.isEmpty() ? null : startMap,
                 endMap.isEmpty() ? null : endMap,
                 null, null, null,
-                staff.getPlatform()
+                staff.getPlatform(),
+                !Boolean.FALSE.equals(staff.getVisible())
         );
     }
 }

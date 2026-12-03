@@ -46,7 +46,7 @@ public class BusinessService {
                         + "b.online_booking_enabled, b.suspended_at, b.verification_status, "
                         + "(SELECT COUNT(*) FROM services s WHERE s.business_id = b.id AND s.is_active "
                         + "   AND COALESCE(s.is_visible, TRUE)) AS services, "
-                        + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active) AS staff, "
+                        + "(SELECT COUNT(*) FROM staff st WHERE st.business_id = b.id AND st.is_active AND st.visible) AS staff, "
                         + "(SELECT COUNT(*) FROM business_hours h WHERE h.business_id = b.id AND h.is_enabled) AS hours, "
                         + "(SELECT COUNT(*) FROM business_photos p WHERE p.business_id = b.id) AS photos "
                         + "FROM businesses b WHERE b.id = ?", businessId);

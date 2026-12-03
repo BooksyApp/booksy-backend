@@ -36,7 +36,7 @@ public class ExtReadService {
 
     public List<Map<String, Object>> services(long businessId, Integer limit, Integer offset) {
         return jdbc.query("SELECT public_id, name, description, duration, price, COALESCE(is_active, true) AS active "
-                + "FROM services WHERE business_id = ? AND COALESCE(is_active, true) ORDER BY name LIMIT ? OFFSET ?",
+                + "FROM services WHERE business_id = ? AND COALESCE(is_active, true) AND visible ORDER BY name LIMIT ? OFFSET ?",
                 (rs, n) -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", rs.getObject("public_id", UUID.class));

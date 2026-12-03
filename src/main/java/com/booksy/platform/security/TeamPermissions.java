@@ -301,6 +301,7 @@ public final class TeamPermissions {
             all(On.WRITE, "^/api/staff/[^/]+/invite$", STAFF_INVITE),
             all(On.DELETE, "^/api/staff/[^/]+(/business/\\d+)?$", STAFF_DEACTIVATE),
             all(On.WRITE, "^/api/staff/[^/]+(/business/\\d+)?$", STAFF_EDIT),
+            all(On.WRITE, "^/api/staff/[^/]+/visibility$", STAFF_EDIT),
             all(On.WRITE, "^/api/shifts(/.*)?$", STAFF_SCHEDULE),
             member(On.READ, "^/api/(staff|shifts)(/.*)?$"),
             all(On.WRITE, B + "/staff/\\d+/portfolio(/.*)?$", PORTFOLIO_MANAGE),

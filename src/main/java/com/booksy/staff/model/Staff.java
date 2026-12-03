@@ -70,6 +70,15 @@ public class Staff {
     @Column(name = "platform", length = 7)
     private String platform;
 
+    /**
+     * Founder rule: false = not a calendar column, not bookable online, not on the public salon
+     * page, not counted in readiness. History and the team list keep the member. The owner's
+     * auto-created profile starts hidden ("I also work as a specialist" switches it on).
+     */
+    @Column(name = "visible", nullable = false)
+    @Builder.Default
+    private Boolean visible = true;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
