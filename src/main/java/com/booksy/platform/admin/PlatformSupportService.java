@@ -200,6 +200,7 @@ public class PlatformSupportService {
         }
 
         StringBuilder changed = new StringBuilder();
+        boolean touched = false;
         // Categories live in business_category_links (first = primary); businesses.category
         // mirrors the primary's name. A `categories` list (or a single `category`) goes through
         // the shared resolver so the two never drift apart.
@@ -210,6 +211,7 @@ public class PlatformSupportService {
             rawCats = List.of(c);
         }
         if (rawCats != null) {
+            touched = true;
             var cats = com.booksy.platform.category.BusinessCategoryLinks.resolve(jdbc, rawCats);
             com.booksy.platform.category.BusinessCategoryLinks.replace(jdbc, id, cats);
             jdbc.update("UPDATE businesses SET category = ? WHERE id = ?", cats.get(0).name(), id);
@@ -219,14 +221,22 @@ public class PlatformSupportService {
         for (Map.Entry<String, Object> entry : body.entrySet()) {
             String column = BUSINESS_FIELDS.get(entry.getKey());
             if (column == null || "category".equals(column)) continue;
+            touched = true;
             jdbc.update("UPDATE businesses SET " + column + " = ? WHERE id = ?", entry.getValue(), id);
+            Object was = before.get(column);
+            if (java.util.Objects.equals(String.valueOf(was), String.valueOf(entry.getValue()))
+                    || (was instanceof Number a && entry.getValue() instanceof Number b2 && a.doubleValue() == b2.doubleValue())) {
+                continue; // unchanged: keep the audit line short and meaningful
+            }
             if (changed.length() > 0) changed.append("; ");
-            changed.append(column).append(": ").append(before.get(column)).append(" -> ").append(entry.getValue());
+            changed.append(column).append(": ").append(was).append(" -> ").append(entry.getValue());
         }
-        if (changed.length() == 0) {
+        if (!touched) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing editable was sent");
         }
-        admin.audit(actor, "business.update", "business", String.valueOf(id), changed.toString());
+        if (changed.length() > 0) {
+            admin.audit(actor, "business.update", "business", String.valueOf(id), changed.toString());
+        }
     }
 
     /**

@@ -881,6 +881,12 @@ public class PlatformAdminService {
 
     /** Never lets a failed write to the log fail the action it was recording. */
     void audit(String actor, String action, String targetType, String targetId, String detail) {
+        // admin_audit.detail is varchar(500) and action/target_id are varchar(64). A longer value used to make this insert
+        // fail, which aborts the surrounding transaction, so the edit itself was silently rolled back while the API
+        // answered 204. Clip to the column limits so the audit can never take the real change down with it.
+        if (detail != null && detail.length() > 480) detail = detail.substring(0, 477) + "...";
+        if (action != null && action.length() > 64) action = action.substring(0, 64);
+        if (targetId != null && targetId.length() > 64) targetId = targetId.substring(0, 64);
         try {
             jdbc.update("INSERT INTO admin_audit (actor_email, action, target_type, target_id, detail) "
                     + "VALUES (?, ?, ?, ?, ?)", actor, action, targetType, targetId, detail);
