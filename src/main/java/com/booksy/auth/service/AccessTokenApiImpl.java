@@ -28,6 +28,12 @@ public class AccessTokenApiImpl implements AccessTokenApi {
     @Override
     @Transactional(readOnly = true)
     public IssuedToken issueFor(String email, String app) {
+        return issueFor(email, app, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public IssuedToken issueFor(String email, String app, Long businessId) {
         if (email == null) return null;
         User user = users.findByEmail(email.trim().toLowerCase()).orElse(null);
         if (user == null) return null;
@@ -38,7 +44,8 @@ public class AccessTokenApiImpl implements AccessTokenApi {
             return null;
         }
         if (wanted == null) wanted = AccountContextService.nativeApp(user);
-        var ctx = contexts.tokenContext(user, wanted);
+        var ctx = businessId == null ? contexts.tokenContext(user, wanted) : contexts.tokenContext(user, wanted, businessId);
+        if (ctx == null) return null;
         return new IssuedToken(
                 jwtService.generateAccessToken(user.getEmail(), ctx.app(), ctx.legacyRole(), user.getId(), ctx.businessId()),
                 user.getEmail(), ctx.legacyRole(), user.getId(), ctx.businessId(), ctx.app());

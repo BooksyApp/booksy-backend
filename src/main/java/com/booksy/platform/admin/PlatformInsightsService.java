@@ -160,6 +160,8 @@ public class PlatformInsightsService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("user", user);
+        // MULTI-ROLE: derived from owned / team salons; users.role above stays the legacy label.
+        out.put("contexts", AdminUserContexts.forUser(jdbc, userId, String.valueOf(user.get("role"))));
 
         out.put("bookingsByStatus", rows(
                 "SELECT status, COUNT(*) AS n FROM appointments WHERE LOWER(client_email) = LOWER(?) "

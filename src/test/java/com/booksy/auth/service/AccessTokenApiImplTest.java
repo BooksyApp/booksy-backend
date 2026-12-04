@@ -45,4 +45,21 @@ class AccessTokenApiImplTest {
         assertThat(api.issueFor("nobody@x.test", "hub")).isNull();
         assertThat(api.issueFor("dual@x.test", "nonsense")).isNull();
     }
+
+    @Test
+    void namedSalonPicksThatSalonAndItsRoleOrRefusesAStrangerSalon() {
+        User u = User.builder().id(7L).email("multi@x.test").role("BUSINESS_OWNER").build();
+        when(users.findByEmail("multi@x.test")).thenReturn(Optional.of(u));
+        when(memberships.salons(7L)).thenReturn(List.of(
+                new MembershipApi.Salon(10L, "Own", "OWNER", "Owner", List.of()),
+                new MembershipApi.Salon(20L, "Team", "TEAM", "Stylist", List.of())));
+        when(jwt.generateAccessToken(any(), any(), any(), any(), any())).thenReturn("jwt");
+
+        AccessTokenApi.IssuedToken team = api.issueFor("multi@x.test", "hub", 20L);
+        assertThat(team.businessId()).isEqualTo(20L);
+        assertThat(team.role()).isEqualTo("STAFF");
+        verify(jwt).generateAccessToken("multi@x.test", "hub", "STAFF", 7L, 20L);
+        assertThat(api.issueFor("multi@x.test", "hub", 10L).role()).isEqualTo("BUSINESS_OWNER");
+        assertThat(api.issueFor("multi@x.test", "hub", 99L)).isNull();
+    }
 }

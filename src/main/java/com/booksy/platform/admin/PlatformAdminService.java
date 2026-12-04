@@ -275,7 +275,13 @@ public class PlatformAdminService {
             args.add(like);
         }
         sql.append(" ORDER BY u.created_at DESC LIMIT 500");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), args.toArray());
+        // MULTI-ROLE: what else each account is (owner / team member); `role` is untouched.
+        Map<Long, String> roles = new java.util.LinkedHashMap<>();
+        rows.forEach(r -> roles.put(((Number) r.get("id")).longValue(), "CUSTOMER"));
+        Map<Long, Map<String, Object>> contexts = AdminUserContexts.forUsers(jdbc, roles);
+        rows.forEach(r -> r.put("contexts", contexts.get(((Number) r.get("id")).longValue())));
+        return rows;
     }
 
     /**

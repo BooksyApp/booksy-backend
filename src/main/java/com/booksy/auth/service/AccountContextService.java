@@ -79,6 +79,18 @@ public class AccountContextService {
         return new TokenContext(AppAudience.HUB, role, businessId);
     }
 
+    /**
+     * As {@link #tokenContext(User, String)} for one named salon of a hub token: the role is that salon's (owner or
+     * team). Null when the account is not part of the salon (or the app is not the hub, where a salon means nothing).
+     */
+    @Transactional(readOnly = true)
+    public TokenContext tokenContext(User user, String app, long businessId) {
+        if (!AppAudience.HUB.equals(app) || "ADMIN".equalsIgnoreCase(user.getRole())) return tokenContext(user, app);
+        return memberships.salons(user.getId()).stream().filter(s -> s.businessId() == businessId).findFirst()
+                .map(s -> new TokenContext(AppAudience.HUB, "OWNER".equalsIgnoreCase(s.relation()) ? "BUSINESS_OWNER" : "STAFF", businessId))
+                .orElse(null);
+    }
+
     /** Take a team seat for this account (the invitation must be addressed to its own email). */
     @Transactional
     public void acceptInvite(User user, long inviteId) {

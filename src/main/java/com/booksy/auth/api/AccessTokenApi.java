@@ -25,6 +25,15 @@ public interface AccessTokenApi {
      */
     IssuedToken issueFor(String email, String app);
 
+    /**
+     * As {@link #issueFor(String, String)} but opening one named salon (hub context) when the account belongs to
+     * several. A null {@code businessId} is the plain form. Null is also returned when the account is not part of
+     * that salon, so a stale id never mints a token for someone else's tenant.
+     */
+    default IssuedToken issueFor(String email, String app, Long businessId) {
+        return issueFor(email, app);
+    }
+
     /** What was minted, so the caller can record and route it without parsing the JWT. */
     record IssuedToken(String token, String email, String role, Long userId, Long businessId, String app) {
         public IssuedToken(String token, String email, String role, Long userId, Long businessId) {

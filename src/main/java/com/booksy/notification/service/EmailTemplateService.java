@@ -1269,6 +1269,26 @@ public class EmailTemplateService {
         return new Rendered(subject, doc.text(), doc.html(), null);
     }
 
+    /**
+     * Assisted onboarding for an owner who already has a booqi account: the salon is attached, so the mail only says
+     * so and opens the sign-in (no password link). Same store buttons as the other invites.
+     */
+    public Rendered renderAssistedSalonReadyExisting(String email, String ownerName, Long businessId, String salonName,
+                                                     String signInLink) {
+        String lang = accountLang(email, businessId, "az");
+        String name = salonName == null || salonName.isBlank() ? "booqi" : salonName;
+        String subject = m(lang, "email.assisted.existing.subject", name);
+        EmailHtml.Doc doc = EmailHtml.doc(lang, subject, m(lang, "email.assisted.existing.preheader", name), logoUrl())
+                .kicker(m(lang, "email.assisted.eyebrow") + " · " + name)
+                .hero(m(lang, "email.assisted.existing.headline", name), named(lang, "email.assisted.existing.lead", firstName(ownerName)))
+                .button(m(lang, "email.assisted.existing.button"), signInLink)
+                .paragraph(m(lang, "email.assisted.existing.note"))
+                .fallbackLink(mf(lang, true, "email.button.fallback"), signInLink);
+        appendStoreButtons(doc, lang, "app.ios_url", "app.android_optin_url", "app.android_url");
+        doc.footer(footer(lang, "email.footer.account", null, true, null));
+        return new Rendered(subject, doc.text(), doc.html(), null);
+    }
+
     private String setting(String key) {
         if (jdbc == null) return "";
         try {

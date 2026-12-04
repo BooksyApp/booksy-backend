@@ -91,6 +91,17 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * Assisted onboarding for an owner who already has a booqi account: "your salon is ready, sign in" with a button
+     * to the salon app's sign-in. No password link and no token. Azerbaijani unless the account has another language.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendAssistedSalonReadyExisting(String ownerEmail, String ownerName, Long businessId, String salonName,
+                                                   String signInLink) {
+        return false;
+    }
+
+    /**
      * Android closed test: "ready for Android" with the opt-in or install link. Azerbaijani unless the account has another language.
      *
      * @return true when it was queued

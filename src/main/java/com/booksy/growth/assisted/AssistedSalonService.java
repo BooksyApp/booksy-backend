@@ -244,6 +244,7 @@ public class AssistedSalonService implements PasswordSetListener {
             // The salon is attached; the owner just signs in to the salon app with their booqi account (the claim
             // happens at that first sign-in). The admin passes this on (item.existingAccount = true).
             log.info("Assisted salon {} attached to existing account {}", bid, ownerId);
+            sendReadyExisting(bid);   // "your salon is ready, sign in": no token, no password link
         } else {
             String token = issueToken(bid, ownerId);
             sendInvite(bid, token);   // only queues the mail row; delivery waits for the commit
@@ -257,10 +258,6 @@ public class AssistedSalonService implements PasswordSetListener {
     public Map<String, Object> resend(long businessId, String actorEmail, Long actorUserId) {
         Map<String, Object> a = row(businessId);
         if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
-        if (Boolean.TRUE.equals(a.get("existing_account"))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Sahibin booqi hesabı artıq var: şifrə linki göndərilmir. Ona öz hesabı ilə daxil olmasını deyin.");
-        }
         int sent = a.get("invite_count") == null ? 0 : ((Number) a.get("invite_count")).intValue();
         if (sent >= MAX_INVITES) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Dəvət limiti dolub (" + MAX_INVITES + ")");
         Object at = a.get("invite_sent_at");
@@ -268,13 +265,16 @@ public class AssistedSalonService implements PasswordSetListener {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Bir dəqiqə gözləyin, sonra yenidən göndərin");
         }
         long ownerId = ((Number) a.get("owner_user_id")).longValue();
-        jdbc.update("UPDATE users SET is_active = TRUE WHERE id = ?", ownerId);   // a revoked invite is brought back by a resend
+        boolean existing = Boolean.TRUE.equals(a.get("existing_account"));
+        if (!existing) jdbc.update("UPDATE users SET is_active = TRUE WHERE id = ?", ownerId);   // a revoked invite is brought back by a resend
         unhide(businessId);
         jdbc.update("UPDATE assisted_salons SET revoked_at = NULL, revoked_by_email = NULL WHERE business_id = ?", businessId);
-        String token = issueToken(businessId, ownerId);
+        String token = existing ? null : issueToken(businessId, ownerId);
+        if (existing) markInviteSent(businessId);
         audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
                 "/api/admin/assisted-salons/resend", 200, trim("Assisted invite re-sent by " + actorEmail, 250));
-        sendInvite(businessId, token);
+        if (existing) sendReadyExisting(businessId);
+        else sendInvite(businessId, token);
         return item(businessId);
     }
 
@@ -487,6 +487,33 @@ public class AssistedSalonService implements PasswordSetListener {
 
     private void retire(String tokenHash) {
         if (tokenHash != null) jdbc.update("UPDATE password_reset_tokens SET used_at = NOW() WHERE token_hash = ? AND used_at IS NULL", tokenHash);
+    }
+
+    /** Existing-account counterpart of issueToken: the same counters, but no token row. */
+    private void markInviteSent(long businessId) {
+        jdbc.update("UPDATE assisted_salons SET invite_sent_at = ?, invite_count = invite_count + 1, invite_queued = FALSE "
+                + "WHERE business_id = ?", Timestamp.valueOf(LocalDateTime.now()), businessId);
+    }
+
+    /** "Your salon is ready, sign in" for an owner who already has an account; same android-queue behaviour as sendInvite. */
+    private void sendReadyExisting(long businessId) {
+        try {
+            Map<String, Object> r = jdbc.queryForMap("SELECT a.owner_email, a.owner_name, b.name FROM assisted_salons a "
+                    + "JOIN businesses b ON b.id = a.business_id WHERE a.business_id = ?", businessId);
+            try {
+                if (androidTesters != null) {
+                    androidTesters.queueQuietly((String) r.get("owner_email"), (String) r.get("owner_name"), "BUSINESS", "OWNER");
+                }
+            } catch (RuntimeException e) {
+                log.warn("Android tester auto-queue failed for salon {}: {}", businessId, e.toString());
+            }
+            boolean queued = messages.sendAssistedSalonReadyExisting((String) r.get("owner_email"), (String) r.get("owner_name"),
+                    businessId, (String) r.get("name"), hubUrl.replaceAll("/+$", "") + "/login");
+            jdbc.update("UPDATE assisted_salons SET invite_queued = ? WHERE business_id = ?", queued, businessId);
+            if (!queued) log.warn("Ready-to-sign-in mail for salon {} could not be queued; resend from the admin", businessId);
+        } catch (Exception e) {
+            log.warn("Ready-to-sign-in mail for salon {} failed: {}; resend from the admin", businessId, e.toString());
+        }
     }
 
     private void sendInvite(long businessId, String token) {

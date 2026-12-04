@@ -197,7 +197,7 @@ public class PlatformAdminController {
     @PostMapping("/users/{id}/impersonate")
     public Map<String, Object> impersonate(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                            @RequestBody Map<String, Object> body) {
-        return broadcast.impersonate(actor(auth), id, str(body.get("reason")));
+        return broadcast.impersonate(actor(auth), id, str(body.get("reason")));   // legacy token: the account's own app
     }
 
     @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.FEATURE_FLAG)
@@ -497,7 +497,7 @@ public class PlatformAdminController {
 
     // ----- customers -----
 
-    @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "ownedSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "teamSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/customers")
     public List<Map<String, Object>> customers(@RequestParam(required = false) String query) {
         return admin.customers(query);
@@ -521,7 +521,7 @@ public class PlatformAdminController {
     }
 
     /** One customer across every salon they have used. */
-    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "user", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "salons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
+    @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "user", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "salons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "ownedSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "teamSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/customers/{id}/detail")
     public Map<String, Object> customerDetail(@PathVariable @IdOf(PublicIdKind.USER) long id) {
         return insights.customerDetail(id);

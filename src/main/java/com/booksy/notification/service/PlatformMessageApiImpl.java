@@ -134,6 +134,14 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendAssistedSalonReadyExisting(String ownerEmail, String ownerName, Long businessId, String salonName,
+                                                  String signInLink) {
+        if (!deliverable(ownerEmail)) return false;
+        return queue(ownerEmail, "ASSISTED_SALON_READY",
+                () -> templates.renderAssistedSalonReadyExisting(ownerEmail.trim(), ownerName, businessId, salonName, signInLink));
+    }
+
+    @Override
     public boolean sendClientInvite(String email, String clientName, String salonName, Long businessId) {
         if (!deliverable(email)) return false;
         return queue(email, "CLIENT_INVITE",

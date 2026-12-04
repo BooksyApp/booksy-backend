@@ -74,4 +74,15 @@ class InviteStoreButtonsTest {
         String html = s.renderAssistedSalonInvite("o@example.test", "Leyla", null, "Studio", "http://x/claim", 7, false).html();
         assertThat(html).contains("href=\"https://apps.apple.com/biz\"").contains("href=\"https://play.google.com/biz\"");
     }
+
+    @Test
+    void assistedReadyExistingHasSignInButtonAndStoreButtonsButNoPasswordLink() {
+        EmailTemplateService s = service(Map.of("app.ios_url", "https://apps.apple.com/biz",
+                "app.android_url", "https://play.google.com/biz"));
+        var r = s.renderAssistedSalonReadyExisting("o@example.test", "Leyla", null, "Studio", "https://business.getbooqi.tech/login");
+        assertThat(r.html()).contains("href=\"https://business.getbooqi.tech/login\"").contains("Salona daxil ol")
+                .contains("href=\"https://apps.apple.com/biz\"").contains("href=\"https://play.google.com/biz\"")
+                .doesNotContain("claim?token");
+        assertThat(r.subject()).contains("Studio");
+    }
 }

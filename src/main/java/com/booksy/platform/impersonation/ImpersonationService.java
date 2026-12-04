@@ -72,6 +72,21 @@ public class ImpersonationService {
         return issue(actor, userId, null, reason);
     }
 
+    /**
+     * An account that owns or works in several salons: open the chosen one in the hub. The salon must be one of the
+     * account's own (owner or active team), otherwise 400, so the picker cannot be used to enter another tenant.
+     */
+    public Map<String, Object> codeForUser(String actor, long userId, Long businessId, String reason) {
+        if (businessId == null) return codeForUser(actor, userId, reason);
+        Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM businesses WHERE id = ? AND owner_id = ?) "
+                + "+ (SELECT COUNT(*) FROM staff WHERE business_id = ? AND user_id = ? AND is_active = TRUE)",
+                Integer.class, businessId, userId, businessId, userId);
+        if (n == null || n == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This account is not part of that salon");
+        }
+        return issue(actor, userId, businessId, reason);
+    }
+
     private Map<String, Object> issue(String actor, long userId, Long businessId, String reason) {
         if (reason == null || reason.trim().length() < 5) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -114,7 +129,9 @@ public class ImpersonationService {
             throw invalid();
         }
         // MULTI-ROLE: a salon was named -> open it in the salon panel; otherwise the account's own app.
-        AccessTokenApi.IssuedToken issued = accessTokens.issueFor(email, claim.businessId() != null ? "hub" : null);
+        AccessTokenApi.IssuedToken issued = claim.businessId() != null
+                ? accessTokens.issueFor(email, "hub", claim.businessId())
+                : accessTokens.issueFor(email, null);
         if (issued == null || "ADMIN".equalsIgnoreCase(issued.role())) {
             throw invalid();
         }

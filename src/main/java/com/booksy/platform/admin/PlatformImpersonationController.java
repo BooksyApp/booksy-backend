@@ -27,6 +27,7 @@ import com.booksy.platform.impersonation.ImpersonationService;
 public class PlatformImpersonationController {
 
     private final ImpersonationService impersonation;
+    private final com.booksy.platform.ids.api.PublicIds publicIds;
 
     @PostMapping("/businesses/{id}/impersonation-code")
     public Map<String, Object> forOwner(Authentication auth, @PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
@@ -37,11 +38,18 @@ public class PlatformImpersonationController {
     @PostMapping("/users/{id}/impersonation-code")
     public Map<String, Object> forUser(Authentication auth, @PathVariable @IdOf(PublicIdKind.USER) long id,
                                        @RequestBody(required = false) Map<String, Object> body) {
-        return impersonation.codeForUser(actor(auth), id, reason(body));
+        return impersonation.codeForUser(actor(auth), id, businessId(body), reason(body));
     }
 
     private static String actor(Authentication auth) {
         return auth == null || auth.getName() == null ? "unknown" : auth.getName();
+    }
+
+    /** Optional {@code businessId} (numeric or the public salon key) when the account has several salons. */
+    private Long businessId(Map<String, Object> body) {
+        Object v = body == null ? null : body.get("businessId");
+        if (v == null || String.valueOf(v).isBlank()) return null;
+        return com.booksy.platform.ids.api.IdRefs.toId(publicIds, PublicIdKind.BUSINESS, v);
     }
 
     private static String reason(Map<String, Object> body) {
