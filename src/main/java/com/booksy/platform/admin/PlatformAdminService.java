@@ -817,6 +817,13 @@ public class PlatformAdminService {
         return auditLog(null, null, null, null, 300);
     }
 
+    /** Everything an admin did on one record (e.g. a salon: its edits, staff, services, notes), newest first. */
+    public List<Map<String, Object>> auditFor(String targetType, String targetId, int limit) {
+        return jdbc.queryForList("SELECT actor_email, action, target_type, target_id, detail, created_at "
+                + "FROM admin_audit WHERE target_type = ? AND target_id = ? ORDER BY created_at DESC LIMIT ?",
+                targetType, targetId, Math.min(Math.max(limit, 1), 1000));
+    }
+
     /** The trail, newest first, narrowed by actor / action prefix / free text / days back. */
     public List<Map<String, Object>> auditLog(String actor, String action, String q, Integer days, int limit) {
         StringBuilder sql = new StringBuilder("SELECT actor_email, action, target_type, target_id, detail, created_at "

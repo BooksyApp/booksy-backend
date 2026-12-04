@@ -49,6 +49,7 @@ public class PlatformAdminController {
     private final AbuseCaseService cases;
     private final PlatformPaymentsService payments;   // #110
     private final com.booksy.booking.api.BookingRefs bookingRefs;
+    private final com.booksy.platform.audit.AuditLogService salonActivity;
     private final PlatformMediaService media;
     private final PlatformTrustService trust;
 
@@ -478,6 +479,22 @@ public class PlatformAdminController {
     @GetMapping("/me")
     public Map<String, Object> me(Authentication auth) {
         return Map.of("email", actor(auth), "level", admin.levelOf(actor(auth)));
+    }
+
+    /**
+     * What people inside the salon did (owner, administrators, specialists): every write the apps made, with who made it
+     * and whether it went through. This is the salon-side log (audit_log); it is admin-only, salons never see it.
+     */
+    @GetMapping("/businesses/{id}/activity")
+    public List<Map<String, Object>> businessActivity(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id,
+                                                      @RequestParam(defaultValue = "300") int limit) {
+        return salonActivity.forBusiness(id, null, null, null, null, limit, 0);
+    }
+
+    /** The audit trail of one salon. The trail stores the salon's internal id, the console only knows its public id. */
+    @GetMapping("/businesses/{id}/audit")
+    public List<Map<String, Object>> businessAudit(@PathVariable @IdOf(PublicIdKind.BUSINESS) long id) {
+        return admin.auditFor("business", String.valueOf(id), 300);
     }
 
     @GetMapping("/audit")
