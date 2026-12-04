@@ -373,6 +373,40 @@ public class PlatformSupportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Type the account's email address to confirm this. It cannot be undone.");
         }
+        erase(actor, userId, email, "erased on request");
+    }
+
+    /**
+     * Admin-console account removal: the same anonymisation as the erasure request (rows stay,
+     * identity goes, sessions end) plus {@code deleted_at}, but with a reason instead of the
+     * typed-back email. Never an ADMIN, and never an owner whose salon still exists: the salon
+     * would be left without anyone who can run it, so ownership is handed over first.
+     */
+    @Transactional
+    public void deleteCustomer(String actor, long userId, String reason) {
+        Map<String, Object> user;
+        try {
+            user = jdbc.queryForMap("SELECT email, role FROM users WHERE id = ?", userId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That account does not exist");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Say why the account is being deleted.");
+        }
+        if (String.valueOf(user.get("role")).toUpperCase().contains("ADMIN")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Admin hesabı silinə bilməz");
+        }
+        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM businesses WHERE owner_id = ?", Integer.class, userId);
+        if (owned != null && owned > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Bu istifadəçi hələ də salona sahibdir. Əvvəlcə salonun sahibini dəyişin");
+        }
+        if (sessionState != null) sessionState.revokeAll(userId);
+        erase(actor, userId, String.valueOf(user.get("email")), "deleted by admin: " + reason.trim());
+        jdbc.update("UPDATE users SET deleted_at = now() WHERE id = ?", userId);
+    }
+
+    private void erase(String actor, long userId, String email, String detail) {
         String placeholder = "erased+" + userId + "@booqi.invalid";
         jdbc.update(
                 "UPDATE users SET email = ?, first_name = 'Erased', last_name = '', phone = NULL, "
@@ -391,7 +425,7 @@ public class PlatformSupportService {
         } catch (Exception e) {
             log.warn("Could not clear sessions for erased user {}: {}", userId, e.toString());
         }
-        admin.audit(actor, "user.erase", "user", String.valueOf(userId), "erased on request");
+        admin.audit(actor, "user.erase", "user", String.valueOf(userId), detail);
     }
 
     // ----- gift cards -----
