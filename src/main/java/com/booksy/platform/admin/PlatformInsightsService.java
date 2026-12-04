@@ -63,6 +63,8 @@ public class PlatformInsightsService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found");
         }
 
+        business.put("categories", com.booksy.platform.category.BusinessCategoryLinks
+                .slugsFor(jdbc, List.of(id)).getOrDefault(id, List.of()));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("business", business);
         out.put("liveCheck", SalonLiveCheck.of(jdbc, id)); // LR-17 / PO-5

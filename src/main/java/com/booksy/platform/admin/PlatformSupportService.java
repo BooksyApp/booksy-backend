@@ -200,9 +200,25 @@ public class PlatformSupportService {
         }
 
         StringBuilder changed = new StringBuilder();
+        // Categories live in business_category_links (first = primary); businesses.category
+        // mirrors the primary's name. A `categories` list (or a single `category`) goes through
+        // the shared resolver so the two never drift apart.
+        List<String> rawCats = null;
+        if (body.get("categories") instanceof List<?> l) {
+            rawCats = l.stream().map(String::valueOf).toList();
+        } else if (body.get("category") instanceof String c && !c.isBlank()) {
+            rawCats = List.of(c);
+        }
+        if (rawCats != null) {
+            var cats = com.booksy.platform.category.BusinessCategoryLinks.resolve(jdbc, rawCats);
+            com.booksy.platform.category.BusinessCategoryLinks.replace(jdbc, id, cats);
+            jdbc.update("UPDATE businesses SET category = ? WHERE id = ?", cats.get(0).name(), id);
+            changed.append("categories: ").append(before.get("category")).append(" -> ")
+                    .append(cats.stream().map(c -> c.name()).toList());
+        }
         for (Map.Entry<String, Object> entry : body.entrySet()) {
             String column = BUSINESS_FIELDS.get(entry.getKey());
-            if (column == null) continue;
+            if (column == null || "category".equals(column)) continue;
             jdbc.update("UPDATE businesses SET " + column + " = ? WHERE id = ?", entry.getValue(), id);
             if (changed.length() > 0) changed.append("; ");
             changed.append(column).append(": ").append(before.get(column)).append(" -> ").append(entry.getValue());
