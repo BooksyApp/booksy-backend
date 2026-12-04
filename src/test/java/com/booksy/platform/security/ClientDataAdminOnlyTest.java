@@ -86,7 +86,7 @@ class ClientDataAdminOnlyTest {
         assertThat(run("GET", log, "ADMIN", "admin")).isEqualTo(200);
         // A booking's own history (?entityId=) is not the salon log: the booking permissions decide.
         assertThat(run("GET", log + "?entityId=5", "BUSINESS_OWNER", "hub")).isEqualTo(200);
-        for (String system : List.of("MANAGER", "RECEPTIONIST", "SPECIALIST", "CASHIER")) {
+        for (String system : List.of("MANAGER", "SPECIALIST")) {
             assertThat(TeamPermissions.adminOnlyDenial("GET", log)).as(system).isNotNull();
             assertThat(TeamPermissions.adminOnlyDenial("GET", log, true)).as(system).isNull();
             assertThat(TeamPermissions.denial(RolePresets.PRESETS.get(system), "GET", log)).as(system).isNull();
@@ -108,7 +108,7 @@ class ClientDataAdminOnlyTest {
 
     @Test
     void everyDefaultRoleIsRefusedEvenIfItsStoredKeysStillHoldTheSix() {
-        for (String system : List.of("MANAGER", "RECEPTIONIST", "SPECIALIST", "CASHIER")) {
+        for (String system : List.of("MANAGER", "SPECIALIST")) {
             Set<String> perms = RolePresets.PRESETS.get(system);
             assertThat(perms).as(system).doesNotContainAnyElementsOf(SIX);
             for (String[] r : ROUTES) {
@@ -117,7 +117,7 @@ class ClientDataAdminOnlyTest {
         }
         // A role row written before V435 still holding the keys: loading drops them, and even
         // the raw keys do not open the routes.
-        Set<String> stale = new java.util.HashSet<>(RolePresets.PRESETS.get("RECEPTIONIST"));
+        Set<String> stale = new java.util.HashSet<>(RolePresets.PRESETS.get("MANAGER"));
         stale.addAll(SIX);
         assertThat(LegacyPermissions.expand(stale)).doesNotContainAnyElementsOf(SIX);
         for (String[] r : ROUTES) {

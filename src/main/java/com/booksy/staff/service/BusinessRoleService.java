@@ -265,7 +265,7 @@ public class BusinessRoleService {
         m.put("description", r.get("description"));
         m.put("isOwner", r.get("is_owner"));
         m.put("isDefault", r.get("is_default"));
-        // OWNER / MANAGER / RECEPTIONIST / SPECIALIST / CASHIER for the seeded roles (null for
+        // OWNER / MANAGER (shown as Administrator) / SPECIALIST for the seeded roles (null for
         // the salon's own): the apps translate a seeded role's name and description by it.
         m.put("systemKey", r.get("system_key"));
         m.put("permissions", Boolean.TRUE.equals(r.get("is_owner"))

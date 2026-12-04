@@ -86,7 +86,25 @@ class PermissionMigrationTest {
                 + "('client.edit','client.delete','client.erase','client.import','client.export','client.fields','business.audit_log')",
                 Integer.class)).as("admin-only client keys are stripped from every stored role").isZero();
 
-        // A salon created now is seeded with the granular presets.
+        // V446: three default roles; Receptionist and Cashier staff move to the Administrator role.
+        long recep = jdbc.queryForObject("SELECT id FROM business_roles WHERE business_id = ? AND system_key = 'RECEPTIONIST'", Long.class, salon);
+        long cashier = jdbc.queryForObject("SELECT id FROM business_roles WHERE business_id = ? AND system_key = 'CASHIER'", Long.class, salon);
+        long s1 = jdbc.queryForObject("INSERT INTO staff (business_id, name, role_id) VALUES (?, 'Rita', ?) RETURNING id", Long.class, salon, recep);
+        long s2 = jdbc.queryForObject("INSERT INTO staff (business_id, name, role_id) VALUES (?, 'Cem', ?) RETURNING id", Long.class, salon, cashier);
+        flyway("446").migrate();
+        long admin = jdbc.queryForObject("SELECT id FROM business_roles WHERE business_id = ? AND system_key = 'MANAGER'", Long.class, salon);
+        assertThat(jdbc.queryForObject("SELECT role_id FROM staff WHERE id = ?", Long.class, s1)).isEqualTo(admin);
+        assertThat(jdbc.queryForObject("SELECT role_id FROM staff WHERE id = ?", Long.class, s2)).isEqualTo(admin);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_roles WHERE system_key IN ('RECEPTIONIST','CASHIER')",
+                Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT name FROM business_roles WHERE id = ?", String.class, admin)).isEqualTo("Administrator");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM business_roles WHERE business_id = ? AND name LIKE 'Custom %'",
+                Integer.class, salon)).as("custom roles untouched").isGreaterThan(400);
+        assertThat(keys(jdbc, admin)).isEqualTo(new TreeSet<>(RolePresets.PRESETS.get("MANAGER")));
+        long spec = jdbc.queryForObject("SELECT id FROM business_roles WHERE business_id = ? AND system_key = 'SPECIALIST'", Long.class, salon);
+        assertThat(keys(jdbc, spec)).isEqualTo(new TreeSet<>(RolePresets.PRESETS.get("SPECIALIST")));
+
+        // A salon created now is seeded with exactly Owner, Administrator and Specialist.
         long fresh = jdbc.queryForObject("INSERT INTO businesses (name, status, owner_id) VALUES ('New salon', 'ACTIVE', ?) "
                 + "RETURNING id", Long.class, owner);
         for (Map.Entry<String, Set<String>> preset : RolePresets.PRESETS.entrySet()) {
@@ -94,6 +112,8 @@ class PermissionMigrationTest {
                     Long.class, fresh, preset.getKey());
             assertThat(keys(jdbc, id)).as(preset.getKey()).isEqualTo(new TreeSet<>(preset.getValue()));
         }
+        assertThat(jdbc.queryForList("SELECT system_key FROM business_roles WHERE business_id = ? ORDER BY system_key",
+                String.class, fresh)).containsExactly("MANAGER", "OWNER", "SPECIALIST");
         List<String> defaults = jdbc.queryForList(
                 "SELECT system_key FROM business_roles WHERE business_id = ? AND is_default", String.class, fresh);
         assertThat(defaults).containsExactly("SPECIALIST");
