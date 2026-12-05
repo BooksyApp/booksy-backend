@@ -53,6 +53,31 @@ public class PipelineAdminController {
         return service.summary();
     }
 
+    @GetMapping("/queue")
+    public Map<String, Object> queue(@RequestParam(required = false, defaultValue = "10") int limit) {
+        return service.queue(limit);
+    }
+
+    @GetMapping("/insights")
+    public Map<String, Object> insights() {
+        return service.insights();
+    }
+
+    @PostMapping("/bulk")
+    public Map<String, Object> bulk(Authentication auth, @RequestBody Map<String, Object> body) {
+        return service.bulk(body, actor(auth));
+    }
+
+    @PostMapping("/{id}/sent")
+    public Map<String, Object> sent(Authentication auth, @PathVariable UUID id, @RequestBody(required = false) Map<String, Object> body) {
+        return service.sent(id, body, actor(auth));
+    }
+
+    @PostMapping("/{id}/snooze")
+    public Map<String, Object> snooze(Authentication auth, @PathVariable UUID id, @RequestBody(required = false) Map<String, Object> body) {
+        return service.snooze(id, body, actor(auth));
+    }
+
     @GetMapping("/{id}")
     public Map<String, Object> get(@PathVariable UUID id) {
         return service.get(id);

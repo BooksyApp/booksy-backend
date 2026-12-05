@@ -2,6 +2,7 @@ package com.booksy.growth.pipeline;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,7 +39,14 @@ public class PipelineService {
 
     private static final String LEAD_COLS = "l.id, l.name, l.district, l.channel, l.instagram, l.phone, l.email, l.stage, l.owner, "
             + "l.next_step, l.next_step_at, l.note, l.source, l.tier, l.followers_approx, l.rank, l.business_id, "
-            + "l.last_contact_at, l.created_at, l.updated_at";
+            + "l.last_contact_at, l.created_at, l.updated_at, l.lead_type, l.last_post_at, l.posts_recently, l.how_they_book, l.team_signal, "
+            + "l.why_fit, l.sources, l.first_message, l.followup_message";
+
+    private static final String LAST_MESSAGE_COLS = ", "
+            + "(SELECT e.kind FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_kind, "
+            + "(SELECT e.text FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_text, "
+            + "(SELECT e.at FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_at";
+    private static final int MAX_LONG_TEXT = 4000;
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
@@ -55,10 +63,7 @@ public class PipelineService {
     // ------------------------------------------------------------------ read
 
     public List<Map<String, Object>> list(String stage, String q, boolean due) {
-        StringBuilder sql = new StringBuilder("SELECT " + LEAD_COLS + ", "
-                + "(SELECT e.kind FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_kind, "
-                + "(SELECT e.text FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_text, "
-                + "(SELECT e.at FROM pipeline_events e WHERE e.lead_id = l.id AND e.kind IN ('MESSAGE_SENT','REPLY') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS lm_at "
+        StringBuilder sql = new StringBuilder("SELECT " + LEAD_COLS + LAST_MESSAGE_COLS + " "
                 + "FROM pipeline_leads l WHERE 1=1");
         List<Object> args = new ArrayList<>();
         if (stage != null && !stage.isBlank()) {
@@ -75,20 +80,25 @@ public class PipelineService {
         sql.append(" ORDER BY greatest(l.updated_at, coalesce(l.last_contact_at, l.updated_at)) DESC, l.rank NULLS LAST LIMIT ").append(MAX_LIST);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map<String, Object> r : jdbc.queryForList(sql.toString(), args.toArray())) {
-            Map<String, Object> m = lead(r);
-            Object kind = r.get("lm_kind");
-            if (kind != null) {
-                Map<String, Object> lm = new LinkedHashMap<>();
-                lm.put("kind", kind);
-                lm.put("text", r.get("lm_text"));
-                lm.put("at", iso(r.get("lm_at")));
-                m.put("lastMessage", lm);
-            } else {
-                m.put("lastMessage", null);
-            }
+            Map<String, Object> m = leadWithMessage(r);
             out.add(m);
         }
         return out;
+    }
+
+    private Map<String, Object> leadWithMessage(Map<String, Object> r) {
+        Map<String, Object> m = lead(r);
+        Object kind = r.get("lm_kind");
+        if (kind != null) {
+            Map<String, Object> lm = new LinkedHashMap<>();
+            lm.put("kind", kind);
+            lm.put("text", r.get("lm_text"));
+            lm.put("at", iso(r.get("lm_at")));
+            m.put("lastMessage", lm);
+        } else {
+            m.put("lastMessage", null);
+        }
+        return m;
     }
 
     public Map<String, Object> summary() {
@@ -301,6 +311,219 @@ public class PipelineService {
         return out;
     }
 
+    // ------------------------------------------------------------------ v3: queue, sent, snooze, bulk, insights
+
+    private static final Set<String> BULK_FIELDS = Set.of("stage", "nextStep", "nextStepAt", "owner");
+
+    private static Instant now() {
+        return Instant.now();
+    }
+
+    private static Timestamp bakuDayStart(Instant now) {
+        return Timestamp.from(now.atZone(PipelineFit.BAKU).toLocalDate().atStartOfDay(PipelineFit.BAKU).toInstant());
+    }
+
+    /** Distinct leads with a MESSAGE_SENT event today (Asia/Baku). */
+    int sentToday() {
+        Integer n = jdbc.queryForObject("SELECT COUNT(DISTINCT lead_id) FROM pipeline_events WHERE kind = 'MESSAGE_SENT' AND at >= ?",
+                Integer.class, bakuDayStart(now()));
+        return n == null ? 0 : n;
+    }
+
+    public Map<String, Object> queue(int limitRaw) {
+        int limit = Math.max(1, Math.min(30, limitRaw));
+        Instant now = now();
+        List<Object[]> cands = new ArrayList<>();   // {key, lead}
+        for (Map<String, Object> r : jdbc.queryForList("SELECT " + LEAD_COLS + LAST_MESSAGE_COLS + " FROM pipeline_leads l WHERE l.stage IN ('TARGET','WRITTEN')")) {
+            int g = PipelineFit.queueGroup((String) r.get("stage"), instant(r.get("next_step_at")), instant(r.get("last_contact_at")), now);
+            if (g < 0) continue;
+            Map<String, Object> m = leadWithMessage(r);
+            cands.add(new Object[] {new PipelineFit.QueueKey(g, instant(r.get("next_step_at")), (Integer) m.get("fitScore"),
+                    (Integer) r.get("rank"), instant(r.get("last_contact_at"))), m});
+        }
+        cands.sort((a, b) -> PipelineFit.QUEUE_ORDER.compare((PipelineFit.QueueKey) a[0], (PipelineFit.QueueKey) b[0]));
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Object[] c : cands) {
+            if (items.size() >= limit) break;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> m = (Map<String, Object>) c[1];
+            items.add(m);
+        }
+        List<Map<String, Object>> replies = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT " + LEAD_COLS + LAST_MESSAGE_COLS + " FROM pipeline_leads l WHERE l.stage = 'REPLIED' "
+                + "ORDER BY coalesce(l.last_contact_at, l.updated_at) DESC, l.updated_at DESC LIMIT " + MAX_LIST)) {
+            replies.add(leadWithMessage(r));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("sentToday", sentToday());
+        out.put("dailyLimit", PipelineFit.DAILY_LIMIT);
+        out.put("quietHours", PipelineFit.quietHours(now.atZone(PipelineFit.BAKU)));
+        out.put("replies", replies);
+        out.put("items", items);
+        return out;
+    }
+
+    /** The founder sent a message himself: log it, move TARGET to WRITTEN, schedule the follow-up. The server never sends anything. */
+    public Map<String, Object> sent(UUID id, Map<String, Object> body, String actor) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        Map<String, Object> cur = row(id);
+        String channel = b.get("channel") == null || str(b.get("channel")).isBlank() ? null : channel(str(b.get("channel")));
+        String text = b.get("text") == null ? null : str(b.get("text")).trim();
+        if (text != null && text.length() > 2000) throw bad("'text' çox uzundur (maks. 2000)");
+        if (text != null && text.isEmpty()) text = null;
+        Integer days = b.get("followUpDays") == null ? Integer.valueOf(3) : intOf(b.get("followUpDays"));
+        if (days == null || days < 1 || days > 30) throw bad("'followUpDays' 1 ilə 30 arasında olmalıdır");
+        Instant now = now();
+        Timestamp nextAt = Timestamp.from(PipelineFit.followUpAt(now, days));
+        String stage = (String) cur.get("stage");
+        boolean move = "TARGET".equals(stage);
+        final String finalText = text;
+        tx.executeWithoutResult(st -> {
+            event(id, "MESSAGE_SENT", finalText, actor);
+            if (move) event(id, "STAGE", "TARGET->WRITTEN", actor);
+            jdbc.update("UPDATE pipeline_leads SET last_contact_at = ?, next_step = 'Təqib yaz', next_step_at = ?, "
+                    + "stage = CASE WHEN stage = 'TARGET' THEN 'WRITTEN' ELSE stage END, channel = coalesce(?, channel), updated_at = now() WHERE id = ?",
+                    Timestamp.from(now), nextAt, channel, id);
+        });
+        audit(actor, "pipeline.event_message_sent", id, null);
+        Map<String, Object> out = get(id);
+        int sent = sentToday();
+        out.put("sentToday", sent);
+        out.put("overLimit", sent > PipelineFit.DAILY_LIMIT);
+        return out;
+    }
+
+    public Map<String, Object> snooze(UUID id, Map<String, Object> body, String actor) {
+        row(id);
+        Integer days = body == null || body.get("days") == null ? Integer.valueOf(1) : intOf(body.get("days"));
+        if (days == null || days < 1 || days > 30) throw bad("'days' 1 ilə 30 arasında olmalıdır");
+        Timestamp at = Timestamp.from(PipelineFit.followUpAt(now(), days));
+        tx.executeWithoutResult(st -> {
+            jdbc.update("UPDATE pipeline_leads SET next_step_at = ?, updated_at = now() WHERE id = ?", at, id);
+            event(id, "NOTE", days == 1 ? "Sabaha keçirildi" : days + " gün sonraya keçirildi", actor);
+        });
+        audit(actor, "pipeline.snoozed", id, days + "d");
+        return get(id);
+    }
+
+    public Map<String, Object> bulk(Map<String, Object> body, String actor) {
+        Object rawIds = body == null ? null : body.get("ids");
+        if (!(rawIds instanceof List<?> ids) || ids.isEmpty()) throw bad("'ids' boşdur");
+        if (ids.size() > 100) throw bad("Ən çox 100 lead seçilə bilər");
+        Map<String, Object> changes = new LinkedHashMap<>();
+        for (String k : BULK_FIELDS) if (body.containsKey(k)) changes.put(k, body.get(k));
+        if (changes.isEmpty()) throw bad("Dəyişiklik göstərilməyib (stage, nextStep, nextStepAt, owner)");
+        int updated = 0;
+        List<Map<String, Object>> failed = new ArrayList<>();
+        for (Object o : ids) {
+            try {
+                patch(UUID.fromString(String.valueOf(o)), new LinkedHashMap<>(changes), actor);
+                updated++;
+            } catch (RuntimeException e) {
+                Map<String, Object> f = new LinkedHashMap<>();
+                f.put("id", String.valueOf(o));
+                f.put("message", e instanceof ResponseStatusException rse && rse.getReason() != null ? rse.getReason()
+                        : e instanceof IllegalArgumentException ? "ID düzgün deyil" : "Yenilənmədi");
+                failed.add(f);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("updated", updated);
+        out.put("failed", failed);
+        return out;
+    }
+
+    /** Reached-stage counts per district, and the last 7 Baku days (written / replies per day, best channel and rayon). */
+    public Map<String, Object> insights() {
+        List<Map<String, Object>> rayons = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT coalesce(nullif(trim(district), ''), 'Naməlum') AS d, COUNT(*) AS total, "
+                + "COUNT(*) FILTER (WHERE stage IN ('WRITTEN','REPLIED','AGREED','SETTING_UP','LIVE')) AS written, "
+                + "COUNT(*) FILTER (WHERE stage IN ('REPLIED','AGREED','SETTING_UP','LIVE')) AS replied, "
+                + "COUNT(*) FILTER (WHERE stage IN ('AGREED','SETTING_UP','LIVE')) AS agreed, "
+                + "COUNT(*) FILTER (WHERE stage = 'LIVE') AS live FROM pipeline_leads GROUP BY 1 ORDER BY total DESC, d ASC")) {
+            Map<String, Object> o = new LinkedHashMap<>();
+            o.put("district", r.get("d"));
+            o.put("total", ((Number) r.get("total")).intValue());
+            o.put("written", ((Number) r.get("written")).intValue());
+            o.put("replied", ((Number) r.get("replied")).intValue());
+            o.put("agreed", ((Number) r.get("agreed")).intValue());
+            o.put("live", ((Number) r.get("live")).intValue());
+            rayons.add(o);
+        }
+        Instant now = now();
+        LocalDate today = now.atZone(PipelineFit.BAKU).toLocalDate();
+        LocalDate from = today.minusDays(6);
+        List<Map<String, Object>> events = jdbc.queryForList("SELECT e.lead_id, e.at, e.kind, l.channel, l.district FROM pipeline_events e "
+                + "JOIN pipeline_leads l ON l.id = e.lead_id WHERE e.at >= ? AND (e.kind IN ('MESSAGE_SENT','REPLY') "
+                + "OR (e.kind = 'STAGE' AND e.text LIKE '%->REPLIED'))", Timestamp.from(from.atStartOfDay(PipelineFit.BAKU).toInstant()));
+        Map<LocalDate, Set<Object>> wDay = new LinkedHashMap<>(), rDay = new LinkedHashMap<>();
+        for (LocalDate d = from; !d.isAfter(today); d = d.plusDays(1)) {
+            wDay.put(d, new java.util.HashSet<>());
+            rDay.put(d, new java.util.HashSet<>());
+        }
+        Set<Object> written = new java.util.HashSet<>(), replied = new java.util.HashSet<>();
+        Map<Object, String[]> leadInfo = new LinkedHashMap<>();   // lead -> {channel, district}
+        for (Map<String, Object> e : events) {
+            LocalDate d = ((Timestamp) e.get("at")).toInstant().atZone(PipelineFit.BAKU).toLocalDate();
+            Object lead = e.get("lead_id");
+            leadInfo.put(lead, new String[] {(String) e.get("channel"), (String) e.get("district")});
+            if ("MESSAGE_SENT".equals(e.get("kind"))) {
+                written.add(lead);
+                if (wDay.containsKey(d)) wDay.get(d).add(lead);
+            } else {
+                replied.add(lead);
+                if (rDay.containsKey(d)) rDay.get(d).add(lead);
+            }
+        }
+        List<Map<String, Object>> byDay = new ArrayList<>();
+        for (LocalDate d : wDay.keySet()) {
+            Map<String, Object> o = new LinkedHashMap<>();
+            o.put("date", d.toString());
+            o.put("written", wDay.get(d).size());
+            o.put("replies", rDay.get(d).size());
+            byDay.add(o);
+        }
+        Map<String, Object> week = new LinkedHashMap<>();
+        week.put("from", from.toString());
+        week.put("to", today.toString());
+        week.put("written", written.size());
+        week.put("replies", replied.size());
+        week.put("replyRate", written.isEmpty() ? null : Math.min(1.0, (double) replied.size() / written.size()));
+        week.put("byDay", byDay);
+        week.put("bestChannel", best(written, replied, leadInfo, 0, "channel"));
+        week.put("bestRayon", best(written, replied, leadInfo, 1, "district"));
+        week.put("note", PipelineFit.weekNote(replied.size()));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("rayons", rayons);
+        out.put("week", week);
+        return out;
+    }
+
+    private static Map<String, Object> best(Set<Object> written, Set<Object> replied, Map<Object, String[]> info, int idx, String key) {
+        Map<String, int[]> agg = new LinkedHashMap<>();   // group -> {written, replied}
+        for (Object l : written) {
+            String g = info.get(l)[idx];
+            if (g == null || g.isBlank()) g = idx == 1 ? "Naməlum" : "OTHER";
+            agg.computeIfAbsent(g, k -> new int[2])[0]++;
+            if (replied.contains(l)) agg.get(g)[1]++;
+        }
+        String bestKey = null;
+        double bestRate = -1;
+        for (Map.Entry<String, int[]> e : agg.entrySet()) {
+            double rate = (double) e.getValue()[1] / e.getValue()[0];
+            if (rate > bestRate || (rate == bestRate && e.getValue()[0] > agg.get(bestKey)[0])) {
+                bestKey = e.getKey();
+                bestRate = rate;
+            }
+        }
+        if (bestKey == null) return null;
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put(key, bestKey);
+        o.put("replyRate", bestRate);
+        o.put("written", agg.get(bestKey)[0]);
+        return o;
+    }
+
     // ------------------------------------------------------------------ import
 
     public Map<String, Object> importCsv(String csv, String actor) {
@@ -358,6 +581,15 @@ public class PipelineService {
         Integer rank = PipelineCsv.intOrNull(cell(cells, col, "rank"));
         Instant contactAt = "TARGET".equals(stage) ? null : PipelineCsv.statusTime(status);
         String channel = instagram != null ? "INSTAGRAM" : "OTHER";
+        String leadType = clip(cell(cells, col, "type"), 200);
+        LocalDate lastPostAt = PipelineFit.parseDate(cell(cells, col, "last_post_date"));
+        String postsRecently = clip(cell(cells, col, "posts_recently"), 300);
+        String howTheyBook = clip(cell(cells, col, "how_they_book_now"), 500);
+        String teamSignal = clip(cell(cells, col, "team_size_signal"), 500);
+        String whyFit = clip(cell(cells, col, "why_good_fit"), MAX_LONG_TEXT);
+        String sources = clip(cell(cells, col, "sources"), MAX_LONG_TEXT);
+        String firstMessage = clip(PipelineFit.cleanAppStoreLinks(cell(cells, col, "first_message_v2")), MAX_LONG_TEXT);
+        String followupMessage = clip(PipelineFit.cleanAppStoreLinks(cell(cells, col, "followup_v2")), MAX_LONG_TEXT);
 
         List<Map<String, Object>> found = instagram != null
                 ? jdbc.queryForList("SELECT * FROM pipeline_leads WHERE lower(instagram) = ?", instagram)
@@ -365,9 +597,12 @@ public class PipelineService {
                         name, district == null ? "" : district);
         if (found.isEmpty()) {
             UUID id = UUID.randomUUID();
-            jdbc.update("INSERT INTO pipeline_leads (id, name, district, channel, instagram, phone, email, stage, note, source, tier, followers_approx, rank, last_contact_at) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", id, name, district, channel, instagram, phone, email, stage, note, source, tier,
-                    followers, rank, contactAt == null ? null : Timestamp.from(contactAt));
+            jdbc.update("INSERT INTO pipeline_leads (id, name, district, channel, instagram, phone, email, stage, note, source, tier, followers_approx, rank, last_contact_at, "
+                    + "lead_type, last_post_at, posts_recently, how_they_book, team_signal, why_fit, sources, first_message, followup_message) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", id, name, district, channel, instagram, phone, email, stage, note, source, tier,
+                    followers, rank, contactAt == null ? null : Timestamp.from(contactAt), leadType,
+                    lastPostAt == null ? null : java.sql.Date.valueOf(lastPostAt), postsRecently, howTheyBook, teamSignal, whyFit, sources,
+                    firstMessage, followupMessage);
             event(id, "IMPORT", "CSV import" + (status == null ? "" : ": " + clip(status, 200)), actor);
             if (!"TARGET".equals(stage)) eventAt(id, "STAGE", "TARGET->" + stage, actor, contactAt);
             return "created";
@@ -385,6 +620,15 @@ public class PipelineService {
         fill(cur, sets, args, "tier", tier);
         fill(cur, sets, args, "followers_approx", followers);
         fill(cur, sets, args, "rank", rank);
+        fill(cur, sets, args, "lead_type", leadType);
+        fill(cur, sets, args, "last_post_at", lastPostAt == null ? null : java.sql.Date.valueOf(lastPostAt));
+        fill(cur, sets, args, "posts_recently", postsRecently);
+        fill(cur, sets, args, "how_they_book", howTheyBook);
+        fill(cur, sets, args, "team_signal", teamSignal);
+        fill(cur, sets, args, "why_fit", whyFit);
+        fill(cur, sets, args, "sources", sources);
+        fill(cur, sets, args, "first_message", firstMessage);
+        fill(cur, sets, args, "followup_message", followupMessage);
         String curStage = (String) cur.get("stage");
         boolean forward = STAGES.indexOf(stage) > STAGES.indexOf(curStage) && !"LOST".equals(curStage) && STAGES.indexOf(stage) <= STAGES.indexOf("REPLIED");
         if (forward) {
@@ -444,6 +688,24 @@ public class PipelineService {
         m.put("lastContactAt", iso(r.get("last_contact_at")));
         m.put("createdAt", iso(r.get("created_at")));
         m.put("updatedAt", iso(r.get("updated_at")));
+        m.put("leadType", r.get("lead_type"));
+        Object lp = r.get("last_post_at");
+        LocalDate lastPost = lp instanceof java.sql.Date d ? d.toLocalDate() : lp instanceof LocalDate d2 ? d2 : null;
+        m.put("lastPostAt", lastPost == null ? null : lastPost.toString());
+        m.put("postsRecently", r.get("posts_recently"));
+        m.put("howTheyBook", r.get("how_they_book"));
+        m.put("teamSignal", r.get("team_signal"));
+        m.put("whyFit", r.get("why_fit"));
+        m.put("sources", r.get("sources"));
+        m.put("firstMessage", r.get("first_message"));
+        m.put("followupMessage", r.get("followup_message"));
+        Instant now = Instant.now();
+        PipelineFit.Fit fit = PipelineFit.fit(new PipelineFit.Input((String) r.get("tier"), (Integer) r.get("followers_approx"),
+                (String) r.get("posts_recently"), (String) r.get("phone"), (String) r.get("team_signal"), lastPost), now.atZone(PipelineFit.BAKU).toLocalDate());
+        m.put("fitScore", fit.score());
+        m.put("fitReason", fit.reason());
+        m.put("nextBest", PipelineFit.nextBest((String) r.get("stage"), (String) r.get("next_step"), instant(r.get("next_step_at")),
+                instant(r.get("last_contact_at")), fit.reason(), now));
         return m;
     }
 
@@ -536,6 +798,13 @@ public class PipelineService {
                 throw bad("Tarix ISO formatında olmalıdır (məs. 2026-12-06T10:00:00+04:00)");
             }
         }
+    }
+
+    private static Instant instant(Object o) {
+        if (o == null) return null;
+        if (o instanceof Timestamp t) return t.toInstant();
+        if (o instanceof OffsetDateTime d) return d.toInstant();
+        return null;
     }
 
     private static String iso(Object o) {
