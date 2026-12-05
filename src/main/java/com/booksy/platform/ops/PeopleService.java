@@ -105,8 +105,8 @@ public class PeopleService {
         long id = (Long) user.get("id");
         String email = OpsHints.lower((String) user.get("email"));
 
-        int wrongPw24h = email == null ? 0 : count("SELECT COUNT(*) FROM login_attempts WHERE email = ? "
-                + "AND reason = 'WRONG_PASSWORD' AND created_at > now() - interval '24 hours'", email);
+        int wrongPw24h = email == null ? 0 : count("SELECT COUNT(*) FROM login_attempts la WHERE la.email = ? "
+                + "AND la.reason = 'WRONG_PASSWORD' AND la.created_at > now() - interval '24 hours' AND " + OpsHints.OPEN_ATTEMPT, email);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("user", user);

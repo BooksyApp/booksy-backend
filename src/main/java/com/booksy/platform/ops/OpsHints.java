@@ -24,6 +24,13 @@ public class OpsHints {
         this.jdbc = jdbc;
     }
 
+    /**
+     * "Still open" for a login_attempts row aliased {@code la}: not closed by an admin, and not a NO_ACCOUNT attempt
+     * that was followed by a real account for the same e-mail (those count as handled by themselves).
+     */
+    public static final String OPEN_ATTEMPT = "la.handled_at IS NULL AND NOT (la.reason = 'NO_ACCOUNT' AND EXISTS ("
+            + "SELECT 1 FROM users hu WHERE lower(hu.email) = la.email AND hu.deleted_at IS NULL AND hu.created_at > la.created_at))";
+
     public static Map<String, Object> hint(String cause, String suggestion, String action) {
         Map<String, Object> h = new LinkedHashMap<>();
         h.put("cause", cause);

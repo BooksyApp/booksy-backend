@@ -112,8 +112,8 @@ public class AlertService {
         List<Candidate> out = new ArrayList<>();
         // 1) the same e-mail failing 3+ times in 10 minutes
         jdbc.query("SELECT la.email, COUNT(*) AS n FROM login_attempts la WHERE la.origin = 'OTHER' AND la.email IS NOT NULL "
-                + "AND la.created_at > now() - interval '10 minutes'"
-                + NOT_TEST_USER_EMAIL + "la.email) GROUP BY la.email HAVING COUNT(*) >= 3 ORDER BY COUNT(*) DESC LIMIT " + PER_TRIGGER,
+                + "AND la.created_at > now() - interval '10 minutes' AND "
+                + OpsHints.OPEN_ATTEMPT + NOT_TEST_USER_EMAIL + "la.email) GROUP BY la.email HAVING COUNT(*) >= 3 ORDER BY COUNT(*) DESC LIMIT " + PER_TRIGGER,
                 rs -> {
                     String email = rs.getString("email");
                     out.add(new Candidate("FAILED_LOGIN", "medium", "FAILED_LOGIN:" + email, "Giriş alınmır",
@@ -121,7 +121,7 @@ public class AlertService {
                 });
         // 2) any failure of an e-mail that HAS an account and is locked right now
         jdbc.query("SELECT la.email, u.id, COUNT(*) AS n FROM login_attempts la JOIN users u ON lower(u.email) = la.email "
-                + "WHERE la.origin = 'OTHER' AND la.created_at > now() - interval '10 minutes' AND u.is_test = false "
+                + "WHERE la.origin = 'OTHER' AND la.created_at > now() - interval '10 minutes' AND u.is_test = false AND " + OpsHints.OPEN_ATTEMPT + " "
                 + "AND u.deleted_at IS NULL AND u.locked_until > now() GROUP BY la.email, u.id LIMIT " + PER_TRIGGER, rs -> {
                     String email = rs.getString("email");
                     out.add(new Candidate("FAILED_LOGIN", "high", "FAILED_LOGIN_LOCKED:" + email, "Hesab bloklanıb, giriş alınmır",
