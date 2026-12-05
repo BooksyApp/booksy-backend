@@ -75,6 +75,8 @@ public final class PublicRoutes {
                      || path.startsWith("/api/public/auth/assisted-claim/")
                      // The share link /r/<code>: is the code real, and whose is it.
                      || path.startsWith("/api/public/referral/")
+                     // Short link on a flyer / QR code: counts the click, then a 302 to a path on the site.
+                     || path.startsWith("/api/public/go/")
                      // FG-B-07: the tracked link in a campaign message (the signed token is the credential).
                      || path.startsWith("/api/public/campaign-click/")
                      || path.startsWith("/api/public/studios/")

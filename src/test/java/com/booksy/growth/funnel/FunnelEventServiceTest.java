@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -28,7 +29,7 @@ class FunnelEventServiceTest {
     void storesAWhitelistedEvent() {
         assertThat(service.ingest(ev("welcome_shown", "ios_business", ANON), "1.1.1.1")).isTrue();
         verify(jdbc).update(anyString(), eq("welcome_shown"), eq("ios_business"), eq("ios"), eq("1.4.0"),
-                eq(UUID.fromString(ANON)), eq("instagram"), eq("ig"), eq("social"), eq("dec_launch"));
+                eq(UUID.fromString(ANON)), eq("instagram"), eq("ig"), eq("social"), eq("dec_launch"), eq("OTHER"), isNull());
     }
 
     @Test

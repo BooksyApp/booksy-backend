@@ -29,12 +29,19 @@ public class FunnelEventService {
     /** Tags only: no spaces, no '@', so an email or a sentence cannot land in a utm column. */
     private static final Pattern TAG = Pattern.compile("^[a-z0-9][a-z0-9_.\\-]{0,63}$");
     private static final Pattern VERSION = Pattern.compile("^[0-9A-Za-z][0-9A-Za-z._+\\-]{0,31}$");
+    /** Short-link code: 6-8 lowercase letters / digits. */
+    private static final Pattern LINK_CODE = Pattern.compile("^[a-z0-9]{6,8}$");
     private static final Pattern PLATFORM = Pattern.compile("^[a-z][a-z0-9_]{0,15}$");
     /** A run of 7+ digits is a phone number, not a campaign tag. */
     private static final Pattern PHONE_LIKE = Pattern.compile(".*\\d{7,}.*");
 
     public record EventIn(String event, String app, String anonId, String appVersion, String platform,
-            String source, String utmSource, String utmMedium, String utmCampaign) {}
+            String source, String utmSource, String utmMedium, String utmCampaign, String linkCode) {
+        public EventIn(String event, String app, String anonId, String appVersion, String platform,
+                String source, String utmSource, String utmMedium, String utmCampaign) {
+            this(event, app, anonId, appVersion, platform, source, utmSource, utmMedium, utmCampaign, null);
+        }
+    }
 
     private final JdbcTemplate jdbc;
     private final Cache<String, AtomicInteger> perIp = Caffeine.newBuilder()
@@ -51,16 +58,19 @@ public class FunnelEventService {
         if (in == null) return false;
         String event = lower(in.event());
         String app = lower(in.app());
-        if (event == null || !FunnelSteps.CLIENT_EVENTS.contains(event)) return false;
-        if (app == null || !FunnelSteps.APPS.contains(app)) return false;
+        if (app == null || event == null) return false;
+        boolean customer = FunnelSteps.CUSTOMER_APP.equals(app);
+        // The customer site sends only its own events; the salon apps and landing only theirs.
+        if (customer ? !FunnelSteps.CUSTOMER_EVENTS.contains(event)
+                : !FunnelSteps.CLIENT_EVENTS.contains(event) || !FunnelSteps.APPS.contains(app)) return false;
         UUID anon = uuid(in.anonId());
         if (anon == null) return false;
         if (!allow(ip)) return false;
         jdbc.update("INSERT INTO funnel_events (event, app, platform, app_version, anon_id, source, utm_source, "
-                        + "utm_medium, utm_campaign, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "utm_medium, utm_campaign, origin, link_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 event, app, match(lower(in.platform()), PLATFORM), match(trim(in.appVersion()), VERSION), anon,
                 tag(in.source()), tag(in.utmSource()), tag(in.utmMedium()), tag(in.utmCampaign()),
-                IpOrigin.label(ip));
+                IpOrigin.label(ip), match(lower(in.linkCode()), LINK_CODE));
         return true;
     }
 

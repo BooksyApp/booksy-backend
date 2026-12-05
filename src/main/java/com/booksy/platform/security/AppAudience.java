@@ -127,6 +127,7 @@ public final class AppAudience {
         if (under(path, "/api/public/promotions")) return ONLY_WEB;
         // Salon acquisition funnel: anonymous by design; a token that happens to ride along may be any app's.
         if (under(path, "/api/public/funnel")) return ANY;
+        if (under(path, "/api/public/go")) return ANY;
         if (under(path, "/api/public/android-tester")) return ANY;
         // Customer surface.
         if (under(path, "/api/customer")) return ONLY_WEB;

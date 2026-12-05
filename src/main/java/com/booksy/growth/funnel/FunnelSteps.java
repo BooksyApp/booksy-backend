@@ -51,5 +51,27 @@ public final class FunnelSteps {
 
     public static final Set<String> APPS = Set.of("ios_business", "android_business", "web_business", "landing");
 
+    /** The customer site (apps/web in customer-new-app). Its events never mix with the salon funnel above. */
+    public static final String CUSTOMER_APP = "web_customer";
+
+    /** The customer journey on the web, in order; all CLIENT steps counted by distinct anonId. Key, Azerbaijani label. */
+    public static final List<String[]> CUSTOMER_STEPS = List.of(
+            new String[] {"landing_view", "Ana səhifə"},
+            new String[] {"search_view", "Axtarış"},
+            new String[] {"salon_view", "Salon səhifəsi"},
+            new String[] {"slot_selected", "Vaxt seçildi"},
+            new String[] {"checkout_started", "Rezerv təsdiqi"},
+            new String[] {"booking_created", "Rezerv yaradıldı"});
+
+    /** Account steps beside the booking chain (shown, not part of the conversion chain). */
+    public static final List<String[]> CUSTOMER_SIDE_STEPS = List.of(
+            new String[] {"signup_started", "Qeydiyyata başladı"},
+            new String[] {"signup_done", "Qeydiyyat tamamlandı"});
+
+    /** The only event names the customer site may send. */
+    public static final Set<String> CUSTOMER_EVENTS = java.util.stream.Stream
+            .concat(CUSTOMER_STEPS.stream(), CUSTOMER_SIDE_STEPS.stream())
+            .map(a -> a[0]).collect(Collectors.toUnmodifiableSet());
+
     private FunnelSteps() {}
 }

@@ -156,7 +156,8 @@ public class FunnelReportService {
 
     private Map<String, Counts> clientCounts(Timestamp start, Timestamp end, String app, String source,
             String origin, boolean includeTest) {
-        StringBuilder where = new StringBuilder("created_at >= ? AND created_at < ?");
+        // The customer site has its own report (CustomerFunnelReportService): its events never count here.
+        StringBuilder where = new StringBuilder("created_at >= ? AND created_at < ? AND app <> 'web_customer'");
         List<Object> args = new ArrayList<>(List.of(start, end));
         if (app != null) {
             where.append(" AND app = ?");
@@ -205,7 +206,7 @@ public class FunnelReportService {
 
     private List<String> sources(Timestamp start, Timestamp end) {
         return jdbc.queryForList("SELECT s FROM (SELECT COALESCE(utm_source, source) AS s FROM funnel_events "
-                + "WHERE created_at >= ? AND created_at < ?) x WHERE s IS NOT NULL GROUP BY s ORDER BY COUNT(*) DESC, s "
+                + "WHERE created_at >= ? AND created_at < ? AND app <> 'web_customer') x WHERE s IS NOT NULL GROUP BY s ORDER BY COUNT(*) DESC, s "
                 + "LIMIT 50", String.class, start, end);
     }
 

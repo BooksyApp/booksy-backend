@@ -125,6 +125,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/public/auth/assisted-claim/*").permitAll()
                 // The share link https://getbooqi.tech/r/<code> asks whether a code is real.
                 .requestMatchers(HttpMethod.GET, "/api/public/referral/*").permitAll()
+                // Short link on a flyer / QR code (302 to a path on the site; kept in lock-step with PublicRoutes).
+                .requestMatchers(HttpMethod.GET, "/api/public/go/*").permitAll()
                 // FG-B-07: the tracked link in a campaign message; the signed token is the credential.
                 .requestMatchers(HttpMethod.GET, "/api/public/campaign-click/*").permitAll()
                 // Support without an account: open a ticket, or read/reply by the signed email link.

@@ -47,6 +47,9 @@ public final class AdminAccess {
         if (fullOnlyRead(p)) return false;
         // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
         if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
+        // Channel attribution, short links and the SEO check belong to the same growth numbers: FULL admins only.
+        if (p.equals("/attribution") || p.startsWith("/attribution/") || p.equals("/short-links") || p.startsWith("/short-links/")
+                || p.equals("/seo") || p.startsWith("/seo/")) return false;
         // Ops platform: people cards with personal data, one-click account fixes and alert channels: FULL admins only.
         if (p.equals("/people") || p.startsWith("/people/") || p.equals("/alerts") || p.startsWith("/alerts/")
                 || p.equals("/alert-settings")) return false;

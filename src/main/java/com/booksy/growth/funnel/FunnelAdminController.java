@@ -20,10 +20,27 @@ public class FunnelAdminController {
 
     private final FunnelReportService reports;
     private final FunnelDeviceService devices;
+    private final CustomerFunnelReportService customers;
 
-    public FunnelAdminController(FunnelReportService reports, FunnelDeviceService devices) {
+    public FunnelAdminController(FunnelReportService reports, FunnelDeviceService devices,
+            CustomerFunnelReportService customers) {
         this.reports = reports;
         this.devices = devices;
+        this.customers = customers;
+    }
+
+    /** The customer site's funnel: landing, search, salon page, slot, checkout, booking (distinct browsers per step). */
+    @GetMapping("/customers")
+    public Map<String, Object> customers(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String source,
+            @RequestParam(defaultValue = "false") boolean includeTest) {
+        try {
+            return customers.report(from, to, source, includeTest);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     @GetMapping
