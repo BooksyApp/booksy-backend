@@ -3,6 +3,7 @@ package com.booksy.platform.admin;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 
@@ -342,6 +343,19 @@ public class PlatformAdminService {
     /** Only keys that already exist: a typo should not create a setting nothing reads. */
     @Transactional
     public void saveSettings(String actor, Map<String, Object> body) {
+        saveSettings(actor, body, null);
+    }
+
+    /** Revert: the same write path as the panel's save, plus its own audit row. */
+    @Transactional
+    public void revertSetting(String actor, String key, String value, String changeId) {
+        saveSettings(actor, Map.of(key, value), "geri qaytarma: " + changeId);
+        audit(actor, "settings.revert", "setting", key, "geri qaytarıldı: " + changeId);
+    }
+
+    /** Same write path; {@code note} is kept on the history row (a revert says what it undoes). */
+    @Transactional
+    public void saveSettings(String actor, Map<String, Object> body, String note) {
         boolean touchedStripe = false;
         for (Map.Entry<String, Object> entry : body.entrySet()) {
             String key = entry.getKey();
@@ -432,10 +446,13 @@ public class PlatformAdminService {
                 }
             }
 
+            List<String> before = jdbc.query("SELECT value FROM platform_settings WHERE key = ?",
+                    (rs, i) -> rs.getString(1), key);
             int rows = jdbc.update(
                     "UPDATE platform_settings SET value = ?, updated_at = now(), updated_by = ? WHERE key = ?",
                     value, actor, key);
             if (rows > 0) {
+                recordSettingChange(actor, key, before.isEmpty() ? null : before.get(0), value, note);
                 // Never audit the value of a secret: the audit log is readable from the
                 // panel, which would put back exactly what the masking took out.
                 audit(actor, "settings.update", "setting", key,
@@ -446,6 +463,16 @@ public class PlatformAdminService {
         // The gate caches for ten seconds; an admin who saves a key and reloads should not
         // have to wait out a cache they cannot see.
         if (touchedStripe) stripeGate.invalidate();
+    }
+
+    /** The previous value goes to settings_changes; a secret is stored only as a hint, in both columns. */
+    private void recordSettingChange(String actor, String key, String oldValue, String newValue, String note) {
+        if (Objects.equals(oldValue == null ? "" : oldValue, newValue == null ? "" : newValue)) return;
+        boolean secret = SettingsChangeRules.isSecret(key, WRITE_ONLY_SETTINGS);
+        String o = secret ? SettingsChangeRules.mask(oldValue) : oldValue;
+        String n = secret ? SettingsChangeRules.mask(newValue) : newValue;
+        jdbc.update("INSERT INTO settings_changes (changed_by, key, old_value, new_value, masked, note) VALUES (?, ?, ?, ?, ?, ?)",
+                actor, key, o, n, secret, note);
     }
 
     /** Blank means "off". Pixel ids are digits; GA4 measurement ids are G- plus letters/digits. */

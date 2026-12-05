@@ -12,6 +12,7 @@ import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The funnel per device for the back office: one row per anonymous anon_id with its ordered steps.
@@ -44,6 +45,32 @@ public class FunnelDeviceService {
             return "UNKNOWN".equals(origin) ? " AND origin IS NULL" : " AND origin = '" + origin + "'";
         }
         return includeTest ? "" : " AND (origin IS NULL OR origin NOT IN ('GOOGLE', 'APPLE', 'TEST'))";
+    }
+
+    /** "This is my device": every funnel event of these anonymous ids becomes origin TEST (hidden from real numbers). */
+    @Transactional
+    public int markMine(String actor, List<String> anonIds) {
+        if (anonIds == null || anonIds.isEmpty()) throw new IllegalArgumentException("Cihaz siyahısı boşdur");
+        if (anonIds.size() > 50) throw new IllegalArgumentException("Ən çox 50 cihaz");
+        java.util.List<java.util.UUID> ids = new ArrayList<>();
+        for (String a : anonIds) {
+            try {
+                ids.add(java.util.UUID.fromString(a == null ? "" : a.trim()));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("Cihaz identifikatoru yanlışdır");
+            }
+        }
+        java.util.UUID[] arr = ids.stream().distinct().toArray(java.util.UUID[]::new);
+        Integer n = jdbc.query("SELECT COUNT(DISTINCT anon_id) FROM funnel_events WHERE anon_id = ANY (?)",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", arr)),
+                rs -> rs.next() ? rs.getInt(1) : 0);
+        jdbc.update("UPDATE funnel_events SET origin = 'TEST' WHERE anon_id = ANY (?) AND origin IS DISTINCT FROM 'TEST'",
+                ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", arr)));
+        String target = ids.stream().limit(3).map(java.util.UUID::toString).collect(java.util.stream.Collectors.joining(","));
+        jdbc.update("INSERT INTO admin_audit (actor_email, action, target_type, target_id, detail) VALUES (?, ?, ?, ?, ?)",
+                actor, "FUNNEL_DEVICES_MARK_MINE", "funnel_device", target.length() > 64 ? target.substring(0, 64) : target,
+                (n == null ? 0 : n) + " cihaz test kimi işarələndi");
+        return n == null ? 0 : n;
     }
 
     private record Ev(String anon, String event, String app, String version, String origin, String email, LocalDateTime at) {}

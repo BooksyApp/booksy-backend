@@ -46,7 +46,7 @@ public final class AdminAccess {
         boolean read = method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS");
         if (fullOnlyRead(p)) return false;
         // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
-        if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
+        if (p.equals("/funnel") || p.startsWith("/funnel/") || p.equals("/analytics") || p.startsWith("/analytics/")) return false;
         // Channel attribution, short links and the SEO check belong to the same growth numbers: FULL admins only.
         if (p.equals("/attribution") || p.startsWith("/attribution/") || p.equals("/short-links") || p.startsWith("/short-links/")
                 || p.equals("/seo") || p.startsWith("/seo/")) return false;

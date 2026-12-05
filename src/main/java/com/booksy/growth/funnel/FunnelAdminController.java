@@ -1,11 +1,15 @@
 package com.booksy.growth.funnel;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -68,6 +72,19 @@ public class FunnelAdminController {
             @RequestParam(defaultValue = "false") boolean includeTest) {
         try {
             return devices.devices(from, to, app, origin, includeTest);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    public record MarkMineRequest(List<String> anonIds) {}
+
+    /** "Mənim cihazımdır": relabel the devices' events as TEST so they leave the real numbers. */
+    @PostMapping("/devices/mark-mine")
+    public Map<String, Object> markMine(Authentication auth, @RequestBody MarkMineRequest body) {
+        try {
+            String actor = auth == null || auth.getName() == null ? "unknown" : auth.getName();
+            return Map.of("marked", devices.markMine(actor, body == null ? null : body.anonIds()));
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
