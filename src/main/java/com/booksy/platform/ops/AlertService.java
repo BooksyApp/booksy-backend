@@ -150,7 +150,7 @@ public class AlertService {
                     out.add(new Candidate(booking ? "BOOKING_ERROR" : "SERVER_ERROR", booking ? "high" : "medium",
                             (booking ? "BOOKING_ERROR:" : "SERVER_ERROR:") + route,
                             booking ? "Rezerv xətası" : "Server xətası",
-                            route + " 5 dəqiqədə " + n + " dəfə " + rs.getInt("st") + " verdi", "/audit"));
+                            route + " 5 dəqiqədə " + n + " dəfə " + rs.getInt("st") + " verdi", "/access"));
                 });
         return out;
     }
@@ -164,7 +164,7 @@ public class AlertService {
                 + "GROUP BY n.type ORDER BY COUNT(*) DESC LIMIT " + PER_TRIGGER, rs -> {
                     out.add(new Candidate("DELIVERY_FAILED", "medium", "DELIVERY_FAILED:" + rs.getString("type"),
                             "Bildiriş çatmadı", rs.getString("type") + ": 5 dəqiqədə " + rs.getInt("c") + " göndəriş alınmadı",
-                            "/notifications"));
+                            "/health"));
                 });
         return out;
     }
@@ -206,7 +206,7 @@ public class AlertService {
                 + "ORDER BY a.invite_sent_at LIMIT " + PER_TRIGGER, rs -> {
                     out.add(new Candidate("ASSISTED_LATE", "medium", "ASSISTED_LATE:" + rs.getLong("id"),
                             "Dəvət e-poçtu açılmayıb", rs.getString("owner_email") + " — 24 saatdan çoxdur salonu qəbul etməyib",
-                            "/assisted-salons"));
+                            "/assisted"));
                 });
         return out;
     }
