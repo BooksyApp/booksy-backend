@@ -307,10 +307,24 @@ public class AdminListsService {
                     ev(out, rs.getTimestamp("paid_at"), "PAYMENT", "Ödəniş linki ödənildi", "müştəri");
                 }, id);
 
+        // Status changes since V455 (appointment_status_events); older bookings only have their current status.
+        try {
+            jdbc.query("SELECT at, from_status, to_status, by FROM appointment_status_events WHERE appointment_id = ? "
+                    + "ORDER BY at, id LIMIT 100",
+                    rs -> {
+                        String from = rs.getString("from_status");
+                        String by = rs.getString("by");
+                        ev(out, rs.getTimestamp("at"), "STATUS", "Status dəyişdi: " + (from == null ? "?" : from)
+                                + " → " + rs.getString("to_status"), by == null || by.isBlank() ? "bilinmir" : by);
+                    }, id);
+        } catch (RuntimeException e) {
+            log.warn("Status events unreadable for booking {}: {}", id, e.toString());
+        }
+
         out.sort(Comparator.comparing(m -> String.valueOf(m.get("at"))));
         List<String> notes = List.of(
-                "Rezerv statusunun dəyişmə tarixçəsi saxlanmır: təsdiq, tamamlandı və gəlmədi anları yazılmır, yalnız cari status var.",
-                "Yalnız yaradılma, ləğv, bildirişlər, ödənişlər və admin düzəlişləri göstərilir.");
+                "Köhnə rezervlər üçün status tarixçəsi yoxdur: təsdiq, tamamlandı və gəlmədi anları yalnız dəyişiklik qeydə başlayandan sonra göstərilir.",
+                "Yaradılma, ləğv, bildirişlər, ödənişlər, admin düzəlişləri və (yeni rezervlər üçün) status dəyişiklikləri göstərilir.");
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("events", out);
         res.put("notes", notes);

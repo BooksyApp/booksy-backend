@@ -106,7 +106,61 @@ public class PlatformRiskService {
                 + "HAVING COUNT(*) >= 4 AND COUNT(*) FILTER (WHERE status IN ('CANCELLED','NO_SHOW')) * 2 > COUNT(*) "
                 + "ORDER BY COUNT(*) FILTER (WHERE status IN ('CANCELLED','NO_SHOW')) DESC LIMIT 50"));
 
+        return withoutSilenced(out);
+    }
+
+    /** The column that identifies the subject of each signal's row: what "Bağla" silences. */
+    static final Map<String, String> SUBJECT_COLUMN = Map.of(
+            "selfReferrals", "id", "duplicateAccounts", "phone", "refundHeavy", "id",
+            "giftCardPatterns", "code", "reviewsWithoutVisits", "id", "serialCancellers", "email");
+
+    /** Rows whose subject is silenced (risk_silences, until_at in the future) are left out of every list. */
+    private Map<String, Object> withoutSilenced(Map<String, Object> out) {
+        java.util.Set<String> silenced = new java.util.HashSet<>();
+        try {
+            jdbc.query("SELECT signal, subject_key FROM risk_silences WHERE until_at > now()",
+                    rs -> { silenced.add(rs.getString("signal") + "|" + rs.getString("subject_key").toLowerCase()); });
+        } catch (Exception e) {
+            log.warn("risk silences unreadable: {}", e.toString());
+            return out;
+        }
+        if (silenced.isEmpty()) return out;
+        for (Map.Entry<String, String> sc : SUBJECT_COLUMN.entrySet()) {
+            Object v = out.get(sc.getKey());
+            if (!(v instanceof List<?> list)) continue;
+            List<Object> kept = new java.util.ArrayList<>();
+            for (Object o : list) {
+                Object k = o instanceof Map<?, ?> m ? m.get(sc.getValue()) : null;
+                if (k == null || !silenced.contains(sc.getKey() + "|" + String.valueOf(k).toLowerCase())) kept.add(o);
+            }
+            out.put(sc.getKey(), kept);
+        }
         return out;
+    }
+
+    /** Silences one subject of one signal for {@code days} days (1..365). Returns the until timestamp (ISO). */
+    public String silence(String actor, String signal, String subjectKey, String reason, int days) {
+        if (!SUBJECT_COLUMN.containsKey(signal)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "signal tanınmır: " + String.join(", ", SUBJECT_COLUMN.keySet()));
+        }
+        String key = subjectKey == null ? "" : subjectKey.trim();
+        String why = reason == null ? "" : reason.trim();
+        if (key.isEmpty() || key.length() > 255) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "subjectKey boşdur və ya çox uzundur");
+        }
+        if (why.isEmpty()) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Səbəb yazılmalıdır");
+        }
+        if (why.length() > 255) why = why.substring(0, 255);
+        if (days < 1 || days > 365) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "days 1 ilə 365 arasında olmalıdır");
+        }
+        java.sql.Timestamp until = jdbc.queryForObject(
+                "INSERT INTO risk_silences (signal, subject_key, reason, created_by, until_at) "
+                        + "VALUES (?, ?, ?, ?, now() + make_interval(days => ?)) RETURNING until_at",
+                java.sql.Timestamp.class, signal, key, why, actor, days);
+        return until == null ? null : until.toLocalDateTime().toString();
     }
 
     private List<Map<String, Object>> rows(String sql, Object... args) {

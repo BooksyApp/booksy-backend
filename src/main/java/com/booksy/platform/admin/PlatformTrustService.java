@@ -73,6 +73,19 @@ public class PlatformTrustService {
                 String.valueOf(rows.get(0).get("value")), null);
     }
 
+    /** Undo of {@link #unblock}: the row is only switched back on (it is a soft delete), and the restore is audited. */
+    @Transactional
+    public void restore(String actor, long id) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT kind, value, active FROM blocklist WHERE id = ?", id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Blok qeydi tapılmadı");
+        if (Boolean.TRUE.equals(rows.get(0).get("active"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu blok artıq aktivdir");
+        }
+        jdbc.update("UPDATE blocklist SET active = true WHERE id = ?", id);
+        admin.audit(actor, "blocklist.restore", String.valueOf(rows.get(0).get("kind")),
+                String.valueOf(rows.get(0).get("value")), null);
+    }
+
     // ----- verification -----
 
     /**
