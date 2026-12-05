@@ -187,6 +187,11 @@ public class AnalyticsSummaryService {
         long all = nvr == null ? 0 : ((Number) nvr.get("new")).longValue() + ((Number) nvr.get("returning")).longValue();
         visitors.put("real", all);
         visitors.put("web", webVisitors);
+        String evTail = FunnelDeviceService.originSql(null, includeTest);
+        for (String[] pa : new String[][] {{"ios", "ios_customer"}, {"android", "android_customer"}}) {
+            visitors.put(pa[0], jdbc.queryForObject("SELECT COUNT(DISTINCT anon_id) FROM funnel_events WHERE app = ? "
+                    + "AND created_at >= ? AND created_at < ?" + evTail, Long.class, pa[1], start, end));
+        }
         visitors.put("definition", "Ziyarətçi = aralıqda ən azı bir hadisəsi olan real (test olmayan) anonim cihaz; "
                 + "yeni = ilk dəfə bu aralıqda görünən, qayıdan = əvvəl də görünən. 'web' yalnız müştəri saytıdır.");
 

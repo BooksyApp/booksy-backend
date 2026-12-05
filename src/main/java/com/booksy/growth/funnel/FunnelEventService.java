@@ -93,14 +93,15 @@ public class FunnelEventService {
         String event = lower(in.event());
         String app = lower(in.app());
         if (app == null || event == null) return false;
-        boolean customer = FunnelSteps.CUSTOMER_APP.equals(app);
-        // The customer site sends only its own events; the salon apps and landing only theirs.
-        if (customer ? !FunnelSteps.CUSTOMER_EVENTS.contains(event)
+        boolean customer = FunnelSteps.CUSTOMER_APPS.contains(app);
+        boolean web = FunnelSteps.CUSTOMER_APP.equals(app);
+        // The customer site and the customer mobile apps send only customer events; the salon apps and landing only theirs.
+        if (customer ? !(web ? FunnelSteps.CUSTOMER_EVENTS : FunnelSteps.CUSTOMER_MOBILE_EVENTS).contains(event)
                 : !FunnelSteps.CLIENT_EVENTS.contains(event) || !FunnelSteps.APPS.contains(app)) return false;
         UUID anon = uuid(in.anonId());
         if (anon == null) return false;
         if (!allow(ip)) return false;
-        UaFamily.Parsed ua = customer ? UaFamily.parse(userAgent) : new UaFamily.Parsed(null, null, null);
+        UaFamily.Parsed ua = web ? UaFamily.parse(userAgent) : new UaFamily.Parsed(null, null, null);
         String os = coalesce(canonOf(OS, in.os()), ua.os());
         String browser = coalesce(canonOf(BROWSER, in.browser()), ua.browser());
         String deviceType = coalesce(canonOf(DEVICE_TYPE, in.deviceType()), ua.deviceType());

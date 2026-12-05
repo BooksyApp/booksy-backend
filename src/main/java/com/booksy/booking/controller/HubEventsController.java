@@ -27,7 +27,7 @@ public class HubEventsController {
             "SELECT * FROM ("
             + " SELECT 'BOOKING_NEW' AS type, 'b' || id AS ref, created_at AS at, client_name AS who, service_name AS what, "
             + "  appointment_date::text AS d, start_time::text AS t, NULL::int AS rating, id AS apt "
-            + "  FROM appointments WHERE business_id = ? AND booking_source IN ('web','api') AND created_at > NOW() - INTERVAL '30 days'"
+            + "  FROM appointments WHERE business_id = ? AND booking_source IN ('web','api','app_ios','app_android') AND created_at > NOW() - INTERVAL '30 days'"
             + " UNION ALL"
             + " SELECT 'BOOKING_CANCELLED', 'c' || id, cancelled_at, client_name, service_name, appointment_date::text, start_time::text, NULL, id "
             + "  FROM appointments WHERE business_id = ? AND cancelled_by = 'CUSTOMER' AND cancelled_at > NOW() - INTERVAL '30 days'"

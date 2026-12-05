@@ -54,6 +54,13 @@ public final class FunnelSteps {
     /** The customer site (apps/web in customer-new-app). Its events never mix with the salon funnel above. */
     public static final String CUSTOMER_APP = "web_customer";
 
+    /** The customer mobile apps (apps/mobile in customer-new-app). Same vocabulary as the site, plus app_open / login_done. */
+    public static final String CUSTOMER_IOS = "ios_customer";
+    public static final String CUSTOMER_ANDROID = "android_customer";
+    public static final Set<String> CUSTOMER_APPS = Set.of(CUSTOMER_APP, CUSTOMER_IOS, CUSTOMER_ANDROID);
+    /** SQL list of every customer-side app, to keep them out of the salon funnel and salon device views. */
+    public static final String CUSTOMER_APPS_SQL = "('web_customer', 'ios_customer', 'android_customer')";
+
     /** The customer journey on the web, in order; all CLIENT steps counted by distinct anonId. Key, Azerbaijani label. */
     public static final List<String[]> CUSTOMER_STEPS = List.of(
             new String[] {"landing_view", "Ana səhifə"},
@@ -72,6 +79,14 @@ public final class FunnelSteps {
     public static final Set<String> CUSTOMER_EVENTS = java.util.stream.Stream
             .concat(CUSTOMER_STEPS.stream(), CUSTOMER_SIDE_STEPS.stream())
             .map(a -> a[0]).collect(Collectors.toUnmodifiableSet());
+
+    /** Events only the mobile apps send, on top of {@link #CUSTOMER_EVENTS}. */
+    public static final Set<String> CUSTOMER_APP_ONLY_EVENTS = Set.of("app_open", "login_done");
+
+    /** The only event names a customer mobile app may send. */
+    public static final Set<String> CUSTOMER_MOBILE_EVENTS = java.util.stream.Stream
+            .concat(CUSTOMER_EVENTS.stream(), CUSTOMER_APP_ONLY_EVENTS.stream())
+            .collect(Collectors.toUnmodifiableSet());
 
     private FunnelSteps() {}
 }

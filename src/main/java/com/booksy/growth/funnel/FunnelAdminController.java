@@ -41,9 +41,10 @@ public class FunnelAdminController {
             @RequestParam(required = false) String source,
             @RequestParam(required = false) String link,
             @RequestParam(required = false) String campaign,
+            @RequestParam(required = false) String platform,
             @RequestParam(defaultValue = "false") boolean includeTest) {
         try {
-            return customers.report(from, to, source, link, campaign, includeTest);
+            return customers.report(from, to, source, link, campaign, platform, includeTest);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }

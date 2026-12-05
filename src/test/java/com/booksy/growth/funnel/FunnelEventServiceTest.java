@@ -69,7 +69,7 @@ class FunnelEventServiceTest {
     void dropsUnknownEventsAppsAndServerStepsSentByAClient() {
         assertThat(service.ingest(ev("signup_created", "ios_business", ANON), "1.1.1.1")).isFalse();
         assertThat(service.ingest(ev("hack", "ios_business", ANON), "1.1.1.1")).isFalse();
-        assertThat(service.ingest(ev("app_open", "ios_customer", ANON), "1.1.1.1")).isFalse();
+        assertThat(service.ingest(ev("app_open", "ios_pos", ANON), "1.1.1.1")).isFalse();
         assertThat(service.ingest(ev("app_open", "ios_business", "not-a-uuid"), "1.1.1.1")).isFalse();
         assertThat(service.ingest(ev(null, null, null), "1.1.1.1")).isFalse();
         assertThat(service.ingest(null, "1.1.1.1")).isFalse();
@@ -93,5 +93,25 @@ class FunnelEventServiceTest {
         assertThat(FunnelEventService.tag("0501234567")).isNull();
         assertThat(FunnelEventService.tag("hello world")).isNull();
         assertThat(FunnelEventService.tag("x".repeat(65))).isNull();
+    }
+
+    @Test
+    void customerMobileAppsAcceptCustomerEventsPlusAppOpenAndLogin() {
+        for (String app : new String[] {"ios_customer", "android_customer"}) {
+            for (String e : new String[] {"app_open", "login_done", "landing_view", "search_view", "salon_view", "slot_selected",
+                    "checkout_started", "booking_created", "signup_started", "signup_done"}) {
+                assertThat(service.ingest(new FunnelEventService.EventIn(e, app, ANON, "2.0.15", "ios", null, null, null, null, null,
+                        "iOS", null, "mobile", UUID.randomUUID().toString(), null), "9.9.9.9")).as(app + "/" + e).isTrue();
+            }
+        }
+    }
+
+    @Test
+    void webCustomerStillRejectsMobileOnlyEventsAndMobileRejectsSalonEvents() {
+        assertThat(service.ingest(ev("app_open", "web_customer", ANON), "8.8.8.8")).isFalse();
+        assertThat(service.ingest(ev("login_done", "web_customer", ANON), "8.8.8.8")).isFalse();
+        assertThat(service.ingest(ev("welcome_shown", "ios_customer", ANON), "8.8.8.8")).isFalse();
+        assertThat(service.ingest(ev("signup_created", "android_customer", ANON), "8.8.8.8")).isFalse();
+        assertThat(service.ingest(ev("app_open", "windows_customer", ANON), "8.8.8.8")).isFalse();
     }
 }

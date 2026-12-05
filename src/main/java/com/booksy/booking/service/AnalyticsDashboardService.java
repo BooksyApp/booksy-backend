@@ -132,7 +132,7 @@ public class AnalyticsDashboardService {
 
         // Channels, visits counted once, cancelled left out.
         List<Map<String, Object>> src = jdbc.queryForList(
-                "SELECT CASE WHEN a.booking_source = 'web_marketplace' THEN 'marketplace' "
+                "SELECT CASE WHEN a.booking_source IN ('web_marketplace', 'app_ios', 'app_android') THEN 'marketplace' "
                         + "WHEN a.booking_source = 'widget' THEN 'widget' "
                         + "WHEN a.booking_source IN ('web', 'web_link', 'qr') THEN 'link' "
                         + "WHEN a.booking_source IN ('api', 'import') THEN 'other' "

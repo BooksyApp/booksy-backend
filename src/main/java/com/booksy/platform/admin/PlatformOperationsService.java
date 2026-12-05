@@ -120,7 +120,7 @@ public class PlatformOperationsService {
                 + "ROUND(EXTRACT(EPOCH FROM (MIN(a.created_at) - b.created_at)) / 86400.0, 1) AS days "
                 + "FROM businesses b JOIN appointments a ON a.business_id = b.id "
                 + "WHERE NOT COALESCE(b.is_test, FALSE) AND b.suspended_at IS NULL "
-                + "AND a.booking_source IN ('web', 'web_marketplace', 'web_link', 'qr', 'widget') "
+                + "AND a.booking_source IN ('web', 'web_marketplace', 'web_link', 'qr', 'widget', 'app_ios', 'app_android') "
                 + "GROUP BY b.id, b.name, b.created_at ORDER BY MIN(a.created_at) DESC");
         double[] days = all.stream().filter(r -> r.get("days") instanceof Number)
                 .mapToDouble(r -> Math.max(0, ((Number) r.get("days")).doubleValue())).sorted().toArray();

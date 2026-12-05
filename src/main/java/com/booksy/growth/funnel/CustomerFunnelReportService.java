@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class CustomerFunnelReportService {
 
-    static final String CUSTOMER_SOURCES = "('web', 'web_marketplace', 'web_link', 'qr', 'widget')";
+    static final String CUSTOMER_SOURCES = "('web', 'web_marketplace', 'web_link', 'qr', 'widget', 'app_ios', 'app_android')";
     static final String CONFIRMED_LABEL = "serverdə təsdiqlənib";
 
     private final JdbcTemplate jdbc;
@@ -45,6 +45,14 @@ public class CustomerFunnelReportService {
      * {@code campaign}: utm campaign tag. They narrow the visitors by first touch and combine with AND.
      */
     public Map<String, Object> report(LocalDate from, LocalDate to, String source, String link, String campaign, boolean includeTest) {
+        return report(from, to, source, link, campaign, null, includeTest);
+    }
+
+    /** {@code platform}: web | ios | android | all (default all): which customer apps' events are counted. */
+    public Map<String, Object> report(LocalDate from, LocalDate to, String source, String link, String campaign,
+            String platform, boolean includeTest) {
+        String appCond = AttributionSql.appCondition(platform);
+        String platformF = platform == null || platform.isBlank() ? "all" : platform.trim().toLowerCase();
         LocalDate today = LocalDate.now(FunnelReportService.ZONE);
         if (to == null) to = today;
         if (from == null) from = to.minusDays(6);
@@ -65,10 +73,10 @@ public class CustomerFunnelReportService {
         String channel = AttributionSql.channel("ft.src", "ft.medium", "ft.link_code");
 
         // 1) per event: totals and per day
-        StringBuilder sql = new StringBuilder("WITH " + AttributionSql.firstTouchCte(tail) + " "
+        StringBuilder sql = new StringBuilder("WITH " + AttributionSql.firstTouchCte(tail, appCond) + " "
                 + "SELECT ev.event, ev.d, GROUPING(ev.d) AS total, COUNT(*) AS c, COUNT(DISTINCT ev.anon_id) AS u FROM ("
                 + "SELECT e.event, e.anon_id, " + day("e.created_at") + " AS d FROM funnel_events e "
-                + "WHERE e.app = '" + AttributionSql.CUSTOMER_APP + "' AND e.created_at >= ? AND e.created_at < ?" + tail);
+                + "WHERE " + appCond + " AND e.created_at >= ? AND e.created_at < ?" + tail);
         List<Object> args = new ArrayList<>(List.of(start, end, start, end));
         if (filtered) {
             sql.append(" AND e.anon_id IN (SELECT ft.anon_id FROM ft WHERE TRUE");
@@ -117,6 +125,7 @@ public class CustomerFunnelReportService {
         Long prev = null;
         List<String[]> all = new ArrayList<>(FunnelSteps.CUSTOMER_STEPS);
         all.addAll(FunnelSteps.CUSTOMER_SIDE_STEPS);
+        if (!"web".equals(platformF)) all.add(new String[] {"login_done", "Giriş tamamlandı"});
         int mainCount = FunnelSteps.CUSTOMER_STEPS.size();
         for (int i = 0; i < all.size(); i++) {
             String key = all.get(i)[0];
@@ -158,7 +167,7 @@ public class CustomerFunnelReportService {
 
         // 3) channels of the visitors in the range (first touch), most visitors first
         List<Map<String, Object>> sources = new ArrayList<>();
-        jdbc.query("WITH " + AttributionSql.firstTouchCte(tail) + " SELECT " + channel + " AS ch, COUNT(*) AS n FROM ft GROUP BY 1 ORDER BY n DESC, ch",
+        jdbc.query("WITH " + AttributionSql.firstTouchCte(tail, appCond) + " SELECT " + channel + " AS ch, COUNT(*) AS n FROM ft GROUP BY 1 ORDER BY n DESC, ch",
                 rs -> {
                     Map<String, Object> r = new LinkedHashMap<>();
                     r.put("source", rs.getString("ch"));
@@ -173,6 +182,7 @@ public class CustomerFunnelReportService {
         out.put("source", sourceF);
         out.put("link", linkF);
         out.put("campaign", campaignF);
+        out.put("platform", platformF);
         out.put("includeTest", includeTest);
         out.put("steps", steps);
         out.put("daily", daily);

@@ -34,7 +34,7 @@ public class FunnelReportService {
     }
 
     /** Customer-made bookings only: a salon's own entries, admin fixes and imports are not "received". */
-    private static final String CUSTOMER_SOURCES = "('web', 'web_marketplace', 'web_link', 'qr', 'api', 'widget')";
+    private static final String CUSTOMER_SOURCES = "('web', 'web_marketplace', 'web_link', 'qr', 'api', 'widget', 'app_ios', 'app_android')";
 
     /** Each server step as rows of (ts, k): the moment it happened and the thing it happened to. */
     static final Map<String, String> SERVER_SQL = new LinkedHashMap<>();
@@ -157,7 +157,7 @@ public class FunnelReportService {
     private Map<String, Counts> clientCounts(Timestamp start, Timestamp end, String app, String source,
             String origin, boolean includeTest) {
         // The customer site has its own report (CustomerFunnelReportService): its events never count here.
-        StringBuilder where = new StringBuilder("created_at >= ? AND created_at < ? AND app <> 'web_customer'");
+        StringBuilder where = new StringBuilder("created_at >= ? AND created_at < ? AND app NOT IN " + FunnelSteps.CUSTOMER_APPS_SQL);
         List<Object> args = new ArrayList<>(List.of(start, end));
         if (app != null) {
             where.append(" AND app = ?");
@@ -206,7 +206,7 @@ public class FunnelReportService {
 
     private List<String> sources(Timestamp start, Timestamp end) {
         return jdbc.queryForList("SELECT s FROM (SELECT COALESCE(utm_source, source) AS s FROM funnel_events "
-                + "WHERE created_at >= ? AND created_at < ? AND app <> 'web_customer') x WHERE s IS NOT NULL GROUP BY s ORDER BY COUNT(*) DESC, s "
+                + "WHERE created_at >= ? AND created_at < ? AND app NOT IN " + FunnelSteps.CUSTOMER_APPS_SQL + ") x WHERE s IS NOT NULL GROUP BY s ORDER BY COUNT(*) DESC, s "
                 + "LIMIT 50", String.class, start, end);
     }
 

@@ -30,12 +30,28 @@ final class AttributionSql {
      * {@code originSql} is the leading-" AND" tail from {@link FunnelDeviceService#originSql} on the alias e.
      */
     static String firstTouchCte(String originSql) {
+        return firstTouchCte(originSql, "e.app = '" + CUSTOMER_APP + "'");
+    }
+
+    /** SQL predicate on alias e for {@code platform}: web | ios | android | all (null = all). Throws on anything else. */
+    static String appCondition(String platform) {
+        String p = platform == null || platform.isBlank() ? "all" : platform.trim().toLowerCase();
+        return switch (p) {
+            case "web" -> "e.app = 'web_customer'";
+            case "ios" -> "e.app = 'ios_customer'";
+            case "android" -> "e.app = 'android_customer'";
+            case "all" -> "e.app IN " + FunnelSteps.CUSTOMER_APPS_SQL;
+            default -> throw new IllegalArgumentException("unknown platform");
+        };
+    }
+
+    static String firstTouchCte(String originSql, String appCond) {
         return "ft AS (SELECT DISTINCT ON (e.anon_id) e.anon_id, "
                 + "COALESCE(e.utm_source, e.source, sl.utm_source) AS src, "
                 + "COALESCE(e.utm_medium, sl.utm_medium) AS medium, "
                 + "COALESCE(e.utm_campaign, sl.utm_campaign) AS campaign, e.link_code AS link_code "
                 + "FROM funnel_events e LEFT JOIN short_links sl ON sl.code = e.link_code "
-                + "WHERE e.app = '" + CUSTOMER_APP + "' AND e.created_at >= ? AND e.created_at < ?" + originSql
+                + "WHERE " + appCond + " AND e.created_at >= ? AND e.created_at < ?" + originSql
                 + " ORDER BY e.anon_id, e.created_at, e.id)";
     }
 

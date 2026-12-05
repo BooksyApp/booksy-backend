@@ -87,7 +87,7 @@ public class FunnelDeviceService {
 
         Timestamp start = utc(from);
         Timestamp end = utc(to.plusDays(1));
-        StringBuilder where = new StringBuilder("e.created_at >= ? AND e.created_at < ? AND e.app <> 'web_customer'");
+        StringBuilder where = new StringBuilder("e.created_at >= ? AND e.created_at < ? AND e.app NOT IN " + FunnelSteps.CUSTOMER_APPS_SQL);
         List<Object> args = new ArrayList<>(List.of(start, end));
         if (appF != null) {
             where.append(" AND e.app = ?");

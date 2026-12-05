@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * R02: which channel an online booking came through. The value comes from the client, so it is
  * untrusted: only the allowlisted channels are stored, anything else (missing, unknown, forged)
- * falls back to the generic "web" every online booking had before (customer app included).
+ * falls back to the generic "web" every online booking had before (older customer-app builds included).
  */
 public final class BookingSources {
 
@@ -18,9 +18,12 @@ public final class BookingSources {
     public static final String QR = "qr";
     /** The booking button the salon put on its own website (the embed widget). */
     public static final String WIDGET = "widget";
+    /** The booqi customer mobile app (iOS / Android). */
+    public static final String APP_IOS = "app_ios";
+    public static final String APP_ANDROID = "app_android";
     public static final String WEB = "web";
 
-    private static final Set<String> CUSTOMER = Set.of(WEB_MARKETPLACE, WEB_LINK, QR, WIDGET);
+    private static final Set<String> CUSTOMER = Set.of(WEB_MARKETPLACE, WEB_LINK, QR, WIDGET, APP_IOS, APP_ANDROID);
 
     private BookingSources() {}
 

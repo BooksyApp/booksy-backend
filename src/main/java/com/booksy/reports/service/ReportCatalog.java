@@ -52,7 +52,7 @@ public final class ReportCatalog {
 
     static final Set<String> BOOKING_STATUSES = Set.of("PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW");
     static final Set<String> BOOKING_SOURCES = Set.of(
-            "web", "web_marketplace", "web_link", "qr", "hub", "admin", "api", "import", "widget", "unknown");
+            "web", "web_marketplace", "web_link", "qr", "hub", "admin", "api", "import", "widget", "app_ios", "app_android", "unknown");
     static final Set<String> SALE_STATUSES = Set.of("COMPLETED", "REFUNDED", "PARTIALLY_REFUNDED", "CANCELLED", "PENDING");
     static final Set<String> CLIENT_STATUSES = Set.of("ACTIVE", "INACTIVE", "BLOCKED");
 
