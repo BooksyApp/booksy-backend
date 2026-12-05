@@ -29,7 +29,40 @@ class FunnelEventServiceTest {
     void storesAWhitelistedEvent() {
         assertThat(service.ingest(ev("welcome_shown", "ios_business", ANON), "1.1.1.1")).isTrue();
         verify(jdbc).update(anyString(), eq("welcome_shown"), eq("ios_business"), eq("ios"), eq("1.4.0"),
-                eq(UUID.fromString(ANON)), eq("instagram"), eq("ig"), eq("social"), eq("dec_launch"), eq("OTHER"), isNull());
+                eq(UUID.fromString(ANON)), eq("instagram"), eq("ig"), eq("social"), eq("dec_launch"), eq("OTHER"), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull());
+    }
+
+    @Test
+    void newOptionalFieldsAreValidatedAndOldPayloadsStillAccepted() {
+        String sid = UUID.randomUUID().toString();
+        String salon = UUID.randomUUID().toString();
+        var in = new FunnelEventService.EventIn("salon_view", "web_customer", ANON, null, null, null, null, null, null, null,
+                "IOS", "safari", "Mobile", sid, salon);
+        assertThat(service.ingest(in, "1.1.1.1")).isTrue();
+        verify(jdbc).update(anyString(), eq("salon_view"), eq("web_customer"), isNull(), isNull(), eq(UUID.fromString(ANON)),
+                isNull(), isNull(), isNull(), isNull(), eq("OTHER"), isNull(),
+                eq("iOS"), eq("Safari"), eq("mobile"), eq(UUID.fromString(sid)), eq(UUID.fromString(salon)));
+    }
+
+    @Test
+    void junkBeaconFieldsBecomeNullAndSalonIdIsOnlyReadOnSalonView() {
+        var junk = new FunnelEventService.EventIn("search_view", "web_customer", ANON, null, null, null, null, null, null, null,
+                "<script>", "x".repeat(50), "fridge", "not-a-uuid", UUID.randomUUID().toString());
+        assertThat(service.ingest(junk, "2.2.2.2")).isTrue();
+        verify(jdbc).update(anyString(), eq("search_view"), eq("web_customer"), isNull(), isNull(), eq(UUID.fromString(ANON)),
+                isNull(), isNull(), isNull(), isNull(), eq("OTHER"), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull());
+    }
+
+    @Test
+    void userAgentIsParsedOnlyWhenTheClientSentNothing() {
+        var in = new FunnelEventService.EventIn("landing_view", "web_customer", ANON, null, null, null, null, null, null, null,
+                null, null, null, null, null);
+        assertThat(service.ingest(in, "3.3.3.3", "Mozilla/5.0 (Windows NT 10.0) Chrome/126.0 Safari/537.36")).isTrue();
+        verify(jdbc).update(anyString(), eq("landing_view"), eq("web_customer"), isNull(), isNull(), eq(UUID.fromString(ANON)),
+                isNull(), isNull(), isNull(), isNull(), eq("OTHER"), isNull(),
+                eq("Windows"), eq("Chrome"), eq("desktop"), isNull(), isNull());
     }
 
     @Test

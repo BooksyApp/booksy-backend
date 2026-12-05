@@ -37,6 +37,14 @@ public class CustomerFunnelReportService {
     private record Counts(long count, long unique, Map<LocalDate, Long> daily) {}
 
     public Map<String, Object> report(LocalDate from, LocalDate to, String source, boolean includeTest) {
+        return report(from, to, source, null, null, includeTest);
+    }
+
+    /**
+     * {@code source}: channel (instagram, whatsapp, qr, google, direct, other); {@code link}: short-link code;
+     * {@code campaign}: utm campaign tag. They narrow the visitors by first touch and combine with AND.
+     */
+    public Map<String, Object> report(LocalDate from, LocalDate to, String source, String link, String campaign, boolean includeTest) {
         LocalDate today = LocalDate.now(FunnelReportService.ZONE);
         if (to == null) to = today;
         if (from == null) from = to.minusDays(6);
@@ -44,6 +52,12 @@ public class CustomerFunnelReportService {
         if (from.plusDays(FunnelReportService.MAX_DAYS).isBefore(to)) throw new IllegalArgumentException("range is longer than " + FunnelReportService.MAX_DAYS + " days");
         String sourceF = source == null || source.isBlank() ? null : source.trim().toLowerCase();
         if (sourceF != null && !AttributionSql.CHANNELS.contains(sourceF)) throw new IllegalArgumentException("unknown source");
+
+        String linkF = link == null || link.isBlank() ? null : link.trim().toLowerCase();
+        if (linkF != null && !linkF.matches("[a-z0-9]{6,8}")) throw new IllegalArgumentException("unknown link");
+        String campaignF = campaign == null || campaign.isBlank() ? null : campaign.trim().toLowerCase();
+        if (campaignF != null && !campaignF.matches("[a-z0-9][a-z0-9_.\\-]{0,63}")) throw new IllegalArgumentException("unknown campaign");
+        boolean filtered = sourceF != null || linkF != null || campaignF != null;
 
         Timestamp start = utc(from);
         Timestamp end = utc(to.plusDays(1));
@@ -56,9 +70,21 @@ public class CustomerFunnelReportService {
                 + "SELECT e.event, e.anon_id, " + day("e.created_at") + " AS d FROM funnel_events e "
                 + "WHERE e.app = '" + AttributionSql.CUSTOMER_APP + "' AND e.created_at >= ? AND e.created_at < ?" + tail);
         List<Object> args = new ArrayList<>(List.of(start, end, start, end));
-        if (sourceF != null) {
-            sql.append(" AND e.anon_id IN (SELECT ft.anon_id FROM ft WHERE ").append(channel).append(" = ?)");
-            args.add(sourceF);
+        if (filtered) {
+            sql.append(" AND e.anon_id IN (SELECT ft.anon_id FROM ft WHERE TRUE");
+            if (sourceF != null) {
+                sql.append(" AND ").append(channel).append(" = ?");
+                args.add(sourceF);
+            }
+            if (linkF != null) {
+                sql.append(" AND ft.link_code = ?");
+                args.add(linkF);
+            }
+            if (campaignF != null) {
+                sql.append(" AND LOWER(ft.campaign) = ?");
+                args.add(campaignF);
+            }
+            sql.append(")");
         }
         sql.append(") ev GROUP BY GROUPING SETS ((ev.event, ev.d), (ev.event))");
         Map<String, Long[]> totals = new HashMap<>();
@@ -77,7 +103,7 @@ public class CustomerFunnelReportService {
         // 2) what the server stored (only when no channel is chosen: an appointment has no anon_id to tie to one)
         Map<LocalDate, Long> confirmedDaily = new TreeMap<>();
         long[] confirmedTotal = {0};
-        if (sourceF == null) {
+        if (!filtered) {
             jdbc.query("SELECT " + day("a.created_at") + " AS d, COUNT(*) AS c FROM appointments a "
                     + "JOIN businesses b ON b.id = a.business_id WHERE NOT COALESCE(b.is_test, FALSE) "
                     + "AND a.booking_source IN " + CUSTOMER_SOURCES + " AND a.created_at >= ? AND a.created_at < ? GROUP BY 1",
@@ -110,7 +136,7 @@ public class CustomerFunnelReportService {
             row.put("conversionPct", conv);
             row.put("dropOffPct", conv == null ? null : Math.max(0.0, Math.round((100.0 - conv) * 10) / 10.0));
             if ("booking_created".equals(key)) {
-                row.put("serverConfirmed", sourceF == null ? confirmedTotal[0] : null);
+                row.put("serverConfirmed", !filtered ? confirmedTotal[0] : null);
                 row.put("serverConfirmedLabel", CONFIRMED_LABEL);
             }
             steps.add(row);
@@ -126,7 +152,7 @@ public class CustomerFunnelReportService {
             Map<String, Object> day = new LinkedHashMap<>();
             day.put("date", d.toString());
             day.put("steps", perStep);
-            day.put("serverConfirmed", sourceF == null ? confirmedDaily.getOrDefault(d, 0L) : null);
+            day.put("serverConfirmed", !filtered ? confirmedDaily.getOrDefault(d, 0L) : null);
             daily.add(day);
         }
 
@@ -145,6 +171,8 @@ public class CustomerFunnelReportService {
         out.put("to", to.toString());
         out.put("timezone", FunnelReportService.ZONE.getId());
         out.put("source", sourceF);
+        out.put("link", linkF);
+        out.put("campaign", campaignF);
         out.put("includeTest", includeTest);
         out.put("steps", steps);
         out.put("daily", daily);

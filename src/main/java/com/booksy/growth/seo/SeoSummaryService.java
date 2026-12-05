@@ -144,6 +144,7 @@ public class SeoSummaryService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("sitemap", sitemap);
+        out.put("sitemapUrls", locs.size());
         out.put("robots", robotsOut);
         out.put("samples", samples);
         out.put("publicSalons", publicSalons);
@@ -161,6 +162,7 @@ public class SeoSummaryService {
         sitemap.put("checkedAt", Instant.now().toString());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("sitemap", sitemap);
+        out.put("sitemapUrls", 0);
         out.put("robots", Map.of("ok", false));
         out.put("samples", List.of());
         out.put("publicSalons", -1);

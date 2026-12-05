@@ -1,7 +1,9 @@
 package com.booksy.growth.funnel;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -24,7 +26,7 @@ import com.booksy.platform.security.IpOrigin;
 public class FunnelEventService {
 
     static final int PER_MINUTE = 20;
-    static final int MAX_BODY_BYTES = 1024;
+    static final int MAX_BODY_BYTES = 1536;
 
     /** Tags only: no spaces, no '@', so an email or a sentence cannot land in a utm column. */
     private static final Pattern TAG = Pattern.compile("^[a-z0-9][a-z0-9_.\\-]{0,63}$");
@@ -35,12 +37,39 @@ public class FunnelEventService {
     /** A run of 7+ digits is a phone number, not a campaign tag. */
     private static final Pattern PHONE_LIKE = Pattern.compile(".*\\d{7,}.*");
 
+    /**
+     * os / browser / deviceType (coarse families), sid (a random per-visit id) and salonId (public id, only
+     * read on salon_view) are optional: an old client that sends none of them is accepted exactly as before.
+     */
     public record EventIn(String event, String app, String anonId, String appVersion, String platform,
-            String source, String utmSource, String utmMedium, String utmCampaign, String linkCode) {
+            String source, String utmSource, String utmMedium, String utmCampaign, String linkCode,
+            String os, String browser, String deviceType, String sid, String salonId) {
+        public EventIn(String event, String app, String anonId, String appVersion, String platform,
+                String source, String utmSource, String utmMedium, String utmCampaign, String linkCode) {
+            this(event, app, anonId, appVersion, platform, source, utmSource, utmMedium, utmCampaign, linkCode,
+                    null, null, null, null, null);
+        }
+
         public EventIn(String event, String app, String anonId, String appVersion, String platform,
                 String source, String utmSource, String utmMedium, String utmCampaign) {
             this(event, app, anonId, appVersion, platform, source, utmSource, utmMedium, utmCampaign, null);
         }
+    }
+
+    private static final Map<String, String> OS = canon("iOS", "Android", "Windows", "macOS", "other");
+    private static final Map<String, String> BROWSER =
+            canon("Safari", "Chrome", "Firefox", "Edge", "Opera", "Samsung", "In-app", "other");
+    private static final Map<String, String> DEVICE_TYPE = canon("mobile", "desktop", "tablet");
+
+    private static String canonOf(Map<String, String> m, String raw) {
+        String k = lower(raw);
+        return k == null ? null : m.get(k);
+    }
+
+    private static Map<String, String> canon(String... names) {
+        Map<String, String> m = new HashMap<>();
+        for (String n : names) m.put(n.toLowerCase(Locale.ROOT), n);
+        return Map.copyOf(m);
     }
 
     private final JdbcTemplate jdbc;
@@ -55,6 +84,11 @@ public class FunnelEventService {
 
     /** True when the event was stored. */
     public boolean ingest(EventIn in, String ip) {
+        return ingest(in, ip, null);
+    }
+
+    /** {@code userAgent} is only parsed into coarse families when the client sent none; it is never stored. */
+    public boolean ingest(EventIn in, String ip, String userAgent) {
         if (in == null) return false;
         String event = lower(in.event());
         String app = lower(in.app());
@@ -66,12 +100,23 @@ public class FunnelEventService {
         UUID anon = uuid(in.anonId());
         if (anon == null) return false;
         if (!allow(ip)) return false;
+        UaFamily.Parsed ua = customer ? UaFamily.parse(userAgent) : new UaFamily.Parsed(null, null, null);
+        String os = coalesce(canonOf(OS, in.os()), ua.os());
+        String browser = coalesce(canonOf(BROWSER, in.browser()), ua.browser());
+        String deviceType = coalesce(canonOf(DEVICE_TYPE, in.deviceType()), ua.deviceType());
+        UUID sid = customer ? uuid(in.sid()) : null;
+        UUID salon = customer && "salon_view".equals(event) ? uuid(in.salonId()) : null;
         jdbc.update("INSERT INTO funnel_events (event, app, platform, app_version, anon_id, source, utm_source, "
-                        + "utm_medium, utm_campaign, origin, link_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "utm_medium, utm_campaign, origin, link_code, os, browser, device_type, session_id, salon_public_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 event, app, match(lower(in.platform()), PLATFORM), match(trim(in.appVersion()), VERSION), anon,
                 tag(in.source()), tag(in.utmSource()), tag(in.utmMedium()), tag(in.utmCampaign()),
-                IpOrigin.label(ip), match(lower(in.linkCode()), LINK_CODE));
+                IpOrigin.label(ip), match(lower(in.linkCode()), LINK_CODE), os, browser, deviceType, sid, salon);
         return true;
+    }
+
+    private static String coalesce(String a, String b) {
+        return a != null ? a : b;
     }
 
     boolean allow(String ip) {

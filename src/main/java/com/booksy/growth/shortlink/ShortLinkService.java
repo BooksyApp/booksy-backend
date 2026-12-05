@@ -123,8 +123,24 @@ public class ShortLinkService {
         throw new IllegalStateException("Kod yaradıla bilmədi, yenidən cəhd edin");
     }
 
+    /** Each row also carries visitors / signups / bookings of the anonymous browsers that arrived with the code (all time, real traffic). */
     public List<Map<String, Object>> list() {
-        return jdbc.query(ROW_SQL + " ORDER BY l.created_at DESC, l.id DESC LIMIT 500", (rs, i) -> row(rs));
+        List<Map<String, Object>> rows = jdbc.query(ROW_SQL + " ORDER BY l.created_at DESC, l.id DESC LIMIT 500", (rs, i) -> row(rs));
+        Map<String, long[]> perCode = new java.util.HashMap<>();
+        jdbc.query("SELECT link_code, COUNT(DISTINCT anon_id) AS v, COUNT(DISTINCT anon_id) FILTER (WHERE event = 'signup_done') AS s, "
+                + "COUNT(DISTINCT anon_id) FILTER (WHERE event = 'booking_created') AS b FROM funnel_events "
+                + "WHERE app = 'web_customer' AND link_code IS NOT NULL "
+                + "AND (origin IS NULL OR origin NOT IN ('GOOGLE', 'APPLE', 'TEST')) GROUP BY link_code",
+                rs -> {
+                    perCode.put(rs.getString("link_code"), new long[] {rs.getLong("v"), rs.getLong("s"), rs.getLong("b")});
+                });
+        for (Map<String, Object> r : rows) {
+            long[] f = perCode.getOrDefault(String.valueOf(r.get("code")), new long[3]);
+            r.put("visitors", f[0]);
+            r.put("signups", f[1]);
+            r.put("bookings", f[2]);
+        }
+        return rows;
     }
 
     public Map<String, Object> get(String code) {

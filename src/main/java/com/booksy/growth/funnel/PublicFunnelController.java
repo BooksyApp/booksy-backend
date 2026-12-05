@@ -45,7 +45,7 @@ public class PublicFunnelController {
             return;
         }
         try {
-            events.ingest(JSON.readValue(raw, FunnelEventService.EventIn.class), clientIp(req));
+            events.ingest(JSON.readValue(raw, FunnelEventService.EventIn.class), clientIp(req), req.getHeader("User-Agent"));
         } catch (Exception e) {
             log.debug("funnel event dropped: {}", e.getClass().getSimpleName());
         }

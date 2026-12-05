@@ -104,7 +104,32 @@ public class PlatformOperationsService {
                 + "HAVING MAX(a.appointment_date) < CURRENT_DATE - 30 "
                 + "ORDER BY MAX(a.appointment_date) DESC LIMIT 100"));
 
+        out.put("ttfb", timeToFirstBooking());
         return out;
+    }
+
+    /**
+     * Time to first booking: days from the salon's registration to its first customer booking. Derived from
+     * MIN(appointments.created_at) (the same rule as the funnel step first_booking_received), so there is no
+     * stored first_booking_at that could drift. {medianDays, rows:[{businessId, name, firstBookingAt, days}]},
+     * newest first, at most 50 rows; the median covers every salon, not only the listed rows.
+     */
+    private Map<String, Object> timeToFirstBooking() {
+        List<Map<String, Object>> all = rows(
+                "SELECT b.id AS \"businessId\", b.name AS name, MIN(a.created_at) AS \"firstBookingAt\", "
+                + "ROUND(EXTRACT(EPOCH FROM (MIN(a.created_at) - b.created_at)) / 86400.0, 1) AS days "
+                + "FROM businesses b JOIN appointments a ON a.business_id = b.id "
+                + "WHERE NOT COALESCE(b.is_test, FALSE) AND b.suspended_at IS NULL "
+                + "AND a.booking_source IN ('web', 'web_marketplace', 'web_link', 'qr', 'widget') "
+                + "GROUP BY b.id, b.name, b.created_at ORDER BY MIN(a.created_at) DESC");
+        double[] days = all.stream().filter(r -> r.get("days") instanceof Number)
+                .mapToDouble(r -> Math.max(0, ((Number) r.get("days")).doubleValue())).sorted().toArray();
+        Double median = days.length == 0 ? null
+                : days.length % 2 == 1 ? days[days.length / 2] : (days[days.length / 2 - 1] + days[days.length / 2]) / 2.0;
+        Map<String, Object> t = new LinkedHashMap<>();
+        t.put("medianDays", median == null ? null : Math.round(median * 10) / 10.0);
+        t.put("rows", all.size() > 50 ? new java.util.ArrayList<>(all.subList(0, 50)) : all);
+        return t;
     }
 
     // ----- retention: do people come back -----

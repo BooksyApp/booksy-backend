@@ -26,10 +26,15 @@ public class AnalyticsSummaryController {
 
     @GetMapping("/summary")
     public Map<String, Object> summary(
+            @RequestParam(required = false) Integer range,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(defaultValue = "false") boolean includeTest) {
         try {
+            if (range != null && from == null) {
+                AnalyticsRange r = AnalyticsRange.of(range, null, to);
+                return summary.summary(r.from(), r.to(), includeTest);
+            }
             return summary.summary(from, to, includeTest);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tarix aralığı yanlışdır: " + e.getMessage());

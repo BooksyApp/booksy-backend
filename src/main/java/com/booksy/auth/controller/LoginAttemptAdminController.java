@@ -112,6 +112,8 @@ public class LoginAttemptAdminController {
                     m.put("handledAt", hAt == null ? null : hAt.toInstant(ZoneOffset.UTC).toString());
                     m.put("handledBy", hAt == null ? null : hBy);
                     m.put("handledNote", rs.getString("handled_note"));
+                    m.put("ackedAt", m.get("handledAt"));   // wow v2 names for the same fact
+                    m.put("ackedBy", m.get("handledBy"));
                     return m;
                 }, rowArgs.toArray());
 
@@ -163,6 +165,18 @@ public class LoginAttemptAdminController {
         audit(actor, mine ? "LOGIN_ATTEMPTS_MARK_MINE" : "LOGIN_ATTEMPTS_HANDLE", targetId,
                 n + " cəhd" + (note == null ? "" : ": " + note));
         return Map.of("handled", n);
+    }
+
+    /** "Baxdım" on one attempt (wow v2): same as handle by id, 204. Idempotent; an unknown id is 404. */
+    @PostMapping("/{id}/ack")
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    public void ack(Authentication auth, @org.springframework.web.bind.annotation.PathVariable("id") long id) {
+        String actor = actor(auth);
+        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM login_attempts WHERE id = ?", Integer.class, id);
+        if (exists == null || exists == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Giriş cəhdi tapılmadı");
+        int n = jdbc.update("UPDATE login_attempts SET handled_at = COALESCE(handled_at, now()), handled_by = COALESCE(handled_by, ?) WHERE id = ?",
+                actor, id);
+        audit(actor, "LOGIN_ATTEMPTS_HANDLE", String.valueOf(id), n + " cəhd");
     }
 
     /** Undo a plain "Baxdım": reopens the rows. Rows relabelled TEST by markAsMine are not touched. */

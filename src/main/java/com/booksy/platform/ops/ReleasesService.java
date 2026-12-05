@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -72,6 +73,8 @@ public class ReleasesService {
     private BuildProperties build;
     private volatile Map<String, Object> cached;
     private volatile long cachedAt;
+    /** Previous result per link (in memory) for the "FAIL only after 2 consecutive failures" rule. */
+    private final Map<String, LinkHealthRule.State> linkState = new ConcurrentHashMap<>();
 
     @Autowired(required = false)
     void setBuild(BuildProperties build) {
@@ -111,7 +114,7 @@ public class ReleasesService {
         List<Map<String, Object>> linksOut = new ArrayList<>();
         for (int i = 0; i < links.size(); i++) {
             Link l = LINKS.get(i);
-            linksOut.add(await(links.get(i), deadline, () -> linkResult(l, "FAIL", null, HARD_DEADLINE_MS)));
+            linksOut.add(await(links.get(i), deadline, () -> check(l, null, HARD_DEADLINE_MS)));
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -213,15 +216,22 @@ public class ReleasesService {
                     .header("User-Agent", "booqi-linkcheck/1.0").GET().build();
             HttpResponse<Void> res = (l.followRedirects() ? follow : noFollow)
                     .send(req, HttpResponse.BodyHandlers.discarding());
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            boolean ok = l.okCodes().contains(res.statusCode());
-            String status = ok ? "OK" : l.expectedMissing() ? "NOT_PUBLIC" : "FAIL";
-            return linkResult(l, status, res.statusCode(), ms);
+            return check(l, res.statusCode(), (System.nanoTime() - t0) / 1_000_000);
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            long ms = (System.nanoTime() - t0) / 1_000_000;
-            return linkResult(l, l.expectedMissing() ? "NOT_PUBLIC" : "FAIL", null, ms);
+            return check(l, null, (System.nanoTime() - t0) / 1_000_000);
         }
+    }
+
+    /** http == null: timeout / connection error. */
+    private Map<String, Object> check(Link l, Integer http, long ms) {
+        String raw = LinkHealthRule.classify(http, l.okCodes(), l.expectedMissing());
+        if (http == null && l.expectedMissing()) raw = LinkHealthRule.NOT_PUBLIC;
+        LinkHealthRule.Outcome o = LinkHealthRule.apply(linkState.get(l.key()), raw, http);
+        linkState.put(l.key(), o.next());
+        Map<String, Object> m = linkResult(l, o.displayStatus(), http, ms);
+        if (o.note() != null) m.put("note", o.note());
+        return m;
     }
 
     private Map<String, Object> linkResult(Link l, String status, Integer http, long ms) {

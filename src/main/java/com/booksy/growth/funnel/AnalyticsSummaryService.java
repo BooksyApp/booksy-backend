@@ -135,6 +135,7 @@ public class AnalyticsSummaryService {
         visitors.put("real", real);
         visitors.put("top", top);
         out.put("visitors", visitors);
+        long webVisitors = real;
 
         List<Step> salonSteps = new ArrayList<>();
         for (Map<String, Object> s : (List<Map<String, Object>>) salon.report(from, to, null, null, null, includeTest).get("steps")) {
@@ -181,7 +182,67 @@ public class AnalyticsSummaryService {
                     return m;
                 }, start, end, start, start, end);
         out.put("newVsReturning", nvr);
+        // ONE definition: visitors = distinct anonymous ids of real traffic (all apps) with an event in the range;
+        // new = of those, first ever seen inside the range; returning = seen before the range. new + returning == real.
+        long all = nvr == null ? 0 : ((Number) nvr.get("new")).longValue() + ((Number) nvr.get("returning")).longValue();
+        visitors.put("real", all);
+        visitors.put("web", webVisitors);
+        visitors.put("definition", "Ziyarətçi = aralıqda ən azı bir hadisəsi olan real (test olmayan) anonim cihaz; "
+                + "yeni = ilk dəfə bu aralıqda görünən, qayıdan = əvvəl də görünən. 'web' yalnız müştəri saytıdır.");
+
+        out.put("byDay", byDay(from, to, start, end, origin));
+        AnalyticsRange cur = new AnalyticsRange(from, to);
+        AnalyticsRange prev = cur.previous();
+        out.put("current", periodCounts(cur, includeTest));
+        out.put("previous", periodCounts(prev, includeTest));
+        out.put("previousFrom", prev.from().toString());
+        out.put("previousTo", prev.to().toString());
         return out;
+    }
+
+    /** [{day, new, returning}] per Baku day: devices active that day, split by whether their first event was that day. */
+    private List<Map<String, Object>> byDay(LocalDate from, LocalDate to, Timestamp start, Timestamp end, String originSql) {
+        String day = "((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')::date";
+        Map<LocalDate, long[]> perDay = new java.util.HashMap<>();
+        jdbc.query("WITH d AS (SELECT DISTINCT anon_id, " + day + " AS day FROM funnel_events WHERE created_at >= ? AND created_at < ?" + originSql + "), "
+                + "f AS (SELECT x.anon_id, MIN(x.created_at) AS m FROM funnel_events x WHERE x.created_at < ? "
+                + "AND x.anon_id IN (SELECT anon_id FROM d) GROUP BY x.anon_id) "
+                + "SELECT d.day, COUNT(*) FILTER (WHERE ((f.m AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')::date >= d.day) AS n, "
+                + "COUNT(*) FILTER (WHERE ((f.m AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')::date < d.day) AS ret "
+                + "FROM d JOIN f ON f.anon_id = d.anon_id GROUP BY d.day", rs -> {
+                    perDay.put(rs.getDate("day").toLocalDate(), new long[] {rs.getLong("n"), rs.getLong("ret")});
+                }, start, end, end);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            long[] v = perDay.getOrDefault(d, new long[2]);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("day", d.toString());
+            m.put("new", v[0]);
+            m.put("returning", v[1]);
+            rows.add(m);
+        }
+        return rows;
+    }
+
+    /** Same-definition numbers of one window, for the Fərq strip: current and previous are computed identically. */
+    private Map<String, Object> periodCounts(AnalyticsRange r, boolean includeTest) {
+        Timestamp a = r.start();
+        Timestamp b = r.end();
+        String ev = FunnelDeviceService.originSql(null, includeTest);
+        String realBiz = includeTest ? "" : " AND NOT COALESCE(b.is_test, FALSE)";
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("devices", jdbc.queryForObject("SELECT COUNT(DISTINCT anon_id) FROM funnel_events WHERE created_at >= ? AND created_at < ?" + ev,
+                Long.class, a, b));
+        m.put("salonAccounts", jdbc.queryForObject("SELECT COUNT(*) FROM businesses b WHERE b.created_at >= ? AND b.created_at < ?" + realBiz,
+                Long.class, a, b));
+        m.put("bookings", jdbc.queryForObject("SELECT COUNT(*) FROM appointments x JOIN businesses b ON b.id = x.business_id "
+                + "WHERE x.created_at >= ? AND x.created_at < ? AND x.booking_source IN " + CustomerFunnelReportService.CUSTOMER_SOURCES + realBiz,
+                Long.class, a, b));
+        m.put("failedLogins", jdbc.queryForObject("SELECT COUNT(*) FROM login_attempts WHERE created_at >= ? AND created_at < ?" + ev,
+                Long.class, a, b));
+        m.put("shortLinkClicks", jdbc.queryForObject("SELECT COUNT(*) FROM short_link_clicks WHERE at >= ? AND at < ?" + ev.replace("origin", "origin"),
+                Long.class, a, b));
+        return m;
     }
 
     private static Map<String, Object> funnel(List<Step> steps) {

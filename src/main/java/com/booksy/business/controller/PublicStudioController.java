@@ -31,6 +31,7 @@ public class PublicStudioController {
 
     private final PublicStudioService studios;
     private final CustomerBlocksApi blocks;
+    private com.booksy.platform.ops.SearchLogService searchLog;
 
     public PublicStudioController(PublicStudioService studios) {
         this(studios, CustomerBlocksApi.none());
@@ -40,6 +41,12 @@ public class PublicStudioController {
     public PublicStudioController(PublicStudioService studios, CustomerBlocksApi blocks) {
         this.studios = studios;
         this.blocks = blocks;
+    }
+
+    /** Optional: records what was searched (anonymous, fire-and-forget); absent in plain unit tests. */
+    @Autowired(required = false)
+    void setSearchLog(com.booksy.platform.ops.SearchLogService searchLog) {
+        this.searchLog = searchLog;
     }
 
     @GetMapping
@@ -93,8 +100,13 @@ public class PublicStudioController {
             // A time of day needs a day; none given means today in the salon market.
             if (day == null) day = java.time.LocalDate.now(TimeOfDay.MARKET_ZONE);
         }
-        return studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day, fromTime, toTime,
-                country, city);
+        List<PublicStudioDto> found = studios.listStudios(query, minLat, maxLat, minLng, maxLng, limit, openNow, q, day,
+                fromTime, toTime, country, city);
+        if (searchLog != null) {
+            String typed = query != null && !query.isBlank() ? query : q;
+            if (typed != null && !typed.isBlank()) searchLog.record(typed, found.size());   // never throws
+        }
+        return found;
     }
 
     @GetMapping("/{studioId}")
