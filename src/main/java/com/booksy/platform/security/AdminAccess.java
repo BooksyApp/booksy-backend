@@ -60,6 +60,8 @@ public final class AdminAccess {
         if (p.equals("/pipeline") || p.startsWith("/pipeline/")) return false;
         // Assisted onboarding creates accounts and mails owners, and lists their emails: FULL admins only.
         if (p.equals("/assisted-salons") || p.startsWith("/assisted-salons/")) return false;
+        // Unified inbox: any admin may read; every action is re-checked per type against the old page's own rule (InboxService).
+        if (p.equals("/inbox") || p.startsWith("/inbox/")) return read || method.equals("POST");
         // The salon-lead inbox is the one thing OPERATOR may also work (status, notes, follow-up).
         if (OPERATOR.equals(lvl)) return read || (!p.equals("/salon-leads/test-email") && (p.equals("/salon-leads") || p.startsWith("/salon-leads/")));
         if (SUPPORT.equals(lvl)) {
