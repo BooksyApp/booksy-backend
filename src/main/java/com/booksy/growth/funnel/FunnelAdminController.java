@@ -19,9 +19,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class FunnelAdminController {
 
     private final FunnelReportService reports;
+    private final FunnelDeviceService devices;
 
-    public FunnelAdminController(FunnelReportService reports) {
+    public FunnelAdminController(FunnelReportService reports, FunnelDeviceService devices) {
         this.reports = reports;
+        this.devices = devices;
     }
 
     @GetMapping
@@ -29,9 +31,26 @@ public class FunnelAdminController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) String app,
-            @RequestParam(required = false) String source) {
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) String origin,
+            @RequestParam(defaultValue = "false") boolean includeTest) {
         try {
-            return reports.report(from, to, app, source);
+            return reports.report(from, to, app, source, origin, includeTest);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /** One row per anonymous device: what it did, in order. Its e-mail only if the device is linked to a user. */
+    @GetMapping("/devices")
+    public Map<String, Object> devices(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String app,
+            @RequestParam(required = false) String origin,
+            @RequestParam(defaultValue = "false") boolean includeTest) {
+        try {
+            return devices.devices(from, to, app, origin, includeTest);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }

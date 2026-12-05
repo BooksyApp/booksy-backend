@@ -11,12 +11,14 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import com.booksy.platform.security.IpOrigin;
+
 /**
  * Takes one anonymous funnel event from an app or the landing page. Everything that is not exactly
  * right is dropped without a word (the caller always gets 204): an unknown event or app, a bad anonId,
  * an oversized body, a free-text field that does not look like a tag, or more than
  * {@link #PER_MINUTE} events a minute from one IP. The IP is used only as the in-memory rate-limit key
- * and is never written anywhere.
+ * and to work out an origin label (GOOGLE / APPLE / OTHER); the IP itself is never written anywhere.
  */
 @Service
 public class FunnelEventService {
@@ -55,9 +57,10 @@ public class FunnelEventService {
         if (anon == null) return false;
         if (!allow(ip)) return false;
         jdbc.update("INSERT INTO funnel_events (event, app, platform, app_version, anon_id, source, utm_source, "
-                        + "utm_medium, utm_campaign) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "utm_medium, utm_campaign, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 event, app, match(lower(in.platform()), PLATFORM), match(trim(in.appVersion()), VERSION), anon,
-                tag(in.source()), tag(in.utmSource()), tag(in.utmMedium()), tag(in.utmCampaign()));
+                tag(in.source()), tag(in.utmSource()), tag(in.utmMedium()), tag(in.utmCampaign()),
+                IpOrigin.label(ip));
         return true;
     }
 

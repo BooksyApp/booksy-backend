@@ -52,6 +52,10 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.platform.consent.ConsentLogService consentLog;
 
+    // Back office: failed sign-ins (full e-mail, reason, origin label). Optional for bare tests.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LoginAttemptService loginAttempts;
+
     // One referral code, carried in the sign-up body. Optional for the same reason.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.booksy.growth.api.PlatformReferralApi platformReferral;
@@ -367,22 +371,26 @@ public class AuthService {
                                 .flatMap(userRepository::findByPhone))
                 .orElseThrow(() -> {
                     log.warn("Login failed — no account for [{}]", maskEmail(key));
+                    recordFailure(key, LoginAttemptService.NO_ACCOUNT, request.app(), null);
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
                 });
 
         // #80/#88: account locked? Reject before even checking the password.
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
             log.warn("Login blocked — account locked until {} for [{}]", user.getLockedUntil(), maskEmail(key));
+            recordFailure(key, LoginAttemptService.LOCKED, request.app(), user.getId());
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Account temporarily locked due to repeated failed logins. Try again later.");
         }
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
             log.warn("Login failed — account inactive for [{}]", maskEmail(key));
+            recordFailure(key, LoginAttemptService.INACTIVE, request.app(), user.getId());
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             registerFailedLogin(user, key);   // #88: increment + maybe lock, then 401
+            recordFailure(key, LoginAttemptService.WRONG_PASSWORD, request.app(), user.getId());
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
 
@@ -398,6 +406,7 @@ public class AuthService {
         // password so it tells a guesser nothing; a fresh code goes out (unless one just did).
         if (requireEmailVerified && !Boolean.TRUE.equals(user.getEmailVerified())) {
             log.info("Login held — email not verified for user [{}]", user.getId());
+            recordFailure(key, LoginAttemptService.EMAIL_NOT_VERIFIED, request.app(), user.getId());
             long retry = 0;
             if (otp != null) {
                 EmailOtpService.Issue issue = otp.issue(user.getEmail(), user.getId(),
@@ -410,6 +419,16 @@ public class AuthService {
         log.info("Login successful for user [{}]", user.getId());
         if (AppAudience.HUB.equals(app)) onHubSignIn(user.getId());
         return buildAuthResponse(user, app);
+    }
+
+    /** Back-office log of a failed sign-in. Optional bean; never lets a failure here touch the login. */
+    private void recordFailure(String typed, String reason, String audience, Long userId) {
+        if (loginAttempts == null) return;
+        try {
+            loginAttempts.record(typed, reason, audience, userId);
+        } catch (RuntimeException e) {
+            log.warn("Login attempt not recorded: {}", e.toString());
+        }
     }
 
     /**

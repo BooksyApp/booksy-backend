@@ -82,6 +82,15 @@ public class FunnelReportService {
     private record Counts(long count, long unique, Map<LocalDate, Long> daily) {}
 
     public Map<String, Object> report(LocalDate from, LocalDate to, String app, String source) {
+        return report(from, to, app, source, null, true);
+    }
+
+    /**
+     * {@code origin}: GOOGLE | APPLE | OTHER | UNKNOWN (rows from before the label existed), or null for all.
+     * With no origin chosen and {@code includeTest} false, Google and Apple traffic is left out.
+     */
+    public Map<String, Object> report(LocalDate from, LocalDate to, String app, String source, String origin,
+            boolean includeTest) {
         LocalDate today = LocalDate.now(ZONE);
         if (to == null) to = today;
         if (from == null) from = to.minusDays(6);
@@ -90,10 +99,11 @@ public class FunnelReportService {
         String appF = blankToNull(app);
         String sourceF = blankToNull(source);
         if (appF != null && !FunnelSteps.APPS.contains(appF)) throw new IllegalArgumentException("unknown app");
+        String originF = FunnelDeviceService.origin(origin);
 
         Timestamp start = utc(from);
         Timestamp end = utc(to.plusDays(1));
-        Map<String, Counts> counts = new HashMap<>(clientCounts(start, end, appF, sourceF));
+        Map<String, Counts> counts = new HashMap<>(clientCounts(start, end, appF, sourceF, originF, includeTest));
         SERVER_SQL.forEach((key, sql) -> counts.put(key, serverCounts(sql, start, end)));
 
         List<Map<String, Object>> steps = new ArrayList<>();
@@ -135,6 +145,8 @@ public class FunnelReportService {
         out.put("timezone", ZONE.getId());
         out.put("app", appF);
         out.put("source", sourceF);
+        out.put("origin", originF);
+        out.put("includeTest", includeTest);
         out.put("serverStepsFiltered", false);
         out.put("steps", steps);
         out.put("daily", daily);
@@ -142,7 +154,8 @@ public class FunnelReportService {
         return out;
     }
 
-    private Map<String, Counts> clientCounts(Timestamp start, Timestamp end, String app, String source) {
+    private Map<String, Counts> clientCounts(Timestamp start, Timestamp end, String app, String source,
+            String origin, boolean includeTest) {
         StringBuilder where = new StringBuilder("created_at >= ? AND created_at < ?");
         List<Object> args = new ArrayList<>(List.of(start, end));
         if (app != null) {
@@ -154,6 +167,7 @@ public class FunnelReportService {
             args.add(source);
             args.add(source);
         }
+        where.append(FunnelDeviceService.originSql(origin, includeTest));
         String sql = "SELECT event, d, GROUPING(d) AS total, COUNT(*) AS c, COUNT(DISTINCT anon_id) AS u FROM ("
                 + "SELECT event, anon_id, " + day("created_at") + " AS d FROM funnel_events WHERE " + where
                 + ") x GROUP BY GROUPING SETS ((event, d), (event))";
