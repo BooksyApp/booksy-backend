@@ -23,7 +23,7 @@ import com.booksy.platform.security.AdminAccessInterceptor;
  * The unified back-office inbox ("Gələnlər"). Open to every admin level; which types a level sees and which buttons it
  * gets is decided per type from the old page's own access rule (AdminAccess), inside {@link InboxService}.
  */
-@RestController
+@RestController("adminInboxController")
 @RequestMapping("/api/admin/inbox")
 @PreAuthorize("hasRole('ADMIN')")
 public class InboxController {
