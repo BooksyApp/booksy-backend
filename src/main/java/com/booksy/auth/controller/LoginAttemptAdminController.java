@@ -30,7 +30,7 @@ public class LoginAttemptAdminController {
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
     private static final Set<String> REASONS =
             Set.of("NO_ACCOUNT", "WRONG_PASSWORD", "LOCKED", "INACTIVE", "EMAIL_NOT_VERIFIED");
-    private static final Set<String> ORIGINS = Set.of("GOOGLE", "APPLE", "OTHER");
+    private static final Set<String> ORIGINS = Set.of("GOOGLE", "APPLE", "OTHER", "TEST");
     private static final int PAGE_SIZE = 50;
 
     private final JdbcTemplate jdbc;

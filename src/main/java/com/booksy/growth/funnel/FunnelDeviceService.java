@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 public class FunnelDeviceService {
 
     static final int MAX_DEVICES = 500;
-    private static final Set<String> ORIGINS = Set.of("GOOGLE", "APPLE", "OTHER", "UNKNOWN");
+    private static final Set<String> ORIGINS = Set.of("GOOGLE", "APPLE", "OTHER", "TEST", "UNKNOWN");
 
     private final JdbcTemplate jdbc;
 
@@ -43,7 +43,7 @@ public class FunnelDeviceService {
         if (origin != null) {
             return "UNKNOWN".equals(origin) ? " AND origin IS NULL" : " AND origin = '" + origin + "'";
         }
-        return includeTest ? "" : " AND (origin IS NULL OR origin NOT IN ('GOOGLE', 'APPLE'))";
+        return includeTest ? "" : " AND (origin IS NULL OR origin NOT IN ('GOOGLE', 'APPLE', 'TEST'))";
     }
 
     private record Ev(String anon, String event, String app, String version, String origin, String email, LocalDateTime at) {}

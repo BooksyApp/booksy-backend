@@ -86,8 +86,8 @@ public class FunnelReportService {
     }
 
     /**
-     * {@code origin}: GOOGLE | APPLE | OTHER | UNKNOWN (rows from before the label existed), or null for all.
-     * With no origin chosen and {@code includeTest} false, Google and Apple traffic is left out.
+     * {@code origin}: GOOGLE | APPLE | OTHER | TEST | UNKNOWN (rows from before the label existed), or null for all.
+     * With no origin chosen and {@code includeTest} false, Google, Apple and TEST traffic is left out.
      */
     public Map<String, Object> report(LocalDate from, LocalDate to, String app, String source, String origin,
             boolean includeTest) {

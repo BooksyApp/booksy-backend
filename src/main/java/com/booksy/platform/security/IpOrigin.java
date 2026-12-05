@@ -12,6 +12,8 @@ public final class IpOrigin {
     public static final String GOOGLE = "GOOGLE";
     public static final String APPLE = "APPLE";
     public static final String OTHER = "OTHER";
+    /** Set by hand / migration only (own devices, reviewers); never assigned by {@link #label}. */
+    public static final String TEST = "TEST";
 
     private IpOrigin() {}
 
