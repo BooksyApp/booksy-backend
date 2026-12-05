@@ -102,6 +102,16 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * Back-office alert for the founder: a short plain-text mail (no template, no personal data of customers beyond
+     * what the caller put in the text). Never carries a password or token.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendOpsAlert(String to, String subject, String text) {
+        return false;
+    }
+
+    /**
      * Android closed test: "ready for Android" with the opt-in or install link. Azerbaijani unless the account has another language.
      *
      * @return true when it was queued

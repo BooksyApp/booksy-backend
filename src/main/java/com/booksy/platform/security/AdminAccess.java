@@ -47,6 +47,9 @@ public final class AdminAccess {
         if (fullOnlyRead(p)) return false;
         // Acquisition funnel: growth numbers for the founder's team, FULL admins only.
         if (p.equals("/funnel") || p.startsWith("/funnel/")) return false;
+        // Ops platform: people cards with personal data, one-click account fixes and alert channels: FULL admins only.
+        if (p.equals("/people") || p.startsWith("/people/") || p.equals("/alerts") || p.startsWith("/alerts/")
+                || p.equals("/alert-settings")) return false;
         // Team members list names, emails and phones across all salons: FULL admins only.
         if (p.equals("/staff") || p.startsWith("/staff/")) return false;
         // Channel overrides decide how a salon's customers are reached (and what it costs): FULL admins only, reads included.

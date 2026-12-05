@@ -314,7 +314,8 @@ public class PlatformAdminService {
      */
     private static final Set<String> WRITE_ONLY_SETTINGS =
             Set.of("stripe.secret_key", "stripe.webhook_secret", "stripe.billing_webhook_secret",
-                    "sms.http_api_key", "sms.inbound_secret", "whatsapp.token", "ai.anthropic_api_key");
+                    "sms.http_api_key", "sms.inbound_secret", "whatsapp.token", "ai.anthropic_api_key",
+                    "app.alert_telegram_token");
 
     /** A hint for a stored secret: the last four characters only. Stripe's own format keeps its test/live tag. */
     static String secretHint(String key, String value) {

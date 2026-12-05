@@ -34,9 +34,11 @@ public class LoginAttemptAdminController {
     private static final int PAGE_SIZE = 50;
 
     private final JdbcTemplate jdbc;
+    private final com.booksy.platform.ops.OpsHints hints;
 
-    public LoginAttemptAdminController(JdbcTemplate jdbc) {
+    public LoginAttemptAdminController(JdbcTemplate jdbc, com.booksy.platform.ops.OpsHints hints) {
         this.jdbc = jdbc;
+        this.hints = hints;
     }
 
     @GetMapping
@@ -90,6 +92,8 @@ public class LoginAttemptAdminController {
                     m.put("at", rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC).toString());
                     return m;
                 }, rowArgs.toArray());
+
+        hints.enrichLoginAttempts(items);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("from", f.toString());

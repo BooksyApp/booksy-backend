@@ -149,6 +149,12 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendOpsAlert(String to, String subject, String text) {
+        if (!deliverable(to)) return false;
+        return queue(to, "OPS_ALERT", () -> new EmailTemplateService.Rendered(subject, text, null, null));
+    }
+
+    @Override
     public boolean sendAndroidTesterReady(String email, String name, String link) {
         if (!deliverable(email)) return false;
         return queue(email, "ANDROID_TESTER_READY", () -> templates.renderAndroidTesterReady(email.trim(), name, link));
