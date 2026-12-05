@@ -32,7 +32,7 @@ import com.booksy.staff.api.MembershipApi;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class StaffInviteService {
+public class StaffInviteService implements com.booksy.staff.api.StaffInviteApi {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -53,6 +53,11 @@ public class StaffInviteService {
     /** Sends (or re-sends) the invitation for this team member. Earlier links stop working. */
     @Transactional
     public Map<String, Object> invite(long staffId) {
+        return invite(staffId, null);
+    }
+
+    @Override
+    public Map<String, Object> inviteStaff(long staffId) {
         return invite(staffId, null);
     }
 

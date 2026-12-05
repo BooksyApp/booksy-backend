@@ -52,6 +52,7 @@ public class PlatformAdminController {
     private final com.booksy.platform.audit.AuditLogService salonActivity;
     private final PlatformMediaService media;
     private final PlatformTrustService trust;
+    private final AdminListsService lists;
 
     // ----- abuse cases: suspicion to decision -----
 
@@ -337,7 +338,9 @@ public class PlatformAdminController {
                                                 @RequestParam(required = false) String country,
                                                 @RequestParam(required = false) String status,
                                                 @RequestParam(required = false) String cohort) {
-        return admin.businesses(query, country, status, cohort);
+        List<Map<String, Object>> rows = admin.businesses(query, country, status, cohort);
+        lists.enrichBusinesses(rows);
+        return rows;
     }
 
     /** LR-17 / PO-4: İlk 100 cohort status, seat and go-live date ({status: null} clears). */
@@ -517,7 +520,9 @@ public class PlatformAdminController {
     @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "ownedSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "teamSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/customers")
     public List<Map<String, Object>> customers(@RequestParam(required = false) String query) {
-        return admin.customers(query);
+        List<Map<String, Object>> rows = admin.customers(query);
+        lists.enrichCustomers(rows);
+        return rows;
     }
 
     @com.booksy.platform.ids.api.IdsOut(com.booksy.platform.ids.api.PublicIdKind.USER)
@@ -541,7 +546,13 @@ public class PlatformAdminController {
     @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.USER, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "user", kind = com.booksy.platform.ids.api.PublicIdKind.USER), @com.booksy.platform.ids.api.IdsOut.Nest(key = "salons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "ownedSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS), @com.booksy.platform.ids.api.IdsOut.Nest(key = "teamSalons", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
     @GetMapping("/customers/{id}/detail")
     public Map<String, Object> customerDetail(@PathVariable @IdOf(PublicIdKind.USER) long id) {
-        return insights.customerDetail(id);
+        Map<String, Object> detail = insights.customerDetail(id);
+        if (detail.get("user") instanceof Map<?, ?>) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> user = (Map<String, Object>) detail.get("user");
+            lists.enrichCustomerUser(user);
+        }
+        return detail;
     }
 
     @com.booksy.platform.ids.api.IdsOut(value = com.booksy.platform.ids.api.PublicIdKind.BUSINESS, nested = {@com.booksy.platform.ids.api.IdsOut.Nest(key = "topBusinesses", kind = com.booksy.platform.ids.api.PublicIdKind.BUSINESS)})
