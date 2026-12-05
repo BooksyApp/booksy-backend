@@ -56,6 +56,8 @@ public final class AdminAccess {
         if (p.matches("^/businesses/[^/]+/notification-channels/?$")) return false;
         // Android tester requests list people's emails and mail them: FULL admins only.
         if (p.equals("/android-testers") || p.startsWith("/android-testers/")) return false;
+        // Salon pipeline: who we are recruiting, their contacts and notes: FULL admins only, reads included.
+        if (p.equals("/pipeline") || p.startsWith("/pipeline/")) return false;
         // Assisted onboarding creates accounts and mails owners, and lists their emails: FULL admins only.
         if (p.equals("/assisted-salons") || p.startsWith("/assisted-salons/")) return false;
         // The salon-lead inbox is the one thing OPERATOR may also work (status, notes, follow-up).
