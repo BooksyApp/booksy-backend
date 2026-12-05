@@ -216,6 +216,7 @@ public class SettlementService implements SettlementApi {
         java.sql.Timestamp a = java.sql.Timestamp.valueOf(from.atStartOfDay());
         java.sql.Timestamp b = java.sql.Timestamp.valueOf(to.plusDays(1).atStartOfDay());
         Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("currency", "AZN");   // settlement is in AZN (same constant as the salon statement above)
         out.put("total", jdbc.queryForObject("SELECT COALESCE(SUM(commission_amount), 0) FROM settlement_items "
                 + "WHERE status <> 'VOID' AND created_at >= ? AND created_at < ?", BigDecimal.class, a, b));
         out.put("byPeriod", jdbc.queryForList("SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS period, "

@@ -240,6 +240,14 @@ public class AnalyticsSummaryService {
                 Long.class, a, b));
         m.put("failedLogins", jdbc.queryForObject("SELECT COUNT(*) FROM login_attempts WHERE created_at >= ? AND created_at < ?" + ev,
                 Long.class, a, b));
+        // Money strip: gmv = completed sales of real salons in the window, commission = booqi's settlement commission kept
+        // (both AZN, the platform's settlement currency).
+        m.put("gmv", jdbc.queryForObject("SELECT COALESCE(SUM(x.total), 0) FROM sales x JOIN businesses b ON b.id = x.business_id "
+                + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz,
+                java.math.BigDecimal.class, java.sql.Date.valueOf(r.from()), java.sql.Date.valueOf(r.to())));
+        m.put("commission", jdbc.queryForObject("SELECT COALESCE(SUM(x.commission_amount), 0) FROM settlement_items x "
+                + "JOIN businesses b ON b.id = x.business_id WHERE x.status <> 'VOID' AND x.created_at >= ? AND x.created_at < ?" + realBiz,
+                java.math.BigDecimal.class, a, b));
         m.put("shortLinkClicks", jdbc.queryForObject("SELECT COUNT(*) FROM short_link_clicks WHERE at >= ? AND at < ?" + ev.replace("origin", "origin"),
                 Long.class, a, b));
         return m;

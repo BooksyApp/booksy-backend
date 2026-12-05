@@ -236,6 +236,28 @@ public class SupportTicketRepository {
         return n == null ? 0 : n;
     }
 
+    /** Tickets created in [start, end): {created_at, first public admin reply or null}. Real users and salons unless includeTest. */
+    public List<Instant[]> firstReplies(Timestamp start, Timestamp end, boolean includeTest) {
+        List<Instant[]> out = new ArrayList<>();
+        jdbc.query("SELECT t.created_at, (SELECT MIN(m.created_at) FROM support_messages m WHERE m.ticket_id = t.id "
+                + "AND m.author_type = 'ADMIN' AND NOT m.internal AND m.created_at >= t.created_at) AS first_reply "
+                + "FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id LEFT JOIN businesses b ON b.id = t.business_id "
+                + "WHERE t.created_at >= ? AND t.created_at < ? "
+                + "AND (? OR (NOT COALESCE(u.is_test, FALSE) AND NOT COALESCE(b.is_test, FALSE))) "
+                + "ORDER BY t.created_at DESC LIMIT 5000",
+                rs -> {
+                    Timestamp c = rs.getTimestamp("created_at");
+                    Timestamp f = rs.getTimestamp("first_reply");
+                    out.add(new Instant[] {c.toInstant(), f == null ? null : f.toInstant()});
+                }, start, end, includeTest);
+        return out;
+    }
+
+    public long openCount() {
+        Long n = jdbc.queryForObject("SELECT COUNT(*) FROM support_tickets WHERE status IN ('NEW','OPEN','WAITING_ON_USER')", Long.class);
+        return n == null ? 0 : n;
+    }
+
     public void audit(String actor, String action, String ref, String detail) {
         jdbc.update("INSERT INTO admin_audit (actor_email, action, target_type, target_id, detail) VALUES (?,?,?,?,?)",
                 actor, action, "support_ticket", ref, detail);

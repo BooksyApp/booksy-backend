@@ -234,6 +234,18 @@ public class PlatformInsightsService {
                 "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM refunds "
                 + "WHERE created_at::date BETWEEN ? AND ?", start, end));
 
+        // The equally long window right before this one, for the "Fərq" strip: same definition as totals (gross, sales).
+        long days = java.time.temporal.ChronoUnit.DAYS.between(start, end) + 1;
+        LocalDate prevEnd = start.minusDays(1);
+        LocalDate prevStart = prevEnd.minusDays(Math.max(days, 1) - 1);
+        Map<String, Object> prevRow = one(
+                "SELECT COALESCE(SUM(total), 0) AS gross, COUNT(*) AS sales "
+                + "FROM sales WHERE status = 'COMPLETED' AND sale_date BETWEEN ? AND ?", prevStart, prevEnd);
+        Map<String, Object> previous = new LinkedHashMap<>(prevRow == null ? Map.of() : prevRow);
+        previous.put("from", prevStart.toString());
+        previous.put("to", prevEnd.toString());
+        out.put("previous", previous);
+
         out.put("byMonth", rows(
                 "SELECT to_char(date_trunc('month', sale_date), 'YYYY-MM') AS month, "
                 + "COALESCE(SUM(total), 0) AS gross, COUNT(*) AS sales "

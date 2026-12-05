@@ -53,9 +53,13 @@ public class SupportAdminController {
         return service.update(actor(auth), ref, body.status(), body.priority(), body.assignee());
     }
 
+    /** needingAnswer (kept), open, and first-reply minutes / SLA breaches of tickets created in the window. */
     @GetMapping("/summary")
-    public java.util.Map<String, Long> summary() {
-        return java.util.Map.of("needingAnswer", service.ticketsNeedingAnswer());
+    public java.util.Map<String, Object> summary(@RequestParam(required = false) Integer range,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(defaultValue = "false") boolean includeTest) {
+        return service.summary(range, from, to, includeTest);
     }
 
     private static String actor(Authentication auth) {

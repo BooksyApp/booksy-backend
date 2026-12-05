@@ -156,6 +156,78 @@ public class PlatformBroadcastService {
         return out;
     }
 
+    // ----- test send to the signed-in admin's own address -----
+
+    static final int TEST_LIMIT_PER_HOUR = 5;
+    static final String TEST_ACTION = "broadcast.test";
+    private static final String DEFAULT_TEST_SUBJECT = "booqi kütləvi mesaj: sınaq";
+    private static final String DEFAULT_TEST_TEXT = "Bu, kütləvi mesajın sınaq göndərişidir. Yalnız sizə gəlir.";
+
+    /**
+     * The same composed message as a real broadcast (same layout, same footer for the audience's consent type), sent to
+     * ONE address: the signed-in admin's own e-mail. The address never comes from the request. At most
+     * {@value #TEST_LIMIT_PER_HOUR} per admin per hour (429). Audited; the audit row is also the "last test" marker that
+     * {@link #testStatus()} reads, so a failed send does not unlock the real send.
+     */
+    public Map<String, Object> sendTest(String actorEmail, String channel, String subject, String text, String audience) {
+        if (channel != null && !channel.isBlank() && !"EMAIL".equalsIgnoreCase(channel.trim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sınaq yalnız e-poçt kanalı ilə göndərilir");
+        }
+        if (actorEmail == null || !actorEmail.contains("@") || actorEmail.contains("@booqi.invalid")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sınaq göndərmək üçün öz e-poçt ünvanınızla daxil olmalısınız");
+        }
+        if (audience != null && !audience.isBlank() && !AUDIENCES.containsKey(audience)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bilinməyən auditoriya");
+        }
+        String subj = subject == null || subject.isBlank() ? DEFAULT_TEST_SUBJECT : subject.trim();
+        String body = text == null || text.isBlank() ? DEFAULT_TEST_TEXT : text;
+        String salonSpecific = salonSpecific(subj + "\n" + body);
+        if (salonSpecific != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Kütləvi mesaj bir salonu təbliğ edə bilməz (" + salonSpecific + ")");
+        }
+        Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM admin_audit WHERE action = ? AND actor_email = ? "
+                + "AND created_at > now() - interval '1 hour'", Integer.class, TEST_ACTION, actorEmail);
+        if (recent != null && recent >= TEST_LIMIT_PER_HOUR) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Saatda ən çox " + TEST_LIMIT_PER_HOUR + " sınaq göndərmək olar. Bir az sonra yenidən cəhd edin.");
+        }
+        boolean ok = false;
+        try {
+            ok = messages.broadcastEmail(List.of(actorEmail), subj, body,
+                    audience == null || audience.isBlank() ? null : UNSUBSCRIBE_TYPE.get(audience)) > 0;
+        } catch (Exception e) {
+            log.warn("broadcast test send failed: {}", e.toString());
+        }
+        admin.audit(actorEmail, TEST_ACTION, "admin", null, (ok ? "ok" : "fail") + " — " + subj);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", ok);
+        out.put("to", actorEmail);
+        out.put("channel", "EMAIL");
+        out.put("remainingThisHour", Math.max(0, TEST_LIMIT_PER_HOUR - (recent == null ? 0 : recent) - 1));
+        return out;
+    }
+
+    /** {lastTestAt, lastTestOk, by}: the most recent test by any admin; nulls (and false) before the first one. */
+    public Map<String, Object> testStatus() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT actor_email, created_at, detail FROM admin_audit "
+                + "WHERE action = ? ORDER BY id DESC LIMIT 1", TEST_ACTION);
+        if (rows.isEmpty()) {
+            out.put("lastTestAt", null);
+            out.put("lastTestOk", false);
+            out.put("by", null);
+            return out;
+        }
+        Map<String, Object> r = rows.get(0);
+        java.sql.Timestamp at = (java.sql.Timestamp) r.get("created_at");
+        String detail = r.get("detail") == null ? "" : r.get("detail").toString();
+        out.put("lastTestAt", at.toInstant().toString());
+        out.put("lastTestOk", detail.startsWith("ok"));
+        out.put("by", r.get("actor_email"));
+        return out;
+    }
+
     /** What makes this text one salon's offer (a salon link, a salon's promo code), or null. */
     String salonSpecific(String text) {
         java.util.regex.Matcher m = SALON_LINK.matcher(text);

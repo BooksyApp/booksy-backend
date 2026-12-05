@@ -191,6 +191,19 @@ public class PlatformAdminController {
                 str(body.get("subject")), str(body.get("body")), Boolean.TRUE.equals(body.get("alsoPush")));
     }
 
+    /** Test send of the composed message to the signed-in admin's own address only (never from the request). 5 per hour. */
+    @PostMapping("/broadcast/test")
+    public Map<String, Object> sendBroadcastTest(Authentication auth, @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String text = str(b.get("text")) != null ? str(b.get("text")) : str(b.get("body"));
+        return broadcast.sendTest(actor(auth), str(b.get("channel")), str(b.get("subject")), text, str(b.get("audience")));
+    }
+
+    @GetMapping("/broadcast/test-status")
+    public Map<String, Object> broadcastTestStatus() {
+        return broadcast.testStatus();
+    }
+
     /**
      * A real session as a real user, for the calls nothing else answers. Audited before
      * the token exists, and never for another administrator.

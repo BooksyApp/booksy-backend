@@ -146,6 +146,20 @@ public class BillingOverviewService {
                 + "LEFT JOIN salon_price_overrides o ON o.business_id = s.business_id AND o.kind = 'PLAN' AND o.ref_id = p.id "
                 + "WHERE s.status IN ('ACTIVE', 'PAST_DUE') AND COALESCE(o.amount, p.monthly_price) > 0 "
                 + "GROUP BY 1 ORDER BY 1"));
+        // Per plan: how many salons sit on it and what it brings in per month. mrr = sum of the plan's monthly price
+        // (the salon's own override when it has one) of ACTIVE and PAST_DUE subscriptions, in the plan's currency; null when
+        // the subscription has no priced plan row. trialing = salons still in their trial. Real (non-test) salons only.
+        out.put("byPlan", jdbc.queryForList(
+                "SELECT COALESCE(p.plan_key, s.plan_key) AS \"planKey\", COUNT(*) AS total, "
+                + "COUNT(*) FILTER (WHERE s.status IN ('ACTIVE', 'PAST_DUE')) AS salons, "
+                + "COUNT(*) FILTER (WHERE s.status = 'TRIALING') AS trialing, "
+                + "CASE WHEN MAX(p.id) IS NULL THEN NULL ELSE COALESCE(SUM(COALESCE(o.amount, p.monthly_price)) "
+                + "   FILTER (WHERE s.status IN ('ACTIVE', 'PAST_DUE')), 0) END AS mrr, "
+                + "MAX(COALESCE(o.currency, p.currency)) AS currency "
+                + "FROM business_subscriptions s JOIN businesses b ON b.id = s.business_id AND NOT COALESCE(b.is_test, FALSE) "
+                + "LEFT JOIN billing_plans p ON p.id = s.plan_id "
+                + "LEFT JOIN salon_price_overrides o ON o.business_id = s.business_id AND o.kind = 'PLAN' AND o.ref_id = p.id "
+                + "GROUP BY COALESCE(p.plan_key, s.plan_key), p.currency ORDER BY 1, 6"));
         out.put("overdue", jdbc.queryForList(
                 "SELECT currency, SUM(amount_due) AS amount, COUNT(DISTINCT business_id) AS salons FROM billing_invoices "
                 + "WHERE status = 'OPEN' AND attempt_count > 0 GROUP BY currency ORDER BY currency"));
