@@ -17,6 +17,8 @@ import com.booksy.platform.inbox.InboxModels.ActionResult;
 import com.booksy.platform.inbox.InboxModels.Actor;
 import com.booksy.platform.inbox.InboxModels.Ctx;
 import com.booksy.platform.inbox.InboxModels.Extras;
+import com.booksy.platform.inbox.InboxModels.Field;
+import com.booksy.platform.inbox.InboxModels.Opt;
 import com.booksy.platform.inbox.InboxModels.Raw;
 import com.booksy.platform.inbox.InboxModels.Spec;
 
@@ -49,6 +51,16 @@ abstract class InboxSource {
 
     abstract ActionResult perform(Raw raw, String key, String reason, String note, Actor actor);
 
+    /** Actions with form inputs (priority, assignee, ...) override this; the rest ignore the params. */
+    ActionResult perform(Raw raw, String key, String reason, String note, Actor actor, Map<String, String> params) {
+        return perform(raw, key, reason, note, actor);
+    }
+
+    /** Extra row predicate (on alias x) for a named view of this queue; empty means the queue's normal rows. */
+    String where(String filter) {
+        return "";
+    }
+
     // ---- generic reads ------------------------------------------------------------------------------------
 
     private static String pred(String bucket) {
@@ -61,10 +73,15 @@ abstract class InboxSource {
     }
 
     List<Raw> load(String bucket, int limit) {
+        return load(bucket, limit, null);
+    }
+
+    List<Raw> load(String bucket, int limit, String filter) {
         String order = "OPEN".equals(bucket) ? "ASC" : "DESC";
+        String extra = where(filter);
         List<Raw> out = new ArrayList<>();
         for (Map<String, Object> r : jdbc.queryForList("SELECT * FROM (" + inner() + ") x WHERE " + pred(bucket)
-                + " ORDER BY x.created_at " + order + " LIMIT ?", limit)) {
+                + (extra.isEmpty() ? "" : " AND " + extra) + " ORDER BY x.created_at " + order + " LIMIT ?", limit)) {
             Raw w = raw(r);
             w.type = type();
             out.add(w);
@@ -114,7 +131,37 @@ abstract class InboxSource {
     }
 
     static ActionDef def(String key, String label, boolean danger, boolean needsReason, boolean needsNote) {
-        return new ActionDef(key, label, danger, needsReason, needsNote);
+        return new ActionDef(key, label, danger, needsReason, needsNote, null, List.of());
+    }
+
+    /** The same spec with a consequence line and extra form inputs. */
+    static Spec form(Spec s, String consequence, Field... fields) {
+        ActionDef d = s.def();
+        return new Spec(new ActionDef(d.key(), d.label(), d.danger(), d.needsReason(), d.needsNote(), consequence, List.of(fields)), s.method(), s.path());
+    }
+
+    static Spec withConsequence(Spec s, String consequence) {
+        return form(s, consequence);
+    }
+
+    static Field select(String name, String label, List<Opt> options, String value) {
+        return new Field(name, label, "select", true, options, value);
+    }
+
+    /** Active administrators (by e-mail) as select options: the same list the Administrators page reads. */
+    static List<Opt> adminOptions(com.booksy.platform.admin.PlatformAdminService admins) {
+        List<Opt> out = new ArrayList<>();
+        for (Map<String, Object> r : admins.admins()) {
+            if (Boolean.FALSE.equals(r.get("is_active")) || r.get("email") == null) continue;
+            String name = ((s(r.get("first_name")) == null ? "" : s(r.get("first_name"))) + " " + (s(r.get("last_name")) == null ? "" : s(r.get("last_name")))).trim();
+            String email = s(r.get("email"));
+            out.add(new Opt(email, name.isEmpty() ? email : name + " · " + email));
+        }
+        return out;
+    }
+
+    static Field text(String name, String label, String type, boolean required, String value) {
+        return new Field(name, label, type, required, null, value);
     }
 
     static Spec spec(String key, String label, boolean danger, boolean needsReason, boolean needsNote, String method, String path) {

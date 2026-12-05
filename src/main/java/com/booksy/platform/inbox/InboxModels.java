@@ -22,18 +22,36 @@ public final class InboxModels {
 
     public record Recommended(String key, String label, String consequence) {}
 
-    public record ActionDef(String key, String label, boolean danger, boolean needsReason, boolean needsNote) {}
+    /** One choice of a select field. */
+    public record Opt(String value, String label) {}
 
-    public record Counts(Map<String, Long> byType, long open, long late) {}
+    /** One input of an action form (type: text, select, email, tel, textarea); {@code value} is the prefilled default. */
+    public record Field(String name, String label, String type, boolean required, List<Opt> options, String value) {}
+
+    /** {@code consequence} is the plain-language line shown before the button; {@code fields} are extra inputs (empty for most). */
+    public record ActionDef(String key, String label, boolean danger, boolean needsReason, boolean needsNote, String consequence,
+                            List<Field> fields) {}
+
+    /** {@code filters} are counts of named views of a type (e.g. REVIEW "contact"), only filled when that type is asked for. */
+    public record Counts(Map<String, Long> byType, long open, long late, Map<String, Long> filters) {}
 
     public record Listing(List<Item> items, Counts counts, String nextCursor) {}
 
     public record Detail(Item item, String body, List<Ctx> context, Recommended recommendedAction, List<ActionDef> actions,
                          List<Map<String, Object>> history) {}
 
-    public record ActionRequest(String action, String reason, String note) {}
+    public record ActionRequest(String action, String reason, String note, Map<String, Object> params) {}
 
     public record ActionResult(boolean ok, String message) {}
+
+    public record BulkRequest(List<String> ids, String action, String reason) {}
+
+    public record BulkItemResult(String id, boolean ok, String message) {}
+
+    public record BulkResult(int ok, int failed, List<BulkItemResult> results) {}
+
+    /** A bulk-capable action of one type, as offered to the list's selection bar. */
+    public record BulkDef(String type, String key, String label, boolean danger, boolean needsReason) {}
 
     /** Who is acting: the signed-in admin's e-mail and (when the edge sent it) user id. */
     public record Actor(String email, Long userId) {}

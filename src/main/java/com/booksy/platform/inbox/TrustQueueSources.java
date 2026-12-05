@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.booksy.looks.service.LooksService;
 import com.booksy.moderation.service.ModerationService;
 import com.booksy.platform.admin.AbuseCaseService;
+import com.booksy.platform.admin.PlatformAdminService;
 import com.booksy.platform.admin.PlatformOperationsService;
 import com.booksy.platform.admin.ReviewReportAdminService;
 import com.booksy.platform.ids.api.PublicIdKind;
@@ -33,15 +34,21 @@ final class TrustQueueSources {
 
     static final int SLA_24H = 24 * 60;
 
+    private static final String OWNER_NAME = "trim(coalesce(u.first_name,'') || ' ' || coalesce(u.last_name,''))";
+
     // =================================================================================================== CASE
 
     @Component
     static class Cases extends InboxSource {
         private final AbuseCaseService cases;
+        private final PlatformAdminService admins;
+        private final PublicIds publicIds;
 
-        Cases(JdbcTemplate jdbc, AbuseCaseService cases) {
+        Cases(JdbcTemplate jdbc, AbuseCaseService cases, PlatformAdminService admins, PublicIds publicIds) {
             super(jdbc);
             this.cases = cases;
+            this.admins = admins;
+            this.publicIds = publicIds;
         }
 
         @Override String type() { return "CASE"; }
@@ -106,9 +113,17 @@ final class TrustQueueSources {
             boolean open = "OPEN".equals(w.bucket);
             if (open) {
                 acts.add(spec("assign_me", "Özümə götür", false, false, false, "POST", "/cases/x/assign"));
+                acts.add(form(spec("assign", "Başqasına təyin et", false, false, false, "POST", "/cases/x/assign"),
+                        "Hal seçilən admin-ə təyin olunacaq və «araşdırılır» statusuna keçəcək.",
+                        select("assignee", "Kimə", adminOptions(admins), null)));
                 acts.add(spec("note", "Qeyd yaz", false, false, true, "POST", "/cases/x/notes"));
                 acts.add(spec("confirm", "Təsdiqlə (pozuntu var)", false, true, false, "POST", "/cases/x/resolve"));
                 acts.add(spec("dismiss", "Rədd et (əsassız)", false, true, false, "POST", "/cases/x/resolve"));
+                if ("referral".equals(w.a.get("subject_type"))) {
+                    acts.add(form(spec("clawback_referral", "Yönləndirmə mükafatını geri al", true, true, false, "POST", "/cases/x/clawback-referral"),
+                            "Yönləndirmə ləğv olunacaq və ona görə verilmiş xallar yönləndirənin salon balansından geri götürüləcək "
+                                    + "(artıq xərclənmiş hissə qayıtmır)."));
+                }
                 if ("user".equals(w.a.get("subject_type")) && w.userId != null) {
                     acts.add(spec("block_account", "Hesabı blokla", true, true, false, "POST", "/cases/x/block-account"));
                 }
@@ -116,6 +131,20 @@ final class TrustQueueSources {
             Recommended rec = open && !(Boolean) w.a.get("assigned")
                     ? new Recommended("assign_me", "Özümə götür", "Hal «araşdırılır» statusuna keçəcək və komanda görəcək ki, üzərində işləyirsən.") : null;
             return new Extras(w.title, ctx, rec, acts, hist);
+        }
+
+        @Override ActionResult perform(Raw w, String key, String reason, String note, Actor a, Map<String, String> p) {
+            long id = (Long) w.a.get("case_id");
+            switch (key) {
+                case "assign" -> { cases.assign(a.email(), id, p.get("assignee")); return ok("Hal " + p.get("assignee") + " adlı admin-ə təyin olundu."); }
+                case "clawback_referral" -> {
+                    Long ref = com.booksy.platform.ids.api.IdRefs.toId(publicIds, PublicIdKind.PLATFORM_REFERRAL, w.a.get("subject_id"));
+                    Map<String, Object> r = cases.clawBackReferral(a.email(), id, ref);
+                    return ok("Yönləndirmə ləğv edildi: " + r.get("awarded") + " xaldan " + r.get("recovered") + " geri alındı"
+                            + (r.get("shortfall") instanceof Number n && n.longValue() > 0 ? " (" + r.get("shortfall") + " xal artıq xərclənib)." : "."));
+                }
+                default -> { return perform(w, key, reason, note, a); }
+            }
         }
 
         @Override ActionResult perform(Raw w, String key, String reason, String note, Actor a) {
@@ -279,6 +308,98 @@ final class TrustQueueSources {
         }
     }
 
+    // ===================================================================================================== LOOK
+
+    /** Looks salons posted for the public feed: pending ones wait for approve/reject (the old Moderasiya "looks" tab). */
+    @Component
+    static class Looks extends InboxSource {
+        private final LooksService looks;
+
+        Looks(JdbcTemplate jdbc, LooksService looks) {
+            super(jdbc);
+            this.looks = looks;
+        }
+
+        @Override String type() { return "LOOK"; }
+
+        @Override String readPath() { return "/looks"; }
+
+        @Override String inner() {
+            return "SELECT l.public_id::text AS src_id, l.title, l.status AS lstatus, l.tags, l.upload_id, l.reject_note, l.reviewed_by, "
+                    + "l.created_at, COALESCE(l.reviewed_at, l.created_at) AS act_at, "
+                    + "CASE WHEN l.status = 'PENDING' THEN 'OPEN' ELSE 'DONE' END AS bucket, "
+                    + "b.id AS biz_id, b.name AS salon_name, b.city, s.name AS service_name, st.name AS staff_name, "
+                    + "u.id AS user_id, u.email, " + OWNER_NAME + " AS uname "
+                    + "FROM looks l JOIN businesses b ON b.id = l.business_id LEFT JOIN users u ON u.id = b.owner_id "
+                    + "LEFT JOIN services s ON s.id = l.service_id LEFT JOIN staff st ON st.id = l.staff_id";
+        }
+
+        @Override Raw raw(Map<String, Object> r) {
+            Raw w = new Raw();
+            w.id = s(r.get("src_id"));
+            String st = or(s(r.get("lstatus")), "?");
+            w.title = "Look: " + or(clip(s(r.get("title")), 80), "başlıqsız") + " · " + or(s(r.get("salon_name")), "salon");
+            w.subtitle = or(s(r.get("service_name")), "xidmət göstərilməyib") + " · " + switch (st) {
+                case "PENDING" -> "təsdiq gözləyir";
+                case "APPROVED" -> "təsdiqlənib";
+                case "REJECTED" -> "rədd edilib";
+                case "HIDDEN" -> "gizlədilib";
+                default -> st;
+            };
+            w.name = s(r.get("uname"));
+            w.email = s(r.get("email"));
+            w.userId = l(r.get("user_id"));
+            w.businessId = l(r.get("biz_id"));
+            w.createdAt = inst(r.get("created_at"));
+            w.slaFrom = w.createdAt;
+            w.slaMinutes = SLA_24H;
+            w.severity = "medium";
+            w.bucket = s(r.get("bucket"));
+            w.a.put("lstatus", st);
+            w.a.put("title", s(r.get("title")));
+            w.a.put("tags", s(r.get("tags")));
+            w.a.put("city", s(r.get("city")));
+            w.a.put("staff", s(r.get("staff_name")));
+            w.a.put("reject_note", s(r.get("reject_note")));
+            w.a.put("reviewed_by", s(r.get("reviewed_by")));
+            Object up = r.get("upload_id");
+            w.a.put("photo", up == null ? null : com.booksy.platform.storage.ImageStorage.urlOf(java.util.UUID.fromString(String.valueOf(up))));
+            next(w, "approve", "Təsdiq et");
+            return w;
+        }
+
+        @Override Extras extras(Raw w) {
+            List<Ctx> ctx = new ArrayList<>();
+            if (w.a.get("photo") != null) ctx.add(new Ctx("Foto", String.valueOf(w.a.get("photo"))));
+            ctx.add(new Ctx("Status", String.valueOf(w.a.get("lstatus"))));
+            ctx.add(new Ctx("Salonun şəhəri", or(s(w.a.get("city")), "-")));
+            ctx.add(new Ctx("Usta", or(s(w.a.get("staff")), "-")));
+            ctx.add(new Ctx("Teqlər", or(s(w.a.get("tags")), "-")));
+            if (w.a.get("reject_note") != null) ctx.add(new Ctx("Qeyd / səbəb", String.valueOf(w.a.get("reject_note"))));
+            if (w.a.get("reviewed_by") != null) ctx.add(new Ctx("Baxan", String.valueOf(w.a.get("reviewed_by"))));
+            ctx.addAll(businessContext(w.businessId));
+            List<Spec> acts = new ArrayList<>();
+            Recommended rec = null;
+            if ("OPEN".equals(w.bucket)) {
+                acts.add(spec("approve", "Təsdiq et", false, false, false, "POST", "/looks/x/approve"));
+                acts.add(form(spec("reject", "Rədd et", true, true, false, "POST", "/looks/x/reject"),
+                        "Look ictimai lentdə görünməyəcək; salon rədd səbəbini görəcək."));
+                rec = new Recommended("approve", "Təsdiq et", "Look dərhal ictimai lentdə və salonun səhifəsində görünəcək.");
+            }
+            return new Extras("Foto və başlığa baxıb qərar verin: uyğunsuz məzmun, başqasının şəkli və ya reklam varsa rədd edin.", ctx, rec, acts,
+                    auditHistory("look", w.id, 5));
+        }
+
+        @Override ActionResult perform(Raw w, String key, String reason, String note, Actor a) {
+            UUID id = UUID.fromString(w.id);
+            switch (key) {
+                case "approve" -> { looks.review(id, true, null, a.email()); return ok("Look təsdiqləndi və lentdə görünür."); }
+                case "reject" -> { looks.review(id, false, reason, a.email()); return ok("Look rədd edildi."); }
+                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown action");
+            }
+        }
+    }
+
     // ============================================================================================ MESSAGE_REPORT
 
     /**
@@ -374,7 +495,20 @@ final class TrustQueueSources {
                     + "CASE WHEN EXISTS (SELECT 1 FROM admin_audit a WHERE a.action = 'inbox.review.keep' "
                     + "  AND a.target_id = 'review-' || rv.public_id::text) THEN 'DONE' ELSE 'OPEN' END, " + cols
                     + " FROM reviews rv LEFT JOIN businesses b ON b.id = rv.business_id LEFT JOIN users u ON u.id = rv.user_id "
-                    + "WHERE rv.hidden = false AND rv.rating <= 2 AND rv.reply IS NULL AND rv.created_at > now() - interval '30 days'";
+                    + "WHERE rv.hidden = false AND rv.rating <= 2 AND rv.reply IS NULL AND rv.created_at > now() - interval '30 days' "
+                    + "UNION ALL "
+                    // Phone number, e-mail, link or WhatsApp inside a public review (the moderation page's "contact details" view);
+                    // crude on purpose: a person decides. Shown only under filter=contact.
+                    + "SELECT 'contact-' || rv.public_id::text, 'CONTACT', NULL::text, NULL::text, NULL::text, NULL::text, rv.created_at, rv.created_at, "
+                    + "CASE WHEN EXISTS (SELECT 1 FROM admin_audit a WHERE a.action = 'inbox.review.keep' "
+                    + "  AND a.target_id = 'contact-' || rv.public_id::text) THEN 'DONE' ELSE 'OPEN' END, " + cols
+                    + " FROM reviews rv LEFT JOIN businesses b ON b.id = rv.business_id LEFT JOIN users u ON u.id = rv.user_id "
+                    + "WHERE rv.hidden = false AND (rv.comment ~ '[0-9][0-9 .-]{7,}' OR rv.comment ILIKE '%@%.%' "
+                    + "  OR rv.comment ILIKE '%http%' OR rv.comment ILIKE '%whatsapp%')";
+        }
+
+        @Override String where(String filter) {
+            return "contact".equals(filter) ? "x.kind = 'CONTACT'" : "x.kind <> 'CONTACT'";
         }
 
         @Override Raw raw(Map<String, Object> r) {
@@ -387,7 +521,8 @@ final class TrustQueueSources {
             w.businessId = l(r.get("biz_id"));
             w.createdAt = inst(r.get("created_at"));
             w.bucket = s(r.get("bucket"));
-            w.a.put("kind", report ? "REPORT" : "LOW");
+            boolean contact = "CONTACT".equals(r.get("kind"));
+            w.a.put("kind", report ? "REPORT" : contact ? "CONTACT" : "LOW");
             w.a.put("review_id", l(r.get("review_id")));
             w.a.put("rating", r.get("rating"));
             w.a.put("review_comment", s(r.get("review_comment")));
@@ -400,6 +535,11 @@ final class TrustQueueSources {
                 w.subtitle = "Səbəb: " + or(s(r.get("reason")), "-") + " · rəy " + r.get("rating") + "★" + (comment == null ? "" : " · " + comment);
                 w.severity = "medium";
                 if ("REVIEWING".equals(r.get("rstatus"))) next(w, "hide", "Qərar ver"); else next(w, "take", "Baxışa götür");
+            } else if (contact) {
+                w.title = "Rəydə əlaqə məlumatı (" + r.get("rating") + "★)";
+                w.subtitle = or(s(r.get("biz_name")), "-") + (comment == null ? "" : " · " + comment);
+                w.severity = "medium";
+                next(w, "hide", "Qərar ver");
             } else {
                 w.title = "Aşağı reytinqli rəy (" + r.get("rating") + "★)";
                 w.subtitle = or(s(r.get("biz_name")), "-") + (comment == null ? "" : " · " + comment);
@@ -413,6 +553,10 @@ final class TrustQueueSources {
             boolean report = "REPORT".equals(w.a.get("kind"));
             List<Ctx> ctx = new ArrayList<>();
             ctx.add(new Ctx("Reytinq", w.a.get("rating") + "★"));
+            if ("CONTACT".equals(w.a.get("kind"))) {
+                ctx.add(new Ctx("Niyə burada", "Rəyin mətnində telefon, e-poçt, link və ya WhatsApp var: salonu platformadan kənara çıxarmaq "
+                        + "və ya şəxsin məlumatını açıqlamaq üçün istifadə oluna bilər. Qərarı insan verir."));
+            }
             if (report) {
                 ctx.add(new Ctx("Şikayət statusu", or(s(w.a.get("rstatus")), "-")));
                 if (w.a.get("resolution") != null) ctx.add(new Ctx("Qərar", String.valueOf(w.a.get("resolution"))));
@@ -426,8 +570,10 @@ final class TrustQueueSources {
                 acts.add(spec("hide", "Rəyi gizlət", true, true, false, "PUT", "/review-reports/x"));
                 acts.add(spec("reject", "Şikayəti rədd et (rəy qalır)", false, false, true, "PUT", "/review-reports/x"));
             } else if (open) {
-                acts.add(spec("hide", "Rəyi gizlət", true, true, false, "PUT", "/reviews/x/hidden"));
-                acts.add(spec("keep", "Saxla (problem yoxdur)", false, false, true, "PUT", "/reviews/x/hidden"));
+                acts.add(withConsequence(spec("hide", "Rəyi gizlət", true, true, false, "PUT", "/reviews/x/hidden"),
+                        "Rəy ictimai səhifələrdən çıxacaq (gizlətmə geri qaytarıla bilər)."));
+                acts.add(withConsequence(spec("keep", "Saxla (problem yoxdur)", false, false, true, "PUT", "/reviews/x/hidden"),
+                        "Rəy olduğu kimi qalır və bu növbədən çıxır."));
             }
             String body = report ? "Salonun şikayəti: " + or(s(w.a.get("note")), "-") + "\n\nRəy: " + or(s(w.a.get("review_comment")), "-")
                     : or(s(w.a.get("review_comment")), "(mətn yoxdur)");

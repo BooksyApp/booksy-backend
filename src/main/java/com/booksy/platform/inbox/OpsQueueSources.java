@@ -15,11 +15,13 @@ import com.booksy.growth.androidtester.AndroidTesterService;
 import com.booksy.growth.assisted.AssistedSalonService;
 import com.booksy.growth.lead.SalonLead;
 import com.booksy.growth.lead.SalonLeadService;
+import com.booksy.platform.admin.PlatformAdminService;
 import com.booksy.platform.admin.PlatformTrustService;
 import com.booksy.platform.inbox.InboxModels.ActionResult;
 import com.booksy.platform.inbox.InboxModels.Actor;
 import com.booksy.platform.inbox.InboxModels.Ctx;
 import com.booksy.platform.inbox.InboxModels.Extras;
+import com.booksy.platform.inbox.InboxModels.Opt;
 import com.booksy.platform.inbox.InboxModels.Raw;
 import com.booksy.platform.inbox.InboxModels.Recommended;
 import com.booksy.platform.inbox.InboxModels.Spec;
@@ -43,10 +45,12 @@ final class OpsQueueSources {
     @Component
     static class Support extends InboxSource {
         private final SupportAdminService support;
+        private final PlatformAdminService admins;
 
-        Support(JdbcTemplate jdbc, SupportAdminService support) {
+        Support(JdbcTemplate jdbc, SupportAdminService support, PlatformAdminService admins) {
             super(jdbc);
             this.support = support;
+            this.admins = admins;
         }
 
         @Override String type() { return "SUPPORT"; }
@@ -113,12 +117,27 @@ final class OpsQueueSources {
                 acts.add(spec("reply", "Cavab göndər", false, false, true, "POST", p));
                 acts.add(spec("note", "Daxili qeyd", false, false, true, "POST", p));
                 acts.add(spec("assign_me", "Özümə götür", false, false, false, "PUT", "/support/tickets/x"));
+                acts.add(form(spec("assign", "Başqasına təyin et", false, false, false, "PUT", "/support/tickets/x"),
+                        "Bilet seçilən admin-ə təyin olunacaq (istifadəçiyə e-poçt getmir).",
+                        select("assignee", "Kimə", adminOptions(admins), s(w.a.get("assignee")))));
+                acts.add(form(spec("priority", "Prioriteti dəyiş", false, false, false, "PUT", "/support/tickets/x"),
+                        "Prioritet dəyişəcək; HIGH və URGENT biletlər siyahıda yuxarı çıxır (istifadəçiyə e-poçt getmir).",
+                        select("priority", "Prioritet", List.of(new Opt("LOW", "LOW · aşağı"), new Opt("NORMAL", "NORMAL · adi"),
+                                new Opt("HIGH", "HIGH · yüksək"), new Opt("URGENT", "URGENT · təcili")), or(s(w.a.get("priority")), "NORMAL"))));
                 if (!"RESOLVED".equals(w.a.get("tstatus"))) acts.add(spec("resolve", "Həll olundu", false, false, false, "PUT", "/support/tickets/x"));
                 acts.add(spec("close", "Bağla", false, false, false, "PUT", "/support/tickets/x"));
             }
             Recommended rec = "OPEN".equals(w.bucket)
                     ? new Recommended("reply", "Cavab yaz", "İstifadəçiyə e-poçtla cavab gedəcək, bilet «istifadəçi cavabı gözlənilir» statusuna keçəcək.") : null;
             return new Extras(body, ctx, rec, acts, hist);
+        }
+
+        @Override ActionResult perform(Raw w, String key, String reason, String note, Actor a, Map<String, String> p) {
+            switch (key) {
+                case "assign" -> { support.update(a.email(), w.id, null, null, p.get("assignee")); return ok("Bilet " + p.get("assignee") + " adlı admin-ə təyin olundu."); }
+                case "priority" -> { support.update(a.email(), w.id, null, p.get("priority"), null); return ok("Prioritet " + p.get("priority") + " oldu."); }
+                default -> { return perform(w, key, reason, note, a); }
+            }
         }
 
         @Override ActionResult perform(Raw w, String key, String reason, String note, Actor a) {
