@@ -53,6 +53,8 @@ public final class AdminAccess {
         // Ops platform: people cards with personal data, one-click account fixes and alert channels: FULL admins only.
         if (p.equals("/people") || p.startsWith("/people/") || p.equals("/alerts") || p.startsWith("/alerts/")
                 || p.equals("/alert-settings")) return false;
+        // Deleting a salon: what would go and what blocks it is for FULL admins only (the delete itself is a write).
+        if (p.matches("^/businesses/[^/]+/delete-preview/?$")) return false;
         // Team members list names, emails and phones across all salons: FULL admins only.
         if (p.equals("/staff") || p.startsWith("/staff/")) return false;
         // Channel overrides decide how a salon's customers are reached (and what it costs): FULL admins only, reads included.

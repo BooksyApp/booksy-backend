@@ -73,4 +73,14 @@ class AdminAccessTest {
             assertThat(ok(level, "POST", "/assisted-salons/abc/resend")).isFalse();
         }
     }
+
+    @Test
+    void salonDeletePreviewAndDeleteAreFullAdminsOnly() {
+        assertThat(ok("FULL", "GET", "/businesses/x/delete-preview")).isTrue();
+        assertThat(ok("FULL", "DELETE", "/businesses/x")).isTrue();
+        for (String level : new String[] {"OPERATOR", "SUPPORT"}) {
+            assertThat(ok(level, "GET", "/businesses/x/delete-preview")).isFalse();
+            assertThat(ok(level, "DELETE", "/businesses/x")).isFalse();
+        }
+    }
 }
