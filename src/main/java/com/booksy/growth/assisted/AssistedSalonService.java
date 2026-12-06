@@ -268,7 +268,7 @@ public class AssistedSalonService implements PasswordSetListener {
         boolean existing = Boolean.TRUE.equals(a.get("existing_account"));
         if (!existing) jdbc.update("UPDATE users SET is_active = TRUE WHERE id = ?", ownerId);   // a revoked invite is brought back by a resend
         unhide(businessId);
-        jdbc.update("UPDATE assisted_salons SET revoked_at = NULL, revoked_by_email = NULL WHERE business_id = ?", businessId);
+        jdbc.update("UPDATE assisted_salons SET revoked_at = NULL, revoked_by_email = NULL, cancel_email_sent_at = NULL WHERE business_id = ?", businessId);
         String token = existing ? null : issueToken(businessId, ownerId);
         if (existing) markInviteSent(businessId);
         audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
@@ -282,6 +282,12 @@ public class AssistedSalonService implements PasswordSetListener {
     public Map<String, Object> revoke(long businessId, String actorEmail, Long actorUserId) {
         Map<String, Object> a = row(businessId);
         if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        closeInvite(a, businessId, actorEmail, actorUserId);
+        return item(businessId);
+    }
+
+    /** The revoke itself on an already-locked, unclaimed row: link retired, owner account closed, salon hidden, audited. */
+    private void closeInvite(Map<String, Object> a, long businessId, String actorEmail, Long actorUserId) {
         retire((String) a.get("token_hash"));
         jdbc.update("UPDATE assisted_salons SET revoked_at = now(), revoked_by_email = ? WHERE business_id = ?", actorEmail, businessId);
         // The account has no password anyone knows; closing it also shuts the "forgot password" side door.
@@ -294,7 +300,79 @@ public class AssistedSalonService implements PasswordSetListener {
                 REVOKED_REASON, businessId);
         audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
                 "/api/admin/assisted-salons/revoke", 200, trim("Assisted invite revoked by " + actorEmail, 250));
-        return item(businessId);
+    }
+
+    // ------------------------------------------------------------------ cancel (revoke + optional note to the owner)
+
+    static final int CANCEL_MAIL_MAX_CHARS = 1500;
+    static final int CANCEL_MAILS_PER_HOUR = 30;
+    static final String CANCEL_SUBJECT = "Salon səhifəniz üçün dəvət bağlandı";
+
+    /** The default note: short, plain, no closer. {@code link} is where the owner can join again. */
+    static String defaultCancelText(String link) {
+        return "Salam, siz üçün booqi-də hazırladığımız salon səhifəsinə dəvət hələ qəbul olunmadığı üçün dəvəti bağlayırıq. "
+                + "İstəsəniz, istənilən vaxt yenidən qoşula bilərsiniz: " + link;
+    }
+
+    /** What the admin sees before cancelling: the recipient, the exact default text and whether a note already went out. */
+    public Map<String, Object> cancelPreview(long businessId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT a.owner_email, a.claimed_at, a.revoked_at, a.cancel_email_sent_at, "
+                + "a.invite_sent_at FROM assisted_salons a WHERE a.business_id = ?", businessId);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Köməkli salon tapılmadı");
+        Map<String, Object> a = rows.get(0);
+        if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("email", a.get("owner_email"));
+        out.put("subject", CANCEL_SUBJECT);
+        out.put("text", defaultCancelText(hubUrl.replaceAll("/+$", "") + "/register"));
+        out.put("maxChars", CANCEL_MAIL_MAX_CHARS);
+        out.put("alreadyEmailed", a.get("cancel_email_sent_at") != null);
+        out.put("revoked", a.get("revoked_at") != null);
+        return out;
+    }
+
+    /**
+     * Close the invite (the existing revoke: link dead, salon archived, reversible by a resend) and, when asked, mail the owner
+     * once. 409 when the owner already accepted. Safe to repeat: a second call neither re-revokes nor mails again.
+     */
+    @Transactional
+    public Map<String, Object> cancel(long businessId, boolean sendEmail, String message, String actorEmail, Long actorUserId) {
+        Map<String, Object> a = row(businessId);   // locks the row: two admins pressing at once are serialised
+        if (a.get("claimed_at") != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Sahib artıq şifrə təyin edib");
+        String text = null;
+        if (sendEmail) {
+            text = message == null || message.isBlank() ? defaultCancelText(hubUrl.replaceAll("/+$", "") + "/register") : cleanMail(message);
+            if (text.length() > CANCEL_MAIL_MAX_CHARS) throw bad("Mətn çox uzundur (ən çox " + CANCEL_MAIL_MAX_CHARS + " simvol)");
+        }
+        if (a.get("revoked_at") == null) closeInvite(a, businessId, actorEmail, actorUserId);
+        String to = (String) a.get("owner_email");
+        boolean emailed = false;
+        boolean alreadyEmailed = a.get("cancel_email_sent_at") != null;
+        if (sendEmail && !alreadyEmailed) {
+            Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM assisted_salons WHERE cancel_email_sent_at > now() - interval '1 hour'", Integer.class);
+            if (recent != null && recent >= CANCEL_MAILS_PER_HOUR) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Saatlıq e-poçt limiti dolub, bir az sonra yenidən cəhd edin");
+            }
+            jdbc.update("UPDATE assisted_salons SET cancel_email_sent_at = now() WHERE business_id = ? AND cancel_email_sent_at IS NULL", businessId);
+            emailed = messages.sendAssistedSalonInviteCancelled(to, businessId, CANCEL_SUBJECT, text);
+            if (!emailed) jdbc.update("UPDATE assisted_salons SET cancel_email_sent_at = NULL WHERE business_id = ?", businessId);
+        }
+        audit.record(businessId, actorUserId, "POST", "ASSISTED_SALON", String.valueOf(businessId),
+                "/api/admin/inbox/assisted/cancel", 200, trim("Assisted invite cancelled by " + actorEmail + "; owner e-mail "
+                        + (emailed ? "sent to " + to : sendEmail ? (alreadyEmailed ? "already sent earlier" : "could not be queued") : "not requested"), 250));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("emailSent", emailed);
+        out.put("alreadyEmailed", sendEmail && alreadyEmailed);
+        out.put("email", to);
+        return out;
+    }
+
+    /** Plain text only: no control characters, CRLF folded to LF, trimmed. */
+    private static String cleanMail(String s) {
+        String t = s.replace("\r\n", "\n").replace('\r', '\n').replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "").strip();
+        if (t.isEmpty()) throw bad("Mətn boş ola bilməz");
+        return t;
     }
 
     // ------------------------------------------------------------------ claim (listener + preview)

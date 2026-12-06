@@ -383,7 +383,8 @@ public class InboxService {
                     r.userId == null ? null : users.get(r.userId), r.businessId == null ? null : biz.get(r.businessId));
             out.add(new Item(r.type + ":" + r.id, r.type, r.title, r.subtitle, who, r.createdAt, age,
                     "OPEN".equals(r.bucket) ? r.slaMinutes : null, sla, r.severity, r.bucket,
-                    r.nextKey == null || !"OPEN".equals(r.bucket) ? null : new NextAction(r.nextKey, r.nextLabel)));
+                    r.nextKey == null || !"OPEN".equals(r.bucket) ? null : new NextAction(r.nextKey, r.nextLabel),
+                    r.a.get("unclaimed_days") instanceof Integer d ? d : null));
         }
         return out;
     }

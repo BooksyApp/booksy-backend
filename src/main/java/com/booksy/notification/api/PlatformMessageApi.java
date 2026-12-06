@@ -102,6 +102,16 @@ public interface PlatformMessageApi {
     }
 
     /**
+     * Assisted onboarding: the team closed the invite and tells the owner in a short plain-text note whose wording the admin
+     * saw (and may have edited) first. Plain text only, standard booqi sender, to {@code ownerEmail} only.
+     *
+     * @return true when it was queued
+     */
+    default boolean sendAssistedSalonInviteCancelled(String ownerEmail, Long businessId, String subject, String text) {
+        return false;
+    }
+
+    /**
      * Back-office alert for the founder: a short plain-text mail (no template, no personal data of customers beyond
      * what the caller put in the text). Never carries a password or token.
      *

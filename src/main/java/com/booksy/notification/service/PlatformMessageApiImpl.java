@@ -142,6 +142,12 @@ public class PlatformMessageApiImpl implements PlatformMessageApi {
     }
 
     @Override
+    public boolean sendAssistedSalonInviteCancelled(String ownerEmail, Long businessId, String subject, String text) {
+        if (!deliverable(ownerEmail) || subject == null || subject.isBlank() || text == null || text.isBlank()) return false;
+        return queue(ownerEmail, "ASSISTED_SALON_CANCELLED", () -> new EmailTemplateService.Rendered(subject, text, null, null));
+    }
+
+    @Override
     public boolean sendClientInvite(String email, String clientName, String salonName, Long businessId) {
         if (!deliverable(email)) return false;
         return queue(email, "CLIENT_INVITE",

@@ -251,7 +251,8 @@ final class OpsQueueSources {
 
         @Override String inner() {
             return "SELECT b.public_id::text AS src_id, b.id AS biz_id, b.name AS salon_name, a.owner_name, a.owner_email AS email, a.created_at, "
-                    + "a.invite_sent_at, a.invite_count, a.token_expires_at, a.claimed_at, a.revoked_at, a.existing_account, "
+                    + "a.invite_sent_at, a.invite_count, a.token_expires_at, a.claimed_at, a.revoked_at, a.existing_account, a.cancel_email_sent_at, "
+                    + "(CASE WHEN a.invite_sent_at IS NULL THEN NULL ELSE GREATEST(0, (CURRENT_DATE - a.invite_sent_at::date)) END) AS unclaimed_days, "
                     + "COALESCE(a.claimed_at, a.revoked_at, a.created_at) AS act_at, "
                     + "CASE WHEN a.claimed_at IS NOT NULL OR a.revoked_at IS NOT NULL THEN 'DONE' "
                     + "WHEN (NOT a.existing_account AND (a.token_expires_at IS NULL OR a.token_expires_at < now())) "
@@ -279,6 +280,11 @@ final class OpsQueueSources {
             w.a.put("revoked", r.get("revoked_at") != null);
             w.a.put("expired", expired);
             w.a.put("invite_sent_at", inst(r.get("invite_sent_at")));
+            w.a.put("cancel_email_sent", r.get("cancel_email_sent_at") != null);
+            // "X gündür qəbul etməyib": only while the owner has neither accepted nor been cancelled.
+            if (r.get("unclaimed_days") instanceof Number n && r.get("claimed_at") == null && r.get("revoked_at") == null) {
+                w.a.put("unclaimed_days", n.intValue());
+            }
             next(w, "resend", "Dəvəti yenidən göndər");
             return w;
         }
@@ -288,6 +294,8 @@ final class OpsQueueSources {
             ctx.add(new Ctx("Vəziyyət", b(w.a.get("claimed")) ? "sahib götürüb" : b(w.a.get("revoked")) ? "dəvət ləğv edilib"
                     : b(w.a.get("expired")) ? "link vaxtı bitib" : "dəvət gözlənilir"));
             ctx.add(new Ctx("Son dəvət", w.a.get("invite_sent_at") == null ? "göndərilməyib" : String.valueOf(w.a.get("invite_sent_at"))));
+            if (w.a.get("unclaimed_days") instanceof Integer d) ctx.add(new Ctx("Qəbul etməyib", d + " gündür"));
+            if (b(w.a.get("revoked")) && b(w.a.get("cancel_email_sent"))) ctx.add(new Ctx("Ləğv e-poçtu", "sahibə göndərilib"));
             ctx.addAll(businessContext(w.businessId));
             List<Spec> acts = new ArrayList<>();
             Recommended rec = null;
@@ -308,7 +316,7 @@ final class OpsQueueSources {
             long biz = (Long) w.a.get("biz_id");
             switch (key) {
                 case "resend" -> { assisted.resend(biz, a.email(), a.userId()); return ok("Dəvət yenidən göndərildi."); }
-                case "revoke" -> { assisted.revoke(biz, a.email(), a.userId()); return ok("Dəvət ləğv edildi, salon gizlədildi."); }
+                case "revoke" -> { assisted.revoke(biz, a.email(), a.userId()); return ok("Dəvət ləğv edildi, salon arxivə göndərildi."); }
                 default -> { bad("Unknown action"); return null; }
             }
         }

@@ -16,7 +16,8 @@ public final class InboxModels {
     public record NextAction(String key, String label) {}
 
     public record Item(String id, String type, String title, String subtitle, Who who, Instant createdAt, long ageMinutes,
-                       Integer slaMinutes, String slaState, String severity, String status, NextAction nextAction) {}
+                       Integer slaMinutes, String slaState, String severity, String status, NextAction nextAction,
+                       @com.fasterxml.jackson.annotation.JsonProperty("unclaimed_days") Integer unclaimedDays) {}
 
     public record Ctx(String label, String value) {}
 

@@ -80,6 +80,29 @@ public class InboxController {
                 body == null ? null : body.reason());
     }
 
+    /** "Dəvəti ləğv et": the recipient and the exact default text the owner would get (FULL admins, like revoke). */
+    @GetMapping("/assisted/{id}/cancel-preview")
+    public Map<String, Object> assistedCancelPreview(Authentication auth,
+            @PathVariable @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) long id) {
+        if (!InboxService.may(level(auth), "POST", "/assisted-salons/x/revoke")) throw forbidden();
+        return assisted.cancelPreview(id);
+    }
+
+    public record AssistedCancelRequest(Boolean sendEmail, String message) {}
+
+    /** Revoke the assisted invite (reversible: Geri al = resend) and optionally mail the owner once; audited. */
+    @PostMapping("/assisted/{id}/cancel")
+    public Map<String, Object> assistedCancel(Authentication auth, HttpServletRequest http,
+            @PathVariable @com.booksy.platform.ids.api.IdOf(com.booksy.platform.ids.api.PublicIdKind.BUSINESS) long id,
+            @RequestBody(required = false) AssistedCancelRequest body) {
+        if (!InboxService.may(level(auth), "POST", "/assisted-salons/x/revoke")) throw forbidden();
+        String email = auth == null || auth.getName() == null ? "unknown" : auth.getName();
+        boolean send = body != null && Boolean.TRUE.equals(body.sendEmail());
+        Map<String, Object> r = assisted.cancel(id, send, body == null ? null : body.message(), email, actorId(http));
+        inbox.audit(email, "ASSISTED", "cancel", String.valueOf(id), send ? "email=" + r.get("emailSent") : "email=off");
+        return r;
+    }
+
     /** Service packs the assisted-salon form offers (FULL admins, like the old page). */
     @GetMapping("/assisted/packs")
     public List<Map<String, Object>> assistedPacks(Authentication auth) {
