@@ -226,6 +226,15 @@ public class PipelineService {
         if (body.containsKey("tier")) put(sets, args, "tier", text(body, "tier", 16));
         if (body.containsKey("followersApprox")) put(sets, args, "followers_approx", intOf(body.get("followersApprox")));
         if (body.containsKey("rank")) put(sets, args, "rank", intOf(body.get("rank")));
+        List<String> textFields = new ArrayList<>();
+        if (body.containsKey("firstMessage")) {
+            put(sets, args, "first_message", messageText(body, "firstMessage"));
+            textFields.add("firstMessage");
+        }
+        if (body.containsKey("followupMessage")) {
+            put(sets, args, "followup_message", messageText(body, "followupMessage"));
+            textFields.add("followupMessage");
+        }
         String from = (String) cur.get("stage");
         String to = body.containsKey("stage") ? stage(str(body.get("stage"))) : from;
         boolean moved = !to.equals(from);
@@ -244,7 +253,7 @@ public class PipelineService {
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Bu Instagram və ya ad artıq başqa lead-dədir");
         }
-        audit(actor, moved ? "pipeline.stage_changed" : "pipeline.lead_updated", id, moved ? from + "->" + to : null);
+        audit(actor, moved ? "pipeline.stage_changed" : "pipeline.lead_updated", id, moved ? from + "->" + to : (textFields.isEmpty() ? null : "text: " + String.join(", ", textFields)));
         return get(id);
     }
 
@@ -750,6 +759,11 @@ public class PipelineService {
 
     private static String str(Object o) {
         return o == null ? null : o.toString();
+    }
+
+    /** Saved outreach text: trimmed, blank -> null, over MAX_LONG_TEXT rejected, wrong App Store links rewritten. */
+    static String messageText(Map<String, Object> body, String key) {
+        return clip(PipelineFit.cleanAppStoreLinks(text(body, key, MAX_LONG_TEXT)), MAX_LONG_TEXT);
     }
 
     private static String text(Map<String, Object> body, String key, int max) {
