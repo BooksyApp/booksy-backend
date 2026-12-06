@@ -3,10 +3,11 @@ package com.booksy.platform.analytics.v2.b;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import com.booksy.platform.analytics.v2.V2Math;
 
 /** Pure helpers of the B analytics (unit-tested without a database). */
 public final class AnalyticsBStats {
@@ -15,29 +16,18 @@ public final class AnalyticsBStats {
 
     /** Rate object {v: 0..100 one decimal | null, num, n}: null (never 0) when the denominator is 0. */
     public static Map<String, Object> rate(long num, long den) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("v", den <= 0 ? null : Math.min(100.0, Math.round(Math.max(num, 0) * 1000.0 / den) / 10.0));
-        m.put("num", num);
-        m.put("n", den);
-        return m;
+        return V2Math.rate(num, den);
     }
 
     /** Percentage 0..100 with one decimal; null when the whole is not positive. */
     public static Double pct(long part, long whole) {
-        return whole <= 0 ? null : Math.min(100.0, Math.round(Math.max(part, 0) * 1000.0 / whole) / 10.0);
+        return V2Math.pct(part, whole);
     }
 
     /** Linear-interpolation percentile (p in 0..100) of the values; null for an empty list. */
     public static Double percentile(List<Double> values, double p) {
-        if (values == null || values.isEmpty()) return null;
-        List<Double> s = new ArrayList<>(values);
-        Collections.sort(s);
-        if (s.size() == 1) return round1(s.get(0));
-        double rank = Math.max(0, Math.min(100, p)) / 100.0 * (s.size() - 1);
-        int lo = (int) Math.floor(rank);
-        int hi = (int) Math.ceil(rank);
-        double v = s.get(lo) + (s.get(hi) - s.get(lo)) * (rank - lo);
-        return round1(v);
+        Double v = V2Math.percentile(values, Math.max(0, Math.min(100, p)) / 100.0);
+        return v == null ? null : round1(v);
     }
 
     public static Double median(List<Double> values) {

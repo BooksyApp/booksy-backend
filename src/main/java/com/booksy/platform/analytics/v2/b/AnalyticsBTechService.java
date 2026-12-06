@@ -92,7 +92,7 @@ public class AnalyticsBTechService {
         Long db = kit.jdbc().queryForObject("SELECT pg_database_size(current_database())", Long.class);
         List<Map<String, Object>> weekly = new ArrayList<>();
         for (String[] g : GROWTH) {
-            AnalyticsBCtx wc = new AnalyticsBCtx(c.w(), c.test(), "week", c.notes());
+            AnalyticsBCtx wc = c.withWeek(true);
             weekly.add(map("table", g[0], "series", kit.series(wc, "SELECT " + bucket(day(g[1]), "week") + " AS t, COUNT(*) AS v FROM " + g[0] + " WHERE " + g[1] + " >= ? AND " + g[1] + " < ? GROUP BY 1",
                     new Object[] {c.w().start(), c.w().end()}, "v")));
         }

@@ -17,6 +17,8 @@ import java.util.TreeMap;
 
 import org.springframework.stereotype.Service;
 
+import com.booksy.platform.analytics.v2.V2Window;
+
 /** Quality and trust panels (domain 6): ratings, replies, moderation SLA (Apple 24 h rule), blocks, risk, security. */
 @Service
 public class AnalyticsBTrustService {
@@ -54,7 +56,7 @@ public class AnalyticsBTrustService {
         for (Map<String, Object> row : trend) velocity.add(map("t", row.get("t"), "v", row.get("n")));
         Long completed = kit.jdbc().queryForObject("SELECT COUNT(*) FROM appointments a JOIN businesses b ON b.id = a.business_id WHERE a.appointment_date >= ? AND a.appointment_date <= ? "
                 + "AND (a.status = 'COMPLETED' OR (a.status = 'CONFIRMED' AND (a.appointment_date + a.end_time) < (now() AT TIME ZONE 'Asia/Baku')))" + realBiz("b"),
-                Long.class, w.fromDate(), w.toDate(), c.test());
+                Long.class, java.sql.Date.valueOf(w.from()), java.sql.Date.valueOf(w.to()), c.test());
         Long hidden = kit.jdbc().queryForObject("SELECT COUNT(*) FROM reviews rv JOIN businesses b ON b.id = rv.business_id WHERE rv.hidden AND rv.created_at >= ? AND rv.created_at < ?" + realBiz("b"),
                 Long.class, w.start(), w.end(), c.test());
         return map("avg", cnt == 0 ? null : Math.round(d(r.get("s")) * 100.0 / cnt) / 100.0, "count", cnt, "dist", dist, "trend", trend, "velocity", velocity,
@@ -90,7 +92,7 @@ public class AnalyticsBTrustService {
 
     record Report(Timestamp createdAt, Timestamp resolvedAt, boolean open) {}
 
-    private List<Report> reports(String source, AnalyticsBWindow w) {
+    private List<Report> reports(String source, V2Window w) {
         String sql = switch (source) {
             case "content" -> "SELECT created_at, resolved_at, (status = 'OPEN') AS open FROM content_reports WHERE (status = 'OPEN' OR (created_at >= ? AND created_at < ?))";
             case "review" -> "SELECT created_at, resolved_at, (status <> 'CLOSED') AS open FROM review_reports WHERE (status <> 'CLOSED' OR (created_at >= ? AND created_at < ?))";
@@ -104,7 +106,7 @@ public class AnalyticsBTrustService {
     }
 
     /** Pure SLA numbers of a list of reports at "now" (also used by tests). */
-    static Map<String, Object> slaOf(String source, List<Report> rows, AnalyticsBWindow w, long nowMs) {
+    static Map<String, Object> slaOf(String source, List<Report> rows, V2Window w, long nowMs) {
         List<Double> openAges = new ArrayList<>();
         List<Double> resolvedHours = new ArrayList<>();
         long breachedOpen = 0;
@@ -148,7 +150,7 @@ public class AnalyticsBTrustService {
         List<Map<String, Object>> sources = new ArrayList<>();
         List<Report> all = new ArrayList<>();
         Map<LocalDate, long[]> series = new TreeMap<>();
-        for (LocalDate t : w.buckets(c.grain())) series.put(t, new long[3]);
+        for (LocalDate t : w.buckets()) series.put(t, new long[3]);
         for (String s : new String[] {"content", "review", "look"}) {
             List<Report> rows = reports(s, w);
             sources.add(slaOf(s, rows, w, now));
@@ -156,7 +158,7 @@ public class AnalyticsBTrustService {
             for (Report r : rows) {
                 boolean inWindow = !r.createdAt().before(w.start()) && r.createdAt().before(w.end());
                 if (inWindow) {
-                    long[] a = series.get(AnalyticsBWindow.bucketOf(r.createdAt(), c.grain()));
+                    long[] a = series.get(c.bucketOf(r.createdAt()));
                     if (a != null) {
                         a[0]++;
                         boolean late = r.open() ? (now - r.createdAt().getTime()) / 3_600_000.0 > 24
@@ -165,7 +167,7 @@ public class AnalyticsBTrustService {
                     }
                 }
                 if (!r.open() && r.resolvedAt() != null && !r.resolvedAt().before(w.start()) && r.resolvedAt().before(w.end())) {
-                    long[] a = series.get(AnalyticsBWindow.bucketOf(r.resolvedAt(), c.grain()));
+                    long[] a = series.get(c.bucketOf(r.resolvedAt()));
                     if (a != null) a[1]++;
                 }
             }

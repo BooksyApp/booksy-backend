@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.analytics.v2.V2Query;
+
 /** Revenue and finance analytics (FULL admins only: /analytics/** in AdminAccess). */
 @RestController
 @RequestMapping("/api/admin/analytics/v2")
@@ -27,67 +29,67 @@ public class AnalyticsBRevenueController {
     }
 
     @GetMapping("/revenue/summary")
-    public Map<String, Object> summary(AnalyticsBQuery q) {
+    public Map<String, Object> summary(V2Query q) {
         return kit.respond("rev.summary", q, AnalyticsBDefs.GMV + " " + AnalyticsBDefs.COMMISSION + " " + AnalyticsBDefs.MRR, svc::summary);
     }
 
     @GetMapping("/revenue/gmv")
-    public Map<String, Object> gmv(AnalyticsBQuery q) {
+    public Map<String, Object> gmv(V2Query q) {
         return kit.respond("rev.gmv", q, AnalyticsBDefs.GMV, svc::gmvPanel);
     }
 
     @GetMapping("/revenue/commission")
-    public Map<String, Object> commission(AnalyticsBQuery q) {
+    public Map<String, Object> commission(V2Query q) {
         return kit.respond("rev.commission", q, AnalyticsBDefs.COMMISSION, svc::commissionPanel);
     }
 
     @GetMapping("/revenue/subscriptions")
-    public Map<String, Object> subscriptions(AnalyticsBQuery q) {
+    public Map<String, Object> subscriptions(V2Query q) {
         return kit.respond("rev.subs", q, AnalyticsBDefs.MRR, svc::subscriptions);
     }
 
     @GetMapping("/revenue/trial-conversion")
-    public Map<String, Object> trialConversion(AnalyticsBQuery q) {
+    public Map<String, Object> trialConversion(V2Query q) {
         return kit.respond("rev.trial", q, AnalyticsBDefs.TRIAL, svc::trialConversion);
     }
 
     @GetMapping("/revenue/dunning")
-    public Map<String, Object> dunning(AnalyticsBQuery q) {
+    public Map<String, Object> dunning(V2Query q) {
         return kit.respond("rev.dunning", q, AnalyticsBDefs.DUNNING, svc::dunning);
     }
 
     @GetMapping("/revenue/payables")
-    public Map<String, Object> payables(AnalyticsBQuery q) {
+    public Map<String, Object> payables(V2Query q) {
         return kit.respond("rev.payables", q, AnalyticsBDefs.PAYABLES, svc::payables);
     }
 
     @GetMapping("/revenue/refunds")
-    public Map<String, Object> refunds(AnalyticsBQuery q) {
+    public Map<String, Object> refunds(V2Query q) {
         return kit.respond("rev.refunds", q, AnalyticsBDefs.REFUNDS, svc::refunds);
     }
 
     @GetMapping("/revenue/wallet")
-    public Map<String, Object> wallet(AnalyticsBQuery q) {
+    public Map<String, Object> wallet(V2Query q) {
         return kit.respond("rev.wallet", q, AnalyticsBDefs.WALLET, svc::wallet);
     }
 
     @GetMapping("/revenue/promo-cost")
-    public Map<String, Object> promoCost(AnalyticsBQuery q) {
+    public Map<String, Object> promoCost(V2Query q) {
         return kit.respond("rev.promo", q, AnalyticsBDefs.PROMO, svc::promoCost);
     }
 
     @GetMapping("/revenue/net-revenue")
-    public Map<String, Object> netRevenue(AnalyticsBQuery q) {
+    public Map<String, Object> netRevenue(V2Query q) {
         return kit.respond("rev.net", q, AnalyticsBDefs.NET, svc::netRevenue);
     }
 
     @GetMapping("/revenue/breakdown")
-    public Map<String, Object> breakdown(AnalyticsBQuery q) {
+    public Map<String, Object> breakdown(V2Query q) {
         return kit.respond("rev.breakdown", q, AnalyticsBDefs.BREAKDOWN, svc::breakdown);
     }
 
     @GetMapping("/revenue/unit-economics")
-    public Map<String, Object> unitEconomics(AnalyticsBQuery q) {
+    public Map<String, Object> unitEconomics(V2Query q) {
         return kit.respond("rev.unit", q, AnalyticsBDefs.UNIT, svc::unitEconomics);
     }
 

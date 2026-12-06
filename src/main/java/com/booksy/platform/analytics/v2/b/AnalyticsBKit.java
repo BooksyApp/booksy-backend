@@ -1,6 +1,5 @@
 package com.booksy.platform.analytics.v2.b;
 
-import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,10 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
+
+import com.booksy.platform.analytics.v2.AnalyticsDefinitions;
+import com.booksy.platform.analytics.v2.V2Query;
+import com.booksy.platform.analytics.v2.V2Window;
 
 /**
  * Shared plumbing of the B analytics endpoints: window parsing, the common envelope
@@ -41,15 +42,9 @@ public class AnalyticsBKit {
         return jdbc;
     }
 
-    public Map<String, Object> respond(String key, AnalyticsBQuery q, String definition, Part part) {
-        AnalyticsBWindow w;
-        try {
-            w = AnalyticsBWindow.of(q.range(), q.from(), q.to(), LocalDate.now(AnalyticsBWindow.ZONE));
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tarix aralığı yanlışdır: " + e.getMessage());
-        }
-        boolean compare = q.cmp() && !"all".equals(q.range());
-        String ck = key + "|" + w + "|" + q.test() + "|" + compare + "|" + q.grain();
+    public Map<String, Object> respond(String key, V2Query q, String definition, Part part) {
+        V2Window w = q.window();
+        String ck = key + "|" + w.key();
         long now = System.currentTimeMillis();
         Cached c = cache.get(ck);
         if (c != null && now - c.at() < TTL_MS) {
@@ -57,7 +52,7 @@ public class AnalyticsBKit {
             Map<String, Object> hit = (Map<String, Object>) c.value();
             return hit;
         }
-        AnalyticsBCtx ctx = AnalyticsBCtx.of(w, q.test(), q.grain());
+        AnalyticsBCtx ctx = AnalyticsBCtx.of(w);
         Map<String, Object> data = part.run(ctx);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("from", w.from().toString());
@@ -65,7 +60,7 @@ public class AnalyticsBKit {
         out.put("timezone", "Asia/Baku");
         out.put("definition", definition);
         out.put("data", data);
-        if (compare) out.put("previous", part.run(ctx.forWindow(w.previous())));
+        if (w.compare()) out.put("previous", part.run(ctx.forWindow(w.previous())));
         if (!ctx.notes().isEmpty()) out.put("notes", ctx.notes());
         if (cache.size() > 300) cache.clear();
         cache.put(ck, new Cached(now, out));
@@ -136,7 +131,7 @@ public class AnalyticsBKit {
             byT.put(rs.getDate("t").toLocalDate(), m);
         }, args);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (LocalDate t : c.w().buckets(c.grain())) {
+        for (LocalDate t : c.w().buckets()) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("t", t.toString());
             Map<String, Object> src = byT.get(t);
@@ -147,17 +142,9 @@ public class AnalyticsBKit {
         return out;
     }
 
-    /**
-     * Live salons right now (same rule as /analytics/salons.live): approved, not suspended, and category, an active
-     * visible service, an active visible staff member, an enabled working day and online booking all present.
-     */
+    /** Live salons right now: A's single definition ({@link AnalyticsDefinitions#liveSalon}). */
     public long liveSalons(boolean includeTest) {
-        Long v = jdbc.queryForObject("SELECT COUNT(*) FROM businesses b WHERE b.suspended_at IS NULL AND b.approval_status = 'APPROVED' "
-                + "AND b.category IS NOT NULL AND btrim(b.category) <> '' AND COALESCE(b.online_booking_enabled, FALSE) "
-                + "AND EXISTS (SELECT 1 FROM services s WHERE s.business_id = b.id AND s.is_active) "
-                + "AND EXISTS (SELECT 1 FROM staff st WHERE st.business_id = b.id AND st.is_active AND st.visible) "
-                + "AND EXISTS (SELECT 1 FROM business_hours h WHERE h.business_id = b.id AND h.is_enabled)"
-                + realBiz("b"), Long.class, includeTest);
+        Long v = jdbc.queryForObject("SELECT COUNT(*) FROM businesses b WHERE " + AnalyticsDefinitions.liveSalon(includeTest), Long.class);
         return v == null ? 0 : v;
     }
 
@@ -167,7 +154,4 @@ public class AnalyticsBKit {
         return m;
     }
 
-    public static Timestamp[] bounds(AnalyticsBWindow w) {
-        return new Timestamp[] {w.start(), w.end()};
-    }
 }

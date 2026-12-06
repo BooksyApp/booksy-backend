@@ -57,7 +57,7 @@ public class AnalyticsBGrowthService {
     public Map<String, Object> promotions(AnalyticsBCtx c) {
         var w = c.w();
         String ps = "FROM promotion_stats ps JOIN salon_promotions sp ON sp.id = ps.promotion_id JOIN businesses b ON b.id = sp.business_id WHERE ps.on_date >= ? AND ps.on_date <= ?" + realBiz("b");
-        Object[] a = {w.fromDate(), w.toDate(), c.test()};
+        Object[] a = {java.sql.Date.valueOf(w.from()), java.sql.Date.valueOf(w.to()), c.test()};
         Map<String, Object> r = kit.jdbc().queryForMap("SELECT COALESCE(SUM(ps.impressions), 0) AS imp, COALESCE(SUM(ps.clicks), 0) AS clk, COALESCE(SUM(ps.flagged_clicks), 0) AS flg " + ps, a);
         List<Map<String, Object>> series = kit.series(c, "SELECT " + bucket("ps.on_date", c.grain()) + " AS t, COALESCE(SUM(ps.clicks), 0) AS v, COALESCE(SUM(ps.impressions), 0) AS impressions " + ps + " GROUP BY 1", a, "v", "impressions");
         for (Map<String, Object> row : series) {

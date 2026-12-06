@@ -10,10 +10,11 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.booksy.platform.analytics.v2.V2Window;
+
 class AnalyticsBModerationSlaTest {
 
-    private static final AnalyticsBWindow W = new AnalyticsBWindow(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 6));
-    private static final Timestamp NOW = Timestamp.valueOf("2026-12-06 12:00:00");
+        private static final Timestamp NOW = Timestamp.valueOf("2026-12-06 12:00:00");
 
     private static Timestamp ts(String s) {
         return Timestamp.valueOf(s);
@@ -49,6 +50,6 @@ class AnalyticsBModerationSlaTest {
 /** Small adapter so the test reads naturally. */
 final class AnalyticsBModerationSlaStub {
     static Map<String, Object> sla(List<AnalyticsBTrustService.Report> rows, Timestamp now) {
-        return AnalyticsBTrustService.slaOf("content", rows, new AnalyticsBWindow(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 6)), now.getTime());
+        return AnalyticsBTrustService.slaOf("content", rows, new V2Window(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 6), false, false, false, false), now.getTime());
     }
 }

@@ -2,10 +2,8 @@ package com.booksy.platform.analytics.v2.b;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -62,23 +60,5 @@ class AnalyticsBStatsTest {
         assertNull(AnalyticsBStats.paybackMonths(50.0, null));
         assertNull(AnalyticsBStats.paybackMonths(50.0, 0.0));
         assertEquals(2.5, AnalyticsBStats.paybackMonths(50.0, 20.0));
-    }
-
-    @Test
-    void windowParsesRangesAndWeeks() {
-        LocalDate today = LocalDate.of(2026, 12, 6);
-        assertEquals(new AnalyticsBWindow(LocalDate.of(2026, 11, 7), today), AnalyticsBWindow.of(null, null, null, today));
-        assertEquals(new AnalyticsBWindow(today, today), AnalyticsBWindow.of("1", null, null, today));
-        assertEquals(366, AnalyticsBWindow.of("all", null, null, today).days());
-        assertEquals(new AnalyticsBWindow(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3)),
-                AnalyticsBWindow.of("7", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3), today));
-        assertThrows(IllegalArgumentException.class, () -> AnalyticsBWindow.of("14", null, null, today));
-        assertThrows(IllegalArgumentException.class, () -> AnalyticsBWindow.of(null, today, today.minusDays(1), today));
-        AnalyticsBWindow w = new AnalyticsBWindow(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 15));
-        assertEquals(new AnalyticsBWindow(LocalDate.of(2026, 11, 18), LocalDate.of(2026, 12, 1)), w.previous());
-        assertEquals(List.of(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 14)), w.buckets("week"));
-        assertEquals("day", w.grain(null));
-        assertEquals("week", new AnalyticsBWindow(LocalDate.of(2026, 1, 1), today).grain(null));
-        assertEquals("day", new AnalyticsBWindow(LocalDate.of(2026, 1, 1), today).grain("day"));
     }
 }

@@ -36,13 +36,13 @@ public class AnalyticsBRevenueService {
     private BigDecimal gmv(AnalyticsBCtx c) {
         return kit.jdbc().queryForObject("SELECT COALESCE(SUM(x.total), 0) FROM sales x JOIN businesses b ON b.id = x.business_id "
                 + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b"),
-                BigDecimal.class, c.w().fromDate(), c.w().toDate(), c.test());
+                BigDecimal.class, java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test());
     }
 
     private long salesCount(AnalyticsBCtx c) {
         Long v = kit.jdbc().queryForObject("SELECT COUNT(*) FROM sales x JOIN businesses b ON b.id = x.business_id "
                 + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b"),
-                Long.class, c.w().fromDate(), c.w().toDate(), c.test());
+                Long.class, java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test());
         return v == null ? 0 : v;
     }
 
@@ -140,7 +140,7 @@ public class AnalyticsBRevenueService {
         return kit.series(c, "SELECT " + bucket("x.sale_date", c.grain()) + " AS t, SUM(x.total) AS v, COUNT(*) AS sales "
                 + "FROM sales x JOIN businesses b ON b.id = x.business_id WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?"
                 + realBiz("b") + " GROUP BY 1",
-                new Object[] {c.w().fromDate(), c.w().toDate(), c.test()}, "v", "sales");
+                new Object[] {java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test()}, "v", "sales");
     }
 
     private List<Map<String, Object>> commissionSeries(AnalyticsBCtx c) {
@@ -156,13 +156,13 @@ public class AnalyticsBRevenueService {
         BigDecimal total = BigDecimal.ZERO;
         List<Map<String, Object>> rows = kit.rows("SELECT COALESCE(NULLIF(x.payment_method, ''), 'UNKNOWN') AS method, SUM(x.total) AS v FROM sales x JOIN businesses b ON b.id = x.business_id "
                 + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b") + " GROUP BY 1 ORDER BY 2 DESC",
-                c.w().fromDate(), c.w().toDate(), c.test());
+                java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test());
         for (Map<String, Object> r : rows) total = total.add((BigDecimal) r.get("v"));
         for (Map<String, Object> r : rows) {
             byMethod.add(map("method", r.get("method"), "v", money(r.get("v")), "share", AnalyticsBStats.pct(Math.round(d(r.get("v")) * 100), Math.round(total.doubleValue() * 100))));
         }
         Map<String, Object> ex = kit.jdbc().queryForMap("SELECT COALESCE(SUM(x.tip_amount), 0) AS tips, COALESCE(SUM(x.tax_amount), 0) AS tax FROM sales x JOIN businesses b ON b.id = x.business_id "
-                + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b"), c.w().fromDate(), c.w().toDate(), c.test());
+                + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b"), java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", money(gmv));
         out.put("sales", salesCount(c));
@@ -380,10 +380,9 @@ public class AnalyticsBRevenueService {
     public Map<String, Object> netRevenue(AnalyticsBCtx c) {
         Map<String, Object> out = new LinkedHashMap<>(netComponents(c));
         List<Map<String, Object>> series = new ArrayList<>();
-        for (var t : c.w().buckets(c.grain())) {
-            var wb = new AnalyticsBWindow(t.isBefore(c.w().from()) ? c.w().from() : t,
-                    "week".equals(c.grain()) ? (t.plusDays(6).isAfter(c.w().to()) ? c.w().to() : t.plusDays(6)) : t);
-            series.add(map("t", t.toString(), "v", netComponents(c.forWindow(wb)).get("net")));
+        for (var t : c.w().buckets()) {
+            var wb = c.bucketCtx(t);
+            series.add(map("t", t.toString(), "v", netComponents(wb).get("net")));
         }
         out.put("series", series);
         return out;
@@ -397,7 +396,7 @@ public class AnalyticsBRevenueService {
         for (Map<String, Object> r : kit.rows("SELECT COALESCE(NULLIF(btrim(b.district), ''), 'Naməlum') AS d, COALESCE(NULLIF(btrim(b.category), ''), 'Naməlum') AS cat, "
                 + "COALESCE(SUM(x.total), 0) AS gmv, COUNT(DISTINCT b.id) AS salons, COUNT(*) AS n FROM sales x JOIN businesses b ON b.id = x.business_id "
                 + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b") + " GROUP BY 1, 2",
-                c.w().fromDate(), c.w().toDate(), c.test())) {
+                java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test())) {
             add(byDistrict, "district", (String) r.get("d"), r);
             add(byCategory, "slug", (String) r.get("cat"), r);
         }
@@ -412,7 +411,7 @@ public class AnalyticsBRevenueService {
         double max = 0;
         for (Map<String, Object> r : kit.rows("SELECT b.public_id, b.name, SUM(x.total) AS gmv FROM sales x JOIN businesses b ON b.id = x.business_id "
                 + "WHERE x.status = 'COMPLETED' AND x.sale_date >= ? AND x.sale_date <= ?" + realBiz("b") + " GROUP BY b.id ORDER BY 3 DESC LIMIT 10",
-                c.w().fromDate(), c.w().toDate(), c.test())) {
+                java.sql.Date.valueOf(c.w().from()), java.sql.Date.valueOf(c.w().to()), c.test())) {
             double g = d(r.get("gmv"));
             max = Math.max(max, g);
             top.add(map("salonId", String.valueOf(r.get("public_id")), "name", r.get("name"), "gmv", money(g),
@@ -420,10 +419,9 @@ public class AnalyticsBRevenueService {
         }
         long live = kit.liveSalons(c.test());
         List<Map<String, Object>> arpuSeries = new ArrayList<>();
-        for (var t : c.w().buckets(c.grain())) {
-            var wb = new AnalyticsBWindow(t.isBefore(c.w().from()) ? c.w().from() : t,
-                    "week".equals(c.grain()) ? (t.plusDays(6).isAfter(c.w().to()) ? c.w().to() : t.plusDays(6)) : t);
-            arpuSeries.add(map("t", t.toString(), "v", live <= 0 ? null : Math.round(d(netComponents(c.forWindow(wb)).get("net")) / live * 100) / 100.0));
+        for (var t : c.w().buckets()) {
+            var wb = c.bucketCtx(t);
+            arpuSeries.add(map("t", t.toString(), "v", live <= 0 ? null : Math.round(d(netComponents(wb).get("net")) / live * 100) / 100.0));
         }
         double net = d(netComponents(c).get("net"));
         c.note("ARPU divides by the live salons of today: the live count has no history.");

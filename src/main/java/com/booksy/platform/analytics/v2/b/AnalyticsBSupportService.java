@@ -123,9 +123,9 @@ public class AnalyticsBSupportService {
         List<Double> fr = firstReplyMinutes(rows);
         List<Double> rs = resolutionHours(rows);
         Map<LocalDate, List<Tk>> byBucket = new TreeMap<>();
-        for (LocalDate t : c.w().buckets(c.grain())) byBucket.put(t, new ArrayList<>());
+        for (LocalDate t : c.w().buckets()) byBucket.put(t, new ArrayList<>());
         for (Tk t : rows) {
-            List<Tk> l = byBucket.get(AnalyticsBWindow.bucketOf(t.createdAt(), c.grain()));
+            List<Tk> l = byBucket.get(c.bucketOf(t.createdAt()));
             if (l != null) l.add(t);
         }
         List<Map<String, Object>> series = new ArrayList<>();
@@ -147,9 +147,9 @@ public class AnalyticsBSupportService {
         List<Tk> rows = tickets(c);
         long[] all = slaCounts(rows, now);
         Map<LocalDate, List<Tk>> byBucket = new TreeMap<>();
-        for (LocalDate t : c.w().buckets(c.grain())) byBucket.put(t, new ArrayList<>());
+        for (LocalDate t : c.w().buckets()) byBucket.put(t, new ArrayList<>());
         for (Tk t : rows) {
-            List<Tk> l = byBucket.get(AnalyticsBWindow.bucketOf(t.createdAt(), c.grain()));
+            List<Tk> l = byBucket.get(c.bucketOf(t.createdAt()));
             if (l != null) l.add(t);
         }
         List<Map<String, Object>> series = new ArrayList<>();

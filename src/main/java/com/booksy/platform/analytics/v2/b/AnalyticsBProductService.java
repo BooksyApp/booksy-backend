@@ -6,7 +6,6 @@ import static com.booksy.platform.analytics.v2.b.AnalyticsBKit.map;
 import static com.booksy.platform.analytics.v2.b.AnalyticsBKit.n;
 import static com.booksy.platform.analytics.v2.b.AnalyticsBKit.realBiz;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -14,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+
+import com.booksy.platform.analytics.v2.V2Window;
 
 /** Product and search panels (domain 9): searches, session funnel and depth, feature usage, notifications, app versions, adoption. */
 @Service
@@ -45,7 +46,7 @@ public class AnalyticsBProductService {
         for (Map<String, Object> x : kit.rows("SELECT query_norm AS q, COUNT(*) AS cnt " + base + " AND results = 0 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20", a)) {
             none.add(map("query", x.get("q"), "count", n(x.get("cnt"))));
         }
-        if (w.from().isBefore(LocalDate.now(AnalyticsBWindow.ZONE).minusDays(30))) c.note("search_log keeps 30 days: older days of this window are empty, not zero searches.");
+        if (w.from().isBefore(V2Window.today().minusDays(30))) c.note("search_log keeps 30 days: older days of this window are empty, not zero searches.");
         long total = n(r.get("total"));
         return map("total", total, "noResult", n(r.get("none")), "noResultRate", AnalyticsBStats.rate(n(r.get("none")), total),
                 "avgResults", total == 0 ? null : AnalyticsBStats.round1(AnalyticsBKit.d(r.get("avg"))), "series", series, "top", top, "noResultTop", none);
@@ -134,7 +135,7 @@ public class AnalyticsBProductService {
             {"waitlistBySalon", "SELECT COUNT(DISTINCT x.business_id) FROM waitlist_entries x JOIN businesses b ON b.id = x.business_id WHERE x.added_by_salon AND x.created_at >= ? AND x.created_at < ?"},
         };
         for (String[] f : sw) {
-            long used = f[0].equals("sales") ? count(f[1] + realBiz("b"), w.fromDate(), w.toDate(), c.test()) : count(f[1] + realBiz("b"), win);
+            long used = f[0].equals("sales") ? count(f[1] + realBiz("b"), java.sql.Date.valueOf(w.from()), java.sql.Date.valueOf(w.to()), c.test()) : count(f[1] + realBiz("b"), win);
             salon.add(map("feature", f[0], "scope", "window", "salons", used, "share", AnalyticsBStats.rate(used, base)));
         }
         String[][] now = {

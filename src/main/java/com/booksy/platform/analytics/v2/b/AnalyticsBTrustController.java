@@ -7,6 +7,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.booksy.platform.analytics.v2.V2Query;
+
 /** Quality and trust analytics (FULL admins only: /analytics/** in AdminAccess). */
 @RestController
 @RequestMapping("/api/admin/analytics/v2/trust")
@@ -22,42 +24,42 @@ public class AnalyticsBTrustController {
     }
 
     @GetMapping("/summary")
-    public Map<String, Object> summary(AnalyticsBQuery q) {
+    public Map<String, Object> summary(V2Query q) {
         return kit.respond("trust.summary", q, AnalyticsBDefs.RATINGS + " " + AnalyticsBDefs.MODERATION, svc::summary);
     }
 
     @GetMapping("/ratings")
-    public Map<String, Object> ratings(AnalyticsBQuery q) {
+    public Map<String, Object> ratings(V2Query q) {
         return kit.respond("trust.ratings", q, AnalyticsBDefs.RATINGS, svc::ratings);
     }
 
     @GetMapping("/replies")
-    public Map<String, Object> replies(AnalyticsBQuery q) {
+    public Map<String, Object> replies(V2Query q) {
         return kit.respond("trust.replies", q, AnalyticsBDefs.REPLIES, svc::replies);
     }
 
     @GetMapping("/moderation-sla")
-    public Map<String, Object> moderationSla(AnalyticsBQuery q) {
+    public Map<String, Object> moderationSla(V2Query q) {
         return kit.respond("trust.sla", q, AnalyticsBDefs.MODERATION, svc::moderationSla);
     }
 
     @GetMapping("/blocks")
-    public Map<String, Object> blocks(AnalyticsBQuery q) {
+    public Map<String, Object> blocks(V2Query q) {
         return kit.respond("trust.blocks", q, AnalyticsBDefs.BLOCKS, svc::blocks);
     }
 
     @GetMapping("/risk")
-    public Map<String, Object> risk(AnalyticsBQuery q) {
+    public Map<String, Object> risk(V2Query q) {
         return kit.respond("trust.risk", q, AnalyticsBDefs.RISK, svc::risk);
     }
 
     @GetMapping("/security")
-    public Map<String, Object> security(AnalyticsBQuery q) {
+    public Map<String, Object> security(V2Query q) {
         return kit.respond("trust.security", q, AnalyticsBDefs.SECURITY, svc::security);
     }
 
     @GetMapping("/risk-customers")
-    public Map<String, Object> riskCustomers(AnalyticsBQuery q) {
+    public Map<String, Object> riskCustomers(V2Query q) {
         return kit.respond("trust.riskcust", q, AnalyticsBDefs.RISK_CUSTOMERS, svc::riskCustomers);
     }
 }
