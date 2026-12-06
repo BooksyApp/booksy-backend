@@ -105,8 +105,9 @@ public class AdminSalonDeleteService {
                 String.class, businessId)) {
             addUpload(uploads, u);
         }
-        String cover = jdbc.queryForList("SELECT cover_image_url FROM businesses WHERE id = ?", String.class, businessId)
-                .stream().findFirst().orElse(null);
+        // cover_image_url is nullable: queryForList then holds a null element, which Stream.findFirst() rejects (NPE).
+        List<String> covers = jdbc.queryForList("SELECT cover_image_url FROM businesses WHERE id = ?", String.class, businessId);
+        String cover = covers.isEmpty() ? null : covers.get(0);
         UUID coverId = ImageStorage.uploadIdOf(cover);
         if (coverId != null && !uploads.contains(coverId)) uploads.add(coverId);
 

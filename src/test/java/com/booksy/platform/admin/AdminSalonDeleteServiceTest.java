@@ -70,6 +70,10 @@ class AdminSalonDeleteServiceTest {
                             col("audit_log", "business_id"), col("users", "business_id"),
                             col("staff_working_hours", "staff_id"), col("appointments", "staff_id"));
                 }
+                if (sql.startsWith("SELECT cover_image_url")) {
+                    // The real driver returns one row whose value is NULL for a salon with no cover image.
+                    return java.util.Arrays.asList((String) null);
+                }
                 if (sql.startsWith("SELECT email, role")) {
                     Map<String, Object> u = new HashMap<>();
                     u.put("email", "owner@example.com");
