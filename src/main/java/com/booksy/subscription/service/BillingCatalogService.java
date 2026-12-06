@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -61,6 +62,27 @@ public class BillingCatalogService {
                 b.containsKey("sortOrder") ? BillingPlanService.intOr(b, "sortOrder", 0) : null,
                 ((Number) cur.get("id")).longValue());
         return promotionPackage(id);
+    }
+
+    /**
+     * Hard-deletes a package that no salon has ever bought. A package referenced by a salon promotion is refused
+     * with 409 (the admin should deactivate it instead). Returns the deleted package's view for the audit entry.
+     */
+    public Map<String, Object> deletePromotionPackage(UUID id) {
+        Map<String, Object> row = promotionPackageRow(id);
+        long dbId = ((Number) row.get("id")).longValue();
+        Integer used = jdbc.queryForObject("SELECT COUNT(*) FROM salon_promotions WHERE package_id = ?", Integer.class, dbId);
+        if (used != null && used > 0) throw packageInUse();
+        try {
+            jdbc.update("DELETE FROM promotion_packages WHERE id = ?", dbId);
+        } catch (DataIntegrityViolationException e) {
+            throw packageInUse(); // a purchase slipped in between the check and the delete
+        }
+        return CatalogViews.promotionPackage(row);
+    }
+
+    static ResponseStatusException packageInUse() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "Bu paket alınıb: silmək olmaz, qeyri-aktiv et");
     }
 
     private Map<String, Object> promotionPackage(UUID id) {

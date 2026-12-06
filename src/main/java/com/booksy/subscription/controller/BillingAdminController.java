@@ -92,6 +92,15 @@ public class BillingAdminController {
         return out;
     }
 
+    @DeleteMapping("/promotion-packages/{id}")
+    public Map<String, Object> deletePromotionPackage(Authentication auth, @PathVariable UUID id) {
+        Map<String, Object> gone = catalog.deletePromotionPackage(id);
+        audit(auth, "billing.promopackage.delete", "promotion_package", id.toString(),
+                gone.get("nameAz") + " | " + gone.get("days") + " days | " + gone.get("price") + " "
+                        + gone.get("currency") + " | " + gone.get("country"));
+        return Map.of("deleted", true, "id", id.toString());
+    }
+
     // ----- message packs -----
 
     @GetMapping("/message-packs")
