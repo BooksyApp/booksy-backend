@@ -87,6 +87,12 @@ public record AnalyticsBWindow(LocalDate from, LocalDate to) {
         return out;
     }
 
+    /** The bucket start (day, or the Monday of its week) of a UTC wall-time timestamp, in Baku days. */
+    public static LocalDate bucketOf(Timestamp utcWall, String grain) {
+        LocalDate day = utcWall.toLocalDateTime().atZone(ZoneOffset.UTC).withZoneSameInstant(ZONE).toLocalDate();
+        return "week".equals(grain) ? day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) : day;
+    }
+
     static Timestamp utc(LocalDate bakuDay) {
         return Timestamp.valueOf(bakuDay.atStartOfDay(ZONE).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
     }
